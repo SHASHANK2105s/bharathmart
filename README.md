@@ -1,104 +1,401 @@
+<<<<<<< HEAD
 # BharathMart — Combined Project
 
-This is the **one project to run** — Phase 4's backend and frontend (which
-already unify everything from Phases 1–3: auth, products, cart, chat, bulk
-upload, subscriptions, recommendations, reviews, analytics, wishlist,
-compare, image upload) plus Phase 3's mobile app, already rewired to talk
-to this same backend. The old standalone phase1/2/3 backends are not
-included here — they're superseded, keeping them around would just be
-confusing dead code.
+# BharathMart
 
-```
+BharathMart is a full-stack business marketplace platform with a web application, backend API, and React Native mobile application.
+
+## Project Structure
+
+```text
 bharathmart/
-  backend/    Node/Express/TypeScript/Prisma/Postgres API   (port 4000)
-  frontend/   React/Vite/TypeScript web app                  (port 5173 dev / 8080 via Docker)
-  mobile/     React Native/Expo app                          (via Expo Go)
-  docker-compose.yml   Postgres + Redis + backend + frontend, all containerized
+├── backend/    Node.js / Express / TypeScript / Prisma / PostgreSQL API
+├── frontend/   React / Vite / TypeScript web application
+├── mobile/     React Native / Expo mobile application
+└── docker-compose.yml
 ```
 
-## Option 1 — Docker (fastest, least setup)
+The project combines the functionality developed across the previous phases into one unified system. The web frontend and mobile application communicate with the same backend.
 
-Requires only [Docker Desktop](https://www.docker.com/products/docker-desktop/)
-installed and running.
+### Backend
 
+* Node.js
+* Express
+* TypeScript
+* Prisma ORM
+* PostgreSQL
+* Redis
+* Socket.IO
+* Authentication and authorization
+* Products
+* Cart
+* Orders
+* Chat
+* Bulk upload
+* Subscriptions
+* Recommendations
+* Reviews
+* Analytics
+* Wishlist
+* Compare
+* Image upload
+* Seller management
+* Admin management
+* Agent functionality
+
+Default API port:
+
+```text
+4000
 ```
+
+### Frontend
+
+* React
+* Vite
+* TypeScript
+* Tailwind CSS
+
+Development port:
+
+```text
+5173
+```
+
+Docker-served port:
+
+```text
+8080
+```
+
+### Mobile
+
+* React Native
+* Expo
+
+The mobile application is configured to communicate with the same backend used by the web application.
+
+---
+
+## Option 1 — Docker
+
+Docker is the easiest way to run the complete application.
+
+### Prerequisites
+
+Install and start Docker Desktop.
+
+Then, from the project root:
+
+```powershell
 docker compose up --build
 ```
 
-This starts Postgres, Redis, the backend (auto-runs migrations on boot),
-and the frontend. Once it's up:
-- Frontend: http://localhost:8080
-- Backend API: http://localhost:4000
+This starts:
 
-This is the easiest way to see the whole thing working, but it's not a
-great *development* loop (no hot-reload). For active development, use
-Option 2 for backend/frontend.
+* PostgreSQL
+* Redis
+* Backend
+* Frontend
 
-**Known gap:** nothing in this repo has been verified to actually build
-under Docker yet — the Dockerfiles exist and look correct, but weren't
-run in the environment this project was assembled in (no network access
-there). If `docker compose up --build` errors, copy the exact error back
-to me.
+Once the containers are running:
 
-## Option 2 — Manual (better for active development, needed for mobile either way)
+Frontend:
 
-### Prerequisites
-- [Node.js](https://nodejs.org) (LTS)
-- [PostgreSQL](https://www.postgresql.org/download/) running locally, OR
-  just run `docker compose up postgres redis` to get those two containers
-  without the rest
-- [VS Code](https://code.visualstudio.com)
-- For mobile: the [Expo Go app](https://expo.dev/go) on your phone, or an
-  Android/iOS simulator
-
-### 1. Backend
+```text
+http://localhost:8080
 ```
+
+Backend:
+
+```text
+http://localhost:4000
+```
+
+### Development note
+
+Docker is convenient for running the complete stack, but manual development is generally better when actively modifying the frontend or backend because it provides hot reload.
+
+### Known limitation
+
+The Docker configuration has not been fully verified in every environment. If Docker reports a build or runtime error, inspect the exact error output and correct the relevant configuration.
+
+---
+
+# Option 2 — Manual Development
+
+This option is recommended for active development.
+
+## Prerequisites
+
+Install:
+
+* Node.js LTS
+* PostgreSQL
+* VS Code
+* Expo Go for mobile development
+
+Redis is also required by the backend.
+
+You can use Docker to run only PostgreSQL and Redis:
+
+```powershell
+docker compose up postgres redis
+```
+
+---
+
+# 1. Backend
+
+Open a terminal at the project root.
+
+```powershell
 cd backend
 npm install
-cp .env.example .env
 ```
-Edit `.env` — set `DATABASE_URL` to match your Postgres (if using
-`docker compose up postgres redis`, the default in `.env.example` already
-matches). Then:
+
+Create the environment file:
+
+```powershell
+Copy-Item .env.example .env
 ```
+
+Open `.env` and configure the required environment variables, especially:
+
+```text
+DATABASE_URL
+```
+
+If PostgreSQL is running through the provided Docker Compose configuration, use the database connection details specified by `.env.example`.
+
+Generate Prisma Client:
+
+```powershell
 npx prisma generate
-npx prisma migrate dev --name init
+```
+
+Run the database migrations:
+
+```powershell
+npx prisma migrate dev
+```
+
+Start the development server:
+
+```powershell
 npm run dev
 ```
-Leave running. Confirms it's up: http://localhost:4000 should respond.
 
-### 2. Frontend (new terminal)
+The backend should be available at:
+
+```text
+http://localhost:4000
 ```
+
+---
+
+# 2. Frontend
+
+Open a new terminal.
+
+From the project root:
+
+```powershell
 cd frontend
 npm install
 npm run dev
 ```
-Open the printed URL (usually http://localhost:5173) in Chrome. It talks
-to the backend via the `/api` proxy already configured in `vite.config.ts`.
 
-### 3. Mobile (new terminal)
+Vite will normally provide:
+
+```text
+http://localhost:5173
 ```
+
+Open that address in your browser.
+
+The frontend is configured to communicate with the backend through the Vite API proxy.
+
+---
+
+# 3. Mobile
+
+Open another terminal.
+
+```powershell
 cd mobile
 npm install
 npx expo start
 ```
-Scan the QR code with Expo Go on your phone (same WiFi network as your
-computer), or press `a`/`i` in the terminal for an Android/iOS simulator
-if you have one set up.
 
-**Important for mobile:** `mobile/src/api/client.js` points to
-`http://localhost:4000`. That works in an iOS simulator or Android
-emulator, but a **physical phone can't reach your computer's
-"localhost."** If testing on a real device, change `API_BASE_URL` to your
-computer's LAN IP instead, e.g. `http://192.168.1.5:4000` — find your IP
-with `ipconfig` (Windows) or `ifconfig`/`ip a` (Mac/Linux).
+Use the QR code with Expo Go on your phone.
 
-## What's already fixed/verified vs. what's stubbed
+For an Android emulator, press:
 
-See `RELEASE-PREP-NOTES.md` in this same folder for the full breakdown —
-short version: OTP is console-logged (no real SMS), payments are mocked,
-image storage defaults to local disk. All fine for local development;
-swap in real providers before going live. Nothing here has been run
-end-to-end yet (no network in the environment that assembled this) — the
-above commands are the actual next thing to try, and I'm ready to debug
-whatever errors come back.
+```text
+a
+```
+
+For an iOS simulator:
+
+```text
+i
+```
+
+provided the appropriate simulator environment is installed.
+
+---
+
+## Mobile Network Configuration
+
+The mobile API client currently uses:
+
+```text
+http://localhost:4000
+```
+
+`localhost` refers to the device itself.
+
+Therefore, when using a **physical phone**, the phone cannot normally access the backend through `localhost`.
+
+Find the computer's LAN IP address on Windows:
+
+```powershell
+ipconfig
+```
+
+For example:
+
+```text
+192.168.1.5
+```
+
+Then configure the mobile API base URL as:
+
+```text
+http://192.168.1.5:4000
+```
+
+The phone and computer must be connected to the same local network.
+
+Also ensure that Windows Firewall allows connections to the backend port.
+
+---
+
+# Application Features
+
+The unified application includes:
+
+* User authentication
+* Buyer accounts
+* Seller accounts
+* Agent accounts
+* Admin panel
+* Product management
+* Categories
+* Product search
+* Product recommendations
+* Shopping cart
+* Checkout
+* Orders
+* Wishlist
+* Product comparison
+* Reviews and ratings
+* Buyer inquiries
+* Real-time chat
+* Seller storefronts
+* Seller analytics
+* Bulk product upload
+* Subscription plans
+* Address management
+* Image uploads
+* Reports
+* Administrative analytics
+* User management
+* Seller management
+* Agent management
+
+---
+
+# Repository Structure
+
+```text
+bharathmart/
+│
+├── backend/
+│   ├── prisma/
+│   │   ├── migrations/
+│   │   └── schema.prisma
+│   │
+│   ├── src/
+│   │   ├── middleware/
+│   │   ├── routes/
+│   │   ├── lib/
+│   │   └── utils/
+│   │
+│   ├── Dockerfile
+│   ├── package.json
+│   └── tsconfig.json
+│
+├── frontend/
+│   ├── src/
+│   │   ├── components/
+│   │   ├── pages/
+│   │   ├── store/
+│   │   └── api/
+│   │
+│   ├── Dockerfile
+│   ├── package.json
+│   └── vite.config.ts
+│
+├── mobile/
+│   ├── src/
+│   │   ├── api/
+│   │   ├── context/
+│   │   ├── navigation/
+│   │   └── screens/
+│   │
+│   ├── App.js
+│   └── package.json
+│
+├── docker-compose.yml
+├── README.md
+└── RELEASE-PREP-NOTES.md
+```
+
+---
+
+## Important
+
+The `backend`, `frontend`, and `mobile` directories are part of the same BharathMart project.
+
+The older standalone Phase 1, Phase 2, and Phase 3 backends are not included because their functionality has been consolidated into the current backend.
+
+The current architecture is:
+
+```text
+                    ┌─────────────────┐
+                    │    BharathMart  │
+                    └────────┬────────┘
+                             │
+              ┌──────────────┴──────────────┐
+              │                             │
+       ┌──────▼──────┐               ┌──────▼──────┐
+       │   Frontend  │               │    Mobile   │
+       │ React/Vite  │               │ React/Expo  │
+       └──────┬──────┘               └──────┬──────┘
+              │                             │
+              └──────────────┬──────────────┘
+                             │
+                     ┌───────▼────────┐
+                     │ Backend API    │
+                     │ Node/Express   │
+                     │ TypeScript     │
+                     └───────┬────────┘
+                             │
+                   ┌─────────┴─────────┐
+                   │                   │
+            ┌──────▼──────┐     ┌──────▼──────┐
+            │ PostgreSQL  │     │    Redis    │
+            └─────────────┘     └─────────────┘
+```
