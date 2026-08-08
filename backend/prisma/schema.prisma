@@ -1,0 +1,408 @@
+// BharathMart — Prisma schema (Phase 1)
+// Uses PostgreSQL per the build spec. Point DATABASE_URL at any Postgres instance
+// (see docker-compose.yml in repo root for a local one).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  BUYER
+  SELLER
+  AGENT
+  ADMIN
+}
+
+enum AgentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum SellerStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum ProductStatus {
+  DRAFT
+  PENDING
+  ACTIVE
+  REJECTED
+}
+
+enum InquiryStatus {
+  NEW
+  RESPONDED
+  CLOSED
+}
+
+enum MembershipTier {
+  FREE
+  SILVER
+  GOLD
+  PLATINUM
+}
+
+enum ReportTargetType {
+  PRODUCT
+  SELLER
+}
+
+enum ReportStatus {
+  OPEN
+  RESOLVED
+  DISMISSED
+}
+
+enum OrderStatus {
+  PLACED
+  CONFIRMED
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  CONVERTED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  phone        String?  @unique
+  passwordHash String
+  role         Role     @default(BUYER)
+  isVerified   Boolean  @default(false)
+  isBanned     Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  sellerProfile    SellerProfile?
+  agentProfile     AgentProfile?
+  inquiriesSent    Inquiry[]        @relation("BuyerInquiries")
+  buyRequirements  BuyRequirement[]
+  reviewsWritten   Review[]         @relation("BuyerReviews")
+  refreshTokens    RefreshToken[]
+  wishlistItems    WishlistItem[]
+  orders           Order[]
+  reportsFiled     Report[]         @relation("ReporterReports")
+  conversations    ConversationParticipant[]
+  messagesSent     ChatMessage[]
+  addresses        Address[]
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  tokenHash String   @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model SellerProfile {
+  id             String         @id @default(cuid())
+  userId         String         @unique
+  user           User           @relation(fields: [userId], references: [id])
+  companyName    String
+  gstNo          String?
+  address        String?
+  city           String?
+  state          String?
+  logoUrl        String?
+  bannerUrl      String?
+  aboutUs        String?
+  yearsInBusiness Int?
+  membershipTier MembershipTier @default(FREE)
+  status         SellerStatus   @default(PENDING)
+  rating         Float          @default(0)
+  isFeatured     Boolean        @default(false)
+  bannerPromoText String?
+  // GST/KYC verification — separate from `status` (marketplace listing approval).
+  // A seller can be APPROVED to list products while still PENDING verification;
+  // the "Verified Supplier" badge only shows once an admin sets this VERIFIED.
+  verificationStatus VerificationStatus @default(PENDING)
+  verificationDocUrl String?
+  createdAt      DateTime       @default(now())
+
+  products    Product[]
+  inquiries   Inquiry[]  @relation("SellerInquiries")
+  reviews     Review[]   @relation("SellerReviews")
+  subscription Subscription?
+  profileViews ProfileView[]
+  orders       Order[]
+  conversations Conversation[]
+  reportsReceived Report[] @relation("SellerReports")
+  // Per-seller tracking status on public BuyRequirement leads (see LeadStatus below) —
+  // Inquiry already has its own direct status field, so this only applies to BuyRequirements,
+  // which are a public broadcast any matching seller can independently work.
+  leadStatuses SellerLeadStatus[]
+}
+
+// Independent field/service agents (freelance sourcing agents, verification
+// agents, local B2B facilitators) — a distinct role from marketplace Sellers,
+// mirroring IndiaMart's "Service Provider / Channel Partner" signup flow.
+model AgentProfile {
+  id              String      @id @default(cuid())
+  userId          String      @unique
+  user            User        @relation(fields: [userId], references: [id])
+  serviceArea     String? // e.g. "Sourcing", "Quality Inspection", "Logistics"
+  city            String?
+  state           String?
+  pincode         String?
+  yearsExperience Int?
+  bio             String?
+  idProofUrl      String?
+  status          AgentStatus @default(PENDING)
+  createdAt       DateTime    @default(now())
+}
+
+model Category {
+  id       String     @id @default(cuid())
+  parentId String?
+  parent   Category?  @relation("CategoryToSub", fields: [parentId], references: [id])
+  children Category[] @relation("CategoryToSub")
+  name     String
+  slug     String     @unique
+  icon     String?
+
+  products Product[]
+  buyRequirements BuyRequirement[]
+}
+
+model Product {
+  id          String        @id @default(cuid())
+  sellerId    String
+  seller      SellerProfile @relation(fields: [sellerId], references: [id])
+  name        String
+  description String
+  categoryId  String
+  category    Category      @relation(fields: [categoryId], references: [id])
+  priceMin    Float?
+  priceMax    Float?
+  moq         Int?
+  images      String[]      @default([])
+  specs       Json?
+  catalogPdfUrl String?
+  status      ProductStatus @default(PENDING)
+  views       Int           @default(0)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  inquiries    Inquiry[]
+  wishlistedBy WishlistItem[]
+  orderItems   OrderItem[]
+  conversations Conversation[]
+  reports      Report[]      @relation("ProductReports")
+}
+
+model Inquiry {
+  id        String        @id @default(cuid())
+  buyerId   String
+  buyer     User          @relation("BuyerInquiries", fields: [buyerId], references: [id])
+  sellerId  String
+  seller    SellerProfile @relation("SellerInquiries", fields: [sellerId], references: [id])
+  productId String?
+  product   Product?      @relation(fields: [productId], references: [id])
+  name      String
+  phone     String
+  message   String
+  status    InquiryStatus @default(NEW)
+  createdAt DateTime      @default(now())
+}
+
+model BuyRequirement {
+  id          String   @id @default(cuid())
+  buyerId     String
+  buyer       User     @relation(fields: [buyerId], references: [id])
+  categoryId  String
+  category    Category @relation(fields: [categoryId], references: [id])
+  description String
+  quantity    String?
+  budget      String?
+  status      String   @default("OPEN")
+  createdAt   DateTime @default(now())
+
+  sellerLeadStatuses SellerLeadStatus[]
+}
+
+// One row per (seller, buyRequirement) pair — lets each seller in the
+// matching category independently track New/Contacted/Converted on a
+// BuyRequirement without mutating the shared public record. Absence of a
+// row means "New" (see inquiry.routes.ts /leads, which defaults it).
+model SellerLeadStatus {
+  id               String        @id @default(cuid())
+  sellerId         String
+  seller           SellerProfile @relation(fields: [sellerId], references: [id])
+  buyRequirementId String
+  buyRequirement   BuyRequirement @relation(fields: [buyRequirementId], references: [id])
+  status           LeadStatus    @default(NEW)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  @@unique([sellerId, buyRequirementId])
+}
+
+model Review {
+  id          String        @id @default(cuid())
+  sellerId    String
+  seller      SellerProfile @relation("SellerReviews", fields: [sellerId], references: [id])
+  buyerId     String
+  buyer       User          @relation("BuyerReviews", fields: [buyerId], references: [id])
+  rating      Int
+  comment     String?
+  sellerReply String?
+  repliedAt   DateTime?
+  createdAt   DateTime      @default(now())
+}
+
+// One row per storefront view; powers the seller analytics trend/funnel.
+model ProfileView {
+  id        String        @id @default(cuid())
+  sellerId  String
+  seller    SellerProfile @relation(fields: [sellerId], references: [id])
+  createdAt DateTime      @default(now())
+
+  @@index([sellerId, createdAt])
+}
+
+model Subscription {
+  id            String         @id @default(cuid())
+  sellerId      String         @unique
+  seller        SellerProfile  @relation(fields: [sellerId], references: [id])
+  plan          MembershipTier @default(FREE)
+  startDate     DateTime       @default(now())
+  endDate       DateTime?
+  paymentStatus String         @default("ACTIVE")
+}
+
+// --- Phase 4 additions ---
+
+model WishlistItem {
+  id        String   @id @default(cuid())
+  buyerId   String
+  buyer     User     @relation(fields: [buyerId], references: [id])
+  productId String
+  product   Product  @relation(fields: [productId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@unique([buyerId, productId])
+}
+
+// --- Phase 6: Address book (foundation for B2C checkout + service bookings) ---
+
+model Address {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  label     String?
+  line1     String
+  line2     String?
+  city      String
+  state     String
+  pincode   String
+  phone     String
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+// Optional direct-purchase flow (spec section 3A: "stretch feature").
+model Order {
+  id            String        @id @default(cuid())
+  buyerId       String
+  buyer         User          @relation(fields: [buyerId], references: [id])
+  sellerId      String
+  seller        SellerProfile @relation(fields: [sellerId], references: [id])
+  // Fulfillment lifecycle, not payment result — payment success/failure is
+  // tracked separately via paymentStatus below (set once at checkout by the
+  // mock payment gateway and not revisited here).
+  status        OrderStatus   @default(PLACED)
+  confirmedAt   DateTime?
+  shippedAt     DateTime?
+  deliveredAt   DateTime?
+  cancelledAt   DateTime?
+  totalAmount   Float
+  paymentStatus String        @default("mock_pending")
+  createdAt     DateTime      @default(now())
+
+  items OrderItem[]
+}
+
+model OrderItem {
+  id        String  @id @default(cuid())
+  orderId   String
+  order     Order   @relation(fields: [orderId], references: [id])
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+  quantity  Int
+  price     Float
+}
+
+// One conversation per buyer<->seller (optionally scoped to a product).
+model Conversation {
+  id        String    @id @default(cuid())
+  sellerId  String
+  seller    SellerProfile @relation(fields: [sellerId], references: [id])
+  productId String?
+  product   Product?  @relation(fields: [productId], references: [id])
+  createdAt DateTime  @default(now())
+
+  participants ConversationParticipant[]
+  messages     ChatMessage[]
+}
+
+model ConversationParticipant {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
+  userId         String
+  user           User         @relation(fields: [userId], references: [id])
+
+  @@unique([conversationId, userId])
+}
+
+model ChatMessage {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
+  senderId       String
+  sender         User         @relation(fields: [senderId], references: [id])
+  text           String
+  createdAt      DateTime     @default(now())
+
+  @@index([conversationId, createdAt])
+}
+
+model Report {
+  id         String           @id @default(cuid())
+  reporterId String
+  reporter   User             @relation("ReporterReports", fields: [reporterId], references: [id])
+  targetType ReportTargetType
+  productId  String?
+  product    Product?         @relation("ProductReports", fields: [productId], references: [id])
+  sellerId   String?
+  seller     SellerProfile?   @relation("SellerReports", fields: [sellerId], references: [id])
+  reason     String
+  status     ReportStatus     @default(OPEN)
+  createdAt  DateTime         @default(now())
+}

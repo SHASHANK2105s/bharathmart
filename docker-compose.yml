@@ -1,0 +1,60 @@
+version: "3.9"
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: bharathmart
+      POSTGRES_PASSWORD: bharathmart
+      POSTGRES_DB: bharathmart
+    ports:
+      - "5432:5432"
+    volumes:
+      - bharathmart_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bharathmart"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    environment:
+      DATABASE_URL: "postgresql://bharathmart:bharathmart@postgres:5432/bharathmart?schema=public"
+      JWT_ACCESS_SECRET: "change-me-in-production"
+      PORT: 4000
+      CORS_ORIGIN: "http://localhost:8080"
+      REDIS_URL: "redis://redis:6379"
+      STORAGE_PROVIDER: "local"
+    ports:
+      - "4000:4000"
+    volumes:
+      - bharathmart_uploads:/app/uploads
+    # Run migrations then start the server. `prisma migrate deploy` applies
+    # committed migrations (safe for prod); use `prisma migrate dev` locally
+    # when you're still iterating on the schema.
+    command: sh -c "npx prisma migrate deploy && node dist/index.js"
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "8080:80"
+
+volumes:
+  bharathmart_pgdata:
+  bharathmart_uploads:

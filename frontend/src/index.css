@@ -1,0 +1,153 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  @apply bg-brand-bg text-brand-text font-body;
+}
+
+h1, h2, h3, h4 {
+  @apply font-display;
+}
+
+/* ============================================================
+   GLASSMORPHISM SYSTEM
+   Frosted panels, soft-3D buttons, glossy highlights.
+   Applied on top of the existing BharathMart brand palette.
+   ============================================================ */
+
+/* ---- Glass panel (cards, asides, table cells that act as cards) ---- */
+.card {
+  @apply relative bg-white/70 backdrop-blur-md rounded-2xl border border-white/50
+         shadow-[0_8px_32px_rgba(31,36,48,0.10)]
+         ring-1 ring-white/40
+         transition-all duration-300 ease-out overflow-hidden;
+  isolation: isolate;
+}
+
+.card::before {
+  content: "";
+  @apply absolute inset-x-0 top-0 h-1/2 pointer-events-none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0) 100%);
+  z-index: -1;
+}
+
+.card:hover {
+  @apply -translate-y-1 bg-white/80 backdrop-blur-lg
+         shadow-[0_20px_48px_rgba(26,63,160,0.18)];
+}
+
+/* ---- Glass buttons ---- */
+.btn-primary,
+.btn-secondary,
+.btn-blue {
+  @apply relative inline-flex items-center justify-center gap-1.5 font-semibold
+         px-5 py-2.5 rounded-xl overflow-hidden
+         transition-all duration-200 ease-out
+         hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98];
+}
+
+/* Glossy highlight + brand gradient layered as backgrounds (not a pseudo-element),
+   so the label text always paints on top — no z-index/stacking tricks needed. */
+.btn-primary {
+  @apply text-white
+         shadow-[0_6px_20px_rgba(230,57,70,0.35)]
+         ring-1 ring-white/40
+         hover:shadow-[0_10px_28px_rgba(230,57,70,0.45)] hover:brightness-105;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.35) 0%, rgba(255, 255, 255, 0) 55%),
+    linear-gradient(135deg, #E63946 0%, #FF7A45 100%);
+}
+
+.btn-blue {
+  @apply text-white
+         shadow-[0_6px_20px_rgba(26,63,160,0.35)]
+         ring-1 ring-white/40
+         hover:shadow-[0_10px_28px_rgba(26,63,160,0.45)] hover:brightness-105;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.35) 0%, rgba(255, 255, 255, 0) 55%),
+    linear-gradient(135deg, #1A3FA0 0%, #6C3EC9 100%);
+}
+
+.btn-secondary {
+  @apply border-2 border-brand-purple/60 text-brand-purple bg-white/50 backdrop-blur-md
+         shadow-[0_4px_16px_rgba(108,62,201,0.12)]
+         hover:bg-brand-purple hover:text-white hover:border-brand-purple
+         hover:shadow-[0_10px_28px_rgba(108,62,201,0.35)];
+}
+
+/* Disabled state should feel flat, not glossy */
+.btn-primary:disabled,
+.btn-secondary:disabled,
+.btn-blue:disabled {
+  @apply opacity-60 cursor-not-allowed hover:translate-y-0 hover:brightness-100;
+}
+
+/* ---- Glass form inputs ---- */
+.input-glass {
+  @apply bg-white/60 backdrop-blur-sm border border-white/60 rounded-xl
+         px-3 py-2 text-sm text-brand-text placeholder:text-gray-400
+         shadow-[inset_0_1px_3px_rgba(31,36,48,0.06)]
+         transition-all duration-150
+         focus:outline-none focus:bg-white/80 focus:border-brand-blue/50
+         focus:ring-2 focus:ring-brand-blue/25
+         disabled:bg-white/30 disabled:text-gray-400;
+}
+
+/* ---- Sticky glass navigation ---- */
+.glass-nav {
+  @apply sticky top-0 z-30 bg-white/70 backdrop-blur-lg
+         border-b border-white/50
+         shadow-[0_4px_24px_rgba(31,36,48,0.08)];
+}
+
+/* ---- Frosted modal sheet + dimmed blurred backdrop ---- */
+.glass-modal-backdrop {
+  @apply fixed inset-0 z-50 flex items-center justify-center p-4;
+  background: rgba(31, 36, 48, 0.45);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.glass-modal {
+  @apply relative w-full bg-white/85 backdrop-blur-xl rounded-3xl
+         border border-white/60 ring-1 ring-white/50
+         shadow-[0_24px_64px_rgba(31,36,48,0.28)];
+}
+
+.glass-modal::before {
+  content: "";
+  @apply absolute inset-x-0 top-0 h-24 rounded-t-3xl pointer-events-none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0) 100%);
+}
+
+/* ---- Frosted dropdown / floating sheet (compare bar, popovers) ---- */
+.glass-float {
+  @apply bg-white/75 backdrop-blur-lg border border-white/50 ring-1 ring-white/40
+         shadow-[0_16px_40px_rgba(31,36,48,0.24)] rounded-full;
+}
+
+/* ---- Small circular glass icon buttons (wishlist / compare toggles) ---- */
+.icon-btn-glass {
+  @apply w-8 h-8 rounded-full flex items-center justify-center
+         bg-white/70 backdrop-blur-md border border-white/60 ring-1 ring-white/40
+         shadow-[0_4px_14px_rgba(31,36,48,0.14)]
+         transition-all duration-200
+         hover:-translate-y-0.5 hover:shadow-[0_8px_20px_rgba(31,36,48,0.22)];
+}
+
+/* ---- Glass tab / segmented control buttons ---- */
+.tab-glass {
+  @apply px-4 py-2 rounded-xl text-sm font-semibold transition-all duration-200
+         bg-white/50 backdrop-blur-md border border-white/50 text-brand-text
+         hover:bg-white/70 hover:-translate-y-0.5;
+}
+
+.tab-glass-active {
+  @apply px-4 py-2 rounded-xl text-sm font-semibold transition-all duration-200
+         bg-hero-gradient text-white border border-white/40 ring-1 ring-white/40
+         shadow-[0_8px_20px_rgba(26,63,160,0.35)] -translate-y-0.5;
+}
+
+/* ---- Decorative blurred background blobs (for glass to read against) ---- */
+.decor-blob {
+  @apply absolute rounded-full blur-3xl pointer-events-none;
+}
