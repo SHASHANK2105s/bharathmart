@@ -1,0 +1,190 @@
+import { useEffect, useState } from "react";
+import { api } from "../../api/client";
+import { useAuthStore } from "../../store/authStore";
+import { Role, User } from "../../types";
+import { Pill, TextAction, StatusBadge, RowIcon } from "./shared";
+
+const roleFilters: (Role | "ALL")[] = [
+  "ALL",
+  "BUYER",
+  "SELLER",
+  "CLIENT",
+  "ENGINEER",
+  "SUPPLIER",
+  "DISTRIBUTOR",
+  "AGENT",
+  "ADMIN",
+  "FINANCE_ADMIN",
+];
+
+const roleColors: Record<Role, string> = {
+  BUYER: "bg-brand-blue/10 text-brand-blue border-brand-blue/20",
+  SELLER: "bg-brand-purple/10 text-brand-purple border-brand-purple/20",
+  CLIENT: "bg-blue-500/10 text-blue-400 border-blue-500/20",
+  ENGINEER: "bg-cyan-500/10 text-cyan-400 border-cyan-500/20",
+  SUPPLIER: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20",
+  DISTRIBUTOR: "bg-purple-500/10 text-purple-400 border-purple-500/20",
+  AGENT: "bg-brand-yellow/25 text-brand-text dark:text-dark-text border-brand-yellow/30",
+  ADMIN: "bg-gray-800/10 text-gray-700 dark:text-dark-textMuted border-gray-300 dark:border-dark-border",
+  FINANCE_ADMIN: "bg-gray-800/10 text-gray-700 dark:text-dark-textMuted border-gray-300 dark:border-dark-border",
+};
+
+export default function UsersTab() {
+  const { user: me } = useAuthStore();
+  const [users, setUsers] = useState<User[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [roleFilter, setRoleFilter] = useState<Role | "ALL">("ALL");
+  const [q, setQ] = useState("");
+  const [editing, setEditing] = useState<Set<string>>(new Set());
+
+  function load() {
+    api
+      .get("/admin/users", { params: { role: roleFilter, q: q || undefined, page } })
+      .then((res) => {
+        setUsers(res.data.users);
+        setTotal(res.data.total);
+      });
+  }
+
+  useEffect(load, [roleFilter, page]);
+
+  function toggleEdit(id: string) {
+    setEditing((prev) => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+  }
+
+  async function toggleBan(u: User) {
+    const res = await api.patch(`/admin/users/${u.id}/ban`, { isBanned: !u.isBanned });
+    setUsers((prev) => prev.map((x) => (x.id === u.id ? { ...x, isBanned: res.data.isBanned } : x)));
+  }
+
+  async function changeRole(u: User, role: Role) {
+    if (!confirm(`Change ${u.name}'s role to ${role}?`)) return;
+    const res = await api.patch(`/admin/users/${u.id}/role`, { role });
+    setUsers((prev) => prev.map((x) => (x.id === u.id ? { ...x, role: res.data.role } : x)));
+    toggleEdit(u.id);
+  }
+
+  const pageSize = 25;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-center gap-2 mb-4">
+        <div className="flex gap-1.5">
+          {roleFilters.map((r) => (
+            <button
+              key={r}
+              onClick={() => {
+                setRoleFilter(r);
+                setPage(1);
+              }}
+              className={roleFilter === r ? "tab-glass-active" : "tab-glass"}
+            >
+              {r === "ALL" ? "All" : r === "FINANCE_ADMIN" ? "Finance Admin" : r.charAt(0) + r.slice(1).toLowerCase()}
+            </button>
+          ))}
+        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            setPage(1);
+            load();
+          }}
+          className="ml-auto flex gap-2"
+        >
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search name, email, or phone…"
+            className="input-glass text-sm py-2 px-3 w-64"
+          />
+          <button type="submit" className="btn-blue text-xs py-2 px-4">
+            Search
+          </button>
+        </form>
+      </div>
+
+      <div className="space-y-2">
+        {users.map((u) => {
+          const isMe = u.id === me?.id;
+          const isEditing = editing.has(u.id);
+          return (
+            <div key={u.id} className="card p-4">
+              <div className="flex items-center justify-between flex-wrap gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <RowIcon className="bg-brand-blue/10 text-brand-blue">{u.name.charAt(0).toUpperCase()}</RowIcon>
+                  <div className="min-w-0">
+                    <p className="font-semibold text-sm flex items-center gap-2 flex-wrap">
+                      {u.name}
+                      <StatusBadge label={u.role} className={roleColors[u.role]} />
+                      {u.isBanned && <StatusBadge label="Banned" className="bg-brand-red/10 text-brand-red border-brand-red/20" />}
+                    </p>
+                    <p className="text-xs text-gray-500 dark:text-dark-textMuted truncate">
+                      {u.email} {u.phone ? `· ${u.phone}` : ""}
+                      {u.createdAt ? ` · joined ${new Date(u.createdAt).toLocaleDateString("en-IN")}` : ""}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3 shrink-0">
+                  <Pill variant="primary" onClick={() => toggleEdit(u.id)} disabled={isMe}>
+                    Edit role
+                  </Pill>
+                  <TextAction variant={u.isBanned ? "success" : "danger"} onClick={() => toggleBan(u)} disabled={isMe}>
+                    {u.isBanned ? "Unban" : "Ban"}
+                  </TextAction>
+                </div>
+              </div>
+
+              {isEditing && (
+                <div className="mt-3 pt-3 border-t border-white/40 flex items-center gap-2 flex-wrap">
+                  <span className="text-xs text-gray-400">Change role:</span>
+                  <select
+                    value={u.role}
+                    onChange={(e) => changeRole(u, e.target.value as Role)}
+                    className="input-glass text-xs py-1.5 px-2"
+                  >
+                    {(
+                      ["BUYER", "SELLER", "CLIENT", "ENGINEER", "SUPPLIER", "DISTRIBUTOR", "AGENT", "ADMIN", "FINANCE_ADMIN"] as Role[]
+                    ).map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {users.length === 0 && <p className="text-sm text-gray-400">No users match this filter.</p>}
+      </div>
+
+      {totalPages > 1 && (
+        <div className="flex items-center justify-center gap-3 mt-6">
+          <button
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            disabled={page <= 1}
+            className="text-xs py-1.5 px-3 rounded-xl bg-white/50 border border-gray-300/60 disabled:opacity-40"
+          >
+            Prev
+          </button>
+          <span className="text-xs text-gray-500 dark:text-dark-textMuted">
+            Page {page} of {totalPages}
+          </span>
+          <button
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            disabled={page >= totalPages}
+            className="text-xs py-1.5 px-3 rounded-xl bg-white/50 border border-gray-300/60 disabled:opacity-40"
+          >
+            Next
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

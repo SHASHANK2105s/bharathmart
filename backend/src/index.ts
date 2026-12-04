@@ -1,0 +1,340 @@
+import "dotenv/config";
+import express from "express";
+import cors from "cors";
+import helmet from "helmet";
+import morgan from "morgan";
+import path from "path";
+import { createServer } from "http";
+import { Server as SocketIOServer } from "socket.io";
+
+import authRoutes from "./routes/auth.routes";
+import privacyRoutes from "./routes/privacy.routes";
+import supportRoutes from "./routes/support.routes";
+import sampleRoutes from "./routes/sample.routes";
+import categoryRoutes from "./routes/category.routes";
+import productRoutes from "./routes/product.routes";
+import inquiryRoutes from "./routes/inquiry.routes";
+import quotationRoutes from "./routes/quotation.routes";
+import proposalRoutes from "./routes/proposal.routes";
+import sellerRoutes from "./routes/seller.routes";
+import agentRoutes from "./routes/agent.routes";
+import adminRoutes from "./routes/admin.routes";
+import financeRoutes from "./routes/finance.routes";
+import reviewRoutes from "./routes/review.routes";
+import subscriptionRoutes from "./routes/subscription.routes";
+import analyticsRoutes from "./routes/analytics.routes";
+import wishlistRoutes from "./routes/wishlist.routes";
+import cartRoutes from "./routes/cart.routes";
+import orderRoutes from "./routes/order.routes";
+import returnRoutes from "./routes/returns.routes";
+import boostRoutes from "./routes/boost.routes";
+import savedSearchRoutes from "./routes/savedSearch.routes";
+import reportRoutes from "./routes/report.routes";
+import uploadRoutes from "./routes/upload.routes";
+import bulkUploadRoutes from "./routes/bulkUpload.routes";
+import aiAutoFillRoutes from "./routes/aiAutoFill.routes";
+import recommendationRoutes from "./routes/recommendation.routes";
+import chatRoutes from "./routes/chat.routes";
+import addressRoutes from "./routes/address.routes";
+import paymentMethodRoutes from "./routes/paymentMethod.routes";
+import { razorpayWebhookHandler } from "./routes/order.routes";
+import couponRoutes from "./routes/coupon.routes";
+import notificationRoutes from "./routes/notification.routes";
+import pushRoutes from "./routes/push.routes";
+import disputeRoutes from "./routes/dispute.routes";
+import loyaltyRoutes from "./routes/loyalty.routes";
+import buyerMembershipRoutes from "./routes/buyerMembership.routes";
+import questionRoutes from "./routes/question.routes";
+import promoBannerRoutes from "./routes/promoBanner.routes";
+import searchRoutes from "./routes/search.routes";
+import visualSearchRoutes from "./routes/visualSearch.routes";
+import aiSearchRoutes from "./routes/aiSearch.routes";
+import aiProductionRoutes from "./routes/aiProduction.routes";
+import aiMajorRoutes from "./routes/aiMajor.routes";
+import stockAlertRoutes from "./routes/stockAlert.routes";
+import subscribeAndSaveRoutes from "./routes/subscribeAndSave.routes";
+import sellerApiKeyManagementRoutes from "./routes/sellerApiKeyManagement.routes";
+import sellerApiRoutes from "./routes/sellerApi.routes";
+import chatbotRoutes from "./routes/chatbot.routes";
+import seoRoutes from "./routes/seo.routes";
+import escrowRoutes from "./routes/escrow.routes";
+import offerRoutes from "./routes/offer.routes";
+import shippingRoutes from "./routes/shipping.routes";
+import paymentRoutes, { paymentWebhookHandler } from "./routes/payment.routes";
+import { errorHandler } from "./middleware/errorHandler";
+import { attachChatSocket } from "./lib/chatSocket";
+import { globalLimiter, aiLimiter, chatbotLimiter } from "./middleware/rateLimit";
+import { startBoostExpiryJob } from "./jobs/boostExpiry";
+import { startSubscribeAndSaveBillingJob } from "./jobs/subscribeAndSaveBilling";
+import { seedTechnopac } from "./seed-technopac";
+import { seedIndustrialPortals } from "./seed-industrial-portals";
+import { mediaFiltration } from "./utils/mediaFiltration";
+import databaseRoutes from "./routes/database.routes";
+import industrialPortalsRoutes from "./routes/industrialPortals.routes";
+import healthRoutes from "./routes/health.routes";
+import systemAdminRoutes from "./routes/systemAdmin.routes";
+import { requestIdMiddleware } from "./middleware/requestId";
+import { maintenanceMiddleware } from "./middleware/maintenance";
+import { prisma } from "./lib/prisma";
+import { redis } from "./lib/redis";
+
+const app = express();
+// Enable trust proxy for reverse-proxied production clouds (Railway, Cloudflare, Nginx)
+app.set("trust proxy", 1);
+app.use(requestIdMiddleware);
+
+// Deployment-readiness pass: CORS_ORIGIN previously silently fell back to
+// "*" (any origin) if the env var was ever unset — fine for local dev,
+// a real production risk if a deploy ever ships without it configured.
+// In production this now fails loudly at boot instead of silently
+// running wide open; local/dev/test still default to "*" for convenience.
+const corsOriginEnv = process.env.CORS_ORIGIN;
+if (!corsOriginEnv && process.env.NODE_ENV === "production") {
+  throw new Error(
+    "CORS_ORIGIN must be set in production — refusing to boot with an open ('*') CORS policy.",
+  );
+}
+const allowedOrigins = corsOriginEnv
+  ? corsOriginEnv.split(",").map((o) => o.trim().replace(/\/$/, ""))
+  : ["*"];
+
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes("*") || allowedOrigins.includes(origin.replace(/\/$/, ""))) {
+        return callback(null, true);
+      }
+      return callback(new Error(`CORS blocked for origin: ${origin}`));
+    },
+    credentials: true,
+  }),
+);
+
+// Standard security headers (Finding-style hardening pass). Content-Security-Policy
+// is left at helmet's default here since this app is a JSON API — the browser-facing
+// CSP that actually matters is the frontend's own (see frontend/vite.config.ts /
+// index.html), not this API server's. crossOriginResourcePolicy is relaxed to
+// "cross-origin" because /uploads (product images, review photos, etc.) is
+// legitimately fetched by the frontend from a different origin in most deployments
+// (separate subdomain/port); the tighter same-origin default would silently break
+// every <img> tag pointing at this API. The /uploads route below already layers its
+// own stricter per-file CSP/nosniff/Content-Disposition headers on top of this.
+app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
+
+// Razorpay webhook needs the RAW request body to verify its signature, so
+// this is registered with express.raw() BEFORE the app-wide express.json()
+// below — if express.json() ran first it would consume/reparse the body
+// and the exact bytes Razorpay signed would be lost. Every other route
+// still gets normal JSON parsing via the middleware right after this.
+app.post("/api/orders/webhook/razorpay", express.raw({ type: "application/json" }), razorpayWebhookHandler);
+app.post("/api/payments/webhook", express.raw({ type: "application/json" }), paymentWebhookHandler);
+
+app.use(express.json());
+app.use(morgan("dev"));
+app.use(maintenanceMiddleware);
+// General-purpose rate limit across the whole API as defense in depth
+// (Finding 3). Sensitive auth endpoints layer a tighter limiter on top —
+// see routes/auth.routes.ts.
+app.use("/api", globalLimiter);
+app.use(
+  "/uploads",
+  // Uploaded files are served with a locked-down Content-Disposition/CSP so
+  // that even a file that slips past upload validation can't execute as
+  // same-origin script (see Finding 5's remediation notes in upload.routes.ts).
+  (req, res, next) => {
+    res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Disposition", "attachment");
+    next();
+  },
+  express.static(path.join(__dirname, "..", "uploads")),
+);
+
+app.get("/", (_req, res) => res.json({ status: "ok", service: "TechnoMart API" }));
+app.use("/api/health", healthRoutes);
+
+app.use("/api/auth", authRoutes);
+app.use("/api/privacy", privacyRoutes);
+app.use("/api/support", supportRoutes);
+app.use("/api/samples", sampleRoutes);
+app.use("/api/categories", categoryRoutes);
+app.use("/api/products", productRoutes);
+app.use("/api/inquiries", inquiryRoutes);
+app.use("/api/quotations", quotationRoutes);
+app.use("/api/proposals", proposalRoutes);
+app.use("/api/sellers", sellerRoutes);
+app.use("/api/agents", agentRoutes);
+// Mounted before adminRoutes: finance.routes.ts defines only specific
+// paths (no blanket router-level middleware), so any request that
+// doesn't match one of those falls through untouched to adminRoutes
+// below. Requests that DO match (payout-accounts/*, finance summary) are
+// handled here, open to both ADMIN and FINANCE_ADMIN — everything else
+// stays behind adminRoutes' ADMIN-only gate.
+app.use("/api/admin", financeRoutes);
+app.use("/api/admin", systemAdminRoutes);
+app.use("/api/admin", adminRoutes);
+app.use("/api/reviews", reviewRoutes);
+app.use("/api/subscriptions", subscriptionRoutes);
+app.use("/api/analytics", analyticsRoutes);
+app.use("/api/wishlist", wishlistRoutes);
+app.use("/api/cart", cartRoutes);
+app.use("/api/orders", orderRoutes);
+app.use("/api/returns", returnRoutes);
+app.use("/api/boosts", boostRoutes);
+app.use("/api/saved-searches", savedSearchRoutes);
+app.use("/api/reports", reportRoutes);
+app.use("/api/uploads", uploadRoutes);
+app.use("/api/bulk-upload", bulkUploadRoutes);
+// "AI Auto-Fill": upload a spec sheet/catalog file (PDF/Word/Excel/CSV/
+// image) on the seller's Add New Product form and get structured field
+// suggestions back — see aiAutoFill.routes.ts.
+// aiLimiter layers a tighter, AI-specific cap on top of globalLimiter
+// above (both apply — this one does NOT replace it) since this route
+// accepts files up to 100MB and runs OCR/parsing per request.
+app.use("/api/ai-autofill", aiLimiter);
+app.use("/api/ai-autofill", aiAutoFillRoutes);
+app.use("/api/recommendations", recommendationRoutes);
+app.use("/api/chat", chatRoutes);
+app.use("/api/addresses", addressRoutes);
+app.use("/api/payment-methods", paymentMethodRoutes);
+app.use("/api/coupons", couponRoutes);
+app.use("/api/notifications", notificationRoutes);
+app.use("/api/push", pushRoutes);
+app.use("/api/disputes", disputeRoutes);
+app.use("/api/loyalty", loyaltyRoutes);
+app.use("/api/buyer-membership", buyerMembershipRoutes);
+app.use("/api/questions", questionRoutes);
+app.use("/api/promo-banners", promoBannerRoutes);
+app.use("/api/search", searchRoutes);
+app.use("/api/visual-search", visualSearchRoutes);
+// AI upgrade package: natural-language/semantic search + requirement parsing
+// (generation v3). Separate from /api/search (keyword/visual-stub search)
+// so the existing search UI keeps working untouched while AI search is
+// adopted incrementally — see aiSearch.routes.ts for the graceful fallback
+// to keyword search when the Python AI service is offline.
+// Same CPU/OCR-heavy reasoning as aiAutoFill above — aiLimiter layers on
+// top of globalLimiter, doesn't replace it.
+app.use("/api/ai-search", aiLimiter);
+app.use("/api/ai-search", aiSearchRoutes);
+// AI upgrade package: marketplace intelligence — catalog normalization,
+// listing quality scoring, duplicate detection, quote comparison, lead
+// scoring, RFQ/supplier matching, plus image/voice/translation adapters
+// (generation v4). Talks to a separate Python service (AI_SERVICE_URL).
+// aiLimiter is mounted on the "/api/ai" prefix here, which — since Express
+// matches by path segment — also covers "/api/ai/v5" below (aiMajorRoutes)
+// as long as it's registered before that route. Same CPU/OCR-heavy
+// reasoning as aiAutoFill/aiSearch above; layers on top of globalLimiter,
+// doesn't replace it.
+app.use("/api/ai", aiLimiter);
+app.use("/api/ai", aiProductionRoutes);
+// Major v5 AI upgrade package: unified AI core (intent/decision layer),
+// procurement-agent orchestration, trust/risk scoring, catalog intelligence,
+// price/landed-cost intelligence, compatibility engine and marketplace event
+// intelligence. Talks to a separate Python "AI Core" service (AI_CORE_URL).
+// Purely additive — mounted at its own /v5 prefix alongside the existing
+// /api/ai (v4) and /api/ai-search (v3) routes, none of which it touches.
+// AI proposes; existing TechnoMart business rules and authenticated users
+// approve consequential actions (sending RFQs, accepting quotes, orders,
+// price/listing changes) — see aiMajor.routes.ts.
+// No separate aiLimiter mount needed here: "/api/ai/v5" falls under the
+// "/api/ai" prefix aiLimiter was already mounted on above, so it's
+// already covered (verify with a quick smoke test if this route's mount
+// path ever changes to something outside "/api/ai").
+app.use("/api/ai/v5", aiMajorRoutes);
+app.use("/api/stock-alerts", stockAlertRoutes);
+app.use("/api/subscribe-and-save", subscribeAndSaveRoutes);
+app.use("/api/seller/api-keys", sellerApiKeyManagementRoutes);
+app.use("/api/v1/seller", sellerApiRoutes);
+app.use("/api/chatbot", chatbotLimiter);
+app.use("/api/chatbot", chatbotRoutes);
+app.use(seoRoutes);
+app.use("/api/escrow", escrowRoutes);
+app.use("/api", offerRoutes);
+app.use("/api/shipping", shippingRoutes);
+app.use("/api/payments", paymentRoutes);
+
+// Database monitoring, metrics, and optimization routes
+app.use("/api/database", databaseRoutes);
+
+// Technopac Industrial Enterprise Portals API
+app.use("/api/portal", industrialPortalsRoutes);
+
+app.use(errorHandler);
+
+const PORT = Number(process.env.PORT) || 4000;
+const httpServer = createServer(app);
+const io = new SocketIOServer(httpServer, {
+  cors: {
+    origin: allowedOrigins.includes("*") ? "*" : allowedOrigins,
+    credentials: true,
+  },
+});
+attachChatSocket(io);
+
+httpServer.listen(PORT, "0.0.0.0", () => {
+  // eslint-disable-next-line no-console
+  console.log(`TechnoMart API listening on http://0.0.0.0:${PORT}`);
+  // eslint-disable-next-line no-console
+  console.log("Socket.io chat attached on the same port");
+});
+
+// Phase 1 (push notifications): hourly "boost expiring soon" sweep — see
+// jobs/boostExpiry.ts. Started after listen() (not before) purely so its
+// first immediate run's queries land after the process is otherwise fully
+// up; it doesn't actually depend on the HTTP server being live.
+startBoostExpiryJob();
+startSubscribeAndSaveBillingJob();
+mediaFiltration.initializeRegistry().catch((err) => {
+  console.error("Media filtration registry initialization error:", err);
+});
+
+// Auto-seed Technopac Machinery from www.technopac.net into database
+seedTechnopac().catch((err) => {
+  console.warn("Technopac startup auto-sync notice:", err?.message || err);
+});
+
+// Auto-seed Technopac Industrial Enterprise Portals into database
+seedIndustrialPortals().catch((err) => {
+  console.warn("Technopac industrial portals startup auto-seed notice:", err?.message || err);
+});
+
+// Enterprise Lifecycle & Graceful Shutdown
+const handleShutdown = async (signal: string) => {
+  // eslint-disable-next-line no-console
+  console.log(`[Lifecycle] Received ${signal}. Draining active connections and shutting down gracefully...`);
+  httpServer.close(async () => {
+    try {
+      await prisma.$disconnect();
+      if (redis) {
+        await redis.quit();
+      }
+      // eslint-disable-next-line no-console
+      console.log("[Lifecycle] Database & cache connections closed. Process terminating cleanly.");
+      process.exit(0);
+    } catch (err) {
+      console.error("[Lifecycle] Error during graceful disconnect:", err);
+      process.exit(1);
+    }
+  });
+
+  // Force close after 10s if open handles fail to drain
+  setTimeout(() => {
+    console.error("[Lifecycle] Forced termination: open handles failed to drain within 10s timeout.");
+    process.exit(1);
+  }, 10000).unref();
+};
+
+process.on("SIGTERM", () => handleShutdown("SIGTERM"));
+process.on("SIGINT", () => handleShutdown("SIGINT"));
+
+// Enterprise Process Crash Safety & Incident Logging
+process.on("unhandledRejection", (reason: any) => {
+  // eslint-disable-next-line no-console
+  console.error("[Process:unhandledRejection] Unhandled Promise Rejection:", reason?.stack || reason);
+});
+
+process.on("uncaughtException", (error: Error) => {
+  // eslint-disable-next-line no-console
+  console.error("[Process:uncaughtException] Fatal Uncaught Exception:", error?.stack || error);
+  handleShutdown("uncaughtException");
+});

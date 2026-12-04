@@ -1,0 +1,2747 @@
+// TechnoMart — Prisma schema (Phase 1)
+// Uses PostgreSQL per the build spec. Point DATABASE_URL at any Postgres instance
+// (see docker-compose.yml in repo root for a local one).
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  BUYER
+  SELLER
+  AGENT
+  ADMIN
+  // Restricted admin variant — see requireRole() call sites: can only
+  // reach payout-account verification + read-only financial reconciliation
+  // (finance.routes.ts), not seller/product moderation, user management,
+  // or anything else under general Admin. Created by a full ADMIN via the
+  // Users tab role dropdown, same as promoting to any other role.
+  FINANCE_ADMIN
+  // Technopac Industrial Enterprise Roles:
+  CLIENT
+  ENGINEER
+  SUPPLIER
+  DISTRIBUTOR
+}
+
+// Marketplace segment. Sellers pick one for their whole store at signup —
+// it decides whether their listings use fixed retail pricing (B2C) or
+// MOQ/slab wholesale pricing with an RFQ flow (B2B). Buyers pick one too,
+// purely to personalize their own dashboard (a "Business" RFQ/quotes tab
+// vs a plain retail one) — it never restricts what a buyer can browse or
+// buy; catalog access isn't gated by account type on either side.
+enum AccountType {
+  B2B
+  B2C
+}
+
+enum AgentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+// Status of a seller's bank/payout account, mirroring the existing GST/KYC
+// verification pattern (SellerProfile.verificationStatus). A seller can be
+// fully APPROVED to sell while their payout account is still PENDING —
+// checkout still works, it just means their payments settle to the
+// platform's main account until an admin verifies the bank details, same
+// as how GST verification is separate from listing approval.
+enum PayoutAccountStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum SellerStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum ProductStatus {
+  DRAFT
+  PENDING
+  ACTIVE
+  REJECTED
+}
+
+enum InquiryStatus {
+  NEW
+  RESPONDED
+  CLOSED
+}
+
+enum MembershipTier {
+  FREE
+  SILVER
+  GOLD
+  PLATINUM
+}
+
+enum ReportTargetType {
+  PRODUCT
+  SELLER
+}
+
+enum ReportStatus {
+  OPEN
+  RESOLVED
+  DISMISSED
+}
+
+enum OrderStatus {
+  PLACED
+  CONFIRMED
+  SHIPPED
+  // Sits between SHIPPED and DELIVERED — set once the carrier scans the
+  // package as on the final leg to the buyer (Amazon-style granularity).
+  // Purely informational: FORWARD_TRANSITIONS in order.routes.ts still
+  // requires SHIPPED before this and this before DELIVERED.
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+  RETURN_REQUESTED
+  RETURNED
+  REFUNDED
+}
+
+// How this order was (or will be) paid — separate from paymentStatus
+// (which tracks the online-gateway lifecycle: mock_paid / razorpay_created
+// / razorpay_paid / cod_pending / cod_collected). COD orders skip the
+// payment-gateway step entirely at checkout; ONLINE orders go through
+// createPaymentOrder as before.
+enum PaymentMethod {
+  ONLINE
+  COD
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+// Result of an automated GSTIN lookup against the GST registry (see
+// utils/gstinAdapter.ts), separate from the manual doc-review
+// VerificationStatus above. NOT_SUBMITTED covers both "no GSTIN on file
+// yet" and "GSTIN present but never checked" — SellerProfile.gstinCheckedAt
+// being null disambiguates the two if that distinction ever matters.
+enum GstinVerificationStatus {
+  NOT_SUBMITTED
+  VERIFIED
+  INVALID
+}
+
+// Tiered trust badges beyond the single VERIFIED flag above (gap-analysis
+// item — IndiaMART monetizes a TrustSEAL-style paid-audit badge and a
+// Verified Exporter badge for international buyers). NONE is the default;
+// a seller must already be VerificationStatus.VERIFIED (basic GST/KYC)
+// before requesting TRUSTSEAL, and already hold TRUSTSEAL before
+// requesting VERIFIED_EXPORTER — see requestTrustBadgeSchema in
+// seller.routes.ts for where that ordering is enforced.
+enum TrustBadgeTier {
+  NONE
+  TRUSTSEAL
+  VERIFIED_EXPORTER
+}
+
+enum TrustBadgeRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+// Per-order-item return/refund lifecycle (B2C self-serve returns).
+// REQUESTED -> APPROVED -> PICKED_UP -> REFUNDED is the happy path; a
+// seller can REJECTED instead of APPROVED. Deliberately its own terminal
+// status set rather than reusing OrderStatus: a single order can carry
+// several OrderItems, each with its own independent return (or none), so
+// the return lifecycle has to live at the item grain — see ReturnRequest
+// below. Order.status still gets a best-effort coarse reflection of the
+// most advanced active return on the order (see returns.routes.ts) for
+// existing order-level UI (Track Order, order list badges) that isn't
+// item-aware, but the ReturnRequest rows are the source of truth.
+enum ReturnRequestStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+  PICKED_UP
+  REFUNDED
+}
+
+// Lifecycle of a paid "boost" purchase that raises a product's search
+// ranking for N days (sponsored listings). PENDING while the Razorpay
+// payment is in flight (or briefly, under the mock provider, before it's
+// flipped straight to ACTIVE — see boost.routes.ts); ACTIVE while
+// `startAt <= now < endAt`; EXPIRED once endAt has passed (set lazily by
+// whichever query notices, rather than a cron job — see
+// getActiveSponsoredProductIds in product.routes.ts, which only ever
+// matches on endAt > now regardless of whether the row has been flipped
+// to EXPIRED yet); CANCELLED if payment failed/was abandoned, mirroring
+// how a failed Razorpay payment cancels an Order in order.routes.ts.
+enum BoostStatus {
+  PENDING
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  CONVERTED
+}
+
+// Which lead table a LeadCreditUsage row refers to (see that model below).
+enum LeadCreditType {
+  INQUIRY
+  BUY_REQUIREMENT
+}
+
+enum DiscountType {
+  PERCENT
+  FLAT
+}
+
+enum NotificationType {
+  ORDER_STATUS
+  INQUIRY_REPLY
+  PRICE_DROP
+  REVIEW_REPLY
+  QUESTION_ANSWERED
+  QUOTATION_RECEIVED
+  QUOTATION_ACCEPTED
+  QUOTATION_REJECTED
+  TRUST_BADGE_STATUS
+  // Trade alerts (gap-analysis item) — fired when a newly-approved
+  // (PENDING -> ACTIVE) product matches a buyer's SavedSearch or open
+  // BuyRequirement. See utils/tradeAlerts.ts.
+  SAVED_SEARCH_MATCH
+  BUY_REQUIREMENT_MATCH
+  // Push-notification phase additions below — both already flow through the
+  // same notify() helper (src/lib/notify.ts) as everything above, so they
+  // get an in-app Notification row AND a push send for free. See
+  // chatSocket.ts (message:send) and jobs/boostExpiry.ts respectively.
+  MESSAGE_RECEIVED
+  BOOST_EXPIRING
+  // B2B sample-request flow (deployment-readiness pass) — see
+  // sample.routes.ts.
+  SAMPLE_REQUESTED
+  SAMPLE_APPROVED
+  SAMPLE_REJECTED
+  SAMPLE_SHIPPED
+  SELLER_CERTIFICATION_STATUS
+  BACK_IN_STOCK
+  LOW_STOCK
+  SUBSCRIBE_AND_SAVE_ORDER
+  SUBSCRIBE_AND_SAVE_FAILED
+}
+
+// Device/browser push targets registered for a user. One row per
+// device+channel — a user can (and typically will) have several: one per
+// phone they're logged in on, one per browser they enabled notifications
+// in. `token`'s shape depends on `platform`:
+//   ANDROID / IOS -> a plain Expo push token string, e.g.
+//     "ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]" (see mobile/src/lib/push.js)
+//   WEB           -> the JSON-serialized PushSubscription object
+//     ({ endpoint, keys: { p256dh, auth } }) the browser's Push API hands
+//     back from pushManager.subscribe() (see frontend/src/lib/push.ts)
+// Both cases are just "the opaque blob this channel's send API needs back",
+// so one String column covers both rather than adding channel-specific
+// nullable columns.
+model PushToken {
+  id         String       @id @default(cuid())
+  userId     String
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platform   PushPlatform
+  token      String       @unique
+  createdAt  DateTime     @default(now())
+  // Bumped every time a send to this token succeeds — not currently read
+  // anywhere, but cheap to keep for a future "prune tokens untouched for
+  // 90 days" job.
+  lastUsedAt DateTime     @default(now())
+  // Set once a send to this token comes back with Expo's DeviceNotRegistered
+  // or a Web Push 404/410 (subscription expired/revoked at the browser
+  // level) — see pushAdapter.ts. Disabled rather than deleted so a user
+  // re-granting permission on the same device just flips this back via the
+  // unique `token` upsert instead of accumulating duplicate rows.
+  disabled   Boolean      @default(false)
+
+  @@index([userId])
+}
+
+enum PushPlatform {
+  WEB
+  ANDROID
+  IOS
+}
+
+// Per-user, per-category opt-out. Only categories the user has actually
+// changed get a row — notify()/pushAdapter treat "no row" as enabled,
+// matching the "on by default" behaviour described in the phase spec, and
+// keeping this table small (most users never touch it).
+model NotificationPreference {
+  id           String           @id @default(cuid())
+  userId       String
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category     NotificationType
+  pushEnabled  Boolean          @default(true)
+  updatedAt    DateTime         @updatedAt
+
+  @@unique([userId, category])
+}
+
+// A seller's formal, priced response to an Inquiry — IndiaMART-style
+// "Compare Quotes". Distinct from Inquiry.status (NEW/RESPONDED/CLOSED),
+// which just tracks whether the seller has engaged at all; a Quotation is
+// the structured offer itself. One inquiry can have multiple quotations
+// (a seller re-quoting after negotiation), so the buyer always compares
+// against the latest one per seller in the UI.
+enum QuotationStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  EXPIRED
+  // Phase 2 (quotation negotiation): this specific offer was superseded by
+  // a counter-offer (see Quotation.counterOffer) — still shown in the
+  // thread history, but no longer the actionable "tip" a party can
+  // accept/reject/counter.
+  COUNTERED
+}
+
+// IndiaMART-parity chat attachments — a message can carry an image or a
+// PDF instead of (or alongside) text. Kept a plain enum, mirroring the
+// verifyUploadedFile() "image" | "pdf" split in fileValidation.ts, rather
+// than reusing UploadKind's "imageOrPdf" since a single message's
+// attachment is always exactly one concrete type, never "either".
+enum AttachmentType {
+  IMAGE
+  PDF
+}
+
+model User {
+  id             String   @id @default(cuid())
+  name           String
+  email          String   @unique
+  // Optional again: signup now treats mobile number as optional (matches the
+  // "Phone number (optional)" field in the current signup design), while
+  // the mobile-OTP login flow still requires whichever accounts do set one.
+  // Unique still holds — Postgres allows multiple NULLs under a unique index.
+  phone          String?  @unique
+  passwordHash   String
+  role           Role     @default(BUYER)
+  // Only meaningful for BUYER accounts (nullable for sellers/agents/admins,
+  // whose segment lives on SellerProfile instead). Chosen at signup;
+  // drives which tabs/copy the buyer dashboard shows.
+  accountType    AccountType? @default(B2C)
+  isVerified     Boolean  @default(false)
+  isBanned       Boolean  @default(false)
+  // "I agree to receive product updates and special offers via WhatsApp and
+  // SMS" checkbox on signup. Off by default; withdrawable anytime from
+  // Settings (see AddressBook-style account settings pages).
+  marketingOptIn Boolean  @default(false)
+  // Buyer's selected storefront city (LocationSelector.tsx header pill) —
+  // persisted here once logged in so it follows them across devices,
+  // rather than living only in that browser's localStorage. Nullable:
+  // guests and users who've never touched the selector have none, and the
+  // frontend falls back to localStorage (and then "All India") in that
+  // case. Free-text rather than an enum/FK to a Category-style City table
+  // since the frontend's city list (TopCitiesGrid.tsx) is itself a plain
+  // curated list, not backed by its own table.
+  preferredCity  String?
+  createdAt      DateTime @default(now())
+
+  sellerProfile    SellerProfile?
+  agentProfile     AgentProfile?
+  inquiriesSent    Inquiry[]        @relation("BuyerInquiries")
+  buyRequirements  BuyRequirement[]
+  reviewsWritten   Review[]         @relation("BuyerReviews")
+  refreshTokens    RefreshToken[]
+  passwordResetTokens PasswordResetToken[]
+  wishlistItems    WishlistItem[]
+  visualSearchHistory VisualSearchHistoryEntry[]
+  pushTokens       PushToken[]
+  notificationPreferences NotificationPreference[]
+  savedVisualProducts SavedVisualProduct[]
+  orders           Order[]
+  reportsFiled     Report[]         @relation("ReporterReports")
+  conversations    ConversationParticipant[]
+  messagesSent     ChatMessage[]
+  addresses        Address[]
+  notifications    Notification[]
+  questionsAsked   ProductQuestion[] @relation("QuestionsAsked")
+  questionsAnswered ProductQuestion[] @relation("QuestionsAnswered")
+
+  // --- AI upgrade package (v2 + v3) ---
+  recommendationEvents RecommendationEvent[]
+  aiInteractionEvents  AiInteractionEvent[]
+
+  // --- Amazon-parity Phase 2: server-side persistent cart ---
+  cart Cart?
+
+  // --- Amazon-parity Phase 4: checkout & payments ---
+  // Razorpay's own customer id (cust_...), created lazily the first time a
+  // buyer visits checkout with PAYMENT_PROVIDER=razorpay (see
+  // paymentMethod.routes.ts getOrCreateCustomer). Tying every saved-card
+  // token to one stable Razorpay customer is what lets the Checkout widget
+  // show/reuse a buyer's saved cards across sessions and devices. Null for
+  // every buyer under the mock provider, and for a real buyer who hasn't
+  // been to checkout yet.
+  razorpayCustomerId  String?
+  savedPaymentMethods SavedPaymentMethod[]
+
+  // --- Amazon-parity Phase 5: reviews & trust ---
+  answersGiven ProductAnswer[]     @relation("AnswersGiven")
+  answerVotes  ProductAnswerVote[]
+
+  // --- Order returns & refunds ---
+  returnRequests ReturnRequest[]
+
+  // --- Dispute resolution / buyer protection (Phase 3) ---
+  disputes DisputeCase[]
+
+  // --- Buyer loyalty & referral program (Phase 4) ---
+  // Unique per user, generated lazily on first request (see
+  // GET /loyalty/referral in loyalty.routes.ts) rather than at signup —
+  // most signups never look at the referral tab, so most users never need
+  // one generated.
+  referralCode     String?          @unique
+  loyaltyAccount   LoyaltyAccount?
+  referralsMade    Referral[]       @relation("ReferralsMade")
+  referralReceived Referral?        @relation("ReferralsReceived")
+
+  // --- Buyer membership tier (Phase 5) ---
+  buyerMembership BuyerMembership?
+
+  // --- Trade alerts ---
+  savedSearches SavedSearch[]
+
+  // --- DPDP Act 2023 compliance ---
+  // Account "deletion" is implemented as anonymization, not a hard delete:
+  // most tables below (Order, Review, Inquiry, ChatMessage, DisputeCase...)
+  // reference User with the Prisma default (no onDelete specified, which
+  // Postgres enforces as NO ACTION/RESTRICT), so a real DELETE FROM "User"
+  // would fail the moment the account has any order/review/chat history —
+  // and even where it wouldn't fail, hard-deleting a party to a completed
+  // transaction would destroy the other party's legitimate order/dispute
+  // record. deletedAt marks the account as anonymized (see
+  // POST /api/privacy/delete-account in privacy.routes.ts): name/email/
+  // phone get scrubbed in place, auth tokens are revoked, but the row and
+  // its historical relations stay intact. Null means "not deleted" as
+  // usual; login/auth checks must reject any account where this is set.
+  deletedAt DateTime?
+
+  consentRecord ConsentRecord?
+
+  // --- General customer support (separate from order-specific
+  // DisputeCase — see SupportTicket's own comment for why) ---
+  supportTickets        SupportTicket[]
+  supportTicketMessages SupportTicketMessage[]
+  sampleRequests        SampleRequest[]
+  stockAlerts           StockAlert[]
+  subscribeAndSaves     SubscribeAndSave[]
+  termsAcceptedAt       DateTime?
+  avatarUrl             String?
+  payments              Payment[]
+
+  // --- Technopac Industrial Enterprise Portals ---
+  commissionedMachines   CommissionedMachine[]
+  serviceTickets         ServiceTicket[]
+  supplierBids           SupplierBid[]
+  supplierPurchaseOrders SupplierPurchaseOrder[]
+  exportConsignments     ExportConsignment[]
+
+  @@index([role, isBanned])
+  @@index([deletedAt])
+}
+
+// Deployment-readiness gap-analysis item: DisputeCase only covers a
+// specific order's buyer/seller disagreement. There was nowhere for
+// either party to raise an account issue, a payment problem unrelated to
+// a specific order, or a general "how do I..." question — this fills
+// that gap. Deliberately modeled close to DisputeCase's own shape (a
+// status-tracked case with a message thread) since that pattern already
+// works and is familiar to whoever built the admin triage queue for it.
+model SupportTicket {
+  id       String @id @default(cuid())
+  userId   String
+  user     User   @relation(fields: [userId], references: [id])
+  category SupportTicketCategory
+  subject  String
+
+  status SupportTicketStatus @default(OPEN)
+
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  resolvedAt DateTime?
+
+  messages SupportTicketMessage[]
+
+  @@index([userId])
+  @@index([status])
+}
+
+// The ticket's own opening message is just the first row here (author =
+// the raiser), rather than a separate `description` field on
+// SupportTicket itself — one thread, no special-cased first message,
+// same as how a chat conversation works elsewhere in this codebase.
+model SupportTicketMessage {
+  id        String        @id @default(cuid())
+  ticketId  String
+  ticket    SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User          @relation(fields: [authorId], references: [id])
+  isAdmin   Boolean       @default(false)
+  message   String
+  createdAt DateTime      @default(now())
+
+  @@index([ticketId])
+}
+
+enum SupportTicketCategory {
+  ACCOUNT
+  PAYMENT
+  TECHNICAL
+  ORDER
+  OTHER
+}
+
+enum SupportTicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+// One row per user, tracking cookie/analytics/marketing consent choices
+// separately from User.marketingOptIn (that's the signup-time "send me
+// WhatsApp/SMS offers" checkbox specifically; this is the broader
+// DPDP/cookie-law consent surface — analytics cookies, and a versioned
+// record of which Privacy Policy version was agreed to, so a future policy
+// change has an audit trail of who consented under which version).
+// Deliberately per-user, not per-session: a guest's cookie choice before
+// login is only ever kept in the browser (localStorage) and synced here
+// the first time they log in, since DPDP's data-principal-rights machinery
+// (export/delete) only meaningfully applies to an identified user anyway.
+model ConsentRecord {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  analyticsCookies Boolean  @default(false)
+  marketingCookies Boolean  @default(false)
+  policyVersion    String   @default("2026-09-v1")
+  consentedAt      DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  tokenHash String   @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+// "Forgot password?" / "Can't access your account?" flow. Same shape as
+// RefreshToken (opaque random value, only its hash stored server-side) so a
+// leaked DB dump can't be replayed to take over an account.
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id])
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model SellerProfile {
+  id             String         @id @default(cuid())
+  userId         String         @unique
+  user           User           @relation(fields: [userId], references: [id])
+  companyName    String
+  // Store-wide segment chosen at signup and shown throughout the seller's
+  // storefront/dashboard. B2B stores list with MOQ + price slabs and get
+  // RFQ/lead-driven selling; B2C stores list at a single fixed price with
+  // stock counts and get cart/instant-checkout selling. Not user-editable
+  // after signup (changing it would orphan existing listings' pricing
+  // shape) — support can update it directly if a seller needs to switch.
+  accountType    AccountType    @default(B2C)
+  gstNo          String?
+  // Automated GSTIN verification (see utils/gstinAdapter.ts) — runs at
+  // seller onboarding (auth.routes.ts) whenever gstNo is supplied, and
+  // again any time gstNo is changed in Company Profile (seller.routes.ts).
+  // Deliberately independent of verificationStatus/verificationDocUrl
+  // below (the manual, admin-reviewed doc upload): a VERIFIED gstinStatus
+  // auto-promotes verificationStatus to VERIFIED (see seller.routes.ts),
+  // but an admin can still separately review/reject a doc for a seller who
+  // has no GSTIN, e.g. a B2C seller who isn't GST-registered.
+  gstinStatus         GstinVerificationStatus @default(NOT_SUBMITTED)
+  gstinLegalName      String?
+  gstinTradeName      String?
+  gstinRegisteredState String?
+  gstinCheckedAt      DateTime?
+  address        String?
+  city           String?
+  state          String?
+  logoUrl        String?
+  bannerUrl      String?
+  aboutUs        String?
+  yearsInBusiness Int?
+  // Deployment-readiness gap-analysis item (IndiaMART-parity): factory/
+  // facility media, shown on the storefront next to the existing
+  // TrustSEAL/Verified Exporter badges — the other half of "B2B trust
+  // signals" this project already has most of. Plain string array/URL
+  // fields, same shape as Product.images, rather than a separate model:
+  // there's no per-photo metadata worth tracking (unlike certifications
+  // below, which need an admin-verified status).
+  facilityPhotos   String[] @default([])
+  facilityVideoUrl String?
+  membershipTier MembershipTier @default(FREE)
+  status         SellerStatus   @default(PENDING)
+  rating         Float          @default(0)
+  isFeatured     Boolean        @default(false)
+  bannerPromoText String?
+  // GST/KYC verification — separate from `status` (marketplace listing approval).
+  // A seller can be APPROVED to list products while still PENDING verification;
+  // the "Verified Supplier" badge only shows once an admin sets this VERIFIED.
+  verificationStatus VerificationStatus @default(PENDING)
+  verificationDocUrl String?
+  // Paid tiered trust badge — separate from (and requires) the basic GST/KYC
+  // verificationStatus above. See TrustBadgeRequest for the approval flow
+  // that sets this, and TrustBadgeTier's own comment for the tier ordering.
+  trustBadgeTier     TrustBadgeTier     @default(NONE)
+  // Import Export Code — India's mandatory registration for exporters,
+  // required (alongside an already-approved TRUSTSEAL) to request the
+  // VERIFIED_EXPORTER badge.
+  iecCode            String?
+  // WhatsApp Business contact number for the "Chat on WhatsApp" lead
+  // button — deliberately separate from User.phone (login/OTP) since a
+  // seller may run WhatsApp Business from a different number. Same
+  // 10-digit Indian mobile validation as User.phone, enforced in
+  // seller.routes.ts by reusing auth.routes.ts's PHONE_REGEX.
+  whatsappNumber String?
+  // Platform's cut of every order paid to this seller via the Razorpay
+  // Route split-payment flow (see paymentAdapter.ts), as a percent of the
+  // order total. Nullable so the platform-wide PLATFORM_COMMISSION_PERCENT
+  // env default applies unless an admin sets a seller-specific rate here
+  // (e.g. a negotiated lower rate for a high-volume seller).
+  commissionPercent Float?
+  // Next sequential number to assign for this seller's GST invoices (see
+  // Order.invoiceNumber) — incremented atomically each time an invoice is
+  // first generated for one of this seller's orders. Starts at 1 rather
+  // than 0 since invoice numbering conventionally starts at 1.
+  invoiceSequence Int @default(1)
+  createdAt      DateTime       @default(now())
+
+  products    Product[]
+  inquiries   Inquiry[]  @relation("SellerInquiries")
+  reviews     Review[]   @relation("SellerReviews")
+  quotations  Quotation[]
+  subscription Subscription?
+  profileViews ProfileView[]
+  orders       Order[]
+  conversations Conversation[]
+  reportsReceived Report[] @relation("SellerReports")
+  whatsappClicks WhatsappClick[]
+  sampleRequests SampleRequest[]
+  callClicks     CallClick[]
+  payoutAccount   SellerPayoutAccount?
+  certifications SellerCertification[]
+  // Per-seller tracking status on public BuyRequirement leads (see LeadStatus below) —
+  // Inquiry already has its own direct status field, so this only applies to BuyRequirements,
+  // which are a public broadcast any matching seller can independently work.
+  leadStatuses SellerLeadStatus[]
+  // One row per lead this seller has "unlocked" (engaged with) — see
+  // LeadCreditUsage below for how this powers the pay-per-lead quota.
+  leadCreditUsages LeadCreditUsage[]
+  trustBadgeRequests TrustBadgeRequest[]
+  productBoosts    ProductBoost[]
+  disputeCases     DisputeCase[]
+  apiKeys          SellerApiKey[]
+  offers           ProductOffer[]
+
+  @@index([status])
+  @@index([city])
+  @@index([verificationStatus])
+  @@index([accountType])
+}
+
+// Per-seller bank/payout details, powering an Amazon-style marketplace
+// split-payment flow: each seller adds their own bank account once, and
+// every buyer payment for that seller's orders settles straight to it
+// (minus the platform's commissionPercent cut) via Razorpay Route, instead
+// of everything pooling in one platform account that has to be manually
+// disbursed. One row per seller (1:1 with SellerProfile).
+//
+// The full account number is never stored in plaintext or returned to the
+// client — only encrypted at rest (see utils/encryption.ts) plus the last
+// 4 digits for display/confirmation. razorpayAccountId is Razorpay's own
+// "linked account" id (acc_...), created via their Route API once the
+// seller submits details (see utils/paymentAdapter.ts createLinkedAccount);
+// it stays null under PAYMENT_PROVIDER=mock or if that call hasn't
+// succeeded yet.
+model SellerPayoutAccount {
+  id                 String              @id @default(cuid())
+  sellerId           String              @unique
+  seller             SellerProfile       @relation(fields: [sellerId], references: [id])
+  accountHolderName  String
+  // AES-256-GCM ciphertext (iv:tag:data, see utils/encryption.ts) — never
+  // sent back to any client, decrypted server-side only, at the moment a
+  // Razorpay linked account or an actual payout needs it.
+  accountNumberEnc   String
+  accountNumberLast4 String
+  ifscCode           String
+  bankName           String?
+  // PAN is required by Razorpay Route for individual/proprietorship
+  // linked accounts (KYC) — also encrypted at rest, same scheme as the
+  // account number.
+  panNumberEnc       String?
+  businessType       String              @default("individual")
+  razorpayAccountId  String?             @unique
+  status             PayoutAccountStatus @default(PENDING)
+  rejectionReason    String?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+}
+
+// Independent field/service agents (freelance sourcing agents, verification
+// agents, local B2B facilitators) — a distinct role from marketplace Sellers,
+// mirroring IndiaMart's "Service Provider / Channel Partner" signup flow.
+model AgentProfile {
+  id              String      @id @default(cuid())
+  userId          String      @unique
+  user            User        @relation(fields: [userId], references: [id])
+  serviceArea     String? // e.g. "Sourcing", "Quality Inspection", "Logistics"
+  city            String?
+  state           String?
+  pincode         String?
+  yearsExperience Int?
+  bio             String?
+  idProofUrl      String?
+  status          AgentStatus @default(PENDING)
+  createdAt       DateTime    @default(now())
+
+  @@index([status])
+}
+
+model Category {
+  id       String     @id @default(cuid())
+  parentId String?
+  parent   Category?  @relation("CategoryToSub", fields: [parentId], references: [id])
+  children Category[] @relation("CategoryToSub")
+  name     String
+  slug     String     @unique
+  icon     String?
+  // Tile image for the "Explore by Industry" homepage rows (#1) — separate from
+  // `icon` (used elsewhere for small badge icons) so both can coexist.
+  imageUrl String?
+
+  products Product[]
+  buyRequirements BuyRequirement[]
+
+  @@index([parentId])
+}
+
+model Product {
+  id          String        @id @default(cuid())
+  sellerId    String
+  seller      SellerProfile @relation(fields: [sellerId], references: [id])
+  name        String
+  description String
+  categoryId  String
+  category    Category      @relation(fields: [categoryId], references: [id])
+  // --- B2B (wholesale) pricing — used when seller.accountType == B2B ---
+  priceMin    Float?
+  priceMax    Float?
+  moq         Int?
+  // Optional tiered/slab pricing for larger orders, e.g.
+  // [{ "minQty": 500, "price": 120 }, { "minQty": 2000, "price": 95 }].
+  // Shown as a quantity-break table on the product page; buyers still go
+  // through the RFQ ("Request Quote") flow rather than a cart.
+  priceSlabs  Json?
+  // --- B2C (retail) pricing — used when seller.accountType == B2C ---
+  // Single fixed unit price and on-hand stock count. When stock is 0 the
+  // product shows "Out of stock" and Add to Cart is disabled.
+  priceFixed  Float?
+  // Optional "was" price (MRP) shown struck-through next to priceFixed on
+  // B2C listings, e.g. Amazon-style "₹999 ~~₹1,499~~ (33% off)". Nulled
+  // out alongside priceFixed for B2B products (see shapeForAccountType in
+  // product.routes.ts) since discount badges don't apply to quote-based
+  // wholesale pricing.
+  compareAtPrice Float?
+  stock       Int?
+  images      String[]      @default([])
+  specs       Json?
+  catalogPdfUrl String?
+  // GST-compliant invoicing (gap-analysis item). HSN/SAC classifies the
+  // product for GST purposes; gstRatePercent is the slab that applies to
+  // it (5/12/18/28 are the common Indian GST slabs — 18 is the most common
+  // default for general goods, sellers can override per product). Both
+  // are snapshotted onto OrderItem at checkout time (see below) so a
+  // later change here never alters an already-issued invoice.
+  hsnCode         String?
+  gstRatePercent  Float?        @default(18)
+  // --- Amazon-parity Phase 3: search & discovery ---
+  // Freeform manufacturer/label name (e.g. "Samsung", "boAt"). Optional and
+  // seller-entered (not a foreign key to its own table) since the catalog
+  // doesn't otherwise model brands — this is enough to power a brand facet
+  // filter and autocomplete suggestions without a bigger data-modeling
+  // pass. Applies to both B2B and B2C listings, so shapeForAccountType()
+  // in product.routes.ts never strips it.
+  brand           String?
+  // Deals flag: when true (and, if set, dealExpiresAt is still in the
+  // future) this product surfaces on the /deals page and its homepage
+  // section. Deliberately separate from compareAtPrice/discountPercent()
+  // (utils/pricing.ts) — a product can have a strikethrough MRP without
+  // being promoted as a site-wide "deal", and a seller can time-box a
+  // deal (dealExpiresAt) independent of whether the discount itself
+  // changes. B2C-only, same as compareAtPrice, since deals are a
+  // fixed-price/cart concept — nulled out for B2B in shapeForAccountType().
+  isDeal          Boolean       @default(false)
+  dealExpiresAt   DateTime?
+  // Phase 5 (buyer membership tier): if set and in the future, this deal
+  // is visible/purchasable at its deal price ONLY to PRIME members until
+  // this timestamp — everyone else sees it once dealPublicAt passes (or
+  // immediately, if left null — the backward-compatible default, so
+  // every deal created before this phase behaves exactly as before).
+  // See product.routes.ts's /deals route for the gating logic.
+  dealPublicAt    DateTime?
+  status      ProductStatus @default(PENDING)
+  views       Int           @default(0)
+  lowStockThreshold  Int       @default(5)
+  lowStockNotifiedAt DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  inquiries    Inquiry[]
+  wishlistedBy WishlistItem[]
+  savedByVisualSearch SavedVisualProduct[]
+  orderItems   OrderItem[]
+  conversations Conversation[]
+  reports      Report[]      @relation("ProductReports")
+  sampleRequests SampleRequest[]
+  reviews      Review[]      @relation("ProductReviews")
+  questions    ProductQuestion[]
+  whatsappClicks WhatsappClick[]
+  callClicks     CallClick[]
+
+  // --- AI upgrade package (v2 + v3) ---
+  recommendationEvents RecommendationEvent[]
+  aiInteractionEvents  AiInteractionEvent[]
+  embedding            ProductEmbedding?
+
+  // --- Amazon-parity Phase 1: variants ---
+  variants ProductVariant[]
+
+  // --- Amazon-parity Phase 2: server-side persistent cart ---
+  cartItems CartItem[]
+
+  // --- Phase 6 & Phase 13 extensions ---
+  stockAlerts       StockAlert[]
+  subscribeAndSaves SubscribeAndSave[]
+  offers            ProductOffer[]
+
+  // --- Amazon-parity Phase 3: search & discovery ---
+  @@index([brand])
+  @@index([isDeal, dealExpiresAt])
+  @@index([categoryId, status])
+  @@index([sellerId, status])
+  @@index([status, createdAt])
+
+  // --- Sponsored/promoted listings ---
+  boosts ProductBoost[]
+
+  // --- Shipping dimensions & media ---
+  videoUrl String?
+  weightKg Float?
+  lengthCm Float?
+  widthCm  Float?
+  heightCm Float?
+}
+
+// A purchasable size/color/attribute combination of a B2C product, each with
+// its own price/stock/images (gap-analysis item — Amazon-style variant
+// selector). Only meaningful for B2C (fixed-price/cart) listings — B2B
+// wholesale products keep using Product.priceSlabs for quantity breaks
+// instead, since those are still sold via RFQ, not a variant picker.
+// A product with zero rows here behaves exactly as before this feature
+// (buyer checks out against Product.priceFixed/stock directly).
+model ProductVariant {
+  id        String  @id @default(cuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  // Freeform attribute combo, e.g. {"Size": "M", "Color": "Red"} — kept as
+  // JSON rather than fixed Size/Color columns so any attribute set works
+  // (Size only, Color only, Size+Color, Storage+Color, etc.) without a
+  // schema change per seller/category.
+  attributes Json
+  sku       String?
+  // Each variant is itself a sellable line item, so its own price/stock
+  // are required (unlike Product.priceFixed/stock, which become
+  // informational display-only once a product has variants — see
+  // shapeForAccountType/getCheckoutLineItem in the routes for how the two
+  // interact).
+  priceFixed     Float
+  compareAtPrice Float?
+  stock          Int      @default(0)
+  // Falls back to the parent Product.images on the frontend when empty —
+  // a seller only needs to upload variant-specific photos (e.g. one per
+  // color) when they actually differ from the base listing photos.
+  images    String[] @default([])
+  // Which variant is pre-selected on the product page / used as the
+  // fallback if an older client checks out without picking one. Exactly
+  // one variant per product should have this set — enforced in
+  // application code (syncVariants in product.routes.ts), not the DB,
+  // since Postgres has no simple "at most one true per group" constraint.
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  orderItems OrderItem[]
+  cartItems  CartItem[]
+
+  @@index([productId])
+}
+
+// A seller's paid purchase to boost one product's search ranking for N
+// days (gap-analysis item — IndiaMART/Amazon-style "Sponsored" listings).
+// Goes through the same PAYMENT_PROVIDER (mock/Razorpay) switch as
+// checkout/subscriptions — see utils/paymentAdapter.ts — but always
+// settles to the platform account (no seller payout split; this is a
+// platform ad spend, not a sale). Deliberately its own model rather than
+// reusing Subscription: a seller can run several concurrent/overlapping
+// boosts across different products, each with its own start/end window,
+// where a subscription is one row per seller.
+model ProductBoost {
+  id        String      @id @default(cuid())
+  productId String
+  product   Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sellerId  String
+  seller    SellerProfile @relation(fields: [sellerId], references: [id])
+  days      Int
+  amountInr Float
+  status    BoostStatus @default(PENDING)
+  // Both null until payment settles (see boost.routes.ts) — set together,
+  // startAt = confirmation time, endAt = startAt + days.
+  startAt   DateTime?
+  endAt     DateTime?
+  // Same shape as Order.paymentStatus (mock_paid:<id> / razorpay_created:<id>
+  // / razorpay_paid:<id> / razorpay_failed) so the webhook/verify-payment
+  // handlers can reuse the same prefix-matching idioms.
+  paymentStatus     String   @default("pending")
+  // Unique (unlike Order.razorpayOrderId, which several sibling Orders in
+  // a multi-seller checkout can share) — one boost is always its own,
+  // single-item Razorpay order.
+  razorpayOrderId   String?  @unique
+  razorpayPaymentId String?
+  createdAt DateTime @default(now())
+  // Set once jobs/boostExpiry.ts has sent the "boost expiring soon" push for
+  // this boost, so the hourly sweep doesn't re-notify the seller every time
+  // it runs while the boost sits in its last 24h.
+  expiryNotifiedAt DateTime?
+
+  @@index([productId])
+  @@index([sellerId])
+  @@index([status, endAt])
+}
+
+// --- Amazon-parity Phase 2: server-side persistent cart ---
+// One cart per buyer, created lazily on first add-to-cart (see
+// getOrCreateCart in cart.routes.ts). Replaces the old
+// localStorage-per-account cart so a signed-in buyer's cart follows them
+// across devices/browsers. Guests (no userId) still get a client-only cart
+// — see cartStore.ts's guest bucket + POST /cart/merge for the
+// merge-on-login handoff.
+model Cart {
+  id        String     @id @default(cuid())
+  userId    String     @unique
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items     CartItem[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
+// A single product(+variant) line in a buyer's cart. `savedForLater`
+// reuses this same table for the "Save for later" bucket (Amazon-style)
+// rather than a second model — a line is either an active cart line or a
+// saved-for-later one, never counted as both, which is also why the
+// uniqueness below is keyed on product+variant regardless of that flag
+// (moving a line between the two buckets flips the flag on the same row
+// instead of creating a duplicate).
+model CartItem {
+  id            String          @id @default(cuid())
+  cartId        String
+  cart          Cart            @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  productId     String
+  product       Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  // Nullable for products with no variants — same "no variant selected"
+  // shape ProductVariant/OrderItem already use elsewhere in this schema.
+  variantId     String?
+  variant       ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  offerId       String?
+  offer         ProductOffer?   @relation(fields: [offerId], references: [id], onDelete: SetNull)
+  quantity      Int             @default(1)
+  savedForLater Boolean         @default(false)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  // NOTE: Postgres treats each NULL as distinct under a unique index, so
+  // this does NOT dedupe two rows that both have variantId = NULL for the
+  // same product — that dedupe is handled in application code
+  // (getExistingLine in cart.routes.ts) via findFirst before insert,
+  // matching the same pattern ProductVariant.isDefault already uses in
+  // this schema for a constraint the DB itself can't express.
+  @@unique([cartId, productId, variantId, offerId])
+  @@index([cartId])
+}
+
+model Inquiry {
+  id        String        @id @default(cuid())
+  buyerId   String
+  buyer     User          @relation("BuyerInquiries", fields: [buyerId], references: [id])
+  sellerId  String
+  seller    SellerProfile @relation("SellerInquiries", fields: [sellerId], references: [id])
+  productId String?
+  product   Product?      @relation(fields: [productId], references: [id])
+  name      String
+  phone     String
+  message   String
+  status    InquiryStatus @default(NEW)
+  createdAt DateTime      @default(now())
+
+  quotations Quotation[]
+  sampleRequests SampleRequest[]
+
+  @@index([buyerId])
+  @@index([sellerId])
+  @@index([productId])
+}
+
+// A seller's structured, priced response to an Inquiry. See QuotationStatus
+// above for the accept/reject/expiry lifecycle.
+//
+// Phase 2 (quotation negotiation): a Quotation row is now also one message
+// in an optional back-and-forth thread, not just a seller's one-shot offer.
+// The gap-analysis item described this as negotiating "on the same
+// BuyRequirement", but the RFQ pricing flow that actually exists in this
+// codebase runs through Inquiry (see inquiry.routes.ts) — a BuyRequirement
+// is the public "Post Buy Requirement" listing sellers browse as leads
+// (SellerLeadStatus), it never itself gets a priced Quotation attached.
+// So negotiation is threaded per-Inquiry via the fields below instead.
+model Quotation {
+  id               String          @id @default(cuid())
+  inquiryId        String?
+  inquiry          Inquiry?        @relation(fields: [inquiryId], references: [id])
+  buyRequirementId String?
+  buyRequirement   BuyRequirement? @relation(fields: [buyRequirementId], references: [id])
+  sellerId         String
+  seller           SellerProfile   @relation(fields: [sellerId], references: [id])
+
+  // Money fields use Float here to match the existing convention for
+  // Product.priceMin/priceMax/priceFixed and OrderItem.price elsewhere in
+  // this schema, rather than introducing Prisma's Decimal type solely for
+  // this model.
+  unitPrice        Float
+  currency         String          @default("INR")
+  moq              Int
+  deliveryTimeDays Int
+  validUntil       DateTime
+  terms            String?
+  status           QuotationStatus @default(PENDING)
+  createdAt        DateTime        @default(now())
+
+  // --- Negotiation thread (Phase 2) ---
+  // Self-referencing chain: each counter-offer is its own full Quotation
+  // row (same shape as a fresh one, not a diff/patch) pointing at the
+  // offer it's replying to. `parentId` null = this is the original offer
+  // that started the thread.
+  parentId     String?    @unique
+  parent       Quotation? @relation("QuotationThread", fields: [parentId], references: [id])
+  counterOffer Quotation? @relation("QuotationThread")
+  // Denormalized pointer straight to the thread's original offer, so
+  // "fetch this whole negotiation" is one indexed query
+  // (WHERE id = root OR threadRootId = root) instead of walking parentId
+  // recursively. Null on the root row itself (see quotation.routes.ts's
+  // loadThread(), which treats "threadRootId ?? id" as the effective
+  // root uniformly).
+  threadRootId String?
+  // Who authored *this specific* offer — needed because either side can
+  // originate a counter, unlike the original one-shot flow where only
+  // sellers ever created a Quotation. Lets the UI/authz tell "your offer,
+  // waiting on them" apart from "their offer, your move" without
+  // re-deriving it from inquiry.buyerId/sellerId each time.
+  proposedBy       QuotationParty
+  proposedByUserId String
+
+  @@index([inquiryId])
+  @@index([buyRequirementId])
+  @@index([sellerId])
+  @@index([threadRootId])
+}
+
+// Which side of the negotiation authored a given Quotation row (Phase 2).
+enum QuotationParty {
+  BUYER
+  SELLER
+}
+
+// A buyer's saved catalog search (Trade Alerts, gap-analysis item) —
+// same filter shape GET /products already accepts (see buildProductWhere
+// in product.routes.ts), persisted so a newly-approved product can be
+// matched against it later. `label` is just what the buyer sees in their
+// Saved Searches list; matching itself uses the individual filter fields
+// below, not the label text.
+model SavedSearch {
+  id         String   @id @default(cuid())
+  buyerId    String
+  buyer      User     @relation(fields: [buyerId], references: [id])
+  label      String
+  q          String?
+  category   String? // Category.slug, same as the `category` query param
+  brand      String?
+  minPrice   Float?
+  maxPrice   Float?
+  mode       String? // "B2B" | "B2C", same as the `mode` query param
+  city       String?
+  createdAt  DateTime @default(now())
+
+  @@index([buyerId])
+}
+
+model BuyRequirement {
+  id          String   @id @default(cuid())
+  buyerId     String
+  buyer       User     @relation(fields: [buyerId], references: [id])
+  categoryId  String
+  category    Category @relation(fields: [categoryId], references: [id])
+  description String
+  quantity    String?
+  budget      String?
+  status      String   @default("OPEN")
+  createdAt   DateTime @default(now())
+
+  sellerLeadStatuses SellerLeadStatus[]
+  quotations         Quotation[]
+
+  @@index([buyerId])
+  @@index([categoryId, status])
+}
+
+// One row per (seller, buyRequirement) pair — lets each seller in the
+// matching category independently track New/Contacted/Converted on a
+// BuyRequirement without mutating the shared public record. Absence of a
+// row means "New" (see inquiry.routes.ts /leads, which defaults it).
+model SellerLeadStatus {
+  id               String        @id @default(cuid())
+  sellerId         String
+  seller           SellerProfile @relation(fields: [sellerId], references: [id])
+  buyRequirementId String
+  buyRequirement   BuyRequirement @relation(fields: [buyRequirementId], references: [id])
+  status           LeadStatus    @default(NEW)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  @@unique([sellerId, buyRequirementId])
+}
+
+// Records the moment a seller "unlocks" (first engages with) a lead —
+// Inquiry or BuyRequirement — for pay-per-lead quota enforcement. One row
+// per (seller, lead) pair, ever: once a lead is unlocked it stays unlocked
+// for that seller regardless of later status changes, and doesn't get
+// charged again. leadType + leadId (rather than a relation) because a
+// single seller's usage spans two different lead tables.
+//
+// The plan's monthly quota (PLANS[tier].leadLimit in utils/plans.ts) is
+// enforced by counting rows here created within the current calendar
+// month — see utils/leadCredits.ts — rather than a decrementing counter,
+// so the quota naturally resets each month with no cron/reset job needed.
+model LeadCreditUsage {
+  id        String        @id @default(cuid())
+  sellerId  String
+  seller    SellerProfile @relation(fields: [sellerId], references: [id])
+  leadType  LeadCreditType
+  leadId    String
+  createdAt DateTime      @default(now())
+
+  @@unique([sellerId, leadType, leadId])
+  @@index([sellerId, createdAt])
+}
+
+// A seller's request to be upgraded to a paid trust-badge tier (see
+// TrustBadgeTier), reviewed by an admin the same way GST/KYC verification
+// is (admin.routes.ts) — one row per attempt, so a rejected request's
+// history isn't lost if the seller re-applies (a fresh row is created
+// rather than the old one being reused).
+model TrustBadgeRequest {
+  id         String                  @id @default(cuid())
+  sellerId   String
+  seller     SellerProfile           @relation(fields: [sellerId], references: [id])
+  tier       TrustBadgeTier
+  docUrl     String?
+  note       String?
+  status     TrustBadgeRequestStatus @default(PENDING)
+  createdAt  DateTime                @default(now())
+  reviewedAt DateTime?
+
+  @@index([sellerId, createdAt])
+  @@index([status, createdAt])
+}
+
+model Review {
+  id          String        @id @default(cuid())
+  sellerId    String
+  seller      SellerProfile @relation("SellerReviews", fields: [sellerId], references: [id])
+  // Optional: when set, this review is shown on a specific product's page
+  // (Amazon-style per-product reviews) in addition to rolling into the
+  // seller's overall rating. Nullable so existing seller-only reviews are
+  // unaffected.
+  productId   String?
+  product     Product?      @relation("ProductReviews", fields: [productId], references: [id])
+  buyerId     String
+  buyer       User          @relation("BuyerReviews", fields: [buyerId], references: [id])
+  rating      Int
+  comment     String?
+  images      String[]      @default([])
+  // --- Amazon-parity Phase 5: photo/video reviews ---
+  // Short customer-shot clips (product-in-use, unboxing, etc). Same
+  // storage pattern as `images` — URLs returned by POST
+  // /uploads/review-media, verified server-side by magic bytes (see
+  // fileValidation.ts's "video" kind) before ever being written to disk.
+  videos      String[]      @default([])
+  sellerReply String?
+  repliedAt   DateTime?
+  createdAt   DateTime      @default(now())
+
+  @@index([productId])
+  @@index([sellerId])
+  @@index([buyerId])
+}
+
+// One row per storefront view; powers the seller analytics trend/funnel.
+model ProfileView {
+  id        String        @id @default(cuid())
+  sellerId  String
+  seller    SellerProfile @relation(fields: [sellerId], references: [id])
+  createdAt DateTime      @default(now())
+
+  @@index([sellerId, createdAt])
+}
+
+// "Chat on WhatsApp" button click — an inquiry-adjacent lead event, logged
+// separately from Inquiry since it happens outside the app (no message
+// content to store) but still needs to roll up into the seller's lead
+// metrics in analytics.routes.ts. productId is optional since the button
+// also appears on the seller storefront page with no specific product.
+model WhatsappClick {
+  id        String        @id @default(cuid())
+  sellerId  String
+  seller    SellerProfile @relation(fields: [sellerId], references: [id])
+  productId String?
+  product   Product?      @relation(fields: [productId], references: [id])
+  createdAt DateTime      @default(now())
+
+  @@index([sellerId, createdAt])
+}
+
+// Click-to-call: fired when a buyer clicks "Call Seller" (ProductDetail /
+// SellerStorefront), same shape and public-endpoint pattern as
+// WhatsappClick above, but paired with a masked/virtual number rather than
+// exposing the seller's real phone (see utils/callMaskingAdapter.ts) — the
+// masked number is stored here purely for the seller's own records (e.g.
+// to cross-reference against a telephony provider's call logs), never
+// returned to any buyer but the one who requested it.
+model CallClick {
+  id           String        @id @default(cuid())
+  sellerId     String
+  seller       SellerProfile @relation(fields: [sellerId], references: [id])
+  productId    String?
+  product      Product?      @relation(fields: [productId], references: [id])
+  maskedNumber String
+  createdAt    DateTime      @default(now())
+
+  @@index([sellerId, createdAt])
+}
+
+model Subscription {
+  id            String         @id @default(cuid())
+  sellerId      String         @unique
+  seller        SellerProfile  @relation(fields: [sellerId], references: [id])
+  plan          MembershipTier @default(FREE)
+  startDate     DateTime       @default(now())
+  endDate       DateTime?
+  paymentStatus String         @default("ACTIVE")
+}
+
+// --- Phase 5: buyer membership tier (gap-analysis item #4) ---
+// Deliberately its own model rather than reusing Subscription above —
+// Subscription's `sellerId String @unique` is a hard 1:1 with
+// SellerProfile, and its `plan MembershipTier` ladder (FREE/SILVER/GOLD/
+// PLATINUM) is a seller lead-credit/visibility concept that doesn't mean
+// anything for a buyer. Same shape/spirit ("a plan a user is on"), new
+// table — see buyerMembership.routes.ts for the mock-checkout pattern,
+// copied from subscription.routes.ts's own POST /upgrade.
+model BuyerMembership {
+  id            String              @id @default(cuid())
+  buyerId       String              @unique
+  buyer         User                @relation(fields: [buyerId], references: [id])
+  tier          BuyerMembershipTier @default(FREE)
+  startDate     DateTime            @default(now())
+  endDate       DateTime?
+  paymentStatus String              @default("ACTIVE")
+}
+
+// Singular paid tier (unlike sellers' SILVER/GOLD/PLATINUM ladder) — the
+// gap-analysis spec's own wording was "a paid tier", Prime-style, not a
+// ladder of buyer tiers.
+enum BuyerMembershipTier {
+  FREE
+  PRIME
+}
+
+// --- Phase 4 additions ---
+
+model WishlistItem {
+  id        String   @id @default(cuid())
+  buyerId   String
+  buyer     User     @relation(fields: [buyerId], references: [id])
+  productId String
+  product   Product  @relation(fields: [productId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@unique([buyerId, productId])
+}
+
+// Visual search ("Lens") history + saved products — moved off localStorage
+// (see utils/visualSearch.ts on the frontend) so a buyer's search history
+// and bookmarked matches follow them across devices once logged in.
+// Guests still get localStorage-only behavior (no userId to attach a row
+// to); see visualSearch.routes.ts for the guest/logged-in split.
+model VisualSearchHistoryEntry {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  filename  String
+  keywords  String[] @default([])
+  // Small base64 data URL preview (same as the localStorage version) so
+  // the history tab has a thumbnail without re-fetching/re-hosting the
+  // original upload. Deliberately not the original full-resolution image.
+  thumbnail String?  @db.Text
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+// Deliberately mirrors WishlistItem's shape (live FK to Product, no
+// denormalized name/image snapshot) rather than the frontend's old
+// localStorage cache shape — visualSearch.routes.ts joins Product at read
+// time so a bookmark always reflects the product's current name/photo,
+// consistent with how the wishlist behaves elsewhere in the app.
+model SavedVisualProduct {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, productId])
+}
+
+// --- Phase 6: Address book (foundation for B2C checkout + service bookings) ---
+
+model Address {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  label     String?
+  line1     String
+  line2     String?
+  city      String
+  state     String
+  pincode   String
+  phone     String
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  orders    Order[]
+  sampleRequests SampleRequest[]
+  subscribeAndSaves SubscribeAndSave[]
+
+  @@index([userId])
+}
+
+// Optional direct-purchase flow (spec section 3A: "stretch feature").
+model Order {
+  id            String        @id @default(cuid())
+  buyerId       String
+  buyer         User          @relation(fields: [buyerId], references: [id])
+  sellerId      String
+  seller        SellerProfile @relation(fields: [sellerId], references: [id])
+  // Shipping destination for this order, picked from the buyer's saved
+  // Address book at checkout. Nullable only for backward compatibility with
+  // orders placed before this field existed (see the migration comment) —
+  // POST /orders/checkout requires it for every new order going forward.
+  addressId     String?
+  address       Address?      @relation(fields: [addressId], references: [id])
+  // Fulfillment lifecycle, not payment result — payment success/failure is
+  // tracked separately via paymentStatus below (set once at checkout by the
+  // mock payment gateway and not revisited here).
+  status        OrderStatus   @default(PLACED)
+  deliverySpeed DeliverySpeed @default(STANDARD)
+  confirmedAt   DateTime?
+  shippedAt     DateTime?
+  outForDeliveryAt DateTime?
+  deliveredAt   DateTime?
+  cancelledAt   DateTime?
+  // Amazon-style delivery estimate, computed at checkout time (see
+  // utils/delivery.ts) from the seller's and buyer's state — same state
+  // ships faster than cross-state. Purely informational, never enforced.
+  estimatedDeliveryAt DateTime?
+  // Amazon-style shipment tracking. Now populated automatically once the
+  // seller confirms the order (see returns.routes.ts's sibling,
+  // order.routes.ts's PATCH /:id/status + utils/shippingAdapter.ts),
+  // rather than waiting for the seller to type these in by hand at the
+  // Shipped step — the seller-facing "Mark shipped" form still lets them
+  // override either field manually if the courier integration didn't run
+  // (e.g. SHIPPING_PROVIDER errored) or they shipped a different way.
+  trackingNumber String?
+  carrier        String?
+  // Which adapter created the shipment above (see
+  // utils/shippingAdapter.ts's SHIPPING_PROVIDER) — kept per-order so a
+  // later env change doesn't affect how an already-created shipment's
+  // live tracking is looked up. Null for orders placed before this
+  // feature existed, or if shipment creation failed/was never attempted.
+  shippingProvider String?
+  // When the courier shipment was created (i.e. when the tracking number
+  // above was generated) — the anchor the mock provider's simulated
+  // tracking timeline counts elapsed time from (see
+  // shippingAdapter.ts getTrackingTimeline). Distinct from shippedAt
+  // below, which is the seller's own "Mark as shipped" action and can
+  // happen well after the courier shipment was actually booked.
+  shipmentCreatedAt DateTime?
+  // Returns flow.
+  returnReason   String?
+  returnRequestedAt DateTime?
+  returnedAt        DateTime?
+  refundedAt         DateTime?
+  couponCode    String?
+  discountAmount Float?        @default(0)
+  // Phase 4 (buyer loyalty): points redeemed toward THIS order's discount,
+  // 0 if none. Stored per-order (not just deducted from LoyaltyAccount and
+  // forgotten) so the payment.failed webhook cleanup below can restore the
+  // exact amount — same reasoning/pattern as couponCode being kept on the
+  // order for its own usedCount rollback.
+  redeemedLoyaltyPoints Int @default(0)
+  totalAmount   Float
+  // "mock_pending" was the old mock-gateway default. Real Razorpay orders
+  // move through: razorpay_created -> razorpay_paid | razorpay_failed.
+  // Kept as free text (not an enum) since it also stores the mock-gateway
+  // reference / a payment id suffix for support lookups.
+  paymentStatus String        @default("mock_pending")
+  // How this order is being paid — see PaymentMethod's own comment.
+  // COD orders never touch createPaymentOrder/Razorpay at all; paymentStatus
+  // for them moves cod_pending -> cod_collected (see codCollected below),
+  // never through the razorpay_*/mock_* states.
+  paymentMethod PaymentMethod @default(ONLINE)
+  // Set by the seller once the courier has actually collected the COD cash
+  // and handed it over/deposited it — separate from `status` reaching
+  // DELIVERED, since a package can be marked delivered before the seller
+  // has confirmed the cash was actually received and reconciled.
+  codCollected   Boolean       @default(false)
+  codCollectedAt DateTime?
+  // Razorpay's order id (order_...), created up-front in POST /orders/checkout
+  // before the buyer pays. Used to look the order back up from the
+  // client-side verify call and from incoming webhooks. No longer @unique:
+  // a multi-seller checkout (see checkoutGroupId below) creates one Order
+  // per seller but pays for all of them with a single combined Razorpay
+  // order, so several Order rows can share one razorpayOrderId — every
+  // lookup by razorpayOrderId (webhook, verify-payment) now uses
+  // findMany/updateMany accordingly.
+  razorpayOrderId   String?
+  // Razorpay's payment id (pay_...), set once payment is verified
+  // (either via the client verify call or the webhook, whichever lands
+  // first — both paths are idempotent, see order.routes.ts).
+  razorpayPaymentId String?
+  // Split-payment bookkeeping (Razorpay Route) — set at checkout time from
+  // the seller's commissionPercent, regardless of whether the split
+  // actually routed to the seller's own bank account yet (that depends on
+  // SellerPayoutAccount.status being VERIFIED at checkout time — see
+  // order.routes.ts). platformCommission = totalAmount - sellerPayoutAmount.
+  sellerPayoutAmount   Float?
+  platformCommission   Float?
+  // Razorpay Route's transfer id (trf_...) for this order's split, once
+  // the transfer actually fires on capture. Null for mock-mode orders and
+  // for real orders that weren't split (seller had no VERIFIED payout
+  // account yet, so the full amount just settled to the platform account).
+  razorpayTransferId   String?
+  // --- GST-compliant invoicing ---
+  // Buyer's GSTIN, captured optionally at checkout when the purchase is
+  // for a registered business (B2B buyers can claim input tax credit only
+  // against an invoice carrying their GSTIN). Null for a plain consumer
+  // purchase — the invoice is still GST-compliant, just without ITC info.
+  buyerGstin         String?
+  // Sequential per-seller invoice number (see SellerProfile.invoiceSequence),
+  // assigned the first time GET /orders/:id/invoice is requested for this
+  // order and stable afterwards — GST rules require invoice numbers to be
+  // sequential and never reused, so this is generated once and stored,
+  // not recomputed on every request.
+  invoiceNumber      String?   @unique
+  invoiceGeneratedAt DateTime?
+  // Ties together the sibling Order rows created by one multi-seller
+  // checkout (one Order per seller — see POST /orders/checkout) so the
+  // buyer's order history, a shared Razorpay payment, and payment
+  // verification can all treat them as one purchase event. Always set
+  // (even for a single-seller checkout, where the group has just one
+  // member) so callers never need an if/else on group size.
+  checkoutGroupId String?
+  // --- Amazon-parity Phase 4: gift wrapping ---
+  // Chosen per-checkout (one flat charge per seller package, since each
+  // seller group ships as its own parcel — see order.routes.ts), not
+  // per-line-item; a mixed cart either wraps every seller's package or
+  // none, kept simple on purpose. giftWrapCharge is snapshotted onto the
+  // order at checkout time (from GIFT_WRAP_CHARGE) rather than looked up
+  // live later, same snapshot pattern already used for hsnCode/
+  // gstRatePercent/variantLabel on OrderItem — a future price change never
+  // rewrites a past order's total.
+  giftWrap       Boolean  @default(false)
+  giftMessage    String?
+  giftWrapCharge Float?   @default(0)
+  // --- Phase 5: buyer membership tier ---
+  // Snapshotted the same way giftWrapCharge is, for the same reason: a
+  // future change to SHIPPING_CHARGE/FREE_SHIPPING_THRESHOLD (or a buyer's
+  // membership lapsing later) should never rewrite what a past order
+  // actually charged. 0 whenever the order qualified for free shipping —
+  // either PRIME waived it, or the seller-group's subtotal cleared
+  // FREE_SHIPPING_THRESHOLD on its own — see order.routes.ts's checkout
+  // route for which applied.
+  shippingCharge Float?   @default(0)
+  requestInstallation Boolean @default(false)
+  installationDate    DateTime?
+  quotationId         String?
+  createdAt     DateTime      @default(now())
+
+  items OrderItem[]
+  returnRequests ReturnRequest[]
+  disputeCases   DisputeCase[]
+  payment        Payment?
+  escrow         EscrowTransaction?
+  shipmentExternalId String?
+
+  @@index([razorpayOrderId])
+  @@index([checkoutGroupId])
+  @@index([buyerId])
+  @@index([sellerId])
+  @@index([status])
+  @@index([createdAt])
+  @@index([razorpayPaymentId])
+  @@index([trackingNumber])
+  @@index([quotationId])
+}
+
+// --- Amazon-parity Phase 4: saved payment methods ---
+// One row per card/UPI handle a buyer has previously chosen to save via
+// the Razorpay Checkout widget's "Save this card as per RBI guidelines"
+// option (widget option `save: 1`, tied to the buyer's razorpayCustomerId
+// on User). This table is a local, display-only mirror of what Razorpay's
+// own Customer & Tokens API (`GET /customers/:id/tokens`) already holds —
+// synced in via POST /api/payment-methods/sync after a save-card payment
+// completes (see paymentMethod.routes.ts) rather than being the source of
+// truth itself. Deliberately stores no raw card data (PAN/CVV never touch
+// this server at all, by design of Razorpay's tokenization — only the
+// token id + display-safe metadata Razorpay returns).
+model SavedPaymentMethod {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+
+  // Razorpay's token id (token_...) — the actual reusable payment
+  // instrument reference. Passed back to Razorpay (never stored/charged
+  // directly by this app) whenever this saved method is reused.
+  razorpayTokenId String
+
+  // Mirrors Razorpay token.method ("card" | "upi" | "emandate" | ...).
+  // Kept as free text rather than an enum since Razorpay's own set of
+  // methods has grown over time and this table shouldn't need a schema
+  // migration every time they add one.
+  methodType String
+
+  // Card-specific display fields (null for a non-card token like UPI).
+  cardLast4   String?
+  cardNetwork String? // Visa / Mastercard / RuPay / Amex / ...
+  cardType    String? // credit / debit / prepaid
+  cardIssuer  String?
+
+  // UPI-specific display field (masked VPA, e.g. "ari***@okhdfcbank"),
+  // null for a card token.
+  upiVpa String?
+
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  subscribeAndSaves SubscribeAndSave[]
+
+  // One local row per Razorpay token per user — sync is idempotent
+  // (upsert on this pair) rather than ever duplicating a row.
+  @@unique([userId, razorpayTokenId])
+  @@index([userId])
+}
+
+model OrderItem {
+  id        String  @id @default(cuid())
+  orderId   String
+  order     Order   @relation(fields: [orderId], references: [id])
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+  quantity  Int
+  price     Float
+  // Snapshotted from Product at checkout time — see comment on
+  // Product.hsnCode/gstRatePercent above for why these aren't just looked
+  // up live from the product when an invoice is generated later.
+  hsnCode        String?
+  gstRatePercent Float?
+  // Which variant (if any) this line item was for — nullable because most
+  // existing products have none. onDelete: SetNull (not Cascade) so that
+  // deleting/retiring a variant later never breaks a past order's history;
+  // variantLabel below keeps the human-readable combo ("Size: M, Color:
+  // Red") even after the variant row itself is gone, same snapshot
+  // pattern as hsnCode/gstRatePercent above.
+  variantId    String?
+  variant      ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  variantLabel String?
+  offerId      String?
+  offer        ProductOffer?   @relation(fields: [offerId], references: [id], onDelete: SetNull)
+
+  returnRequests ReturnRequest[]
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+// Buyer-initiated return/refund request against a single OrderItem
+// (Amazon-style self-serve returns, B2C). One order item can have more
+// than one row over time (e.g. a REJECTED request followed by a fresh one
+// with a better reason) — quantityAlready-requested is computed in
+// returns.routes.ts from the non-REJECTED rows, not enforced by the schema.
+model ReturnRequest {
+  id          String              @id @default(cuid())
+  orderId     String
+  order       Order               @relation(fields: [orderId], references: [id])
+  orderItemId String
+  orderItem   OrderItem           @relation(fields: [orderItemId], references: [id])
+  // Denormalized from order.buyerId at creation time purely so the buyer's
+  // "my returns" list (GET /returns/mine) is a single indexed lookup
+  // instead of a join through Order for every row.
+  buyerId     String
+  buyer       User                @relation(fields: [buyerId], references: [id])
+  // How many units of this line item are being returned — may be less
+  // than the full OrderItem.quantity (partial return of a multi-qty line).
+  quantity    Int
+  reason      String
+  status      ReturnRequestStatus @default(REQUESTED)
+  // Seller's note on approval/rejection — e.g. a rejection reason, or
+  // pickup instructions on approval. Optional either way.
+  sellerNote  String?
+  // Snapshotted once refunded (orderItem.price * quantity by default,
+  // see returns.routes.ts) — kept separate from any live price lookup so
+  // a later price change never rewrites a past refund's amount.
+  refundAmount Float?
+  requestedAt DateTime            @default(now())
+  decidedAt   DateTime?
+  pickedUpAt  DateTime?
+  refundedAt  DateTime?
+
+  @@index([orderId])
+  @@index([orderItemId])
+  @@index([buyerId, status])
+}
+
+// Formal buyer-protection case on an Order (gap-analysis item #5) —
+// distinct from ReturnRequest above (a self-serve "I want to send this
+// back" flow with no adjudication) and from Report below (a flag against a
+// product/seller listing, not tied to a specific order). A DisputeCase is
+// for "we disagree about what happened on this order" — either side can
+// open one, evidence gets attached, and an admin makes a binding call.
+model DisputeCase {
+  id       String @id @default(cuid())
+  orderId  String
+  order    Order  @relation(fields: [orderId], references: [id])
+  // Denormalized from order.buyerId at creation time, same reasoning as
+  // ReturnRequest.buyerId just above — makes "my disputes" (buyer side) a
+  // single indexed lookup instead of a join through Order.
+  buyerId  String
+  buyer    User   @relation(fields: [buyerId], references: [id])
+  sellerId String
+  seller   SellerProfile @relation(fields: [sellerId], references: [id])
+
+  // Who actually filed this one — either party can. Plain string, not a
+  // User relation (same choice as Quotation.proposedByUserId in Phase 2):
+  // avoids a second, differently-named relation to User on top of `buyer`
+  // above just to resolve one id back to a name, which the UI can do with
+  // a lookup against buyerId/seller.userId it already has either way.
+  openedBy       DisputeParty
+  openedByUserId String
+  reason         String
+
+  status DisputeStatus @default(OPEN)
+
+  // Admin's binding call once RESOLVED. `resolution` stays null until
+  // then. REFUND_BUYER triggers a real refund via paymentAdapter.ts's
+  // createRefund() (same path returns.routes.ts now uses — see its
+  // updated /refund handler); REPLACEMENT is a flag only, since there's
+  // no automated reshipment flow to hook it into — the seller acts on it
+  // manually, same as e.g. ReturnRequest's sellerNote-driven pickup step.
+  resolution     DisputeResolution?
+  resolutionNote String?
+  // Snapshotted once refunded, same pattern as ReturnRequest.refundAmount
+  // — kept separate from any live order-total lookup so a later price
+  // change never rewrites a past refund's amount.
+  refundAmount Float?
+
+  createdAt  DateTime  @default(now())
+  resolvedAt DateTime?
+  // SLA timer, shown/countdown-rendered on the admin triage queue —
+  // computed once at creation (see dispute.routes.ts,
+  // DISPUTE_SLA_HOURS) rather than derived from a policy table, since
+  // there's only ever been the one SLA tier so far.
+  slaDueAt DateTime
+
+  evidence DisputeEvidence[]
+
+  @@index([orderId])
+  @@index([buyerId])
+  @@index([sellerId])
+  @@index([status])
+}
+
+// Which side of a DisputeCase a given action belongs to. Deliberately a
+// separate enum from Phase 2's QuotationParty even though the two values
+// are identical — different domain, and Prisma enums aren't otherwise
+// reusable across unrelated models without the naming reading oddly in
+// context (`Quotation.proposedBy: QuotationParty` next to
+// `DisputeCase.openedBy: QuotationParty` would be confusing to a reader
+// who doesn't already know they're structurally the same).
+enum DisputeParty {
+  BUYER
+  SELLER
+}
+
+enum DisputeStatus {
+  OPEN
+  EVIDENCE_SUBMITTED
+  UNDER_REVIEW
+  RESOLVED
+}
+
+enum DisputeResolution {
+  REFUND_BUYER
+  REPLACEMENT
+  NO_ACTION
+}
+
+// One evidence attachment on a DisputeCase — reuses the same
+// upload->malware-scan->magic-byte-verify->storageAdapter pipeline as
+// review photos/videos (see upload.routes.ts's new POST
+// /upload/dispute-evidence, built on the same uploadReviewMedia shape).
+model DisputeEvidence {
+  id               String      @id @default(cuid())
+  disputeId        String
+  dispute          DisputeCase @relation(fields: [disputeId], references: [id])
+  uploadedByUserId String
+  url              String
+  // "image" | "video" — same two values upload.routes.ts's review-media
+  // endpoint already returns, reused verbatim rather than inventing a new
+  // enum for an identical two-value set this app already has a String
+  // convention for (ReviewMedia-adjacent code treats this as a plain
+  // string too, not an enum).
+  kind      String
+  note      String?
+  createdAt DateTime @default(now())
+
+  @@index([disputeId])
+}
+
+// One conversation per buyer<->seller (optionally scoped to a product).
+model Conversation {
+  id        String    @id @default(cuid())
+  sellerId  String
+  seller    SellerProfile @relation(fields: [sellerId], references: [id])
+  productId String?
+  product   Product?  @relation(fields: [productId], references: [id])
+  createdAt DateTime  @default(now())
+
+  participants ConversationParticipant[]
+  messages     ChatMessage[]
+
+  @@index([sellerId])
+}
+
+model ConversationParticipant {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
+  userId         String
+  user           User         @relation(fields: [userId], references: [id])
+
+  @@unique([conversationId, userId])
+  @@index([userId])
+}
+
+model ChatMessage {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
+  senderId       String
+  sender         User         @relation(fields: [senderId], references: [id])
+  // Optional now — a message can be attachment-only. The "text OR
+  // attachment must be present" rule is enforced in chatSocket.ts's
+  // message:send handler (same reasoning as the ownership check living in
+  // canAccessConversation() rather than a DB constraint: application-level
+  // validation is where the rest of this handler's invariants already
+  // live), not as a Prisma/DB-level check constraint.
+  text           String?
+  attachmentUrl  String?
+  attachmentType AttachmentType?
+  createdAt      DateTime     @default(now())
+
+  @@index([conversationId, createdAt])
+}
+
+model Report {
+  id         String           @id @default(cuid())
+  reporterId String
+  reporter   User             @relation("ReporterReports", fields: [reporterId], references: [id])
+  targetType ReportTargetType
+  productId  String?
+  product    Product?         @relation("ProductReports", fields: [productId], references: [id])
+  sellerId   String?
+  seller     SellerProfile?   @relation("SellerReports", fields: [sellerId], references: [id])
+  reason     String
+  status     ReportStatus     @default(OPEN)
+  createdAt  DateTime         @default(now())
+
+  @@index([status, createdAt])
+}
+
+// --- Phase 7: Amazon-parity features ---
+
+model Coupon {
+  id              String       @id @default(cuid())
+  code            String       @unique
+  discountType    DiscountType
+  discountValue   Float
+  minOrderAmount  Float?
+  usageLimit      Int?
+  usedCount       Int          @default(0)
+  expiresAt       DateTime?
+  active          Boolean      @default(true)
+  createdAt       DateTime     @default(now())
+}
+
+model Notification {
+  id        String            @id @default(cuid())
+  userId    String
+  user      User              @relation(fields: [userId], references: [id])
+  type      NotificationType
+  message   String
+  link      String?
+  read      Boolean           @default(false)
+  createdAt DateTime          @default(now())
+
+  @@index([userId, read, createdAt])
+}
+
+// Admin-manageable homepage promo cards (spec item #3) — e.g. "Find the Verified
+// Suppliers", "Accounting Software for SMBs", "Join TechnoMart Videos".
+model PromoBanner {
+  id        String   @id @default(cuid())
+  title     String
+  subtitle  String?
+  ctaText   String?
+  ctaLink   String?
+  imageUrl  String?
+  // Small trust/stat badges rendered under the subtext, e.g. "10,000+ verified suppliers".
+  badges    String[] @default([])
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([isActive, sortOrder])
+}
+
+// Amazon-style "Customer questions & answers" per product.
+model ProductQuestion {
+  id          String    @id @default(cuid())
+  productId   String
+  product     Product   @relation(fields: [productId], references: [id])
+  askedById   String
+  askedBy     User      @relation("QuestionsAsked", fields: [askedById], references: [id])
+  question    String
+  // --- Legacy single-answer fields ---
+  // Kept as-is (not removed) for backward compatibility: the mobile app
+  // (mobile/src) and any older frontend build still read `question.answer`
+  // directly and never learned about the new ProductAnswer table below.
+  // PATCH /questions/:id/answer continues to populate these three fields
+  // exactly as before (first/seller answer wins here), in addition to now
+  // also creating a row in `answers`. New UI (ProductQnA.tsx) reads from
+  // `answers` for the full multi-answer, helpful-vote-sorted list, and
+  // falls back to this legacy field only if `answers` is empty (e.g. a
+  // question answered before this migration ran).
+  answer      String?
+  answeredById String?
+  answeredBy  User?     @relation("QuestionsAnswered", fields: [answeredById], references: [id])
+  answeredAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  // --- Amazon-parity Phase 5: multiple community/seller answers per
+  // question, sortable by helpful-vote count. ---
+  answers ProductAnswer[]
+
+  @@index([productId])
+}
+
+// One of possibly several answers to a ProductQuestion — Amazon-style,
+// where both the seller and other customers can answer, and answers are
+// ranked by helpful votes rather than just chronologically. Additive
+// alongside ProductQuestion's legacy `answer` field (see comment there);
+// nothing that already reads the legacy field breaks.
+model ProductAnswer {
+  id             String          @id @default(cuid())
+  questionId     String
+  question       ProductQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  answeredById   String
+  answeredBy     User            @relation("AnswersGiven", fields: [answeredById], references: [id])
+  body           String
+  // True when `answeredBy` is the seller of the product the question was
+  // asked about — computed once at write time (see question.routes.ts) and
+  // snapshotted here so the "Seller" badge survives even if the product
+  // later changes hands to a different seller.
+  isSellerAnswer Boolean         @default(false)
+  helpfulCount   Int             @default(0)
+  createdAt      DateTime        @default(now())
+
+  votes ProductAnswerVote[]
+
+  @@index([questionId, helpfulCount])
+}
+
+// One row per (answer, user) helpful-vote — the unique constraint is what
+// makes voting idempotent (a user can toggle their own vote, but can't
+// stack multiple votes on the same answer).
+model ProductAnswerVote {
+  id        String        @id @default(cuid())
+  answerId  String
+  answer    ProductAnswer @relation(fields: [answerId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime      @default(now())
+
+  @@unique([answerId, userId])
+}
+
+// --- AI upgrade package: additive models (v2 recommendations, v3 AI search) ---
+// Merged from technomart-ai-complete-upgrade.zip. Both models are additive —
+// they don't change any existing table — and every route that reads/writes
+// them degrades gracefully (see recommendation.routes.ts / aiSearch.routes.ts)
+// when the corresponding Python AI service is offline.
+
+model RecommendationEvent {
+  id        String   @id @default(cuid())
+  userId    String
+  productId String
+  eventType String
+  sessionId String?
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([productId, createdAt])
+  @@index([eventType, createdAt])
+  @@index([userId, productId, eventType])
+}
+
+// Requires the Postgres `pgvector` extension (CREATE EXTENSION IF NOT EXISTS
+// vector;) — see the migration in prisma/migrations/20260818140000_ai_search_intelligence.
+// The `embedding` column is written directly via SQL by the Python AI search
+// service; Prisma 5.x has no native vector type, so it's mapped Unsupported
+// and excluded from the generated client's product/embedding CRUD.
+model ProductEmbedding {
+  productId  String   @id
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  model      String
+  sourceHash String
+  updatedAt  DateTime @updatedAt
+  embedding  Unsupported("vector")
+
+  @@index([model])
+}
+
+model AiInteractionEvent {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  type      String
+  query     String?
+  productId String?
+  product   Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([type, createdAt])
+  @@index([productId, createdAt])
+}
+
+// --- AI Major v5 upgrade package: additive models ---
+// Merged from technomart-ai-major-v5-upgrade.zip (TechnoMart AI Core,
+// procurement-agent orchestration, supplier trust/risk engine, catalog
+// intelligence, price/compatibility intelligence, marketplace event
+// intelligence). All three tables are created by the raw SQL migration in
+// prisma/migrations/20260818150000_ai_major_v5 (gen_random_uuid() via the
+// pgcrypto extension) and are purely additive — no existing table or model
+// is changed. No foreign keys are enforced at the DB level on purpose: these
+// audit/event/snapshot rows must still be written even if the referenced
+// user/entity is later deleted, so ids are kept as plain String columns
+// rather than Prisma relations. See aiMajor.routes.ts / aiCoreClient.ts.
+
+model AiDecisionAudit {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workflowId   String?
+  actorUserId  String?
+  action       String
+  modelVersion String
+  inputHash    String?
+  score        Float?
+  policyFlags  Json?
+  decision     Json?
+  approved     Boolean   @default(false)
+  approvedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([workflowId])
+  @@index([actorUserId])
+}
+
+model AiMarketplaceEvent {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String?
+  eventType  String
+  entityType String
+  entityId   String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([eventType, createdAt])
+  @@index([userId, createdAt])
+}
+
+model AiTrustSnapshot {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  entityType   String
+  entityId     String
+  score        Float
+  band         String
+  reasons      Json?
+  flags        Json?
+  modelVersion String
+  createdAt    DateTime @default(now())
+
+  @@index([entityType, entityId, createdAt])
+}
+
+// --- Phase 4: buyer loyalty & referral program (gap-analysis item #2) ---
+// See loyalty.routes.ts for the earn rate (points per ₹ spent on a
+// DELIVERED order) and redemption rate (₹ discount per point spent at
+// checkout) — both are simple constants there rather than columns here,
+// same reasoning as DisputeCase.slaDueAt: there's only ever been one tier
+// so far.
+
+// One row per buyer — created lazily on first touch (first order that
+// earns points, or first visit to the Loyalty tab), not eagerly at
+// signup, so a buyer who never engages with the program never gets a
+// zero-balance row cluttering the table.
+model LoyaltyAccount {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id])
+  // Current spendable balance — denormalized sum of `transactions.points`,
+  // kept as its own column (rather than always aggregating on read) since
+  // "how many points can I redeem right now" is checked on every
+  // checkout, not just the buyer's own Loyalty tab.
+  balance   Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  transactions LoyaltyTransaction[]
+}
+
+// Every balance-changing event, so a buyer's Loyalty tab can show real
+// history instead of just the current number, and so `balance` above is
+// always reconstructable/auditable from this table if it ever drifts.
+model LoyaltyTransaction {
+  id        String                 @id @default(cuid())
+  accountId String
+  account   LoyaltyAccount         @relation(fields: [accountId], references: [id])
+  type      LoyaltyTransactionType
+  // Positive for anything that adds to the balance (EARNED_ORDER,
+  // REFERRAL_BONUS_*), negative for REDEEMED_CHECKOUT — signed rather than
+  // a separate direction column, so `SUM(points)` is always the balance.
+  points    Int
+  // The order this was earned on, or redeemed against — null for a
+  // referral bonus, which isn't tied to any one order.
+  orderId   String?
+  note      String?
+  createdAt DateTime @default(now())
+
+  @@index([accountId])
+}
+
+enum LoyaltyTransactionType {
+  EARNED_ORDER
+  REDEEMED_CHECKOUT
+  REFERRAL_BONUS_REFERRER
+  REFERRAL_BONUS_REFEREE
+}
+
+// One row per successful referral signup — created at registration time
+// (see auth.routes.ts) when the new account's signup form included a
+// valid referralCode, `rewarded` flips true (and REFERRAL_BONUS_* loyalty
+// transactions get created for both sides) once the referee's first order
+// reaches DELIVERED (see order.routes.ts's status-transition handler) —
+// not at signup itself, so the bonus can't be farmed by creating accounts
+// that never actually buy anything.
+model Referral {
+  id             String    @id @default(cuid())
+  referrerUserId String
+  referrer       User      @relation("ReferralsMade", fields: [referrerUserId], references: [id])
+  // A person can only ever have been referred once — unique, not just
+  // indexed, so a signup can't backdate/change who referred them by
+  // re-submitting a code after the fact (registration only ever creates
+  // this row once, at account creation).
+  refereeUserId  String    @unique
+  referee        User      @relation("ReferralsReceived", fields: [refereeUserId], references: [id])
+  rewarded       Boolean   @default(false)
+  createdAt      DateTime  @default(now())
+  rewardedAt     DateTime?
+
+  @@index([referrerUserId])
+}
+
+// Deployment-readiness gap-analysis item (IndiaMART-parity): a buyer
+// requesting a sample before committing to a full bulk RFQ is a standard
+// pattern on IndiaMART/Alibaba-style B2B platforms. Attached to an
+// existing Inquiry rather than freestanding — the sample request only
+// makes sense in the context of a buyer/seller conversation that's
+// already happened, same reasoning Quotation already follows.
+model SampleRequest {
+  id        String  @id @default(cuid())
+  inquiryId String
+  inquiry   Inquiry @relation(fields: [inquiryId], references: [id])
+  buyerId   String
+  buyer     User    @relation(fields: [buyerId], references: [id])
+  sellerId  String
+  seller    SellerProfile @relation(fields: [sellerId], references: [id])
+  productId String?
+  product   Product? @relation(fields: [productId], references: [id])
+
+  quantity   Int             @default(1)
+  sampleType SampleType
+  // Only meaningful when sampleType is PAID — a free sample has no price
+  // to negotiate, the seller either approves or rejects it as-is.
+  price      Float?
+
+  shippingAddressId String?
+  shippingAddress   Address? @relation(fields: [shippingAddressId], references: [id])
+
+  status SampleRequestStatus @default(REQUESTED)
+  // Seller's reason for rejecting, or a shipping note ("dispatched via
+  // BlueDart, should arrive in 3-4 days") — one free-text field covers
+  // both cases since only one is ever relevant at a given status.
+  sellerNote     String?
+  trackingNumber String?
+
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  respondedAt DateTime?
+  shippedAt   DateTime?
+
+  @@index([buyerId])
+  @@index([sellerId])
+  @@index([inquiryId])
+}
+
+enum SampleType {
+  FREE
+  PAID
+}
+
+enum SampleRequestStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+  SHIPPED
+  DELIVERED
+}
+
+// Deployment-readiness gap-analysis item (IndiaMART-parity): seller
+// certifications (ISO, ISI, etc.) shown on the storefront next to the
+// existing TrustSEAL/Verified Exporter badges. Admin-verified before
+// display — same reasoning as TrustBadgeRequest: anyone could otherwise
+// claim an ISO certification with no consequence, so the badge showing
+// on a storefront needs to mean an admin actually looked at the
+// document, not just that the seller typed a name into a form.
+model SellerCertification {
+  id           String                    @id @default(cuid())
+  sellerId     String
+  seller       SellerProfile             @relation(fields: [sellerId], references: [id])
+  name         String
+  issuingBody  String?
+  documentUrl  String?
+  status       SellerCertificationStatus @default(PENDING)
+  reviewedAt   DateTime?
+  createdAt    DateTime                  @default(now())
+
+  @@index([sellerId])
+  @@index([status])
+}
+
+enum SellerCertificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+// --- Phase 6: stock alerts & Subscribe & Save ---
+
+model StockAlert {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id])
+  productId  String
+  product    Product   @relation(fields: [productId], references: [id])
+  createdAt  DateTime  @default(now())
+  notifiedAt DateTime?
+
+  @@unique([userId, productId])
+  @@index([productId])
+}
+
+enum SubscribeFrequency {
+  WEEKLY
+  MONTHLY
+}
+
+enum SubscribeAndSaveStatus {
+  ACTIVE
+  PAUSED
+  CANCELLED
+}
+
+model SubscribeAndSave {
+  id        String  @id @default(cuid())
+  buyerId   String
+  buyer     User    @relation(fields: [buyerId], references: [id])
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+  variantId String?
+  quantity  Int     @default(1)
+  frequency SubscribeFrequency
+  addressId String
+  address   Address @relation(fields: [addressId], references: [id])
+  savedPaymentMethodId String
+  savedPaymentMethod   SavedPaymentMethod @relation(fields: [savedPaymentMethodId], references: [id])
+
+  status      SubscribeAndSaveStatus @default(ACTIVE)
+  nextOrderAt DateTime
+  createdAt   DateTime               @default(now())
+
+  lastOrderId         String?
+  lastAttemptFailedAt DateTime?
+  lastAttemptError    String?
+
+  @@index([buyerId])
+  @@index([status, nextOrderAt])
+}
+
+// --- Phase 7 & 8: delivery speed and seller API keys ---
+
+enum DeliverySpeed {
+  STANDARD
+  EXPRESS
+  SAME_DAY
+}
+
+model SellerApiKey {
+  id       String        @id @default(cuid())
+  sellerId String
+  seller   SellerProfile @relation(fields: [sellerId], references: [id])
+  name     String
+  keyPrefix String @unique
+  keyHash    String    @unique
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  webhookUrl    String?
+  webhookSecret String?
+
+  @@index([sellerId])
+}
+
+// --- Amazon-style Multi-Seller Catalog Offers & Automated Buy Box ---
+
+model ProductOffer {
+  id              String         @id @default(cuid())
+  productId       String
+  product         Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sellerId        String
+  seller          SellerProfile  @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  price           Float
+  compareAtPrice  Float?
+  stock           Int            @default(0)
+  minOrderQty     Int            @default(1)
+  condition       OfferCondition @default(NEW)
+  deliverySpeed   DeliverySpeed  @default(STANDARD)
+  shippingFee     Float          @default(0)
+  warranty        String?
+  isActive        Boolean        @default(true)
+  isBuyBoxWinner  Boolean        @default(false)
+  buyBoxScore     Float?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  cartItems       CartItem[]
+  orderItems      OrderItem[]
+
+  @@unique([productId, sellerId])
+  @@index([productId, isActive, price])
+  @@index([sellerId])
+}
+
+enum OfferCondition {
+  NEW
+  REFURBISHED
+  OPEN_BOX
+}
+
+
+
+// --- Pluggable Payments & Cashfree Integration ---
+enum PaymentProvider {
+  CASHFREE
+  RAZORPAY
+  MOCK
+  UPI_DIRECT
+}
+
+enum PaymentStatus {
+  CREATED
+  PENDING
+  AUTHORIZED
+  PAID
+  FAILED
+  CANCELLED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+model Payment {
+  id                String          @id @default(uuid())
+  orderId           String          @unique
+  order             Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  userId            String
+  user              User            @relation(fields: [userId], references: [id])
+  provider          PaymentProvider @default(CASHFREE)
+  providerOrderId   String?
+  providerPaymentId String?
+  amount            Float
+  currency          String          @default("INR")
+  status            PaymentStatus   @default(CREATED)
+  paymentMethod     String?         @default("ONLINE")
+  failureReason     String?
+  rawResponse       Json?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  paidAt            DateTime?
+
+  @@index([userId])
+  @@index([provider, providerOrderId])
+}
+
+// ============================================================================
+// TECHNOPAC INDUSTRIAL AUTOMATION & ENTERPRISE PORTALS (HIGH EFFICIENCY MODELS)
+// ============================================================================
+
+// Physical machinery commissioned at client plants with live OEE & telemetry metrics
+model CommissionedMachine {
+  id                   String      @id @default(uuid())
+  serialNumber         String      @unique
+  modelNumber          String
+  machineName          String
+  categorySlug         String
+  clientId             String
+  client               User        @relation(fields: [clientId], references: [id])
+  clientCompany        String
+  plantLocation        String
+  commissionDate       DateTime
+  warrantyExpiry       DateTime
+  amcStatus            String      @default("ACTIVE") // ACTIVE, EXPIRING_SOON, EXPIRED, NONE
+  operatingStatus      String      @default("RUNNING") // RUNNING, IDLE, MAINTENANCE, ALARM, OFFLINE
+  currentOee           Float       @default(88.4)
+  currentAvailability  Float       @default(94.2)
+  currentPerformance   Float       @default(96.1)
+  currentQuality       Float       @default(97.8)
+  lineSpeed            Float       @default(120.0) // units/min
+  motorTempC           Float       @default(52.4)
+  vibrationRms         Float       @default(1.8) // mm/s
+  pneumaticPressureBar Float       @default(6.2)
+  totalCycles          BigInt      @default(4829100)
+  lastServiceDate      DateTime?
+  nextServiceDue       DateTime?
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
+
+  telemetryLogs        MachineTelemetryLog[]
+  serviceTickets       ServiceTicket[]
+  pmSchedules          PreventiveMaintenanceSchedule[]
+  documents            EngineeringDocument[]
+  fatSessions          FatSession[]
+
+  @@index([clientId, operatingStatus])
+  @@index([serialNumber])
+  @@index([operatingStatus])
+  @@index([categorySlug])
+}
+
+// Time-series telemetry points for high-frequency industrial machine monitoring
+model MachineTelemetryLog {
+  id                   String              @id @default(uuid())
+  machineId            String
+  machine              CommissionedMachine @relation(fields: [machineId], references: [id], onDelete: Cascade)
+  timestamp            DateTime            @default(now())
+  oee                  Float
+  availability         Float
+  performance          Float
+  quality              Float
+  speedBpm             Float
+  motorTempC           Float
+  vibrationRms         Float
+  pneumaticPressureBar Float
+  status               String
+  cyclesDelta          Int                 @default(0)
+
+  @@index([machineId, timestamp(sort: Desc)])
+}
+
+// Engineering Vault: P&ID schematics, electrical CAD, PLC programs, user manuals, FAT certs
+model EngineeringDocument {
+  id              String               @id @default(uuid())
+  machineId       String?
+  machine         CommissionedMachine? @relation(fields: [machineId], references: [id], onDelete: SetNull)
+  productModel    String?
+  docType         String               // PID_SCHEMATIC, ELECTRICAL_CAD, MECHANICAL_DWG, PLC_LADDER, OPERATION_MANUAL, FAT_CERTIFICATE, CE_COMPLIANCE
+  title           String
+  fileName        String
+  fileUrl         String
+  fileSizeBytes   Int
+  version         String               @default("v1.0")
+  classification  String               @default("CONFIDENTIAL")
+  uploadedAt      DateTime             @default(now())
+
+  @@index([machineId, docType])
+  @@index([docType])
+}
+
+// 24/7 Field Engineering & Breakdown Support Desk
+model ServiceTicket {
+  id                    String               @id @default(uuid())
+  ticketNumber          String               @unique // e.g. "SRV-2026-0042"
+  clientId              String
+  client                User                 @relation(fields: [clientId], references: [id])
+  machineId             String?
+  machine               CommissionedMachine? @relation(fields: [machineId], references: [id], onDelete: SetNull)
+  ticketType            String               // BREAKDOWN, PREVENTIVE, CALIBRATION, SPARES_INSTALL, EMERGENCY
+  priority              String               @default("MEDIUM") // CRITICAL, HIGH, MEDIUM, LOW
+  status                String               @default("LOGGED") // LOGGED, ASSIGNED, DISPATCHED, ON_SITE, RESOLVED, CLOSED
+  title                 String
+  issueDescription      String
+  plantLocation         String
+  contactPerson         String
+  contactPhone          String
+  assignedEngineer      String?
+  assignedEngineerPhone String?
+  rootCause             String?
+  actionTaken           String?
+  sparesReplacedJson    Json?
+  loggedAt              DateTime             @default(now())
+  dispatchedAt          DateTime?
+  resolvedAt            DateTime?
+  closedAt              DateTime?
+  downtimeMinutes       Int?
+  updatedAt             DateTime             @updatedAt
+
+  @@index([clientId, status])
+  @@index([status, priority])
+  @@index([ticketNumber])
+}
+
+// Periodic Preventive Maintenance Schedules & Checklist Registry
+model PreventiveMaintenanceSchedule {
+  id                 String              @id @default(uuid())
+  machineId          String
+  machine            CommissionedMachine @relation(fields: [machineId], references: [id], onDelete: Cascade)
+  taskTitle          String
+  frequency          String              // DAILY, WEEKLY, MONTHLY, QUARTERLY, ANNUAL
+  component          String              // SEAL_JAWS, PNEUMATIC_VALVES, SERVO_MOTOR, PLC_BATTERY, CONVEYOR_BELT
+  lastCompleted      DateTime?
+  nextDueDate        DateTime
+  status             String              @default("SCHEDULED") // SCHEDULED, DUE_SOON, OVERDUE, COMPLETED
+  checklistJson      Json?
+  assignedTechnician String?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  @@index([machineId, status])
+  @@index([nextDueDate])
+}
+
+// OEM Supplier Hub: Procurement Tenders for Stainless Steel, Pneumatics & Electronics
+model SupplierTender {
+  id               String                  @id @default(uuid())
+  tenderNumber     String                  @unique // e.g. "TND-2026-SS-019"
+  title            String
+  category         String                  // STAINLESS_STEEL, PNEUMATICS, SERVOS_DRIVES, PLC_HMI, SENSORS, FASTENERS
+  specifications   String
+  quantityRequired Float
+  unit             String                  // MT, PIECES, SETS, METERS
+  targetPrice      Float?
+  currency         String                  @default("INR")
+  deliveryLocation String                  @default("Technopac Works, Coimbatore")
+  deadline         DateTime
+  status           String                  @default("OPEN") // OPEN, EVALUATION, AWARDED, CLOSED
+  mtcRequired      Boolean                 @default(true)
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+
+  bids             SupplierBid[]
+  purchaseOrders   SupplierPurchaseOrder[]
+
+  @@index([status, category])
+  @@index([tenderNumber])
+}
+
+// Vendor Quotations & Bids on Open Procurement Tenders
+model SupplierBid {
+  id              String         @id @default(uuid())
+  tenderId        String
+  tender          SupplierTender @relation(fields: [tenderId], references: [id], onDelete: Cascade)
+  supplierId      String
+  supplier        User           @relation(fields: [supplierId], references: [id])
+  bidPricePerUnit Float
+  totalBidAmount  Float
+  leadTimeDays    Int
+  mtcSampleUrl    String?
+  notes           String?
+  status          String         @default("PENDING") // PENDING, SHORTLISTED, ACCEPTED, REJECTED
+  submittedAt     DateTime       @default(now())
+  reviewedAt      DateTime?
+
+  @@index([tenderId, status])
+  @@index([supplierId])
+}
+
+// Confirmed Purchase Orders with Statutory MSME 45-Day Settlement Tracking
+model SupplierPurchaseOrder {
+  id                     String          @id @default(uuid())
+  poNumber               String          @unique // e.g. "PO-2026-8841"
+  tenderId               String?
+  tender                 SupplierTender? @relation(fields: [tenderId], references: [id], onDelete: SetNull)
+  supplierId             String
+  supplier               User            @relation(fields: [supplierId], references: [id])
+  itemDescription        String
+  quantity               Float
+  unit                   String
+  unitPrice              Float
+  taxableAmount          Float
+  gstAmount              Float
+  totalAmount            Float
+  paymentTerms           String          @default("MSME_45_DAYS") // ADVANCE, MSME_45_DAYS, LC_AT_SIGHT, NET_30
+  status                 String          @default("ISSUED") // ISSUED, CONFIRMED, DISPATCHED, DELIVERED, INSPECTED, PAID
+  dispatchDate           DateTime?
+  deliveryDate           DateTime?
+  mtcDocumentUrl         String?
+  mtcVerified            Boolean         @default(false)
+  msmeSettlementDueDate  DateTime
+  paymentStatus          String          @default("PENDING") // PENDING, APPROVED, SETTLED
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+
+  @@index([supplierId, status])
+  @@index([poNumber])
+  @@index([msmeSettlementDueDate, paymentStatus])
+}
+
+// Factory Acceptance Testing (FAT) Hub & Live Coimbatore Bay Inspections
+model FatSession {
+  id                  String             @id @default(uuid())
+  sessionNumber       String             @unique // e.g. "FAT-2026-018"
+  machineId           String?
+  machine             CommissionedMachine? @relation(fields: [machineId], references: [id], onDelete: SetNull)
+  machineModel        String
+  machineSerial       String
+  clientCompany       String
+  clientRepName       String
+  clientRepEmail      String
+  scheduledDate       DateTime
+  bayNumber           String             // Bay 1, Bay 2, Bay 3, Bay 4 (Coimbatore)
+  leadInspector       String
+  status              String             @default("SCHEDULED") // SCHEDULED, LIVE_TRIAL, PASSED, CONDITIONAL, RECHECK
+  trialSpeedAchieved  Float?
+  rejectRatePercent   Float?
+  continuousRunHours  Float?
+  videoStreamUrl      String?
+  certificateUrl      String?
+  signedOffBy         String?
+  signedOffAt         DateTime?
+  notes               String?
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  checklist           FatChecklistItem[]
+
+  @@index([status, scheduledDate])
+  @@index([sessionNumber])
+}
+
+// 100-Point Pre-Dispatch Factory Acceptance Testing Checklist Registry
+model FatChecklistItem {
+  id            String     @id @default(uuid())
+  sessionId     String
+  session       FatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  category      String     // MECHANICAL, PNEUMATICS, ELECTRICAL, SAFETY, 72HR_ENDURANCE
+  checkTitle    String
+  specification String
+  actualValue   String?
+  status        String     @default("PENDING") // PASS, FAIL, PENDING, NA
+  comments      String?
+  verifiedAt    DateTime?
+
+  @@index([sessionId, category])
+}
+
+// Global Distributor Gateway & International Shipping Consignments
+model ExportConsignment {
+  id                    String    @id @default(uuid())
+  consignmentNumber     String    @unique // e.g. "EXP-2026-CMB-004"
+  distributorId         String
+  distributor           User      @relation(fields: [distributorId], references: [id])
+  destinationCountry    String    // Sri Lanka, Kenya, UAE, Vietnam, Nepal
+  destinationPort       String    // Colombo, Mombasa, Jebel Ali
+  portOfLoading         String    @default("Tuticorin (V.O. Chidambaranar)")
+  machinesSummary       String
+  totalValueUsd         Float
+  containerType         String    // 20FT_FCL, 40FT_HC, LCL
+  containerNumber       String?
+  iecCode               String    @default("3208004512")
+  lcNumber              String?
+  blNumber              String?
+  customsClearanceDate  DateTime?
+  vesselName            String?
+  etd                   DateTime?
+  eta                   DateTime?
+  status                String    @default("MANUFACTURING") // MANUFACTURING, FAT_INSPECTION, CUSTOMS_CLEARED, AT_SEA, ARRIVED, DELIVERED
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([distributorId, status])
+  @@index([destinationCountry, status])
+  @@index([consignmentNumber])
+}
+
+// ============================================================================
+// Enterprise Escrow Ledger & AI Auto-Pilot Durable Models
+// ============================================================================
+
+model EscrowTransaction {
+  id                 String            @id @default(cuid())
+  orderId            String            @unique
+  order              Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  buyerId            String
+  sellerId           String
+  totalLockedAmount  Float
+  platformCommission Float
+  netSellerAmount    Float
+  escrowStatus       String            @default("FUNDS_LOCKED") // FUNDS_LOCKED, PARTIAL_RELEASE, FULLY_RELEASED, DISPUTED, REFUNDED
+  releasedAmount     Float             @default(0)
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  milestones EscrowMilestone[]
+
+  @@index([buyerId])
+  @@index([sellerId])
+  @@index([escrowStatus])
+}
+
+model EscrowMilestone {
+  id                  String            @id @default(cuid())
+  escrowId            String
+  escrow              EscrowTransaction @relation(fields: [escrowId], references: [id], onDelete: Cascade)
+  milestoneCode       String            // M1, M2, M3
+  label               String
+  percentage          Int
+  amount              Float
+  status              String            @default("LOCKED") // LOCKED, CONDITION_MET, RELEASED, DISPUTED, REFUNDED
+  unlockedAt          DateTime?
+  releasedAt          DateTime?
+  razorpayTransferId  String?
+  proofNote           String?
+  proofUrl            String?
+
+  @@unique([escrowId, milestoneCode])
+  @@index([status])
+}
+
+model AutoPilotSetting {
+  id               String   @id @default("default")
+  autoPilotActive  Boolean  @default(true)
+  sellersAutoApproved Int   @default(0)
+  sellersFlagged   Int      @default(0)
+  agentsAutoApproved  Int   @default(0)
+  productsAutoApproved Int  @default(0)
+  productsRejected Int      @default(0)
+  updatedByUserId  String?
+  updatedAt        DateTime @updatedAt
+}
+
+model AutoPilotLog {
+  id          String   @id @default(cuid())
+  entityType  String   // SELLER, AGENT, PRODUCT, SYSTEM
+  entityId    String
+  entityName  String
+  decision    String   // APPROVED, FLAGGED, REJECTED, SWEEP, TOGGLED
+  reason      String
+  confidence  Float    @default(0.9)
+  actorId     String?
+  createdAt   DateTime @default(now())
+
+  @@index([entityType, createdAt])
+  @@index([createdAt])
+}

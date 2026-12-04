@@ -1,0 +1,266 @@
+import { useEffect, useState } from "react";
+import { Activity, AlertTriangle, CheckCircle2, RefreshCw, Shield, Wrench } from "lucide-react";
+import { api } from "../../api/client";
+
+interface AuditLogEntry {
+  id: string;
+  timestamp: string;
+  action: string;
+  severity: "INFO" | "WARNING" | "CRITICAL";
+  actorEmail?: string;
+  actorRole?: string;
+  resource?: string;
+  status: "SUCCESS" | "FAILURE";
+  details?: Record<string, unknown>;
+}
+
+interface MaintenanceStatus {
+  active: boolean;
+  message?: string;
+  estimatedEnd?: string;
+  updatedAt?: string;
+}
+
+interface QueueMetrics {
+  depth?: number;
+  active?: number;
+  completed?: number;
+  failed?: number;
+  [key: string]: unknown;
+}
+
+export default function SystemOpsTab() {
+  const [logs, setLogs] = useState<AuditLogEntry[]>([]);
+  const [totalLogs, setTotalLogs] = useState(0);
+  const [severity, setSeverity] = useState<string>("");
+  const [actionFilter, setActionFilter] = useState<string>("");
+  const [maintenance, setMaintenance] = useState<MaintenanceStatus>({ active: false });
+  const [messageInput, setMessageInput] = useState("Scheduled BharathMart platform maintenance in progress.");
+  const [estimatedEndInput, setEstimatedEndInput] = useState("");
+  const [queueMetrics, setQueueMetrics] = useState<QueueMetrics | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function loadAll() {
+    setBusy(true);
+    try {
+      const [logsRes, maintRes, qRes] = await Promise.allSettled([
+        api.get("/admin/audit-logs", {
+          params: {
+            severity: severity || undefined,
+            action: actionFilter || undefined,
+            limit: 60,
+          },
+        }),
+        api.get("/admin/system/maintenance"),
+        api.get("/admin/queue-metrics"),
+      ]);
+      if (logsRes.status === "fulfilled") {
+        setLogs(logsRes.value.data.logs || []);
+        setTotalLogs(logsRes.value.data.total || 0);
+      }
+      if (maintRes.status === "fulfilled" && maintRes.value.data?.maintenance) {
+        const m = maintRes.value.data.maintenance;
+        setMaintenance(m);
+        if (m.message) setMessageInput(m.message);
+        if (m.estimatedEnd) setEstimatedEndInput(m.estimatedEnd);
+      }
+      if (qRes.status === "fulfilled") {
+        setQueueMetrics(qRes.value.data || null);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    loadAll();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [severity, actionFilter]);
+
+  async function toggleMaintenance(nextActive: boolean) {
+    setBusy(true);
+    try {
+      const res = await api.post("/admin/system/maintenance", {
+        active: nextActive,
+        message: messageInput.trim() || undefined,
+        estimatedEnd: estimatedEndInput.trim() || undefined,
+      });
+      setMaintenance(res.data.maintenance);
+      await loadAll();
+    } catch (err: any) {
+      alert(err?.response?.data?.error || "Failed to toggle maintenance mode");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="grid lg:grid-cols-2 gap-6">
+        {/* Platform Maintenance Gate */}
+        <div className="card p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Wrench size={18} className="text-brand-blue" />
+              <h3 className="font-semibold text-sm">Platform Maintenance Gate</h3>
+            </div>
+            <span
+              className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
+                maintenance.active
+                  ? "bg-brand-red/15 text-brand-red"
+                  : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+              }`}
+            >
+              {maintenance.active ? "MAINTENANCE ACTIVE" : "LIVE ONLINE"}
+            </span>
+          </div>
+
+          <p className="text-xs text-gray-500 dark:text-dark-textMuted">
+            When enabled, customer checkout and write traffic receive HTTP 503 with the notice below while admin operations stay accessible.
+          </p>
+
+          <div className="space-y-2.5">
+            <input
+              value={messageInput}
+              onChange={(e) => setMessageInput(e.target.value)}
+              placeholder="Maintenance banner message"
+              className="input-glass text-xs w-full"
+            />
+            <input
+              value={estimatedEndInput}
+              onChange={(e) => setEstimatedEndInput(e.target.value)}
+              placeholder="Estimated resume time (optional, e.g. 02:30 AM IST)"
+              className="input-glass text-xs w-full"
+            />
+            <div className="flex gap-2">
+              <button
+                onClick={() => toggleMaintenance(!maintenance.active)}
+                disabled={busy}
+                className={`text-xs font-bold px-4 py-2 rounded-xl text-white transition disabled:opacity-50 ${
+                  maintenance.active ? "bg-emerald-600 hover:bg-emerald-500" : "bg-brand-red hover:opacity-90"
+                }`}
+              >
+                {maintenance.active ? "Disable Maintenance Mode" : "Enable Maintenance Mode"}
+              </button>
+              <button onClick={loadAll} disabled={busy} className="tab-glass text-xs flex items-center gap-1">
+                <RefreshCw size={12} className={busy ? "animate-spin" : ""} /> Refresh
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* High-Load Queue Metrics */}
+        <div className="card p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Activity size={18} className="text-brand-purple" />
+              <h3 className="font-semibold text-sm">Background Job &amp; Queue Telemetry</h3>
+            </div>
+            <span className="text-[11px] text-gray-400">Live runtime metrics</span>
+          </div>
+
+          {!queueMetrics ? (
+            <p className="text-xs text-gray-400 py-4">Queue telemetry unavailable.</p>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              {Object.entries(queueMetrics).map(([k, v]) => (
+                <div key={k} className="p-3 rounded-xl bg-gray-50 dark:bg-dark-surface border border-gray-100 dark:border-dark-border">
+                  <p className="text-[10px] uppercase tracking-wider text-gray-400 font-semibold">{k}</p>
+                  <p className="text-base font-bold mt-1 font-mono">{String(v ?? 0)}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Security & Compliance Audit Logs */}
+      <div className="card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Shield size={18} className="text-emerald-600" />
+            <div>
+              <h3 className="font-semibold text-sm">Security &amp; Financial Audit Trail ({totalLogs})</h3>
+              <p className="text-xs text-gray-500 dark:text-dark-textMuted">
+                Immutable trace of admin role changes, bans, maintenance switches, refunds, and seller payouts
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <select
+              value={severity}
+              onChange={(e) => setSeverity(e.target.value)}
+              className="input-glass text-xs py-1.5 px-2.5"
+            >
+              <option value="">All severities</option>
+              <option value="INFO">INFO</option>
+              <option value="WARNING">WARNING</option>
+              <option value="CRITICAL">CRITICAL</option>
+            </select>
+            <select
+              value={actionFilter}
+              onChange={(e) => setActionFilter(e.target.value)}
+              className="input-glass text-xs py-1.5 px-2.5"
+            >
+              <option value="">All actions</option>
+              <option value="ADMIN_ACTION">ADMIN_ACTION</option>
+              <option value="ROLE_CHANGED">ROLE_CHANGED</option>
+              <option value="USER_SUSPENDED">USER_SUSPENDED</option>
+              <option value="SELLER_PAYOUT_PROCESSED">SELLER_PAYOUT_PROCESSED</option>
+              <option value="PAYMENT_PROCESSED">PAYMENT_PROCESSED</option>
+              <option value="REFUND_ISSUED">REFUND_ISSUED</option>
+              <option value="MAINTENANCE_TOGGLED">MAINTENANCE_TOGGLED</option>
+              <option value="CONFIG_CHANGED">CONFIG_CHANGED</option>
+              <option value="SECURITY_ALERT">SECURITY_ALERT</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
+          {logs.length === 0 ? (
+            <p className="text-xs text-gray-400 py-8 text-center">No audit events match this filter yet.</p>
+          ) : (
+            logs.map((log) => (
+              <div
+                key={log.id}
+                className="p-3 rounded-xl border border-gray-100 dark:border-dark-border flex items-start justify-between gap-3 text-xs"
+              >
+                <div className="space-y-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {log.status === "SUCCESS" ? (
+                      <CheckCircle2 size={13} className="text-emerald-600 shrink-0" />
+                    ) : (
+                      <AlertTriangle size={13} className="text-brand-red shrink-0" />
+                    )}
+                    <span className="font-mono font-bold text-[11px]">{log.action}</span>
+                    <span
+                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                        log.severity === "CRITICAL"
+                          ? "bg-brand-red/15 text-brand-red"
+                          : log.severity === "WARNING"
+                          ? "bg-amber-500/15 text-amber-600"
+                          : "bg-blue-500/10 text-blue-600"
+                      }`}
+                    >
+                      {log.severity}
+                    </span>
+                    {log.resource && <span className="text-gray-500 truncate">{log.resource}</span>}
+                  </div>
+                  <p className="text-[11px] text-gray-500 dark:text-dark-textMuted">
+                    {log.actorEmail || log.actorRole || "System"} · {new Date(log.timestamp).toLocaleString("en-IN")}
+                  </p>
+                </div>
+                {log.details && (
+                  <span className="text-[10px] font-mono text-gray-400 max-w-xs truncate shrink-0">
+                    {JSON.stringify(log.details)}
+                  </span>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

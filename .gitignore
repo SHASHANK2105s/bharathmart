@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.log
+.expo/
+pgdata/
+pgdata-backup.tar.gz
+uploads/
+*.zip
+.env
+.env.local
+.env.*
+!.env.example

@@ -1,0 +1,215 @@
+# =============================================================================
+# BharathMart — Docker host port map
+# =============================================================================
+# Every host-side port below is intentionally offset from the "obvious"
+# default (+1000) so a locally-installed Postgres/Redis, another project's
+# Docker Compose stack, or this project's own natively-run
+# (non-Docker, `npm run dev`) backend/frontend can never collide with these
+# containers on the same host port. CONTAINER-side ports are left at their
+# well-known defaults everywhere — containers still talk to each other
+# (and to healthchecks) on those original ports; only the host-side (left
+# side of "host:container") numbers moved.
+#
+# To change any of these, edit ONLY the values below/in each service's
+# `ports:` line, then update backend/.env, backend/.env.example,
+# frontend/.env, frontend/vite.config.ts, start.sh, and start.ps1 to match
+# — see README.md's "Port map" note for the full checklist.
+#
+#   SERVICE              HOST PORT   CONTAINER PORT   PURPOSE
+#   -------------------  ----------  ---------------  --------------------------------
+#   postgres              15432       5432             Postgres (psql / GUI client access)
+#   redis                 16379       6379             Redis (redis-cli / GUI client access)
+#   backend                14000       4000             Node/Express API (also dev mode, via override)
+#   frontend (prod/nginx)  18080       80               Built static frontend, served by nginx
+#   frontend (dev/vite)    15173       5173             Vite dev server (docker-compose.override.yml)
+#   clamav                 —           3310             ClamAV daemon — INTERNAL ONLY, no host
+#                                                        mapping by design (backend reaches it via
+#                                                        the "clamav" service name on the compose
+#                                                        network; nothing else needs it)
+#   ai-recommendation      —           8001             INTERNAL ONLY (expose, not ports) — see note
+#   ai-search               —           8100             on the ai-* services below
+#   ai-production           —           8200
+#   ai-core                  —           8300
+# =============================================================================
+services:
+  postgres:
+    # pgvector/pgvector:pg16 is the official pgvector-enabled Postgres 16
+    # image (drop-in compatible with postgres:16-alpine). Plain postgres
+    # does NOT ship the `vector` extension, and the
+    # 20260818140000_ai_search_intelligence migration does
+    # `CREATE EXTENSION vector` — migrations fail on a stock image.
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: bharathmart
+      POSTGRES_PASSWORD: bharathmart
+      POSTGRES_DB: bharathmart
+    ports:
+      - "15432:5432"
+    volumes:
+      - bharathmart_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bharathmart -d bharathmart"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "16379:6379"
+
+  # Malware/antivirus scanning sidecar (SECURITY.md requirement #7). The
+  # backend talks to clamd's TCP protocol directly (see
+  # backend/src/utils/malwareScan.ts) — nothing here needs to be exposed
+  # outside the compose network, so no host port mapping.
+  #
+  # Official Cisco-Talos ClamAV image. First boot downloads the virus
+  # signature database (can take a couple of minutes) before clamd starts
+  # accepting connections — the healthcheck's long start_period accounts
+  # for that, and backend's `condition: service_healthy` below makes sure
+  # the backend doesn't start accepting uploads before clamd is actually
+  # ready to scan them.
+  #
+  # StreamMaxLength/MaxFileSize/MaxScanSize are raised above clamd's
+  # conservative default (25M) to comfortably clear this app's largest
+  # upload cap (AI_MAX_FILE_MB, 100MB by default for aiAutoFill) — if you
+  # raise AI_MAX_FILE_MB, raise these to match or clamd will reject
+  # otherwise-valid large files with "INSTREAM size limit exceeded".
+  clamav:
+    image: clamav/clamav:stable
+    restart: unless-stopped
+    environment:
+      CLAMD_CONF_StreamMaxLength: "110M"
+      CLAMD_CONF_MaxFileSize: "110M"
+      CLAMD_CONF_MaxScanSize: "110M"
+    volumes:
+      - bharathmart_clamav_db:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 5m
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      clamav:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: "postgresql://bharathmart:bharathmart@postgres:5432/bharathmart?schema=public"
+      JWT_ACCESS_SECRET: "change-me-in-production"
+      PORT: 4000
+      CORS_ORIGIN: "http://localhost:18080"
+      REDIS_URL: "redis://redis:6379"
+      STORAGE_PROVIDER: "local"
+      # Malware scanning — see backend/src/utils/malwareScan.ts. "clamav"
+      # resolves to the sidecar service above on this compose network.
+      AV_SCAN_MODE: "enforce"
+      CLAMAV_HOST: "clamav"
+      CLAMAV_PORT: "3310"
+      # AI service URLs. Each client (src/lib/*Client.ts) falls back to
+      # 127.0.0.1:<port> when unset, which inside the backend's own
+      # container resolves to the backend container itself, not the
+      # separate ai-* containers on this network — every AI feature would
+      # silently no-op (routes degrade gracefully) even with all four
+      # services built and running. Point them at the service names below,
+      # which Compose resolves on the shared network.
+      RECOMMENDATION_AI_URL: "http://ai-recommendation:8001"
+      AI_SEARCH_URL: "http://ai-search:8100"
+      AI_SERVICE_URL: "http://ai-production:8200"
+      AI_CORE_URL: "http://ai-core:8300"
+    ports:
+      - "14000:4000"
+    volumes:
+      - bharathmart_uploads:/app/uploads
+    # Run migrations then start the server. `prisma migrate deploy` applies
+    # committed migrations (safe for prod); use `prisma migrate dev` locally
+    # when you're still iterating on the schema.
+    command: sh -c "npx prisma migrate deploy && node dist/index.js"
+    # Lets `depends_on: condition: service_healthy` below (and the
+    # start.sh/start.ps1 scripts) actually know when the backend is ready
+    # to serve requests, instead of just "container process started" (which
+    # can be true seconds before migrate deploy + server boot finish).
+    healthcheck:
+      # This runs INSIDE the backend container against its own
+      # CONTAINER-side port (unchanged at 4000) — not the host-side 14000
+      # mapping above, so it stays 4000 regardless of the host port.
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4000/api/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "18080:80"
+
+  # --- AI upgrade package (additive, optional) ---
+  # Every backend AI route degrades gracefully if its service isn't
+  # running, so these three can be commented out and the rest of the
+  # stack still works.
+  #
+  # `expose` (not `ports`) on purpose: only the backend container ever
+  # talks to these, over the internal Compose network by service name
+  # (RECOMMENDATION_AI_URL etc. above) — they were previously also bound
+  # to host ports 8001/8100/8200/8300 for no reason other services need,
+  # which meant a single stray process (or a previous, not-fully-torn-down
+  # run) squatting on any one of those host ports would abort `docker
+  # compose up` for the ENTIRE stack, including postgres/backend/frontend
+  # that have nothing to do with the AI services. `expose` documents the
+  # container port without binding it on the host, so that whole class of
+  # failure is gone. If you need to curl one of these directly from your
+  # host for debugging, temporarily add back e.g. `ports: ["8001:8001"]`
+  # on just that service.
+  ai-recommendation:
+    build: ./ai-services/recommendation
+    restart: unless-stopped
+    expose:
+      - "8001"
+
+  ai-search:
+    build: ./ai-services/search
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: "postgresql://bharathmart:bharathmart@postgres:5432/bharathmart?schema=public"
+    expose:
+      - "8100"
+
+  ai-production:
+    build: ./ai-services/production
+    restart: unless-stopped
+    expose:
+      - "8200"
+
+  # --- AI Major v5 upgrade package (additive, optional) ---
+  # Unified AI core: intent/decision layer, procurement-agent orchestration,
+  # trust/risk scoring, catalog/price/compatibility intelligence. Same
+  # graceful-degradation contract as the other ai-services: if this is
+  # stopped or commented out, /api/ai/v5/* calls fail and callers (e.g.
+  # AIPurchasingCopilot) just show no result — nothing else breaks.
+  ai-core:
+    build: ./ai-services/ai-core
+    restart: unless-stopped
+    expose:
+      - "8300"
+
+volumes:
+  bharathmart_pgdata:
+  bharathmart_uploads:
+  bharathmart_clamav_db:

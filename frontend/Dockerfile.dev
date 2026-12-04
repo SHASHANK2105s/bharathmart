@@ -1,0 +1,10 @@
+# Dev-only image: runs the Vite dev server (hot module reload) instead of
+# `npm run build` + nginx. Source is bind-mounted in from the host by
+# docker-compose.override.yml, so edits show up in the browser instantly.
+# Not used for production (see ./Dockerfile for that).
+FROM node:20-alpine
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+EXPOSE 5173
+CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0"]

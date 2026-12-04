@@ -1,0 +1,25 @@
+[
+  {
+    "id": "media-969c0e52-677",
+    "url": "https://TechnoMart.in/uploads/customer-review-photo-1.jpg",
+    "mediaType": "image",
+    "sha256": "f3078dad5936f71c55bb704a5c7709f3945fc7efb995f617fd2cb914b8e7f712",
+    "ownerUserId": "buyer-user-123",
+    "ownerRole": "BUYER",
+    "sourceType": "REVIEW",
+    "sourceTitle": "Industrial Drill Review",
+    "createdAt": "2026-10-29T09:56:39.273Z"
+  },
+  {
+    "id": "media-ce5854a2-725",
+    "url": "https://TechnoMart.in/uploads/seller-a-packaging.jpg",
+    "mediaType": "image",
+    "sha256": "4fef602bec15f85fb9efbe06448820792576379c244230270a2725d9c9049289",
+    "ownerUserId": "seller-user-456",
+    "sellerId": "seller-profile-456",
+    "ownerRole": "SELLER",
+    "sourceType": "PRODUCT",
+    "sourceTitle": "Heavy Machinery Part",
+    "createdAt": "2026-10-29T09:56:39.401Z"
+  }
+]

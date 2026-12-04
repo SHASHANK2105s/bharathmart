@@ -1,0 +1,77 @@
+# Auto-loaded by `docker compose up` alongside docker-compose.yml (no extra
+# flags needed) — this is what makes backend + frontend live-reload on save
+# instead of needing --build every time.
+#
+# How it works: the base docker-compose.yml builds production images
+# (compiled dist/, static nginx build) with no source mounted in, so file
+# edits on your machine never reach the running containers. This file
+# swaps just those two services to dev-mode Dockerfiles that run
+# ts-node-dev / vite directly, and bind-mounts your source folders in so
+# changes take effect immediately.
+#
+# To go back to a plain production run (e.g. to test what you'll actually
+# ship), ignore this file explicitly:
+#   docker compose -f docker-compose.yml up --build
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
+    environment:
+      NODE_ENV: "development"
+      # Base docker-compose.yml sets CORS_ORIGIN to the *production*
+      # frontend origin (http://localhost:18080, served by nginx in the
+      # non-dev build). In dev, the frontend actually runs on host port
+      # 15173 (Vite, see the frontend service below and the port map at
+      # the top of docker-compose.yml) — .env files are excluded from
+      # the image entirely (see backend/.dockerignore), so without this
+      # override the container falls back to the base file's :18080 value.
+      # That breaks two things at once: (1) every /api request from the
+      # dev frontend gets rejected by CORS, since the browser's Origin
+      # header (:15173) won't match; (2) "forgot password" emails link to
+      # FRONTEND_URL, which falls back to CORS_ORIGIN when unset (see
+      # backend/src/routes/auth.routes.ts) — so reset links would point
+      # at :18080, where nothing is listening in dev.
+      CORS_ORIGIN: "http://localhost:15173"
+      FRONTEND_URL: "http://localhost:15173"
+    volumes:
+      - ./backend/src:/app/src
+      - ./backend/prisma:/app/prisma
+      - ./backend/uploads:/app/uploads
+      - ./backend/package.json:/app/package.json
+      - ./backend/tsconfig.json:/app/tsconfig.json
+      # Anonymous volume so the container's own node_modules (installed by
+      # Dockerfile.dev, including the Linux-native prisma engine binaries)
+      # isn't shadowed by the bind mounts above.
+      - /app/node_modules
+    # ts-node-dev --respawn (already the `dev` script in package.json)
+    # watches src/ and restarts the process on every save.
+    command: sh -c "npx prisma migrate deploy && npm run dev"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+    ports:
+      - "15173:5173"
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/public:/app/public
+      - ./frontend/index.html:/app/index.html
+      - ./frontend/vite.config.ts:/app/vite.config.ts
+      - ./frontend/tsconfig.json:/app/tsconfig.json
+      - ./frontend/tailwind.config.js:/app/tailwind.config.js
+      - ./frontend/postcss.config.js:/app/postcss.config.js
+      - /app/node_modules
+    environment:
+      # Vite's file watcher can miss change events on some Windows +
+      # Docker Desktop setups (bind mounts not always propagating inotify
+      # events) — polling is slightly less efficient but always works.
+      CHOKIDAR_USEPOLLING: "true"
+      # THE fix for "every /api call fails in Docker" (login, OTP, cart,
+      # search — all of it): vite.config.ts's dev proxy defaults to
+      # localhost:4000, which inside this container is itself, not the
+      # backend container. Point it at the Compose service name instead —
+      # Docker's internal DNS resolves "backend" to the right container on
+      # this network.
+      VITE_DEV_API_PROXY_TARGET: "http://backend:4000"

@@ -1,0 +1,26 @@
+<svg viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1A3FA0"/>
+      <stop offset="100%" stop-color="#6C3EC9"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="0" y="0" width="1024" height="1024" rx="224" fill="url(#bg)"/>
+
+  <!-- flattened hex crossbar: industrial / bolt-head motif, reads as the top of a T -->
+  <polygon points="330,330 694,330 762,410 694,490 330,490 262,410"
+           fill="#FFFFFF"/>
+
+  <!-- stem of the T -->
+  <rect x="477" y="490" width="70" height="230" fill="#FFFFFF"/>
+
+  <!-- hub node closing the stem: marketplace connection point -->
+  <circle cx="512" cy="770" r="46" fill="#FFFFFF"/>
+
+  <!-- two link lines reaching from the hub to seller / buyer nodes either side -->
+  <line x1="466" y1="770" x2="330" y2="770" stroke="#FFFFFF" stroke-width="20" stroke-linecap="round"/>
+  <line x1="558" y1="770" x2="694" y2="770" stroke="#FFFFFF" stroke-width="20" stroke-linecap="round"/>
+  <circle cx="308" cy="770" r="26" fill="#FFFFFF"/>
+  <circle cx="716" cy="770" r="26" fill="#FFFFFF"/>
+</svg>

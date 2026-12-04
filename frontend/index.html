@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0F172A" />
+    <meta name="description" content="BharathMart — India Manufactures, Bharat Connects. India's unified B2B & retail commerce platform connecting verified manufacturers, industrial machinery makers, wholesalers, and buyers nationwide." />
+    <meta property="og:title" content="BharathMart — India Manufactures • Bharat Connects" />
+    <meta property="og:description" content="Source direct from verified Indian manufacturers, OEM machinery hubs, and B2B/B2C sellers with escrow protection and pan-India UPI checkout." />
+    <meta property="og:type" content="website" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16.png" />
+    <link rel="icon" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <title>BharathMart — India Manufactures • Bharat Connects</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+    <script>
+      // Applied before React mounts so a dark-mode visitor never sees a
+      // flash of the light theme on load. Mirrors the logic in
+      // src/context/ThemeContext.tsx — keep the two in sync if that
+      // storage key or fallback logic ever changes.
+      (function () {
+        try {
+          var stored = localStorage.getItem("technomart-theme");
+          // Dark is now the default look for first-time visitors —
+          // mirrors src/context/ThemeContext.tsx's getInitialTheme().
+          var isDark = stored ? stored === "dark" : true;
+          if (isDark) document.documentElement.classList.add("dark");
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

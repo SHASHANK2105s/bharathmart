@@ -1,0 +1,447 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html {
+  overflow-x: hidden;
+  width: 100%;
+  min-width: 100%;
+  max-width: 100vw;
+  margin: 0;
+  padding: 0;
+  -webkit-text-size-adjust: 100%;
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button, a, input, select, textarea {
+  touch-action: manipulation;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+body {
+  background-color: #040812;
+  color: #F8FAFC;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  overflow-x: hidden;
+  width: 100%;
+  min-width: 100%;
+  margin: 0;
+  padding: 0;
+  background-image:
+    /* Layer 1: Technopac Emerald Aurora Top Center */
+    radial-gradient(ellipse 70% 40% at 50% -5%, rgba(16, 185, 129, 0.28), transparent 70%),
+    /* Layer 2: Electric Cyan Beam Top Right */
+    radial-gradient(ellipse 50% 35% at 95% 20%, rgba(6, 182, 212, 0.22), transparent 60%),
+    /* Layer 3: Deep Royal Cobalt Core Mid-Left */
+    radial-gradient(ellipse 55% 45% at 5% 55%, rgba(37, 99, 235, 0.18), transparent 65%),
+    /* Layer 4: Warm Gold Engineering Pulse Bottom Right */
+    radial-gradient(ellipse 45% 30% at 85% 80%, rgba(245, 158, 11, 0.12), transparent 60%),
+    /* Layer 5: High-Tech Cyber Dot Matrix (30px) */
+    radial-gradient(circle at 1.5px 1.5px, rgba(16, 185, 129, 0.18) 1.5px, transparent 0),
+    /* Layer 6: Ultra-Fine Engineering Grid Lines (60px) */
+    linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: auto, auto, auto, auto, 30px 30px, 60px 60px, 60px 60px;
+  background-attachment: fixed, fixed, fixed, fixed, fixed, fixed, fixed;
+  background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, repeat, repeat, repeat;
+}
+
+#root {
+  width: 100%;
+  min-width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow-x: hidden;
+}
+
+.dark body {
+  background-color: #040812;
+}
+
+h1, h2, h3, h4 {
+  @apply font-display text-white;
+}
+
+/* ============================================================
+   HIGH-CONTRAST CYBER-INDUSTRIAL GLASS SYSTEM
+   ============================================================ */
+
+/* ---- Glass panel (cards, asides, table cells that act as cards) ---- */
+.card {
+  @apply relative bg-slate-900/80 backdrop-blur-xl rounded-2xl border border-white/10
+         shadow-[0_12px_40px_rgba(0,0,0,0.5)]
+         ring-1 ring-white/10
+         transition-all duration-300 ease-out overflow-hidden;
+  isolation: isolate;
+}
+
+.card::before {
+  content: "";
+  @apply absolute inset-x-0 top-0 h-1/2 pointer-events-none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0) 100%);
+  z-index: -1;
+}
+
+.card:hover {
+  @apply -translate-y-1.5 bg-slate-900/95 backdrop-blur-2xl
+         border-emerald-500/50
+         shadow-[0_20px_50px_rgba(16,185,129,0.25)]
+         ring-emerald-500/30;
+}
+
+/* ---- Glass buttons ---- */
+.btn-primary,
+.btn-secondary,
+.btn-blue {
+  @apply relative inline-flex items-center justify-center gap-1.5 font-semibold
+         px-5 py-2.5 rounded-xl overflow-hidden
+         transition-all duration-200 ease-out
+         hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98];
+}
+
+/* Glossy highlight + brand gradient layered as backgrounds (not a pseudo-element),
+   so the label text always paints on top — no z-index/stacking tricks needed. */
+.btn-primary {
+  @apply text-white
+         shadow-[0_6px_20px_rgba(230,57,70,0.35)]
+         ring-1 ring-white/40
+         hover:shadow-[0_10px_28px_rgba(230,57,70,0.45)] hover:brightness-105;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.35) 0%, rgba(255, 255, 255, 0) 55%),
+    linear-gradient(135deg, #E63946 0%, #FF7A45 100%);
+}
+
+.btn-blue {
+  @apply text-white
+         shadow-[0_6px_20px_rgba(26,63,160,0.35)]
+         ring-1 ring-white/40
+         hover:shadow-[0_10px_28px_rgba(26,63,160,0.45)] hover:brightness-105;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.35) 0%, rgba(255, 255, 255, 0) 55%),
+    linear-gradient(135deg, #1A3FA0 0%, #6C3EC9 100%);
+}
+
+.btn-secondary {
+  @apply border-2 border-brand-purple/60 text-brand-purple bg-white/50 backdrop-blur-md
+         shadow-[0_4px_16px_rgba(108,62,201,0.12)]
+         hover:bg-brand-purple hover:text-white hover:border-brand-purple
+         hover:shadow-[0_10px_28px_rgba(108,62,201,0.35)]
+         dark:bg-dark-surface/60 dark:text-brand-purple/90 dark:border-brand-purple/50
+         dark:hover:bg-brand-purple dark:hover:text-white;
+}
+
+/* Disabled state should feel flat, not glossy */
+.btn-primary:disabled,
+.btn-secondary:disabled,
+.btn-blue:disabled {
+  @apply opacity-60 cursor-not-allowed hover:translate-y-0 hover:brightness-100;
+}
+
+/* ---- Glass form inputs ---- */
+.input-glass {
+  @apply bg-white/60 backdrop-blur-sm border border-white/60 rounded-xl
+         px-3 py-2 text-sm text-brand-text placeholder:text-gray-400
+         shadow-[inset_0_1px_3px_rgba(31,36,48,0.06)]
+         transition-all duration-150
+         focus:outline-none focus:bg-white/80 focus:border-brand-blue/50
+         focus:ring-2 focus:ring-brand-blue/25
+         disabled:bg-white/30 disabled:text-gray-400
+         dark:bg-dark-surface2/70 dark:border-dark-border dark:text-dark-text
+         dark:placeholder:text-dark-textMuted dark:focus:bg-dark-surface2
+         dark:disabled:bg-dark-surface/40 dark:disabled:text-dark-textMuted;
+}
+
+/* ---- Sticky glass navigation ---- */
+.glass-nav {
+  @apply sticky top-0 z-30 bg-white/70 backdrop-blur-lg
+         border-b border-white/50
+         shadow-[0_4px_24px_rgba(31,36,48,0.08)]
+         dark:bg-dark-surface/80 dark:border-dark-border;
+}
+
+/* Header's Ashoka Chakra background video - full-bleed coverage across entire screen all the way past logout */
+.ashoka-chakra-video,
+.technomart-header-video {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  min-width: 100% !important;
+  height: 100% !important;
+  min-height: 100% !important;
+  object-fit: fill !important;
+  object-position: center center !important;
+}
+
+/* Header's ambient cyber network background video — respect reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  .technomart-header-video,
+  .ashoka-chakra-video {
+    display: none;
+  }
+}
+
+/* ---- Frosted modal sheet + dimmed blurred backdrop ---- */
+.glass-modal-backdrop {
+  @apply fixed inset-0 z-50 flex items-center justify-center p-4;
+  background: rgba(31, 36, 48, 0.45);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.glass-modal {
+  @apply relative w-full bg-white/85 backdrop-blur-xl rounded-3xl
+         border border-white/60 ring-1 ring-white/50
+         shadow-[0_24px_64px_rgba(31,36,48,0.28)]
+         dark:bg-dark-surface/95 dark:border-dark-border dark:ring-white/5
+         dark:shadow-[0_24px_64px_rgba(0,0,0,0.6)];
+}
+
+.glass-modal::before {
+  content: "";
+  @apply absolute inset-x-0 top-0 h-24 rounded-t-3xl pointer-events-none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0) 100%);
+}
+.dark .glass-modal::before {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0) 100%);
+}
+
+/* ---- Frosted dropdown / floating sheet (compare bar, popovers) ---- */
+.glass-float {
+  @apply bg-white/75 backdrop-blur-lg border border-white/50 ring-1 ring-white/40
+         shadow-[0_16px_40px_rgba(31,36,48,0.24)] rounded-full
+         dark:bg-dark-surface2/90 dark:border-dark-border;
+}
+
+/* ---- Compact pill action buttons (admin console row actions).
+   Reference look (Machines / Company FAQ console): one outlined pill
+   for the row's main action, plain colored text for the rest — never
+   a solid-filled button at row level, that's reserved for page-level
+   submits (Save, +Add). Outlined, not filled, is the key departure
+   from the old glass btn-blue treatment. ---- */
+.pill {
+  @apply inline-flex items-center gap-1.5 text-xs font-semibold py-1.5 px-3 rounded-xl
+         bg-white/60 backdrop-blur-md border transition-all duration-200 whitespace-nowrap
+         disabled:opacity-50 disabled:pointer-events-none disabled:hover:translate-y-0
+         dark:bg-dark-surface2/70;
+}
+.pill-primary {
+  @apply pill border-brand-blue/50 text-brand-blue hover:bg-brand-blue hover:text-white hover:border-brand-blue hover:-translate-y-0.5;
+}
+.pill-outline {
+  @apply pill border-gray-300/60 text-gray-500 hover:bg-white/90 hover:-translate-y-0.5
+         dark:border-dark-border dark:text-dark-textMuted dark:hover:bg-dark-surface2;
+}
+.pill-danger {
+  @apply pill border-brand-red/50 text-brand-red hover:bg-brand-red hover:text-white hover:border-brand-red hover:-translate-y-0.5;
+}
+.pill-success {
+  @apply pill border-green-300 text-green-700 hover:bg-green-600 hover:text-white hover:border-green-600 hover:-translate-y-0.5;
+}
+
+/* ---- Plain-text row actions (the "Delete" / "Edit details" half of
+   the reference's pill-plus-text pattern) — colored bold text, no
+   border or fill, used for secondary/less-prominent row actions. ---- */
+.text-action {
+  @apply text-xs font-semibold transition-colors whitespace-nowrap
+         disabled:opacity-50 disabled:pointer-events-none;
+}
+.text-action-neutral {
+  @apply text-action text-gray-500 hover:text-gray-800 dark:text-dark-textMuted dark:hover:text-dark-text;
+}
+.text-action-danger {
+  @apply text-action text-brand-red hover:text-red-700;
+}
+.text-action-success {
+  @apply text-action text-green-700 hover:text-green-800;
+}
+.text-action-primary {
+  @apply text-action text-brand-blue hover:text-brand-purple;
+}
+
+/* ---- Suppress the browser's own built-in password reveal/clear icon
+   (Edge/IE show one on every type="password" field, Chrome added one
+   too) so it doesn't sit on top of PasswordInput's custom eye button. ---- */
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+  display: none;
+}
+
+/* ---- Small circular glass icon buttons (wishlist / compare toggles) ---- */
+.icon-btn-glass {
+  @apply w-8 h-8 rounded-full flex items-center justify-center
+         bg-white/70 backdrop-blur-md border border-white/60 ring-1 ring-white/40
+         shadow-[0_4px_14px_rgba(31,36,48,0.14)]
+         transition-all duration-200
+         hover:-translate-y-0.5 hover:shadow-[0_8px_20px_rgba(31,36,48,0.22)]
+         dark:bg-dark-surface2/80 dark:border-dark-border dark:ring-white/5;
+}
+
+/* ---- Glass tab / segmented control buttons ---- */
+.tab-glass {
+  @apply px-4 py-2 rounded-xl text-sm font-semibold transition-all duration-200
+         bg-white/50 backdrop-blur-md border border-white/50 text-brand-text
+         hover:bg-white/70 hover:-translate-y-0.5
+         dark:bg-dark-surface/60 dark:border-dark-border dark:text-dark-text
+         dark:hover:bg-dark-surface2;
+}
+
+.tab-glass-active {
+  @apply px-4 py-2 rounded-xl text-sm font-semibold transition-all duration-200
+         bg-hero-gradient text-white border border-white/40 ring-1 ring-white/40
+         shadow-[0_8px_20px_rgba(26,63,160,0.35)] -translate-y-0.5;
+}
+
+/* ---- Decorative blurred background blobs (for glass to read against) ---- */
+.decor-blob {
+  @apply absolute rounded-full blur-3xl pointer-events-none;
+}
+
+/* ---- Trusted brands marquee ---- */
+.brands-marquee-mask {
+  @apply overflow-hidden;
+  mask-image: linear-gradient(90deg, transparent 0, #000 8%, #000 92%, transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 8%, #000 92%, transparent 100%);
+}
+
+.brands-marquee-track {
+  @apply flex items-center w-max;
+  /* Speed matched to the reference recording (~110px/s right-to-left). */
+  animation: marquee 23s linear infinite;
+}
+
+.brands-marquee-mask:hover .brands-marquee-track {
+  animation-play-state: paused;
+}
+
+@keyframes marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brands-marquee-track {
+    animation-duration: 120s;
+  }
+}
+
+/* ---- Brand showcase: ambient dark section motion ---- */
+.showcase-beam {
+  @apply absolute top-1/2 left-1/2 w-[140%] h-[420px] pointer-events-none;
+  transform: translate(-50%, -50%) rotate(-6deg);
+  background: radial-gradient(ellipse 50% 100% at 20% 50%, rgba(26, 63, 160, 0.35) 0%, rgba(108, 62, 201, 0.18) 35%, transparent 70%);
+  filter: blur(40px);
+  animation: beam-sweep 16s ease-in-out infinite alternate;
+}
+
+@keyframes beam-sweep {
+  from {
+    transform: translate(-65%, -55%) rotate(-6deg);
+    opacity: 0.7;
+  }
+  to {
+    transform: translate(-35%, -45%) rotate(-3deg);
+    opacity: 1;
+  }
+}
+
+.showcase-shape {
+  @apply absolute border rounded-md pointer-events-none;
+  animation: showcase-drift 14s ease-in-out infinite;
+}
+
+@keyframes showcase-drift {
+  0%, 100% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate(14px, -18px) rotate(12deg);
+  }
+}
+
+.showcase-diagonal {
+  @apply absolute top-0 left-1/2 w-px h-full pointer-events-none;
+  background: linear-gradient(180deg, transparent 0%, rgba(230, 57, 70, 0.35) 45%, rgba(230, 57, 70, 0.15) 55%, transparent 100%);
+  transform: rotate(18deg) scaleY(1.4);
+  transform-origin: center;
+}
+
+/* ============================================================
+   ENTERPRISE CONTEXTUAL TEXTURE SUITE (FOR BACKGROUND VIDEOS)
+   Precision CAD blueprints, HMI dot matrix & aerospace scanlines
+   ============================================================ */
+.texture-cad-grid {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.07) 1px, transparent 1px),
+    radial-gradient(circle at 1px 1px, rgba(16, 185, 129, 0.4) 1.5px, transparent 0);
+  background-size: 36px 36px, 36px 36px, 36px 36px;
+  background-repeat: repeat;
+}
+
+.texture-dot-matrix {
+  background-image: radial-gradient(circle, rgba(255, 255, 255, 0.16) 1.2px, transparent 1.2px);
+  background-size: 20px 20px;
+  background-repeat: repeat;
+}
+
+.texture-scanlines {
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.04) 0px,
+    rgba(255, 255, 255, 0.04) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+.texture-carbon-weave {
+  background-image:
+    linear-gradient(45deg, rgba(255, 255, 255, 0.05) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(255, 255, 255, 0.05) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(255, 255, 255, 0.05) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(255, 255, 255, 0.05) 75%);
+  background-size: 8px 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .showcase-beam,
+  .showcase-shape {
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
+  }
+}
+
+/* Header cart button & flyout - strictly absolute with fixed dimensions */
+.header-cart-button {
+  box-sizing: border-box;
+  width: 2rem;
+  height: 2rem;
+  min-width: 2rem;
+  flex: 0 0 2rem;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.header-cart-flyout {
+  position: absolute !important;
+  top: calc(100% + 0.5rem) !important;
+  right: 0 !important;
+  width: 20rem !important;
+  max-width: calc(100vw - 2rem) !important;
+  z-index: 9999 !important;
+  box-shadow: 0 20px 48px rgba(31, 36, 48, 0.22) !important;
+}

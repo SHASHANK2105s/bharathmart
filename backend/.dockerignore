@@ -1,0 +1,19 @@
+# Never let real secrets or local artifacts into the build context/image.
+.env
+.env.*
+!.env.example
+
+node_modules
+dist
+uploads/*
+!uploads/.gitkeep
+
+.git
+.gitignore
+*.log
+npm-debug.log*
+
+# Editor/OS cruft
+.vscode
+.idea
+.DS_Store

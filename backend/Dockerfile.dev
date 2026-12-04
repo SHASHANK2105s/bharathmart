@@ -1,0 +1,13 @@
+# Dev-only image: installs devDependencies (ts-node-dev, prisma CLI, etc.)
+# and never runs `npm run build` — source is bind-mounted in from the host
+# by docker-compose.override.yml, and ts-node-dev recompiles/restarts on
+# every save. Not used for production (see ./Dockerfile for that).
+FROM node:20-alpine
+RUN apk add --no-cache openssl
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY prisma ./prisma
+RUN npx prisma generate
+EXPOSE 4000
+CMD ["npm", "run", "dev"]
