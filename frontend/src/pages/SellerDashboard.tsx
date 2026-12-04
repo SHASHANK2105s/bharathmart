@@ -1,5 +1,5 @@
 import React, { FormEvent, useEffect, useState } from "react";
-import { Gift, LayoutDashboard, Inbox, ShoppingBag, Undo2, Rocket, Package, CreditCard, Star, Building2, Landmark, BellRing, KeyRound, Phone, Check, Factory, FlaskConical } from "lucide-react";
+import { Gift, LayoutDashboard, Inbox, ShoppingBag, Undo2, Rocket, Package, CreditCard, Star, Building2, Landmark, BellRing, KeyRound, Phone, Check, Factory, FlaskConical, Sparkles, Calculator, Boxes } from "lucide-react";
 import { api } from "../api/client";
 import { useAuthStore } from "../store/authStore";
 import { AccountType, BuyRequirementLead, Category, InquiryLead, LeadUsageSummary, Order, PriceSlab, Product } from "../types";
@@ -18,6 +18,9 @@ import ApiKeysTab from "../components/seller/ApiKeysTab";
 import FacilityAndCertifications from "../components/seller/FacilityAndCertifications";
 import SellerSamplesTab from "../components/seller/SellerSamplesTab";
 import LeadManagerCrmTab from "../components/seller/LeadManagerCrmTab";
+import ListingIqTab from "../components/seller/ListingIqTab";
+import PricingIntelligenceTab from "../components/seller/PricingIntelligenceTab";
+import InventoryIntelligenceTab from "../components/seller/InventoryIntelligenceTab";
 import EscrowMilestoneTracker from "../components/EscrowMilestoneTracker";
 import DisputeThread from "../components/DisputeThread";
 import BulkUploadPanel from "../components/seller/BulkUploadPanel";
@@ -27,7 +30,7 @@ import AICatalogQualityAuto from "../components/seller/AICatalogQualityAuto";
 import ProductManager from "../components/seller/ProductManager";
 import { openInvoicePdf } from "../utils/invoice";
 
-type Tab = "analytics" | "leads" | "orders" | "returns" | "samples" | "products" | "boost" | "subscription" | "reviews" | "profile" | "facility" | "payoutAccount" | "notifications" | "apiKeys";
+type Tab = "analytics" | "leads" | "orders" | "returns" | "samples" | "products" | "listingIq" | "pricing" | "inventory" | "boost" | "subscription" | "reviews" | "profile" | "facility" | "payoutAccount" | "notifications" | "apiKeys";
 
 // The seller-facing label set from the spec (New/Contacted/Converted) maps onto
 // InquiryStatus's existing NEW/RESPONDED/CLOSED values so we don't have to touch
@@ -783,6 +786,9 @@ export default function SellerDashboard() {
     { key: "samples", label: "Sample Requests", icon: FlaskConical },
     { key: "boost", label: t("dashboard.seller.boost", "Boost"), icon: Rocket },
     { key: "products", label: t("dashboard.seller.product_manager"), icon: Package, badge: products.length },
+    { key: "listingIq", label: "Listing IQ", icon: Sparkles },
+    { key: "pricing", label: "Pricing & Margin", icon: Calculator },
+    { key: "inventory", label: "Inventory Hub", icon: Boxes },
     { key: "subscription", label: t("dashboard.seller.subscription"), icon: CreditCard },
     { key: "reviews", label: t("dashboard.seller.reviews"), icon: Star },
     { key: "profile", label: t("dashboard.seller.company_profile"), icon: Building2 },
@@ -892,6 +898,9 @@ export default function SellerDashboard() {
       {tab === "reviews" && <ReviewsTab />}
       {tab === "returns" && <ReturnsTab />}
       {tab === "samples" && <SellerSamplesTab />}
+      {tab === "listingIq" && <ListingIqTab />}
+      {tab === "pricing" && <PricingIntelligenceTab />}
+      {tab === "inventory" && <InventoryIntelligenceTab />}
       {tab === "boost" && <BoostTab initialProductId={boostProductId} />}
       {tab === "profile" && <CompanyProfileTab onProfileSaved={loadSellerProfileSummary} />}
       {tab === "facility" && <FacilityAndCertifications />}

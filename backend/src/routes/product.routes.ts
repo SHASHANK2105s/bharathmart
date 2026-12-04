@@ -428,6 +428,7 @@ export const productSchema = z.object({
   lengthCm: z.coerce.number().min(0).max(10000).optional().nullable(),
   widthCm: z.coerce.number().min(0).max(10000).optional().nullable(),
   heightCm: z.coerce.number().min(0).max(10000).optional().nullable(),
+  purchaseCost: z.coerce.number().min(0).optional().nullable(),
   // GST invoicing (see utils/invoice.ts) — HSN/SAC classification code and
   // the applicable GST slab for this product. gstRatePercent defaults to
   // 18 at the DB level if omitted entirely.
