@@ -57,7 +57,7 @@ const CATEGORIES = [
 const HERO_BANNERS = [
   {
     id: 'b1',
-    title: 'TechnoMart in Motion',
+    title: 'BharathMart in Motion',
     subtitle: 'Continuous-Motion VFFS, Multihead Weighers & High-Speed Packaging Lines',
     tag: '25+ YEARS HERITAGE',
     bg: '#020617',

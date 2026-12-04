@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -16,96 +16,120 @@ import {
   RfqIcon,
   ShieldIcon,
   CheckCircleIcon,
-  BuildingIcon,
 } from '../components/AppIcons';
 
 const UNITS = ['Pieces', 'Sets', 'Kg', 'Tons', 'Meters', 'Litres', 'Boxes'];
-const URGENCIES = ['Immediate (1-3 days)', 'Within 15 days', 'Regular / Monthly requirement'];
+const URGENCIES = [
+  { label: 'Immediate (1-3 days)', days: 3 },
+  { label: 'Within 15 days', days: 15 },
+  { label: 'Regular / Monthly requirement', days: 30 },
+];
 
 export default function PostRfqScreen({ route, navigation }) {
   const { initialProductName = '', initialQuantity = '' } = route.params || {};
-  const { token, user } = useAuth();
+  const { token } = useAuth();
   const { theme } = useTheme();
   const styles = getStyles(theme);
 
   const [productName, setProductName] = useState(initialProductName);
+  const [categories, setCategories] = useState([]);
+  const [selectedCategoryId, setSelectedCategoryId] = useState('');
   const [quantity, setQuantity] = useState(initialQuantity);
   const [selectedUnit, setSelectedUnit] = useState('Pieces');
   const [targetPrice, setTargetPrice] = useState('');
-  const [urgency, setUrgency] = useState('Within 15 days');
+  const [urgency, setUrgency] = useState(URGENCIES[1].label);
   const [pincode, setPincode] = useState('400001');
+  const [frequency, setFrequency] = useState('ONE_TIME');
   const [specifications, setSpecifications] = useState('');
   const [busy, setBusy] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
+  const [createdRfq, setCreatedRfq] = useState(null);
+
+  useEffect(() => {
+    api.getCategories()
+      .then((res) => {
+        const list = Array.isArray(res) ? res : res?.categories || [];
+        setCategories(list);
+        if (list.length > 0) setSelectedCategoryId(list[0].id);
+      })
+      .catch(() => {});
+  }, []);
 
   async function handleSubmit() {
+    if (!token) {
+      Alert.alert('Login Required', 'Please sign in to post a buy requirement.');
+      return;
+    }
     if (!productName.trim()) {
       Alert.alert('Required', 'Please enter the product or equipment you need.');
       return;
     }
-    if (!quantity.trim()) {
-      Alert.alert('Required', 'Please enter your required quantity.');
+    const qtyNum = Number(quantity);
+    if (!qtyNum || qtyNum <= 0) {
+      Alert.alert('Required', 'Please enter a valid required quantity.');
       return;
     }
 
+    const urgObj = URGENCIES.find((u) => u.label === urgency) || URGENCIES[1];
+    const deliveryDate = new Date(Date.now() + urgObj.days * 86400000).toISOString();
+
     setBusy(true);
     try {
-      const fullMessage = `B2B RFQ: ${productName.trim()} | Qty: ${quantity.trim()} ${selectedUnit} | Target: ${targetPrice ? `₹${targetPrice}` : 'Market Best'} | Urgency: ${urgency} | Pincode: ${pincode} | Specs: ${specifications || 'Standard manufacturer specifications'}`;
-
-      // Sends inquiry through backend
-      await api.sendInquiry(
-        token,
-        'cm30zrfq00000admin000000000', // Sourcing pool ID
-        user?.name || 'Verified Buyer',
-        user?.phone || '9876543210',
-        fullMessage,
-        null
-      ).catch(() => {
-        // Fallback or dev simulation
+      const result = await api.createBuyRequirement(token, {
+        title: productName.trim(),
+        categoryId: selectedCategoryId || undefined,
+        quantity: qtyNum,
+        unit: selectedUnit,
+        budgetMax: targetPrice ? Number(targetPrice) * qtyNum : undefined,
+        targetUnitPrice: targetPrice ? Number(targetPrice) : undefined,
+        deliveryLocation: pincode.trim() || 'India',
+        deliveryTimeline: deliveryDate,
+        frequency,
+        description: specifications.trim() || `Required ${qtyNum} ${selectedUnit} of ${productName.trim()}`,
+        qualityRequirements: urgency,
+        status: 'OPEN',
       });
-
-      setSubmitted(true);
+      setCreatedRfq(result);
     } catch (err) {
-      Alert.alert('Submission Error', err.message);
+      Alert.alert('Submission Error', err.message || 'Could not post RFQ.');
     } finally {
       setBusy(false);
     }
   }
 
-  if (submitted) {
+  if (createdRfq) {
     return (
       <View style={styles.centerContainer}>
         <View style={styles.successCard}>
           <CheckCircleIcon size={56} color="#10B981" />
           <Text style={styles.successTitle}>Requirement Posted!</Text>
           <Text style={styles.successDesc}>
-            Your buy requirement for <Text style={{ fontWeight: '800', color: theme.text }}>{productName}</Text> ({quantity} {selectedUnit}) has been broadcast to verified suppliers.
+            Your RFQ for <Text style={{ fontWeight: '800', color: theme.text }}>{createdRfq.title || productName}</Text> ({quantity} {selectedUnit}) is live on BharathMart.
           </Text>
 
           <View style={styles.supplierCallout}>
-            <Text style={styles.supplierCalloutTitle}>⚡ Matching Suppliers Notified:</Text>
-            <Text style={styles.supplierCalloutItem}>• 12 Verified Manufacturers in Mumbai / Gujarat</Text>
-            <Text style={styles.supplierCalloutItem}>• 4 TrustSEAL Verified Exporters</Text>
-            <Text style={styles.supplierCalloutItem}>• Average response time: 15 - 30 minutes</Text>
+            <Text style={styles.supplierCalloutTitle}>RFQ Reference & Status:</Text>
+            <Text style={styles.supplierCalloutItem}>• RFQ ID: #{String(createdRfq.id || '').slice(-8)}</Text>
+            <Text style={styles.supplierCalloutItem}>• Status: {createdRfq.status || 'OPEN'}</Text>
+            <Text style={styles.supplierCalloutItem}>• Delivery Destination: {createdRfq.deliveryLocation || pincode}</Text>
           </View>
 
           <TouchableOpacity
             style={styles.primaryBtn}
             onPress={() => {
-              setSubmitted(false);
+              setCreatedRfq(null);
               setProductName('');
               setQuantity('');
               setSpecifications('');
-              navigation.navigate('Inquiries');
+              navigation.navigate('MyRfqs');
             }}
           >
-            <Text style={styles.primaryBtnText}>View My Inquiries & Quotes ➔</Text>
+            <Text style={styles.primaryBtnText}>Open My RFQs & Quotes ➔</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
             style={styles.secondaryBtn}
             onPress={() => {
-              setSubmitted(false);
+              setCreatedRfq(null);
               navigation.navigate('Home');
             }}
           >
@@ -184,16 +208,53 @@ export default function PostRfqScreen({ route, navigation }) {
           keyboardType="numeric"
         />
 
+        {categories.length > 0 && (
+          <>
+            <Text style={styles.label}>Category</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
+              {categories.slice(0, 12).map((cat) => (
+                <TouchableOpacity
+                  key={cat.id}
+                  style={[styles.unitChip, selectedCategoryId === cat.id && styles.unitChipSelected]}
+                  onPress={() => setSelectedCategoryId(cat.id)}
+                >
+                  <Text style={[styles.unitChipText, selectedCategoryId === cat.id && styles.unitChipTextSelected]}>
+                    {cat.name}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </>
+        )}
+
         <Text style={styles.label}>Requirement Urgency</Text>
         <View style={styles.urgencyRow}>
           {URGENCIES.map((urg) => (
             <TouchableOpacity
-              key={urg}
-              style={[styles.urgencyBtn, urgency === urg && styles.urgencyBtnSelected]}
-              onPress={() => setUrgency(urg)}
+              key={urg.label}
+              style={[styles.urgencyBtn, urgency === urg.label && styles.urgencyBtnSelected]}
+              onPress={() => setUrgency(urg.label)}
             >
-              <Text style={[styles.urgencyBtnText, urgency === urg && styles.urgencyBtnTextSelected]}>
-                {urg}
+              <Text style={[styles.urgencyBtnText, urgency === urg.label && styles.urgencyBtnTextSelected]}>
+                {urg.label}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        <Text style={styles.label}>Frequency</Text>
+        <View style={styles.urgencyRow}>
+          {[
+            { id: 'ONE_TIME', label: 'One-Time' },
+            { id: 'RECURRING', label: 'Recurring / Monthly' },
+          ].map((f) => (
+            <TouchableOpacity
+              key={f.id}
+              style={[styles.urgencyBtn, frequency === f.id && styles.urgencyBtnSelected]}
+              onPress={() => setFrequency(f.id)}
+            >
+              <Text style={[styles.urgencyBtnText, frequency === f.id && styles.urgencyBtnTextSelected]}>
+                {f.label}
               </Text>
             </TouchableOpacity>
           ))}

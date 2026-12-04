@@ -53,7 +53,7 @@ export default function PrimeMembershipScreen({ navigation }) {
       await api.upgradePrime(token, selectedPlan);
       Alert.alert(
         'Prime Activated!',
-        'Welcome to TechnoMart Prime! Enjoy Unlimited Free 1-Day Delivery and wholesale pricing discounts on every order.',
+        'Welcome to BharathMart Prime! Enjoy Unlimited Free 1-Day Delivery and wholesale pricing discounts on every order.',
         [{ text: 'Great!', onPress: () => navigation.goBack() }]
       );
     } catch (err) {
@@ -80,7 +80,7 @@ export default function PrimeMembershipScreen({ navigation }) {
         <View style={styles.crownRow}>
           <PrimeCrownIcon size={36} color="#FF9900" />
           <Text style={styles.heroTitle}>
-            Techno<Text style={{ color: '#FF9900' }}>Prime</Text>
+            Bharath<Text style={{ color: '#FF9900' }}>Prime</Text>
           </Text>
         </View>
         <Text style={styles.heroSubtitle}>

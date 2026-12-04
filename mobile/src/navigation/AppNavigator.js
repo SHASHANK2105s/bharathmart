@@ -50,6 +50,9 @@ import CareersScreen from '../screens/CareersScreen';
 import SubscriptionsScreen from '../screens/SubscriptionsScreen';
 import LegalSafetyScreen from '../screens/LegalSafetyScreen';
 import RoiCalculatorScreen from '../screens/RoiCalculatorScreen';
+import BuyerBusinessProfileScreen from '../screens/BuyerBusinessProfileScreen';
+import MyRfqsScreen from '../screens/MyRfqsScreen';
+import SellerOperationsScreen from '../screens/SellerOperationsScreen';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -228,6 +231,9 @@ export default function AppNavigator() {
             <Stack.Screen name="Subscriptions" component={SubscriptionsScreen} options={{ title: 'Subscribe & Save' }} />
             <Stack.Screen name="LegalSafety" component={LegalSafetyScreen} options={{ title: 'Legal & Compliance' }} />
             <Stack.Screen name="RoiCalculator" component={RoiCalculatorScreen} options={{ title: 'Automation ROI & Payback' }} />
+            <Stack.Screen name="BuyerBusinessProfile" component={BuyerBusinessProfileScreen} options={{ title: 'Business Profile & KYC' }} />
+            <Stack.Screen name="MyRfqs" component={MyRfqsScreen} options={{ title: 'My RFQs & Quotations' }} />
+            <Stack.Screen name="SellerOperations" component={SellerOperationsScreen} options={{ title: 'Seller Operations Hub' }} />
       </Stack.Navigator>
     </NavigationContainer>
   );

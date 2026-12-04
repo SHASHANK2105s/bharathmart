@@ -21,9 +21,10 @@ import {
 } from '../components/AppIcons';
 
 const STEPS = [
-  { key: 'PENDING', label: 'Ordered', icon: '📝' },
-  { key: 'PROCESSING', label: 'Confirmed', icon: '⚙️' },
+  { key: 'PLACED', label: 'Placed', icon: '📝' },
+  { key: 'CONFIRMED', label: 'Confirmed', icon: '⚙️' },
   { key: 'SHIPPED', label: 'Dispatched', icon: '🚚' },
+  { key: 'OUT_FOR_DELIVERY', label: 'Out for Delivery', icon: '🛵' },
   { key: 'DELIVERED', label: 'Delivered', icon: '📦' },
 ];
 
@@ -110,7 +111,7 @@ export default function OrderDetailScreen({ route, navigation }) {
     try {
       for (const item of order.items || []) {
         if (item.product) {
-          await addToCart(item.product, item.quantity, item.variantId);
+          await addToCart(item.product, item.quantity, item.variantId, item.offerId);
         }
       }
       Alert.alert('Items Added to Cart', 'All items from this order have been placed back into your cart.', [

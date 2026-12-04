@@ -54,7 +54,7 @@ export default function CheckoutScreen({ navigation }) {
 
   const [deliverySpeed, setDeliverySpeed] = useState('STANDARD');
   const [redeemPoints, setRedeemPoints] = useState(false);
-  const [availablePoints, setAvailablePoints] = useState(250);
+  const [availablePoints, setAvailablePoints] = useState(0);
   const [buyerGstin, setBuyerGstin] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('UPI_DIRECT');
   const [upiMode, setUpiMode] = useState('app'); // 'app' | 'vpa' | 'saved'
@@ -73,6 +73,7 @@ export default function CheckoutScreen({ navigation }) {
   const [paymentConfig, setPaymentConfig] = useState(null);
   const [couponCode, setCouponCode] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState(null);
+  const [couponDetails, setCouponDetails] = useState(null);
 
   // Shipping address form
   const [selectedAddressId, setSelectedAddressId] = useState(null);
@@ -165,12 +166,18 @@ export default function CheckoutScreen({ navigation }) {
   const speedObj = DELIVERY_SPEEDS.find((d) => d.id === deliverySpeed) || DELIVERY_SPEEDS[0];
   const shippingCharge = speedObj.cost;
   const pointsDiscount = redeemPoints ? Math.min(availablePoints, subtotal) : 0;
-  const couponDiscount = appliedCoupon ? Math.min(200, subtotal * 0.1) : 0;
+  const couponDiscount = (() => {
+    if (!appliedCoupon || !couponDetails) return 0;
+    if (couponDetails.discountType === 'PERCENT') {
+      return Math.round((subtotal * Number(couponDetails.discountValue || 0)) / 100);
+    }
+    return Math.min(subtotal, Number(couponDetails.discountValue || 0));
+  })();
   const totalAmount = Math.max(0, subtotal + shippingCharge - pointsDiscount - couponDiscount);
 
-  const upiVpa = paymentConfig?.upi?.vpa || 'technomart@upi';
-  const merchantName = paymentConfig?.upi?.name || 'TechnoMart Marketplace';
-  const upiUrl = `upi://pay?pa=${encodeURIComponent(upiVpa)}&pn=${encodeURIComponent(merchantName)}&am=${totalAmount}&cu=INR&tn=${encodeURIComponent('TechnoMart Order')}`;
+  const upiVpa = paymentConfig?.upi?.vpa || 'bharathmart@upi';
+  const merchantName = paymentConfig?.upi?.name || 'BharathMart Marketplace';
+  const upiUrl = `upi://pay?pa=${encodeURIComponent(upiVpa)}&pn=${encodeURIComponent(merchantName)}&am=${totalAmount}&cu=INR&tn=${encodeURIComponent('BharathMart Order')}`;
 
   async function handleOpenUpi(customUri) {
     const targetUri = customUri || upiUrl;
@@ -240,6 +247,7 @@ export default function CheckoutScreen({ navigation }) {
         return;
       }
       setAppliedCoupon(res.code || code);
+      setCouponDetails(res);
       Alert.alert('Coupon Applied!', `Coupon ${res.code || code} applied successfully.`);
     } catch (err) {
       Alert.alert('Invalid Coupon', err.message || 'Coupon code not found or expired.');

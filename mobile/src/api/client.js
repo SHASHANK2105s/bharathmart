@@ -13,9 +13,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 // feature, which hit the exact same stub.
 import * as FileSystem from 'expo-file-system/legacy';
 
-// Live Railway production endpoints for TechnoMart
-export const API_BASE_URL = 'https://technomart.up.railway.app';
-export const WEB_BASE_URL = 'https://technomart.up.railway.app';
+// Production / env-configurable BharathMart endpoints
+export const API_BASE_URL =
+  (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_URL) ||
+  'https://bharathmart.up.railway.app';
+export const WEB_BASE_URL =
+  (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_WEB_URL) ||
+  API_BASE_URL;
 
 // Access tokens from /auth/otp/verify are short-lived (15m — see
 // backend/src/utils/jwt.ts) and meant to be renewed silently via the
@@ -60,11 +64,19 @@ async function request(path, { method = 'GET', token, body, _retry = false } = {
   const headers = { 'Content-Type': 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    method,
-    headers,
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  let res;
+  try {
+    res = await fetch(`${API_BASE_URL}${path}`, {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch (networkErr) {
+    const err = new Error('Network unreachable. Check your internet connection and retry.');
+    err.isOffline = true;
+    err.cause = networkErr;
+    throw err;
+  }
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -376,4 +388,39 @@ export const api = {
 
   // --- Shipping & Courier Serviceability ---
   checkShippingServiceability: (pincode) => request(`/api/shipping/serviceability?deliveryPincode=${encodeURIComponent(pincode)}`),
+
+  // --- Categories ---
+  getCategories: () => request('/api/categories'),
+
+  // --- V2 B2B Buyer Profile & KYC ---
+  getBuyerProfile: (token) => request('/api/buyer-profile/me', { token }),
+  updateBuyerProfile: (token, data) => request('/api/buyer-profile/me', { method: 'PUT', token, body: data }),
+  verifyBuyerGst: (token, gstin) => request('/api/buyer-profile/me/verify-gst', { method: 'POST', token, body: { gstin } }),
+
+  // --- V2 Structured Buy Requirements (RFQs) & Quotations ---
+  createBuyRequirement: (token, data) => request('/api/inquiries/buy-requirements', { method: 'POST', token, body: data }),
+  myBuyRequirements: (token) => request('/api/inquiries/buy-requirements/mine', { token }),
+  updateBuyRequirement: (token, id, data) => request(`/api/inquiries/buy-requirements/${id}`, { method: 'PUT', token, body: data }),
+  dispatchBuyRequirement: (token, id) => request(`/api/inquiries/buy-requirements/${id}/dispatch`, { method: 'POST', token }),
+  getBuyReqQuotations: (token, id) => request(`/api/inquiries/buy-requirements/${id}/quotations`, { token }),
+  submitQuotationForBuyReq: (token, buyReqId, data) =>
+    request(`/api/inquiries/buy-requirements/${buyReqId}/quotations`, { method: 'POST', token, body: data }),
+  acceptQuotationV2: (token, quoteId) => request(`/api/quotations/${quoteId}/accept`, { method: 'PATCH', token }),
+  rejectQuotationV2: (token, quoteId) => request(`/api/quotations/${quoteId}/reject`, { method: 'PATCH', token }),
+  convertQuotationToOrder: (token, quoteId, data) =>
+    request(`/api/quotations/${quoteId}/convert-to-order`, { method: 'POST', token, body: data }),
+
+  // --- V2 Seller CRM, Listing IQ, Pricing, Inventory, Ads & Financials ---
+  getSellerCrmLeads: (token) => request('/api/seller-crm/leads', { token }),
+  updateSellerCrmLead: (token, leadType, leadId, data) =>
+    request(`/api/seller-crm/leads/${encodeURIComponent(leadType)}/${encodeURIComponent(leadId)}`, {
+      method: 'PATCH',
+      token,
+      body: data,
+    }),
+  getSellerListingIq: (token) => request('/api/seller-intelligence/listing-iq', { token }),
+  getSellerPricing: (token) => request('/api/seller-intelligence/pricing', { token }),
+  getSellerInventory: (token) => request('/api/seller-intelligence/inventory', { token }),
+  getSellerAdCampaigns: (token) => request('/api/ads/campaigns/mine', { token }),
+  getSellerFinancials: (token) => request('/api/seller-finance/summary', { token }),
 };

@@ -125,7 +125,7 @@ export default function SellerHubScreen({ navigation }) {
     setSubmittingDispatch(true);
     try {
       await api.updateOrderStatusDetailed(token, selectedOrder.id, {
-        status: 'DISPATCHED',
+        status: 'SHIPPED',
         carrier,
         trackingNumber: trackingNumber.trim(),
       });
@@ -180,7 +180,7 @@ export default function SellerHubScreen({ navigation }) {
                   {profile?.membershipTier || 'STAR'} SELLER
                 </Text>
               </View>
-              {profile?.verificationStatus === 'VERIFIED' && (
+              {profile?.trustBadgeTier === 'TRUSTSEAL' && (
                 <View style={styles.verifiedPill}>
                   <CheckCircleIcon size={12} color="#10B981" />
                   <Text style={styles.verifiedPillText}>TrustSEAL</Text>
@@ -206,6 +206,27 @@ export default function SellerHubScreen({ navigation }) {
           </View>
         </View>
       </View>
+
+      {/* V2 Operations Quick Launch */}
+      <TouchableOpacity
+        style={{
+          marginHorizontal: 14,
+          marginTop: 10,
+          backgroundColor: '#1E293B',
+          borderRadius: 10,
+          paddingVertical: 10,
+          paddingHorizontal: 14,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+        }}
+        onPress={() => navigation.navigate('SellerOperations')}
+      >
+        <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }}>
+          🚀 CRM, AI Listing IQ, Margin, Inventory & Ads
+        </Text>
+        <Text style={{ color: '#93C5FD', fontWeight: '800', fontSize: 13 }}>Open ➔</Text>
+      </TouchableOpacity>
 
       {/* Tabs Switcher */}
       <View style={styles.tabBar}>

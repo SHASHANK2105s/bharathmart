@@ -28,7 +28,7 @@ export default function AccountScreen({ navigation }) {
   const { theme, toggleTheme } = useTheme();
   const styles = getStyles(theme);
 
-  const [loyaltyPoints, setLoyaltyPoints] = useState(250);
+  const [loyaltyPoints, setLoyaltyPoints] = useState(0);
   const [isPrime, setIsPrime] = useState(false);
   const [switchingRole, setSwitchingRole] = useState(false);
 
@@ -86,7 +86,7 @@ export default function AccountScreen({ navigation }) {
         </View>
         <View style={styles.profileInfo}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Text style={styles.name}>{user?.name || 'TechnoMart Member'}</Text>
+            <Text style={styles.name}>{user?.name || 'BharathMart Member'}</Text>
             {isPrime && (
               <View style={styles.primePill}>
                 <PrimeCrownIcon size={11} color="#FF9900" />
@@ -151,7 +151,7 @@ export default function AccountScreen({ navigation }) {
 
         <TouchableOpacity
           style={styles.quickTile}
-          onPress={() => navigation.navigate('Inquiries')}
+          onPress={() => navigation.navigate('MyRfqs')}
         >
           <Text style={styles.quickEmoji}>📋</Text>
           <Text style={styles.quickLabel}>Your RFQs</Text>
@@ -175,7 +175,7 @@ export default function AccountScreen({ navigation }) {
         <View style={styles.primeCardLeft}>
           <PrimeCrownIcon size={24} color="#FF9900" />
           <View style={{ marginLeft: 10 }}>
-            <Text style={styles.primeCardTitle}>TechnoPrime Membership</Text>
+            <Text style={styles.primeCardTitle}>BharathMart Prime</Text>
             <Text style={styles.primeCardSub}>
               {isPrime ? 'Active • Enjoying Free 1-Day Delivery' : 'Join Prime for Free 1-Day Delivery & Wholesale Deals'}
             </Text>
@@ -235,6 +235,24 @@ export default function AccountScreen({ navigation }) {
 
       <TouchableOpacity
         style={styles.row}
+        onPress={() => navigation.navigate('BuyerBusinessProfile')}
+      >
+        <Text style={styles.rowIcon}>🏢</Text>
+        <Text style={styles.rowLabel}>Business Profile & GSTIN KYC</Text>
+        <ChevronRightIcon size={16} color={theme.textMuted} />
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        style={styles.row}
+        onPress={() => navigation.navigate('MyRfqs')}
+      >
+        <Text style={styles.rowIcon}>📑</Text>
+        <Text style={styles.rowLabel}>My RFQs & Quotation Matrix</Text>
+        <ChevronRightIcon size={16} color={theme.textMuted} />
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        style={styles.row}
         onPress={() => navigation.navigate('TurnkeyLine')}
       >
         <Text style={styles.rowIcon}>🏭</Text>
@@ -269,6 +287,15 @@ export default function AccountScreen({ navigation }) {
           >
             <Text style={styles.rowIcon}>📊</Text>
             <Text style={styles.rowLabel}>Merchant Center: Leads, Orders & Offers</Text>
+            <ChevronRightIcon size={16} color={theme.textMuted} />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.row}
+            onPress={() => navigation.navigate('SellerOperations')}
+          >
+            <Text style={styles.rowIcon}>🚀</Text>
+            <Text style={styles.rowLabel}>Seller V2: CRM, Listing IQ, Margin & Ads</Text>
             <ChevronRightIcon size={16} color={theme.textMuted} />
           </TouchableOpacity>
 

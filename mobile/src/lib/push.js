@@ -96,11 +96,18 @@ export async function unregisterPushNotifications(authToken, expoPushToken) {
 export function addNotificationResponseListener(navigation) {
   return Notifications.addNotificationResponseReceivedListener((response) => {
     const data = response.notification.request.content.data || {};
+    if (!navigation?.isReady?.()) return;
     if (data.type === 'MESSAGE_RECEIVED') {
       navigation.navigate('Chats');
+    } else if (data.type === 'ORDER_STATUS') {
+      navigation.navigate('Orders');
+    } else if (
+      data.type === 'QUOTATION_RECEIVED' ||
+      data.type === 'QUOTATION_ACCEPTED' ||
+      data.type === 'QUOTATION_REJECTED' ||
+      data.type === 'BUY_REQUIREMENT_MATCH'
+    ) {
+      navigation.navigate('MyRfqs');
     }
-    // Other types currently have nowhere specific to deep-link to on
-    // mobile (no order-detail/quotation screens exist yet) — tapping them
-    // just opens the app to wherever it was, same as before this phase.
   });
 }

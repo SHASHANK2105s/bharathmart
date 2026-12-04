@@ -23,10 +23,11 @@ const FILTER_TABS = [
 ];
 
 const STAGES = [
-  { key: 'PENDING', label: 'Confirmed' },
-  { key: 'PROCESSING', label: 'In Assembly / FAT' },
+  { key: 'PLACED', label: 'Placed' },
+  { key: 'CONFIRMED', label: 'Confirmed' },
   { key: 'SHIPPED', label: 'Dispatched' },
-  { key: 'DELIVERED', label: 'Commissioned' },
+  { key: 'OUT_FOR_DELIVERY', label: 'Out for Delivery' },
+  { key: 'DELIVERED', label: 'Delivered' },
 ];
 
 export default function OrdersScreen({ navigation }) {
@@ -104,10 +105,11 @@ export default function OrdersScreen({ navigation }) {
   }, [orders, activeTab, searchQuery]);
 
   function getStageIndex(status) {
-    if (status === 'DELIVERED') return 3;
+    if (status === 'DELIVERED') return 4;
+    if (status === 'OUT_FOR_DELIVERY') return 3;
     if (status === 'SHIPPED') return 2;
-    if (status === 'PROCESSING') return 1;
-    return 0; // PENDING or default
+    if (status === 'CONFIRMED' || status === 'PROCESSING') return 1;
+    return 0; // PLACED or default
   }
 
   if (loading) {
