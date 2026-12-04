@@ -14,6 +14,7 @@ const roleFilters: (Role | "ALL")[] = [
   "DISTRIBUTOR",
   "AGENT",
   "ADMIN",
+  "SUPER_ADMIN",
   "FINANCE_ADMIN",
 ];
 
@@ -26,6 +27,7 @@ const roleColors: Record<Role, string> = {
   DISTRIBUTOR: "bg-purple-500/10 text-purple-400 border-purple-500/20",
   AGENT: "bg-brand-yellow/25 text-brand-text dark:text-dark-text border-brand-yellow/30",
   ADMIN: "bg-gray-800/10 text-gray-700 dark:text-dark-textMuted border-gray-300 dark:border-dark-border",
+  SUPER_ADMIN: "bg-rose-500/15 text-rose-700 border-rose-300",
   FINANCE_ADMIN: "bg-gray-800/10 text-gray-700 dark:text-dark-textMuted border-gray-300 dark:border-dark-border",
 };
 

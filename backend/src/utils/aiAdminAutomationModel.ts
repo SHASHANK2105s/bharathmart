@@ -740,9 +740,9 @@ export class AutonomousAdminEngine {
       let reasons: string[] = [];
 
       if (req.tier === "TRUSTSEAL") {
-        if (seller.verificationStatus === "VERIFIED" || seller.membershipTier === "GOLD" || seller.membershipTier === "PLATINUM") {
+        if (seller.verificationStatus === "VERIFIED" && (seller.membershipTier === "GOLD" || seller.membershipTier === "PLATINUM")) {
           canApprove = true;
-          reasons.push("Seller has verified business status and valid compliance record.");
+          reasons.push("Seller has verified business status and active GOLD/PLATINUM membership.");
         }
       } else if (req.tier === "VERIFIED_EXPORTER") {
         if (seller.iecCode && /^[0-9]{10}$|^[A-Z]{5}[0-9]{4}[A-Z]$/.test(seller.iecCode)) {
@@ -1012,9 +1012,30 @@ export class AutonomousAdminEngine {
       (payoutAccountsApprovedCounter + payoutAccountsRejectedCounter) * 0.25 +
       scammersBannedCounter * 0.25;
 
+    const reviewedTotal =
+      sellersApprovedCounter +
+      sellersBannedCounter +
+      agentsApprovedCounter +
+      agentsRejectedCounter +
+      productsApprovedCounter +
+      productsRejectedCounter +
+      payoutAccountsApprovedCounter +
+      payoutAccountsAutoRejectedCounterFix();
+
+    function payoutAccountsAutoRejectedCounterFix() {
+      return payoutAccountsRejectedCounter;
+    }
+
+    const accuracyComputed =
+      reviewedTotal > 0
+        ? Math.round(
+            ((reviewedTotal - Math.min(reviewedTotal, sellersBannedCounter)) / Math.max(1, reviewedTotal)) * 1000
+          ) / 10
+        : 0;
+
     return {
       autoPilotActive: isAutoPilotActive,
-      accuracyRate: 99.4,
+      accuracyRate: accuracyComputed,
       totalActionsTaken: totalActionsCounter,
       sellersAutoApproved: sellersApprovedCounter,
       sellersAutoBanned: sellersBannedCounter,

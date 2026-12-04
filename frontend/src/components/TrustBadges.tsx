@@ -16,15 +16,23 @@ export default function TrustBadges({ seller, size = "sm" }: { seller: SellerPro
     <div className="flex items-center gap-1 flex-wrap">
       {seller.verificationStatus === "VERIFIED" && (
         <span
-          title="GST/KYC verified by TechnoMart"
+          title="KYC/Business verification approved on BharathMart"
           className={`inline-flex items-center gap-1 font-semibold rounded-full bg-brand-blue/10 text-brand-blue ${textSize}`}
         >
-          <ShieldCheck size={iconSize} /> Verified
+          <ShieldCheck size={iconSize} /> Verified Seller
+        </span>
+      )}
+      {seller.verificationStatus !== "VERIFIED" && (seller as any).gstinStatus === "VERIFIED" && (
+        <span
+          title="GSTIN format validated (Self-Declared pending full KYC review)"
+          className={`inline-flex items-center gap-1 font-semibold rounded-full bg-amber-500/10 text-amber-700 ${textSize}`}
+        >
+          <ShieldCheck size={iconSize} /> GST Format Checked
         </span>
       )}
       {seller.trustBadgeTier === "TRUSTSEAL" && (
         <span
-          title="TrustSEAL — independently audited supplier"
+          title="TrustSEAL — Verified Gold/Platinum Seller on BharathMart"
           className={`inline-flex items-center gap-1 font-semibold rounded-full bg-gold-gradient text-white ${textSize}`}
         >
           <BadgeCheck size={iconSize} /> TrustSEAL

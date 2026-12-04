@@ -56,7 +56,13 @@ export function optionalAuth(req: AuthedRequest, _res: Response, next: NextFunct
 
 export function requireRole(...roles: Array<AppRole>) {
   return (req: AuthedRequest, res: Response, next: NextFunction) => {
-    if (!req.user || !roles.includes(req.user.role)) {
+    if (!req.user) {
+      return res.status(403).json({ error: "Forbidden: insufficient role" });
+    }
+    const isSuperInheriting =
+      req.user.role === "SUPER_ADMIN" &&
+      (roles.includes("ADMIN") || roles.includes("FINANCE_ADMIN"));
+    if (!roles.includes(req.user.role) && !isSuperInheriting) {
       return res.status(403).json({ error: "Forbidden: insufficient role" });
     }
     next();
@@ -75,7 +81,7 @@ export async function requireVerifiedSeller(req: AuthedRequest, res: Response, n
   }
 
   // Admins are exempt
-  if (req.user.role === "ADMIN" || req.user.role === "FINANCE_ADMIN") {
+  if (req.user.role === "ADMIN" || req.user.role === "FINANCE_ADMIN" || req.user.role === "SUPER_ADMIN") {
     return next();
   }
 
@@ -162,7 +168,7 @@ export async function requireVerifiedBuyer(req: AuthedRequest, res: Response, ne
     return res.status(401).json({ error: "Authentication required" });
   }
 
-  if (req.user.role === "ADMIN" || req.user.role === "FINANCE_ADMIN") {
+  if (req.user.role === "ADMIN" || req.user.role === "FINANCE_ADMIN" || req.user.role === "SUPER_ADMIN") {
     return next();
   }
 

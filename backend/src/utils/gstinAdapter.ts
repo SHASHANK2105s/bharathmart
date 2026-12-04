@@ -199,11 +199,15 @@ export async function checkAndPersistGstin(sellerProfileId: string, gstNo: strin
     where: { id: sellerProfileId },
     select: { verificationStatus: true },
   });
-  const shouldAutoUpgrade = result.valid && current?.verificationStatus !== "REJECTED";
+  const isRealProvider = provider === "appyflow";
+  // Only promote verificationStatus automatically when a real registry API verified it.
+  // Format-only/mock checks are strictly flagged SELF_DECLARED pending KYC doc/admin review.
+  const shouldAutoUpgrade = isRealProvider && result.valid && current?.verificationStatus !== "REJECTED";
   await prisma.sellerProfile.update({
     where: { id: sellerProfileId },
     data: {
       gstinStatus: result.valid ? "VERIFIED" : "INVALID",
+      gstVerificationSource: isRealProvider && result.valid ? "PROVIDER_API" : "SELF_DECLARED",
       gstinLegalName: result.legalName,
       gstinTradeName: result.tradeName,
       gstinRegisteredState: result.registeredState,

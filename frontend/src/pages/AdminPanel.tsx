@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
-import { LayoutDashboard, Users, Store, Briefcase, Package, ShoppingBag, FolderTree, Star, Flag, Image, Landmark, BadgeCheck, ShieldAlert, LifeBuoy, Award, Bot, TrendingUp, Tag, RotateCcw, Sparkles } from "lucide-react";
+import { LayoutDashboard, Users, Store, Briefcase, Package, ShoppingBag, FolderTree, Star, Flag, Image, Landmark, BadgeCheck, ShieldAlert, LifeBuoy, Award, Bot, TrendingUp, Tag, RotateCcw, ServerCog, Shield } from "lucide-react";
 import { api } from "../api/client";
 import { useAuthStore } from "../store/authStore";
 import { AdminStats } from "../types";
 import AdminLayout from "../components/admin/AdminLayout";
 import OverviewTab from "../components/admin/OverviewTab";
 import AnalyticsTab from "../components/admin/AnalyticsTab";
-import AIPersonalizationDashboard from "../components/admin/AIPersonalizationDashboard";
 import UsersTab from "../components/admin/UsersTab";
 import SellersTab from "../components/admin/SellersTab";
 import AgentsTab from "../components/admin/AgentsTab";
@@ -25,12 +24,15 @@ import SellerCertificationsTab from "../components/admin/SellerCertificationsTab
 import AIAutoPilotTab from "../components/admin/AIAutoPilotTab";
 import CouponsTab from "../components/admin/CouponsTab";
 import ReturnsRefundsTab from "../components/admin/ReturnsRefundsTab";
+import SystemOpsTab from "../components/admin/SystemOpsTab";
+import GovernanceAndModerationTab from "../components/admin/GovernanceAndModerationTab";
 
 type Tab =
   | "overview"
   | "analytics"
-  | "personalization"
   | "aiAutoPilot"
+  | "governance"
+  | "systemOps"
   | "users"
   | "sellers"
   | "agents"
@@ -51,9 +53,11 @@ type Tab =
 
 const tabs: { key: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { key: "overview", label: "Overview", icon: LayoutDashboard },
-  { key: "personalization", label: "AI Personalization", icon: Sparkles },
   { key: "analytics", label: "Analytics & BI", icon: TrendingUp },
+  { key: "governance", label: "Governance & Trust", icon: Shield },
   { key: "aiAutoPilot", label: "AI AutoPilot", icon: Bot },
+  { key: "financeSummary", label: "Finance & GST", icon: Landmark },
+  { key: "systemOps", label: "System & Audit Logs", icon: ServerCog },
   { key: "users", label: "Users", icon: Users },
   { key: "sellers", label: "Sellers", icon: Store },
   { key: "agents", label: "Agents", icon: Briefcase },
@@ -72,10 +76,6 @@ const tabs: { key: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { key: "returns", label: "Returns & Refunds", icon: RotateCcw },
 ];
 
-// FINANCE_ADMIN only ever sees these two — everything else above is
-// backed by admin.routes.ts endpoints that reject them with a 403. Full
-// ADMIN sees the whole `tabs` list, including these (finance work is a
-// subset of admin work, not a separate track for them).
 const financeTabs: { key: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { key: "financeSummary", label: "Finance Summary", icon: LayoutDashboard },
   { key: "payoutAccounts", label: "Payout Accounts", icon: Landmark },
@@ -87,38 +87,36 @@ const financeTabs: { key: Tab; label: string; icon: typeof LayoutDashboard }[] =
 export default function AdminPanel() {
   const { user } = useAuthStore();
   const isFinanceOnly = user?.role === "FINANCE_ADMIN";
+  const isFullAdmin = user?.role === "ADMIN" || user?.role === "SUPER_ADMIN";
   const [tab, setTab] = useState<Tab>(isFinanceOnly ? "financeSummary" : "overview");
+  const [analyticsDays, setAnalyticsDays] = useState<number>(30);
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
-  function loadStats() {
-    // /admin/stats is ADMIN-only (see admin.routes.ts) — a FINANCE_ADMIN
-    // gets its own read-only rollup instead, fetched inside
-    // FinanceSummaryTab itself, so skip this call for them entirely
-    // rather than eating a 403 on every tab switch.
-    if (user?.role !== "ADMIN") return Promise.resolve();
-    return api.get("/admin/stats").then((res) => {
+  function loadStats(days = analyticsDays) {
+    if (!isFullAdmin) return Promise.resolve();
+    return api.get("/admin/stats", { params: { days } }).then((res) => {
       setStats(res.data);
       setLastUpdated(new Date());
     });
   }
 
   useEffect(() => {
-    loadStats();
+    loadStats(analyticsDays);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, tab]);
+  }, [user, tab, analyticsDays]);
 
   async function handleRefresh() {
     setRefreshing(true);
     try {
-      await loadStats();
+      await loadStats(analyticsDays);
     } finally {
       setRefreshing(false);
     }
   }
 
-  if (!user || (user.role !== "ADMIN" && user.role !== "FINANCE_ADMIN")) {
+  if (!user || (!isFullAdmin && !isFinanceOnly)) {
     return <div className="max-w-3xl mx-auto px-4 py-16 text-center text-gray-400">Admin access only.</div>;
   }
 
@@ -154,15 +152,20 @@ export default function AdminPanel() {
       subtitle={
         isFinanceOnly
           ? "Payout account verification & financial reconciliation"
-          : "Full control over TechnoMart — users, listings, orders & moderation"
+          : user.role === "SUPER_ADMIN"
+          ? "Super Admin Command Console — RBAC, platform config, escrow, moderation & audit logs"
+          : "Full control over BharathMart — users, listings, orders, trust & moderation"
       }
       lastUpdated={lastUpdated}
       onRefresh={handleRefresh}
       refreshing={refreshing}
     >
       {tab === "overview" && !isFinanceOnly && <OverviewTab stats={stats} />}
-      {tab === "personalization" && !isFinanceOnly && <AIPersonalizationDashboard />}
-      {tab === "analytics" && !isFinanceOnly && <AnalyticsTab stats={stats} />}
+      {tab === "analytics" && !isFinanceOnly && (
+        <AnalyticsTab stats={stats} days={analyticsDays} onDaysChange={setAnalyticsDays} />
+      )}
+      {tab === "governance" && !isFinanceOnly && <GovernanceAndModerationTab />}
+      {tab === "systemOps" && !isFinanceOnly && <SystemOpsTab />}
       {tab === "aiAutoPilot" && !isFinanceOnly && <AIAutoPilotTab />}
       {tab === "users" && !isFinanceOnly && <UsersTab />}
       {tab === "sellers" && !isFinanceOnly && <SellersTab />}
