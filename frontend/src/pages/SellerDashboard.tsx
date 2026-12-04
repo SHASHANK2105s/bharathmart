@@ -1,5 +1,5 @@
 import React, { FormEvent, useEffect, useState } from "react";
-import { Gift, LayoutDashboard, Inbox, ShoppingBag, Undo2, Rocket, Package, CreditCard, Star, Building2, Landmark, BellRing, KeyRound, Phone, Check } from "lucide-react";
+import { Gift, LayoutDashboard, Inbox, ShoppingBag, Undo2, Rocket, Package, CreditCard, Star, Building2, Landmark, BellRing, KeyRound, Phone, Check, Factory, FlaskConical } from "lucide-react";
 import { api } from "../api/client";
 import { useAuthStore } from "../store/authStore";
 import { AccountType, BuyRequirementLead, Category, InquiryLead, LeadUsageSummary, Order, PriceSlab, Product } from "../types";
@@ -15,17 +15,19 @@ import CompanyProfileTab from "../components/seller/CompanyProfileTab";
 import PayoutAccountTab from "../components/seller/PayoutAccountTab";
 import NotificationPreferences from "../components/NotificationPreferences";
 import ApiKeysTab from "../components/seller/ApiKeysTab";
+import FacilityAndCertifications from "../components/seller/FacilityAndCertifications";
+import SellerSamplesTab from "../components/seller/SellerSamplesTab";
+import LeadManagerCrmTab from "../components/seller/LeadManagerCrmTab";
+import EscrowMilestoneTracker from "../components/EscrowMilestoneTracker";
 import DisputeThread from "../components/DisputeThread";
 import BulkUploadPanel from "../components/seller/BulkUploadPanel";
 import AIAutoFillProduct, { AutoFilledFields } from "../components/seller/AIAutoFillProduct";
-import SendQuotationForm from "../components/seller/SendQuotationForm";
-import AILeadScoreAuto from "../components/seller/AILeadScoreAuto";
 import AITrustBadgeAuto from "../components/seller/AITrustBadgeAuto";
 import AICatalogQualityAuto from "../components/seller/AICatalogQualityAuto";
 import ProductManager from "../components/seller/ProductManager";
 import { openInvoicePdf } from "../utils/invoice";
 
-type Tab = "analytics" | "leads" | "orders" | "returns" | "products" | "boost" | "subscription" | "reviews" | "profile" | "payoutAccount" | "notifications" | "apiKeys";
+type Tab = "analytics" | "leads" | "orders" | "returns" | "samples" | "products" | "boost" | "subscription" | "reviews" | "profile" | "facility" | "payoutAccount" | "notifications" | "apiKeys";
 
 // The seller-facing label set from the spec (New/Contacted/Converted) maps onto
 // InquiryStatus's existing NEW/RESPONDED/CLOSED values so we don't have to touch
@@ -292,6 +294,7 @@ export default function SellerDashboard() {
   const [refreshing, setRefreshing] = useState(false);
   const [sellerPhoneLoaded, setSellerPhoneLoaded] = useState(false);
   const [sellerContactPhone, setSellerContactPhone] = useState<string | null>(null);
+  const [sellerCompanyName, setSellerCompanyName] = useState("My Seller Store");
   const [quickPhoneInput, setQuickPhoneInput] = useState("");
   const [quickPhoneSaving, setQuickPhoneSaving] = useState(false);
   const [quickPhoneSaved, setQuickPhoneSaved] = useState(false);
@@ -300,6 +303,7 @@ export default function SellerDashboard() {
   function loadSellerProfileSummary() {
     return api.get("/sellers/me/profile").then((res) => {
       setStoreType(res.data.accountType ?? "B2C");
+      if (res.data.companyName) setSellerCompanyName(res.data.companyName);
       const existingPhone = res.data.contactPhone ?? res.data.whatsappNumber ?? null;
       setSellerContactPhone(existingPhone);
       if (existingPhone) setQuickPhoneInput(existingPhone);
@@ -420,12 +424,19 @@ export default function SellerDashboard() {
 
   async function printShippingLabel(orderId: string) {
     try {
-      const res = await api.get(`/shipping/orders/${orderId}/label`);
-      if (res.data?.labelUrl) {
-        window.open(res.data.labelUrl, "_blank");
-      } else {
-        alert("Shipping label generated but URL is unavailable.");
+      const res = await api.get(`/shipping/orders/${orderId}/label`, { responseType: "blob" });
+      const contentType = String(res.headers?.["content-type"] || "");
+      if (contentType.includes("application/json")) {
+        const text = await (res.data as Blob).text();
+        const parsed = JSON.parse(text);
+        if (parsed?.labelUrl) {
+          window.open(parsed.labelUrl, "_blank");
+          return;
+        }
       }
+      const pdfBlob = new Blob([res.data], { type: "application/pdf" });
+      const blobUrl = window.URL.createObjectURL(pdfBlob);
+      window.open(blobUrl, "_blank");
     } catch (err: any) {
       alert(err?.response?.data?.error || "Could not retrieve shipping label.");
     }
@@ -435,7 +446,7 @@ export default function SellerDashboard() {
     setShippingActionLoading(orderId);
     try {
       const res = await api.get(`/shipping/track/${trackingNumber}`);
-      setActiveTracking({ orderId, activities: res.data?.activities || [] });
+      setActiveTracking({ orderId, activities: res.data?.scans || res.data?.activities || [] });
     } catch (err: any) {
       alert(err?.response?.data?.error || "Live tracking unavailable at this moment.");
     } finally {
@@ -769,11 +780,13 @@ export default function SellerDashboard() {
     { key: "leads", label: t("dashboard.seller.leads_inbox"), icon: Inbox, badge: inquiryLeads.length + buyRequirementLeads.length },
     { key: "orders", label: t("dashboard.seller.orders"), icon: ShoppingBag, badge: orders.length },
     { key: "returns", label: t("dashboard.seller.returns", "Returns"), icon: Undo2 },
+    { key: "samples", label: "Sample Requests", icon: FlaskConical },
     { key: "boost", label: t("dashboard.seller.boost", "Boost"), icon: Rocket },
     { key: "products", label: t("dashboard.seller.product_manager"), icon: Package, badge: products.length },
     { key: "subscription", label: t("dashboard.seller.subscription"), icon: CreditCard },
     { key: "reviews", label: t("dashboard.seller.reviews"), icon: Star },
     { key: "profile", label: t("dashboard.seller.company_profile"), icon: Building2 },
+    { key: "facility", label: "Facility & Certs", icon: Factory },
     { key: "payoutAccount", label: t("dashboard.seller.payout_account", "Bank / Payout Account"), icon: Landmark },
     { key: "notifications", label: t("dashboard.seller.notifications", "Notifications"), icon: BellRing },
     { key: "apiKeys", label: t("dashboard.seller.api_keys", "API Keys"), icon: KeyRound },
@@ -878,137 +891,20 @@ export default function SellerDashboard() {
       {tab === "subscription" && <SubscriptionTab />}
       {tab === "reviews" && <ReviewsTab />}
       {tab === "returns" && <ReturnsTab />}
+      {tab === "samples" && <SellerSamplesTab />}
       {tab === "boost" && <BoostTab initialProductId={boostProductId} />}
       {tab === "profile" && <CompanyProfileTab onProfileSaved={loadSellerProfileSummary} />}
+      {tab === "facility" && <FacilityAndCertifications />}
       {tab === "payoutAccount" && <PayoutAccountTab />}
       {tab === "notifications" && <NotificationPreferences />}
       {tab === "apiKeys" && <ApiKeysTab />}
 
       {tab === "leads" && (
-        <div className="space-y-3">
-          {leadUsage && (
-            <div className="card p-4 flex items-center justify-between gap-3 flex-wrap">
-              <div>
-                <p className="text-sm font-semibold">
-                  {leadUsage.limit === null
-                    ? "Unlimited leads on your plan"
-                    : `${leadUsage.used} of ${leadUsage.limit} leads used this month`}
-                </p>
-                {leadUsage.limit !== null && (
-                  <div className="w-48 h-1.5 rounded-full bg-gray-200/70 mt-1.5 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full ${leadUsage.remaining === 0 ? "bg-brand-red" : "bg-brand-blue"}`}
-                      style={{ width: `${Math.min(100, (leadUsage.used / leadUsage.limit) * 100)}%` }}
-                    />
-                  </div>
-                )}
-              </div>
-              {leadUsage.limit !== null && leadUsage.remaining === 0 && (
-                <button onClick={() => setTab("subscription")} className="text-xs py-1.5 px-3 rounded-lg bg-hot-gradient text-white font-semibold">
-                  Upgrade plan
-                </button>
-              )}
-            </div>
-          )}
-          {leadQuotaError && (
-            <div className="card p-3 border border-brand-red/40 bg-brand-red/5">
-              <p className="text-sm text-brand-red font-medium">{leadQuotaError}</p>
-              <button onClick={() => setTab("subscription")} className="text-xs font-semibold text-brand-blue underline mt-1">
-                View plans
-              </button>
-            </div>
-          )}
-          {inquiryLeads.map((inq) => (
-            <div key={`inq-${inq.id}`} className="card p-4">
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <p className="font-semibold text-sm">{inq.name}</p>
-                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-brand-blue/10 text-brand-blue">
-                      Inquiry
-                    </span>
-                    <AILeadScoreAuto message={inq.message} productId={inq.product?.id ?? null} />
-                    {!inq.creditConsumed && (
-                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-500">
-                        Uses 1 lead credit
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-gray-500">{inq.phone}</p>
-                  {inq.product && <p className="text-xs text-brand-blue mt-1">Re: {inq.product.name}</p>}
-                  <p className="text-sm text-brand-text/80 mt-1">{inq.message}</p>
-                </div>
-                <div className="flex flex-col items-end gap-2 shrink-0">
-                  <StatusBadge label={inquiryLeadLabel[inq.status]} className={inquiryLeadStatusColors[inq.status]} />
-                  {inq.status !== "CLOSED" && (
-                    <div className="flex items-center gap-3">
-                      {inq.status === "NEW" && (
-                        <Pill variant="primary" onClick={() => updateInquiryLeadStatus(inq.id, "RESPONDED")}>
-                          Mark Contacted
-                        </Pill>
-                      )}
-                      <TextAction variant="outline" onClick={() => updateInquiryLeadStatus(inq.id, "CLOSED")}>
-                        Mark Converted
-                      </TextAction>
-                    </div>
-                  )}
-                </div>
-              </div>
-              <SendQuotationForm inquiryId={inq.id} />
-            </div>
-          ))}
-
-          {buyRequirementLeads.map((req) => (
-            <div key={`req-${req.id}`} className="card p-4 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <p className="font-semibold text-sm">{req.buyer?.name ?? "Buyer"}</p>
-                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-brand-purple/10 text-brand-purple">
-                    Buy Requirement
-                  </span>
-                  <AILeadScoreAuto message={req.description} quantity={req.quantity} budget={req.budget} />
-                  {!req.creditConsumed && (
-                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-500">
-                      Uses 1 lead credit
-                    </span>
-                  )}
-                </div>
-                {req.category && <p className="text-xs text-brand-blue mt-1">Category: {req.category.name}</p>}
-                <p className="text-sm text-brand-text/80 mt-1">{req.description}</p>
-                {(req.quantity || req.budget) && (
-                  <p className="text-xs text-gray-500 mt-1">
-                    {req.quantity ? `Qty: ${req.quantity}` : ""} {req.budget ? `· Budget: ${req.budget}` : ""}
-                  </p>
-                )}
-              </div>
-              <div className="flex flex-col items-end gap-2 shrink-0">
-                <StatusBadge
-                  label={req.leadStatus.charAt(0) + req.leadStatus.slice(1).toLowerCase()}
-                  className={buyReqLeadStatusColors[req.leadStatus]}
-                />
-                {req.leadStatus !== "CONVERTED" && (
-                  <div className="flex items-center gap-3">
-                    {req.leadStatus === "NEW" && (
-                      <Pill variant="primary" onClick={() => updateBuyRequirementLeadStatus(req.id, "CONTACTED")}>
-                        Mark Contacted
-                      </Pill>
-                    )}
-                    <TextAction variant="outline" onClick={() => updateBuyRequirementLeadStatus(req.id, "CONVERTED")}>
-                      Mark Converted
-                    </TextAction>
-                  </div>
-                )}
-              </div>
-            </div>
-          ))}
-
-          {inquiryLeads.length === 0 && buyRequirementLeads.length === 0 && (
-            <p className="text-sm text-gray-400">
-              No leads yet — direct inquiries and buy requirements matching your product categories will show up
-              here.
-            </p>
-          )}
-        </div>
+        <LeadManagerCrmTab
+          products={products}
+          sellerCompanyName={sellerCompanyName}
+          onUpgradeTab={() => setTab("subscription")}
+        />
       )}
 
       {tab === "orders" && (
@@ -1268,6 +1164,11 @@ export default function SellerDashboard() {
                       )}
                     </div>
                   )}
+                </div>
+              )}
+              {(order.quotationId || order.totalAmount >= 50000) && (
+                <div className="mt-3">
+                  <EscrowMilestoneTracker orderId={order.id} isSeller />
                 </div>
               )}
               <DisputeThread orderId={order.id} viewerRole="SELLER" />

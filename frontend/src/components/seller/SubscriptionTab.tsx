@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Check, X } from "lucide-react";
 import { api } from "../../api/client";
 import { LeadUsageSummary, MembershipTier, Plan, Subscription } from "../../types";
+import { loadRazorpayScript, RazorpayHandlerResponse } from "../../utils/razorpay";
 
 const TIER_COLOR: Record<MembershipTier, string> = {
   FREE: "#94A3B8",
@@ -38,11 +39,47 @@ export default function SubscriptionTab() {
     setBusy(tier);
     setError("");
     try {
-      const res = await api.post("/subscriptions/upgrade", { plan: tier });
-      setSubscription(res.data);
-      loadLeadUsage();
-    } catch {
-      setError("Couldn't update your plan. Please try again.");
+      if (tier === "FREE") {
+        const res = await api.post("/subscriptions/upgrade", { plan: tier });
+        setSubscription(res.data);
+        loadLeadUsage();
+        return;
+      }
+
+      const checkoutRes = await api.post("/subscriptions/checkout", { plan: tier });
+      const payment = checkoutRes.data?.payment;
+      if (payment?.provider === "razorpay") {
+        await loadRazorpayScript();
+        const rzp = new window.Razorpay({
+          key: payment.keyId,
+          amount: payment.amount,
+          currency: payment.currency,
+          order_id: payment.orderId,
+          name: "BharathMart Seller Plans",
+          description: `${tier} Annual Membership`,
+          handler: async (resp: RazorpayHandlerResponse) => {
+            try {
+              const verifyRes = await api.post("/subscriptions/verify-payment", {
+                plan: tier,
+                razorpayOrderId: resp.razorpay_order_id,
+                razorpayPaymentId: resp.razorpay_payment_id,
+                razorpaySignature: resp.razorpay_signature,
+              });
+              setSubscription(verifyRes.data);
+              loadLeadUsage();
+            } catch {
+              setError("Payment succeeded but verification failed. Contact support.");
+            }
+          },
+        });
+        rzp.open();
+      } else {
+        const res = await api.post("/subscriptions/upgrade", { plan: tier });
+        setSubscription(res.data);
+        loadLeadUsage();
+      }
+    } catch (err: any) {
+      setError(err?.response?.data?.error || "Couldn't update your plan. Please try again.");
     } finally {
       setBusy(null);
     }

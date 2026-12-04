@@ -18,6 +18,7 @@ import inquiryRoutes from "./routes/inquiry.routes";
 import quotationRoutes from "./routes/quotation.routes";
 import proposalRoutes from "./routes/proposal.routes";
 import sellerRoutes from "./routes/seller.routes";
+import sellerCrmRoutes from "./routes/sellerCrm.routes";
 import agentRoutes from "./routes/agent.routes";
 import adminRoutes from "./routes/admin.routes";
 import financeRoutes from "./routes/finance.routes";
@@ -165,6 +166,7 @@ app.use("/api/inquiries", inquiryRoutes);
 app.use("/api/quotations", quotationRoutes);
 app.use("/api/proposals", proposalRoutes);
 app.use("/api/sellers", sellerRoutes);
+app.use("/api/seller-crm", sellerCrmRoutes);
 app.use("/api/agents", agentRoutes);
 // Mounted before adminRoutes: finance.routes.ts defines only specific
 // paths (no blanket router-level middleware), so any request that

@@ -475,6 +475,7 @@ export interface Order {
   codCollected?: boolean;
   codCollectedAt?: string | null;
   checkoutGroupId?: string | null;
+  quotationId?: string | null;
   buyerGstin?: string | null;
   invoiceNumber?: string | null;
   invoiceGeneratedAt?: string | null;

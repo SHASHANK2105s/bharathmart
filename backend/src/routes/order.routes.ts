@@ -1867,27 +1867,53 @@ router.patch("/:id/status", requireAuth, requireRole("SELLER"), async (req: Auth
       }
     }
 
-    const updated = await prisma.order.update({
-      where: { id: req.params.id },
-      data: {
-        status,
-        [timestampField[status]]: new Date(),
-        ...(shipment
-          ? {
-              trackingNumber: shipment.trackingId,
-              carrier: shipment.carrier,
-              shippingProvider: shipment.provider,
-              shipmentCreatedAt: new Date(),
-            }
-          : {}),
-        ...(status === "SHIPPED" ? { trackingNumber, carrier } : {}),
-        // COD cash is treated as collected once the order is marked
-        // Delivered — a seller who needs to record a COD failure
-        // (customer refused delivery, etc.) does so by leaving
-        // codCollected false and handling it outside this flow for now.
-        ...(status === "DELIVERED" && order.paymentMethod === "COD" ? { codCollected: true, codCollectedAt: new Date() } : {}),
-      },
+    const updated = await prisma.$transaction(async (tx) => {
+      const nextOrder = await tx.order.update({
+        where: { id: req.params.id },
+        data: {
+          status,
+          [timestampField[status]]: new Date(),
+          ...(shipment
+            ? {
+                trackingNumber: shipment.trackingId,
+                carrier: shipment.carrier,
+                shippingProvider: shipment.provider,
+                shipmentCreatedAt: new Date(),
+              }
+            : {}),
+          ...(status === "SHIPPED" ? { trackingNumber, carrier } : {}),
+          ...(status === "DELIVERED" && order.paymentMethod === "COD" ? { codCollected: true, codCollectedAt: new Date() } : {}),
+        },
+      });
+
+      if (status === "CANCELLED") {
+        for (const item of order.items) {
+          if (item.offerId) {
+            await tx.productOffer.update({
+              where: { id: item.offerId },
+              data: { stock: { increment: item.quantity } },
+            });
+          } else if (item.variantId) {
+            await tx.productVariant.update({
+              where: { id: item.variantId },
+              data: { stock: { increment: item.quantity } },
+            });
+          } else {
+            await tx.product.update({
+              where: { id: item.productId },
+              data: { stock: { increment: item.quantity } },
+            });
+          }
+        }
+      }
+      return nextOrder;
     });
+
+    if (status === "CANCELLED") {
+      for (const item of order.items) {
+        checkBackInStock(item.productId).catch(() => undefined);
+      }
+    }
 
     const trackingLine = shipment
       ? `Tracking number: ${shipment.trackingId}${shipment.carrier ? ` (${shipment.carrier})` : ""}.`

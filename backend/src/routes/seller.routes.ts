@@ -82,9 +82,15 @@ router.get("/:id", async (req, res, next) => {
 
 router.get("/me/profile", requireAuth, requireRole("SELLER"), async (req: AuthedRequest, res, next) => {
   try {
-    const seller = await prisma.sellerProfile.findUnique({ where: { userId: req.user!.id } });
+    const seller = await prisma.sellerProfile.findUnique({
+      where: { userId: req.user!.id },
+      include: { user: { select: { phone: true, email: true } } },
+    });
     if (!seller) return res.status(404).json({ error: "Seller profile not found" });
-    res.json(seller);
+    res.json({
+      ...seller,
+      contactPhone: seller.user?.phone ?? seller.whatsappNumber ?? null,
+    });
   } catch (err) {
     next(err);
   }
@@ -130,6 +136,7 @@ router.put("/me/profile", requireAuth, requireRole("SELLER"), async (req: Authed
     const updated = await prisma.sellerProfile.update({
       where: { userId: req.user!.id },
       data: sellerData,
+      include: { user: { select: { phone: true, email: true } } },
     });
 
     if (sellerData.gstNo !== undefined && sellerData.gstNo !== before.gstNo) {
@@ -143,10 +150,21 @@ router.put("/me/profile", requireAuth, requireRole("SELLER"), async (req: Authed
           data: { gstinStatus: "NOT_SUBMITTED", gstinLegalName: null, gstinTradeName: null, gstinRegisteredState: null, gstinCheckedAt: null },
         });
       }
-      const refreshed = await prisma.sellerProfile.findUnique({ where: { id: updated.id } });
-      return res.json(refreshed || updated);
+      const refreshed = await prisma.sellerProfile.findUnique({
+        where: { id: updated.id },
+        include: { user: { select: { phone: true, email: true } } },
+      });
+      if (refreshed) {
+        return res.json({
+          ...refreshed,
+          contactPhone: refreshed.user?.phone ?? refreshed.whatsappNumber ?? null,
+        });
+      }
     }
-    res.json(updated);
+    res.json({
+      ...updated,
+      contactPhone: updated.user?.phone ?? updated.whatsappNumber ?? null,
+    });
   } catch (err) {
     next(err);
   }

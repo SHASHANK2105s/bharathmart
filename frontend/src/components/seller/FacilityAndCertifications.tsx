@@ -82,8 +82,8 @@ export default function FacilityAndCertifications() {
     setCertDocUploading(true);
     try {
       const body = new FormData();
-      body.append("image", file);
-      const res = await api.post("/uploads/image", body);
+      body.append("verificationDoc", file);
+      const res = await api.post("/uploads/verification-doc", body);
       setCertDocUrl(res.data.url);
     } finally {
       setCertDocUploading(false);
