@@ -54,12 +54,13 @@ import { useTranslation } from "react-i18next";
 import { trackRecommendationEvent } from "../utils/recommendationEvents";
 import { trackAiEvent } from "../utils/aiSearch";
 import { useReviewSummary } from "../utils/reviewSummaryBatcher";
-import BuyBoxMultiSeller from "../components/BuyBoxMultiSeller";
+import BuyBoxMultiSeller, { BuyBoxCandidate } from "../components/BuyBoxMultiSeller";
 import StockNotifyButton from "../components/StockNotifyButton";
 import SubscribeAndSaveOption from "../components/SubscribeAndSaveOption";
 import PincodeEstimator from "../components/PincodeEstimator";
 import ProductStructuredData from "../components/ProductStructuredData";
 import { TECHNOPAC_PRODUCTS } from "../data/technopacData";
+import { useSelectedCity } from "../components/LocationSelector";
 
 export default function ProductDetail() {
   const { id } = useParams();
@@ -108,9 +109,15 @@ export default function ProductDetail() {
   const [fatAttendees, setFatAttendees] = useState("2");
   const [fatPhone, setFatPhone] = useState("");
   const [fatCompany, setFatCompany] = useState("");
+  const [buyBoxWinner, setBuyBoxWinner] = useState<BuyBoxCandidate | null>(null);
+  const [deliveryPromise, setDeliveryPromise] = useState<{ label: string; etaDate: string; charge: number } | null>(null);
+  const [priceHistory, setPriceHistory] = useState<{ id: string; price: number; recordedAt: string }[]>([]);
+  const [sellerResponseRate, setSellerResponseRate] = useState<{ responseRate: number; totalInquiries: number } | null>(null);
+  const selectedCity = useSelectedCity();
 
   useEffect(() => {
     if (!id) return;
+    setBuyBoxWinner(null);
     api
       .get(`/products/${id}`)
       .then((res) => {
@@ -122,6 +129,9 @@ export default function ProductDetail() {
         recordView(id);
         trackRecommendationEvent(id, "VIEW");
         trackAiEvent({ type: "VIEW", productId: id });
+        if (res.data?.seller?.id) {
+          api.get(`/analytics/seller/${res.data.seller.id}/response-rate`).then((r) => setSellerResponseRate(r.data)).catch(() => {});
+        }
       })
       .catch(() => {
         const match = TECHNOPAC_PRODUCTS.find((p) => p.id === id);
@@ -170,6 +180,21 @@ export default function ProductDetail() {
         }
       });
   }, [id]);
+
+  useEffect(() => {
+    if (!id) return;
+    const cityParam = selectedCity && selectedCity !== "All India" ? { city: selectedCity } : {};
+    api
+      .get<{ options: { speed: string; label: string; etaDate: string; charge: number }[] }>(`/products/${id}/delivery-options`, { params: cityParam })
+      .then((res) => {
+        if (res.data?.options?.length > 0) setDeliveryPromise(res.data.options[0]);
+      })
+      .catch(() => {});
+    api
+      .get<{ id: string; price: number; recordedAt: string }[]>(`/products/${id}/price-history`)
+      .then((res) => setPriceHistory(res.data || []))
+      .catch(() => {});
+  }, [id, selectedCity]);
 
   if (notFound) {
     return (
@@ -249,9 +274,21 @@ export default function ProductDetail() {
     setZoomOrigin(`${x}% ${y}%`);
   }
 
+  const activeOfferPayload =
+    buyBoxWinner && !buyBoxWinner.isListingCreator
+      ? {
+          id: buyBoxWinner.id,
+          price: buyBoxWinner.price,
+          sellerId: buyBoxWinner.sellerId,
+          stock: buyBoxWinner.stock,
+          deliverySpeed: buyBoxWinner.deliverySpeed,
+          shippingFee: buyBoxWinner.shippingFee,
+        }
+      : undefined;
+
   function buyNow() {
     if (!product || !canAddToCart) return;
-    addToCart(product, qty, selectedVariant);
+    addToCart(product, qty, selectedVariant, activeOfferPayload);
     trackRecommendationEvent(product.id, "CART");
     trackAiEvent({ type: "CART", productId: product.id });
     navigate("/checkout");
@@ -285,7 +322,11 @@ export default function ProductDetail() {
       <ProductStructuredData
         product={product}
         price={displayPrice}
-        rating={product.seller?.rating ? { average: product.seller.rating, count: 10 } : null}
+        rating={
+          reviewSummary?.average != null && reviewSummary.count > 0
+            ? { average: reviewSummary.average, count: reviewSummary.count }
+            : null
+        }
       />
       <Breadcrumb items={breadcrumbItems} />
       <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
@@ -334,7 +375,7 @@ export default function ProductDetail() {
                 <button
                   type="button"
                   onClick={() => {
-                    addToCart(product, qty, selectedVariant);
+                    addToCart(product, qty, selectedVariant, activeOfferPayload);
                     setAdded(true);
                     trackRecommendationEvent(product.id, "CART");
                     trackAiEvent({ type: "CART", productId: product.id });
@@ -398,27 +439,32 @@ export default function ProductDetail() {
             {product.name}
           </h1>
 
-          {/* Flipkart Solid Green Rating Pill + Review Counts + B-Assured Badge */}
+          {/* Rating Pill + Verified Assurance Badge */}
           <div className="flex items-center gap-2.5 mb-3 flex-wrap">
-            <a href="#reviews" className="flex items-center gap-1.5 hover:opacity-90">
-              <span className="bg-[#388e3c] text-white text-xs sm:text-sm font-bold px-2 py-0.5 rounded-sm flex items-center gap-1 shadow-xs leading-none">
-                <span>
-                  {reviewSummary?.average != null
-                    ? reviewSummary.average.toFixed(1)
-                    : product.seller?.rating
-                    ? product.seller.rating.toFixed(1)
-                    : "4.4"}
+            {(reviewSummary?.average != null || (product.seller?.rating ?? 0) > 0) ? (
+              <a href="#reviews" className="flex items-center gap-1.5 hover:opacity-90">
+                <span className="bg-[#388e3c] text-white text-xs sm:text-sm font-bold px-2 py-0.5 rounded-sm flex items-center gap-1 shadow-xs leading-none">
+                  <span>
+                    {reviewSummary?.average != null
+                      ? reviewSummary.average.toFixed(1)
+                      : product.seller!.rating.toFixed(1)}
+                  </span>
+                  <Star size={11} fill="white" className="text-white shrink-0" />
                 </span>
-                <Star size={11} fill="white" className="text-white shrink-0" />
+                <span className="text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400 hover:text-[#2874f0]">
+                  {reviewSummary?.count && reviewSummary.count > 0
+                    ? `${reviewSummary.count.toLocaleString("en-IN")} Reviews`
+                    : "Seller rating"}
+                </span>
+              </a>
+            ) : (
+              <span className="text-xs text-slate-400 font-medium">No customer reviews yet</span>
+            )}
+            {product.seller?.verificationStatus === "VERIFIED" && (
+              <span className="inline-flex items-center gap-0.5 text-xs font-black italic bg-[#eef4ff] text-[#2874f0] dark:bg-blue-950/70 dark:text-blue-300 px-2 py-0.5 rounded border border-blue-200/70 dark:border-blue-800 shadow-xs">
+                B-Assured<span className="text-amber-500 font-bold not-italic ml-0.5">✓</span>
               </span>
-              <span className="text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400 hover:text-[#2874f0]">
-                {(reviewSummary?.count && reviewSummary.count > 0 ? reviewSummary.count : 1420).toLocaleString("en-IN")}{" "}
-                Ratings &amp; 186 Reviews
-              </span>
-            </a>
-            <span className="inline-flex items-center gap-0.5 text-xs font-black italic bg-[#eef4ff] text-[#2874f0] dark:bg-blue-950/70 dark:text-blue-300 px-2 py-0.5 rounded border border-blue-200/70 dark:border-blue-800 shadow-xs">
-              B-Assured<span className="text-amber-500 font-bold not-italic ml-0.5">✓</span>
-            </span>
+            )}
           </div>
 
           {/* Flipkart Pricing Block (Special Price, Bold Price, MRP, % Off) */}
@@ -450,46 +496,45 @@ export default function ProductDetail() {
             </p>
           </div>
 
-          {/* Flipkart Signature Available Offers Card */}
+          {/* Verified Marketplace & GST Advantages */}
           <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/80 rounded-xl p-3.5 mb-4">
             <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5 mb-2.5">
               <Tag size={15} className="text-[#388e3c]" />
-              <span>Available Offers</span>
+              <span>Commercial Benefits</span>
             </h3>
             <div className="space-y-2 text-xs">
               <div className="flex items-start gap-2">
                 <span className="text-[#388e3c] font-black shrink-0 mt-0.5">🏷️</span>
                 <p className="text-slate-700 dark:text-slate-300">
-                  <strong className="text-slate-900 dark:text-white font-semibold">Bank Offer:</strong> 5% Unlimited
-                  Cashback on Flipkart Axis Bank Credit Card{" "}
-                  <span className="text-[#2874f0] font-medium cursor-pointer">T&amp;C</span>
+                  <strong className="text-slate-900 dark:text-white font-semibold">GST Advantage:</strong> Save up to{" "}
+                  {product.gstRatePercent ?? 18}% with Input Tax Credit on verified business orders (est. ₹
+                  {Math.round(((displayPrice || 0) * ((product.gstRatePercent ?? 18) / 100)) / (1 + (product.gstRatePercent ?? 18) / 100)).toLocaleString("en-IN")}
+                  ).
                 </p>
               </div>
               <div className="flex items-start gap-2">
                 <span className="text-[#388e3c] font-black shrink-0 mt-0.5">🏷️</span>
                 <p className="text-slate-700 dark:text-slate-300">
-                  <strong className="text-slate-900 dark:text-white font-semibold">Bank Offer:</strong> 10% Instant
-                  Discount on HDFC / ICICI Business Credit Cards up to ₹7,500{" "}
-                  <span className="text-[#2874f0] font-medium cursor-pointer">T&amp;C</span>
-                </p>
-              </div>
-              <div className="flex items-start gap-2">
-                <span className="text-[#388e3c] font-black shrink-0 mt-0.5">🏷️</span>
-                <p className="text-slate-700 dark:text-slate-300">
-                  <strong className="text-slate-900 dark:text-white font-semibold">GST Advantage:</strong> Save up to
-                  18% with Input Tax Credit (Claim approx. ₹
-                  {Math.round(((displayPrice || 100000) * 0.18) / 1.18).toLocaleString("en-IN")})
-                </p>
-              </div>
-              <div className="flex items-start gap-2">
-                <span className="text-[#388e3c] font-black shrink-0 mt-0.5">🏷️</span>
-                <p className="text-slate-700 dark:text-slate-300">
-                  <strong className="text-slate-900 dark:text-white font-semibold">Partner Offer:</strong> Complimentary
-                  72-Hour Witnessed FAT Inspection Demo &amp; On-Site Machinery Commissioning
+                  <strong className="text-slate-900 dark:text-white font-semibold">Marketplace Protection:</strong>{" "}
+                  {b2c ? "Protected checkout with verified GST invoice and self-serve returns." : "Escrow milestone protection & counter-offer negotiation available on accepted quotes."}
                 </p>
               </div>
             </div>
           </div>
+
+          {priceHistory.length > 0 && (
+            <div className="mb-4 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/80 text-xs">
+              <p className="font-bold text-slate-900 dark:text-white mb-1.5">Recorded Price History</p>
+              <div className="flex items-center gap-3 overflow-x-auto pb-1">
+                {priceHistory.slice(-6).map((pt) => (
+                  <div key={pt.id} className="shrink-0 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10">
+                    <div className="font-bold">₹{pt.price.toLocaleString("en-IN")}</div>
+                    <div className="text-[10px] text-slate-400">{new Date(pt.recordedAt).toLocaleDateString("en-IN")}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Flipkart Assurance & Services Matrix */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 my-4 p-3 rounded-xl bg-slate-50/70 dark:bg-slate-800/30 border border-slate-200/60 dark:border-slate-800 text-center">
@@ -638,9 +683,24 @@ export default function ProductDetail() {
             </div>
           )}
 
+          {product.videoUrl && (
+            <div className="mb-6">
+              <h3 className="font-semibold text-sm mb-2">Product Demonstration Video</h3>
+              <video
+                src={product.videoUrl}
+                controls
+                playsInline
+                className="w-full max-h-72 rounded-xl border border-slate-200 dark:border-white/10 bg-black"
+              />
+            </div>
+          )}
+
           {b2c && !outOfStock && (
-            <p className="inline-flex items-center gap-1.5 text-sm text-brand-text/70 mb-4">
-              <Truck size={15} className="text-brand-blue" /> {t("product.delivery_estimate")}
+            <p className="inline-flex items-center gap-1.5 text-sm text-brand-text/70 dark:text-slate-300 mb-4">
+              <Truck size={15} className="text-brand-blue" />{" "}
+              {deliveryPromise
+                ? `${deliveryPromise.label} — Est. ${new Date(deliveryPromise.etaDate).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}${deliveryPromise.charge === 0 ? " (Free)" : ` (+₹${deliveryPromise.charge})`}`
+                : t("product.delivery_estimate")}
             </p>
           )}
 
@@ -668,7 +728,7 @@ export default function ProductDetail() {
                   </div>
                   <button
                     onClick={() => {
-                      addToCart(product, qty, selectedVariant);
+                      addToCart(product, qty, selectedVariant, activeOfferPayload);
                       setAdded(true);
                       trackRecommendationEvent(product.id, "CART");
                       trackAiEvent({ type: "CART", productId: product.id });
@@ -807,7 +867,7 @@ export default function ProductDetail() {
 
           <PincodeEstimator />
 
-          <BuyBoxMultiSeller product={product} />
+          <BuyBoxMultiSeller product={product} onWinnerLoaded={setBuyBoxWinner} />
 
           {product.seller && (
             <Link
@@ -821,12 +881,18 @@ export default function ProductDetail() {
                 <div>
                   <div className="flex items-center gap-2">
                     <p className="font-semibold text-sm text-slate-900 dark:text-white">{product.seller.companyName}</p>
-                    <span className="inline-flex items-center gap-0.5 bg-[#388e3c] text-white text-[10px] font-bold px-1.5 py-0.5 rounded-sm">
-                      {product.seller.rating.toFixed(1)} <Star size={8} fill="white" />
-                    </span>
+                    {product.seller.rating > 0 && (
+                      <span className="inline-flex items-center gap-0.5 bg-[#388e3c] text-white text-[10px] font-bold px-1.5 py-0.5 rounded-sm">
+                        {product.seller.rating.toFixed(1)} <Star size={8} fill="white" />
+                      </span>
+                    )}
                   </div>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {product.seller.city} • 7 Days Replacement Policy • Verified B2B Supplier
+                    {product.seller.city || "India"}
+                    {product.seller.verificationStatus === "VERIFIED" ? " • Verified Supplier" : ""}
+                    {sellerResponseRate && sellerResponseRate.totalInquiries >= 5
+                      ? ` • ${Math.round(sellerResponseRate.responseRate * 100)}% Inquiry Response`
+                      : ""}
                   </p>
                 </div>
               </div>
@@ -900,8 +966,30 @@ export default function ProductDetail() {
                 </div>
 
                 <form
-                  onSubmit={(e) => {
+                  onSubmit={async (e) => {
                     e.preventDefault();
+                    try {
+                      if (product.seller?.id && user) {
+                        await api.post("/inquiries", {
+                          sellerId: product.seller.id,
+                          productId: product.id,
+                          name: propCompany || user.name,
+                          phone: propPhone || user.phone || "9999999999",
+                          message: `Technical Proposal Request (${propCapacity || "Standard output"}): ${propRequirement || "Please send commercial proposal & layout"} — Work email: ${propEmail}`,
+                        });
+                      } else if (product.category?.id) {
+                        await api.post("/inquiries/buy-requirements", {
+                          categoryId: product.category.id,
+                          description: `Proposal Request for ${product.name} (${propCapacity}): ${propRequirement} — ${propCompany} (${propEmail}, ${propPhone})`,
+                        });
+                      }
+                    } catch {
+                      // Fall back to /post-requirement if guest
+                      if (!user) {
+                        navigate(`/post-requirement?product=${encodeURIComponent(product.name)}`);
+                        return;
+                      }
+                    }
                     setProposalSubmitted(true);
                   }}
                   className="space-y-3"
@@ -1004,8 +1092,24 @@ export default function ProductDetail() {
                 </p>
 
                 <form
-                  onSubmit={(e) => {
+                  onSubmit={async (e) => {
                     e.preventDefault();
+                    try {
+                      if (product.seller?.id && user) {
+                        await api.post("/inquiries", {
+                          sellerId: product.seller.id,
+                          productId: product.id,
+                          name: fatCompany || user.name,
+                          phone: fatPhone || user.phone || "9999999999",
+                          message: `FAT Trial Booking Request for ${product.name}: Date ${fatDate}, Delegation: ${fatAttendees} engineers.`,
+                        });
+                      }
+                    } catch {
+                      if (!user) {
+                        navigate(`/book-service`);
+                        return;
+                      }
+                    }
                     setFatSubmitted(true);
                   }}
                   className="space-y-3"

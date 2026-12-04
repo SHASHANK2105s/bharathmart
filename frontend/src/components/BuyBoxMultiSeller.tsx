@@ -50,9 +50,10 @@ export interface BuyBoxData {
 interface BuyBoxProps {
   product: Product;
   onAddToCart?: (candidate: BuyBoxCandidate) => void;
+  onWinnerLoaded?: (winner: BuyBoxCandidate) => void;
 }
 
-export default function BuyBoxMultiSeller({ product, onAddToCart }: BuyBoxProps) {
+export default function BuyBoxMultiSeller({ product, onAddToCart, onWinnerLoaded }: BuyBoxProps) {
   const { user } = useAuthStore();
   const { add: addToCartStore } = useCartStore();
 
@@ -79,7 +80,12 @@ export default function BuyBoxMultiSeller({ product, onAddToCart }: BuyBoxProps)
   function loadBuyBox() {
     api
       .get(`/products/${product.id}/buy-box`)
-      .then((res) => setBuyBox(res.data))
+      .then((res) => {
+        setBuyBox(res.data);
+        if (res.data?.winner && onWinnerLoaded) {
+          onWinnerLoaded(res.data.winner);
+        }
+      })
       .catch(() => {})
       .finally(() => setLoading(false));
   }
@@ -153,7 +159,7 @@ export default function BuyBoxMultiSeller({ product, onAddToCart }: BuyBoxProps)
   return (
     <div className="space-y-4 my-6">
       {/* ================= Master Buy Box Winner Card ================= */}
-      <div className="card p-5 border-2 border-emerald-500/30 bg-gradient-to-br from-white via-emerald-50/20 to-teal-50/30 rounded-2xl shadow-glass-sm relative overflow-hidden">
+      <div className="card p-5 border-2 border-emerald-500/30 bg-gradient-to-br from-white via-emerald-50/20 to-teal-50/30 dark:from-slate-900 dark:via-emerald-950/20 dark:to-slate-900 rounded-2xl shadow-glass-sm relative overflow-hidden">
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div>
             <div className="flex items-center gap-2 flex-wrap mb-1.5">

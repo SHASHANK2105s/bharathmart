@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Check, Truck, PackageCheck, X, Clock, RotateCcw, MapPinned, Gift, BellRing, Trash2, Camera, Loader2, User as UserIcon } from "lucide-react";
+import { Check, Truck, PackageCheck, X, Clock, RotateCcw, MapPinned, Gift, BellRing, Trash2, Camera, Loader2, User as UserIcon, ShieldCheck, Ban } from "lucide-react";
 import { api } from "../api/client";
 import { useAuthStore } from "../store/authStore";
 import { useCartStore } from "../store/cartStore";
@@ -13,7 +13,10 @@ import DisputeThread from "../components/DisputeThread";
 import LoyaltyTab from "../components/LoyaltyTab";
 import MembershipTab from "../components/MembershipTab";
 import SubscriptionsTab from "../components/SubscriptionsTab";
-import ProductManager from "../components/seller/ProductManager";
+import SupportTab from "../components/SupportTab";
+import PrivacyDataTab from "../components/PrivacyDataTab";
+import SavedPaymentMethods from "../components/SavedPaymentMethods";
+import EscrowMilestoneTracker from "../components/EscrowMilestoneTracker";
 import { openInvoicePdf } from "../utils/invoice";
 
 const inquiryStatusColors: Record<string, string> = {
@@ -53,6 +56,21 @@ const TRACKING_STEPS: { key: Order["status"]; label: string; icon: typeof Clock 
 ];
 
 function OrderTracking({ order }: { order: Order }) {
+  const [trackingDetail, setTrackingDetail] = useState<{ trackingNumber?: string | null; carrier?: string | null; trackingTimeline: { timestamp?: string; status?: string; location?: string; note?: string }[] } | null>(null);
+  const [loadingTrack, setLoadingTrack] = useState(false);
+
+  async function loadLiveTracking() {
+    setLoadingTrack(true);
+    try {
+      const res = await api.get(`/orders/${order.id}/tracking`);
+      setTrackingDetail(res.data);
+    } catch {
+      setTrackingDetail({ trackingNumber: order.trackingNumber, carrier: order.carrier, trackingTimeline: [] });
+    } finally {
+      setLoadingTrack(false);
+    }
+  }
+
   if (order.status === "CANCELLED") {
     return (
       <div className="flex items-center gap-2 text-brand-red text-sm mt-3">
@@ -115,10 +133,33 @@ function OrderTracking({ order }: { order: Order }) {
         })}
       </div>
       {order.trackingNumber && (
-        <p className="text-xs text-gray-500 mt-2">
-          Tracking: <span className="font-mono">{order.trackingNumber}</span>
-          {order.carrier && ` via ${order.carrier}`}
-        </p>
+        <div className="mt-2">
+          <div className="flex items-center gap-3 flex-wrap text-xs text-gray-500">
+            <span>
+              Tracking: <span className="font-mono">{order.trackingNumber}</span>
+              {order.carrier && ` via ${order.carrier}`}
+            </span>
+            <button
+              type="button"
+              onClick={loadLiveTracking}
+              disabled={loadingTrack}
+              className="text-brand-blue hover:underline font-medium"
+            >
+              {loadingTrack ? "Loading scans…" : trackingDetail ? "Refresh scans" : "View live timeline"}
+            </button>
+          </div>
+          {trackingDetail && trackingDetail.trackingTimeline.length > 0 && (
+            <div className="mt-2 pl-3 border-l-2 border-brand-blue/30 space-y-1 text-[11px] text-gray-500">
+              {trackingDetail.trackingTimeline.map((ev, idx) => (
+                <div key={idx}>
+                  <span className="font-semibold text-gray-700 dark:text-slate-200">{ev.status || ev.note}</span>
+                  {ev.location ? ` · ${ev.location}` : ""}
+                  {ev.timestamp ? ` (${new Date(ev.timestamp).toLocaleString("en-IN")})` : ""}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       )}
       {order.status !== "DELIVERED" && order.estimatedDeliveryAt && (
         <p className="text-xs text-gray-400 mt-1">
@@ -154,21 +195,33 @@ export default function BuyerDashboard() {
   const addToCart = useCartStore((s) => s.add);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const [tab, setTab] = useState<"orders" | "inquiries" | "requirements" | "savedSearches" | "addresses" | "notifications" | "loyalty" | "membership" | "subscriptions" | "products">(
-    searchParams.get("tab") === "products" || user?.role === "SELLER" ? "products" : "orders"
-  );
+  const urlTab = searchParams.get("tab");
+  type BuyerTab = "orders" | "inquiries" | "requirements" | "savedSearches" | "addresses" | "notifications" | "loyalty" | "membership" | "subscriptions" | "payments" | "support" | "privacy";
+  const initialTab: BuyerTab =
+    urlTab === "business" || urlTab === "requirements"
+      ? "requirements"
+      : urlTab === "inquiries" || urlTab === "addresses" || urlTab === "savedSearches" || urlTab === "notifications" || urlTab === "loyalty" || urlTab === "membership" || urlTab === "subscriptions" || urlTab === "payments" || urlTab === "support" || urlTab === "privacy"
+      ? (urlTab as BuyerTab)
+      : "orders";
+  const [tab, setTab] = useState<BuyerTab>(initialTab);
   const [orders, setOrders] = useState<Order[]>([]);
   const [inquiries, setInquiries] = useState<Inquiry[]>([]);
   const [requirements, setRequirements] = useState<BuyRequirement[]>([]);
   const [savedSearches, setSavedSearches] = useState<SavedSearch[]>([]);
   const [returnFormItemId, setReturnFormItemId] = useState<string | null>(null);
+  const [returnReasonCategory, setReturnReasonCategory] = useState("Defective or damaged item");
   const [returnReason, setReturnReason] = useState("");
   const [returnQty, setReturnQty] = useState(1);
+  const [cancellingOrderId, setCancellingOrderId] = useState<string | null>(null);
   const [utrOrderId, setUtrOrderId] = useState<string | null>(null);
   const [utrInput, setUtrInput] = useState("");
   const [utrSubmitting, setUtrSubmitting] = useState(false);
   const isBusiness = user?.accountType === "B2B";
   const { t } = useTranslation();
+
+  useEffect(() => {
+    if (urlTab === "business" || urlTab === "requirements") setTab("requirements");
+  }, [urlTab]);
 
   function loadOrders() {
     api.get("/orders/me").then((res) => setOrders(res.data));
@@ -258,12 +311,25 @@ export default function BuyerDashboard() {
   }
 
   async function requestReturn(item: OrderItem) {
-    if (!returnReason.trim()) return;
-    await api.post(`/returns`, { orderItemId: item.id, quantity: returnQty, reason: returnReason });
+    const fullReason = returnReason.trim() ? `${returnReasonCategory}: ${returnReason.trim()}` : returnReasonCategory;
+    await api.post(`/returns`, { orderItemId: item.id, quantity: returnQty, reason: fullReason });
     setReturnFormItemId(null);
     setReturnReason("");
     setReturnQty(1);
     loadOrders();
+  }
+
+  async function cancelOrder(orderId: string) {
+    if (!confirm("Cancel this order? Stock and any eligible payment refund will be processed.")) return;
+    setCancellingOrderId(orderId);
+    try {
+      await api.post(`/orders/${orderId}/cancel`, { reason: "Cancelled by buyer from dashboard" });
+      loadOrders();
+    } catch (err: any) {
+      alert(err?.response?.data?.error || "Could not cancel order.");
+    } finally {
+      setCancellingOrderId(null);
+    }
   }
 
   // How many units of this line item are still eligible for a fresh return
@@ -364,59 +430,36 @@ export default function BuyerDashboard() {
         </div>
       </div>
 
-      {/* Seller Hub Banner for Adding Products */}
-      <div className="bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-700 text-white rounded-2xl p-5 mb-6 shadow-md flex flex-col sm:flex-row items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-xl">📦</span>
-            <h3 className="font-bold text-base sm:text-lg">Seller Hub & Product Manager</h3>
-            <span className="bg-white/20 text-white text-[11px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider">
-              Seller Catalog
-            </span>
+      {user.role === "SELLER" && (
+        <div className="mb-6 p-4 rounded-2xl bg-emerald-600/15 border border-emerald-500/30 flex items-center justify-between gap-4 flex-wrap">
+          <div className="text-xs sm:text-sm">
+            <p className="font-bold">Signed in as a Seller account</p>
+            <p className="text-gray-500 dark:text-slate-300">Manage products, leads, quotations, and orders in your dedicated Seller Dashboard.</p>
           </div>
-          <p className="text-xs sm:text-sm text-emerald-50 mt-1 max-w-xl leading-relaxed">
-            Add new products, configure wholesale price slabs or retail deals, upload catalogs, and manage your inventory.
-          </p>
+          <Link to="/dashboard/seller" className="btn-primary text-xs shrink-0">
+            Open Seller Hub
+          </Link>
         </div>
-        <button
-          type="button"
-          onClick={() => setTab("products")}
-          className="bg-white text-emerald-900 hover:bg-emerald-50 font-extrabold px-5 py-2.5 rounded-xl shadow transition text-xs sm:text-sm flex items-center gap-2 shrink-0 cursor-pointer"
-        >
-          <span>+ Add New Product</span>
-          <span>➔</span>
-        </button>
-      </div>
+      )}
 
       <div className="flex gap-2 mb-6 overflow-x-auto pb-1">
-        <button
-          type="button"
-          onClick={() => setTab("products")}
-          className={
-            tab === "products"
-              ? "tab-glass-active font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500/50 shadow-sm flex items-center gap-1.5 shrink-0"
-              : "tab-glass text-emerald-700 dark:text-emerald-400 font-bold border-emerald-500/30 hover:bg-emerald-50 flex items-center gap-1.5 shrink-0"
-          }
-        >
-          <span>📦</span>
-          <span>Product Manager (Add Products)</span>
-        </button>
         <button onClick={() => setTab("orders")} className={tab === "orders" ? "tab-glass-active" : "tab-glass"}>
           {t("dashboard.buyer.orders")} ({orders.length})
         </button>
         <button onClick={() => setTab("inquiries")} className={tab === "inquiries" ? "tab-glass-active" : "tab-glass"}>
           {t("dashboard.buyer.inquiries")} ({inquiries.length})
         </button>
-        {isBusiness && (
-          <button onClick={() => setTab("requirements")} className={tab === "requirements" ? "tab-glass-active" : "tab-glass"}>
-            {t("dashboard.buyer.requirements")} ({requirements.length})
-          </button>
-        )}
+        <button onClick={() => setTab("requirements")} className={tab === "requirements" ? "tab-glass-active" : "tab-glass"}>
+          {t("dashboard.buyer.requirements", "RFQs & Business")} ({requirements.length})
+        </button>
         <button onClick={() => setTab("addresses")} className={tab === "addresses" ? "tab-glass-active" : "tab-glass"}>
           {t("dashboard.buyer.addresses")}
         </button>
         <button onClick={() => setTab("savedSearches")} className={tab === "savedSearches" ? "tab-glass-active" : "tab-glass"}>
           {t("dashboard.buyer.saved_searches", "Saved Searches")} ({savedSearches.length})
+        </button>
+        <button onClick={() => setTab("payments")} className={tab === "payments" ? "tab-glass-active" : "tab-glass"}>
+          Saved Payments
         </button>
         <button onClick={() => setTab("notifications")} className={tab === "notifications" ? "tab-glass-active" : "tab-glass"}>
           {t("dashboard.buyer.notifications", "Notifications")}
@@ -430,14 +473,17 @@ export default function BuyerDashboard() {
         <button onClick={() => setTab("subscriptions")} className={tab === "subscriptions" ? "tab-glass-active" : "tab-glass"}>
           {t("dashboard.buyer.subscriptions", "Subscribe & Save")}
         </button>
+        <button onClick={() => setTab("support")} className={tab === "support" ? "tab-glass-active" : "tab-glass"}>
+          Support
+        </button>
+        <button onClick={() => setTab("privacy")} className={tab === "privacy" ? "tab-glass-active" : "tab-glass"}>
+          Privacy &amp; Data
+        </button>
       </div>
 
-      {tab === "products" && (
-        <div className="mt-4">
-          <ProductManager />
-        </div>
-      )}
-
+      {tab === "payments" && <SavedPaymentMethods />}
+      {tab === "support" && <SupportTab />}
+      {tab === "privacy" && <PrivacyDataTab />}
       {tab === "notifications" && <NotificationPreferences />}
       {tab === "loyalty" && <LoyaltyTab />}
       {tab === "membership" && <MembershipTab />}
@@ -483,6 +529,8 @@ export default function BuyerDashboard() {
                           title={r.sellerNote ?? undefined}
                         >
                           Return: {returnStatusLabels[r.status]}
+                          {r.refundAmount != null ? ` (₹${r.refundAmount.toLocaleString("en-IN")})` : ""}
+                          {r.refundedAt ? ` · ${new Date(r.refundedAt).toLocaleDateString("en-IN")}` : ""}
                         </span>
                       ))}
                       {order.status === "DELIVERED" && returnableQty(item) > 0 && (
@@ -498,7 +546,7 @@ export default function BuyerDashboard() {
                       )}
                     </div>
                     {returnFormItemId === item.id && (
-                      <div className="w-full flex gap-2 items-center mt-1">
+                      <div className="w-full flex flex-wrap gap-2 items-center mt-1">
                         <input
                           type="number"
                           min={1}
@@ -507,11 +555,22 @@ export default function BuyerDashboard() {
                           onChange={(e) => setReturnQty(Math.max(1, Math.min(returnableQty(item), Number(e.target.value) || 1)))}
                           className="input-glass w-16 text-sm"
                         />
+                        <select
+                          value={returnReasonCategory}
+                          onChange={(e) => setReturnReasonCategory(e.target.value)}
+                          className="input-glass text-xs"
+                        >
+                          <option value="Defective or damaged item">Defective or damaged item</option>
+                          <option value="Wrong item delivered">Wrong item delivered</option>
+                          <option value="Missing parts or accessories">Missing parts or accessories</option>
+                          <option value="Quality not as expected">Quality not as expected</option>
+                          <option value="Other">Other</option>
+                        </select>
                         <input
                           value={returnReason}
                           onChange={(e) => setReturnReason(e.target.value)}
-                          placeholder="Reason for return"
-                          className="input-glass flex-1 text-sm"
+                          placeholder="Additional details (optional)"
+                          className="input-glass flex-1 text-sm min-w-[160px]"
                         />
                         <button onClick={() => requestReturn(item)} className="btn-secondary text-sm shrink-0">
                           Submit
@@ -582,13 +641,30 @@ export default function BuyerDashboard() {
               )}
               <DisputeThread orderId={order.id} viewerRole="BUYER" />
 
-              <div className="flex gap-3 mt-4">
+              {order.totalAmount >= 25000 && order.status !== "CANCELLED" && (
+                <div className="mt-3">
+                  <EscrowMilestoneTracker orderId={order.id} />
+                </div>
+              )}
+
+              <div className="flex items-center gap-4 mt-4 flex-wrap">
                 <button onClick={() => buyAgain(order)} className="text-xs text-brand-blue hover:underline">
                   {t("dashboard.buyer.buy_again", "Buy again")}
                 </button>
                 <button onClick={() => openInvoicePdf(api, order.id)} className="text-xs text-brand-blue hover:underline">
                   {t("dashboard.buyer.download_invoice", "Download GST invoice")}
                 </button>
+                {(order.status === "PLACED" || order.status === "CONFIRMED") && (
+                  <button
+                    type="button"
+                    disabled={cancellingOrderId === order.id}
+                    onClick={() => cancelOrder(order.id)}
+                    className="text-xs text-brand-red hover:underline inline-flex items-center gap-1 disabled:opacity-50"
+                  >
+                    <Ban size={12} />
+                    {cancellingOrderId === order.id ? "Cancelling…" : "Cancel order"}
+                  </button>
+                )}
               </div>
 
             </div>

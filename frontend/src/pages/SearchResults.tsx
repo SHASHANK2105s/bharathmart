@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
-import { BellPlus, Check } from "lucide-react";
+import { useNavigate, useSearchParams, Link } from "react-router-dom";
+import { BellPlus, Check, History, Flame, Sparkles } from "lucide-react";
 import { api } from "../api/client";
 import { Product } from "../types";
 import ProductCard from "../components/ProductCard";
@@ -11,6 +11,7 @@ import { aiSearch, trackAiEvent } from "../utils/aiSearch";
 import type { SearchIntent } from "../utils/aiSearch";
 import { computeBestsellerThresholds } from "../utils/productBadges";
 import { TECHNOPAC_PRODUCTS } from "../data/technopacData";
+import { useSeo } from "../utils/useSeo";
 
 interface Facets {
   brands: { brand: string; count: number }[];
@@ -21,13 +22,26 @@ const EMPTY_FACETS: Facets = { brands: [], categories: [] };
 
 export default function SearchResults() {
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const q = searchParams.get("q") || "";
   const [products, setProducts] = useState<Product[]>([]);
   const [minPrice, setMinPrice] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
   const [minRating, setMinRating] = useState("");
+  const [minMoq, setMinMoq] = useState("");
+  const [maxMoq, setMaxMoq] = useState("");
+  const [inStockOnly, setInStockOnly] = useState(false);
+  const [specKey, setSpecKey] = useState("");
+  const [specVal, setSpecVal] = useState("");
   const [sort, setSort] = useState("");
   const [mode, setMode] = useState<"" | "B2B" | "B2C">("");
+  const [trendingQueries, setTrendingQueries] = useState<{ query: string; count: number }[]>([]);
+  const [searchHistory, setSearchHistory] = useState<{ id: string; query: string }[]>([]);
+
+  useSeo({
+    title: q ? `${q} — Search Results | BharathMart` : "Search Industrial & Retail Products | BharathMart",
+    description: q ? `Browse verified B2B & B2C suppliers and products matching "${q}" on BharathMart.` : "Search products, brands, and verified suppliers across India.",
+  });
   // Amazon-parity Phase 3: brand (multi-select) + category (single-select,
   // toggle-off-to-clear) facets. Seeded from the URL so a link like
   // /search?q=shoes&brand=Nike (e.g. from SearchAutocomplete) lands with
@@ -41,9 +55,18 @@ export default function SearchResults() {
   const [aiIntent, setAiIntent] = useState<SearchIntent | undefined>(undefined);
   const [aiExplanation, setAiExplanation] = useState<string[] | undefined>(undefined);
   const selectedCity = useSelectedCity();
-  const bestsellerThresholds = useMemo(() => computeBestsellerThresholds(products), [products]);
-  const hasFacetFilter = selectedBrands.length > 0 || !!selectedCategory;
   const { user } = useAuthStore();
+  const bestsellerThresholds = useMemo(() => computeBestsellerThresholds(products), [products]);
+  useEffect(() => {
+    api.get<{ queries: { query: string; count: number }[] }>("/search/trending").then((res) => setTrendingQueries(res.data.queries || [])).catch(() => {});
+    if (user) {
+      api.get<{ id: string; query: string }[]>("/search/history").then((res) => setSearchHistory(res.data || [])).catch(() => {});
+    } else {
+      setSearchHistory([]);
+    }
+  }, [user, q]);
+
+  const hasFacetFilter = selectedBrands.length > 0 || !!selectedCategory || !!minMoq || !!maxMoq || inStockOnly || (!!specKey && !!specVal);
   // Trade Alerts (gap-analysis item) — "Save this search" so the buyer
   // gets a notification later when a newly-approved product matches these
   // same filters. Buyer-only; briefly flips to a checkmark on success.
@@ -100,6 +123,9 @@ export default function SearchResults() {
       if (minPrice) params.minPrice = minPrice;
       if (maxPrice) params.maxPrice = maxPrice;
       if (minRating) params.minRating = minRating;
+      if (minMoq) params.minMoq = minMoq;
+      if (maxMoq) params.maxMoq = maxMoq;
+      if (inStockOnly) params.inStock = "1";
       if (sort) params.sort = sort;
       if (mode) params.mode = mode;
       if (selectedCity && selectedCity !== "All India") params.city = selectedCity;
@@ -108,8 +134,19 @@ export default function SearchResults() {
       try {
         const res = await api.get("/products", { params });
         if (!cancelled) {
-          if (res.data && res.data.length > 0) {
-            setProducts(res.data);
+          let rows: Product[] = res.data || [];
+          if (specKey.trim() && specVal.trim()) {
+            const kL = specKey.trim().toLowerCase();
+            const vL = specVal.trim().toLowerCase();
+            rows = rows.filter(
+              (p) =>
+                p.specs &&
+                typeof p.specs === "object" &&
+                Object.entries(p.specs).some(([k, v]) => k.toLowerCase().includes(kL) && String(v).toLowerCase().includes(vL))
+            );
+          }
+          if (rows.length > 0) {
+            setProducts(rows);
           } else {
             const kw = q.toLowerCase();
             const localMatches = TECHNOPAC_PRODUCTS.filter(
@@ -207,6 +244,11 @@ export default function SearchResults() {
         minPrice: minPrice ? Number(minPrice) : undefined,
         maxPrice: maxPrice ? Number(maxPrice) : undefined,
         minRating: minRating ? Number(minRating) : undefined,
+        minMoq: minMoq ? Number(minMoq) : undefined,
+        maxMoq: maxMoq ? Number(maxMoq) : undefined,
+        inStock: inStockOnly || undefined,
+        specKey: specKey.trim() || undefined,
+        specVal: specVal.trim() || undefined,
       })
         .then((result) => {
           if (cancelled) return;
@@ -223,7 +265,7 @@ export default function SearchResults() {
     return () => {
       cancelled = true;
     };
-  }, [q, minPrice, maxPrice, minRating, sort, mode, selectedCity, selectedBrands, selectedCategory, hasFacetFilter]);
+  }, [q, minPrice, maxPrice, minRating, minMoq, maxMoq, inStockOnly, specKey, specVal, sort, mode, selectedCity, selectedBrands, selectedCategory, hasFacetFilter]);
 
   // Facet counts refresh alongside every other filter — each panel shows
   // what's available *given the other active filters*, same as the
@@ -290,6 +332,64 @@ export default function SearchResults() {
 
       <AIResultsBanner intent={aiIntent} explanation={aiExplanation} />
 
+      {(aiIntent?.suggestedQuery || aiIntent?.detectedCategory || trendingQueries.length > 0 || searchHistory.length > 0) && (
+        <div className="mb-4 space-y-2">
+          {aiIntent?.suggestedQuery && (
+            <div className="text-xs px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 flex items-center gap-2">
+              <Sparkles size={13} />
+              <span>
+                Showing closest match for <strong>"{aiIntent.suggestedQuery}"</strong>
+              </span>
+            </div>
+          )}
+          {aiIntent?.detectedCategory && (
+            <div className="text-xs flex items-center gap-2">
+              <span className="text-gray-500">Detected category:</span>
+              <Link
+                to={`/category/${aiIntent.detectedCategory.slug}`}
+                className="px-2.5 py-0.5 rounded-full bg-brand-blue/10 text-brand-blue font-semibold hover:underline"
+              >
+                {aiIntent.detectedCategory.name} →
+              </Link>
+            </div>
+          )}
+          {(searchHistory.length > 0 || trendingQueries.length > 0) && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {searchHistory.length > 0 && (
+                <span className="inline-flex items-center gap-1 text-gray-400">
+                  <History size={12} /> Recent:
+                </span>
+              )}
+              {searchHistory.slice(0, 5).map((h) => (
+                <button
+                  key={h.id}
+                  type="button"
+                  onClick={() => navigate(`/search?q=${encodeURIComponent(h.query)}`)}
+                  className="px-2.5 py-1 rounded-full bg-white/60 dark:bg-slate-800/70 border border-gray-200 dark:border-white/10 hover:border-brand-blue transition"
+                >
+                  {h.query}
+                </button>
+              ))}
+              {trendingQueries.length > 0 && (
+                <span className="inline-flex items-center gap-1 text-amber-500 ml-1">
+                  <Flame size={12} /> Trending:
+                </span>
+              )}
+              {trendingQueries.slice(0, 5).map((tq) => (
+                <button
+                  key={tq.query}
+                  type="button"
+                  onClick={() => navigate(`/search?q=${encodeURIComponent(tq.query)}`)}
+                  className="px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300 hover:border-amber-500 transition"
+                >
+                  {tq.query}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
         <aside className="card p-4 h-fit">
           <h3 className="font-semibold text-sm mb-3">Filters</h3>
@@ -330,6 +430,46 @@ export default function SearchResults() {
                 onChange={(e) => setMaxPrice(e.target.value)}
                 placeholder="Max"
                 className="input-glass w-1/2 rounded-lg"
+              />
+            </div>
+          </div>
+          <div className="mb-4">
+            <p className="text-xs font-semibold text-gray-500 dark:text-dark-textMuted mb-2">MOQ &amp; Availability</p>
+            <div className="flex gap-2 mb-2">
+              <input
+                value={minMoq}
+                onChange={(e) => setMinMoq(e.target.value)}
+                placeholder="Min MOQ"
+                type="number"
+                className="input-glass w-1/2 rounded-lg text-xs"
+              />
+              <input
+                value={maxMoq}
+                onChange={(e) => setMaxMoq(e.target.value)}
+                placeholder="Max MOQ"
+                type="number"
+                className="input-glass w-1/2 rounded-lg text-xs"
+              />
+            </div>
+            <label className="flex items-center gap-2 text-xs cursor-pointer">
+              <input type="checkbox" checked={inStockOnly} onChange={(e) => setInStockOnly(e.target.checked)} />
+              In Stock / Ready to Ship only
+            </label>
+          </div>
+          <div className="mb-4">
+            <p className="text-xs font-semibold text-gray-500 dark:text-dark-textMuted mb-2">Attribute Spec Filter</p>
+            <div className="flex gap-2">
+              <input
+                value={specKey}
+                onChange={(e) => setSpecKey(e.target.value)}
+                placeholder="Spec (e.g. voltage)"
+                className="input-glass w-1/2 rounded-lg text-xs"
+              />
+              <input
+                value={specVal}
+                onChange={(e) => setSpecVal(e.target.value)}
+                placeholder="Value (e.g. 220V)"
+                className="input-glass w-1/2 rounded-lg text-xs"
               />
             </div>
           </div>

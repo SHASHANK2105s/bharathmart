@@ -22,13 +22,22 @@ router.get("/", requireAuth, async (req: AuthedRequest, res, next) => {
 });
 
 const addressSchema = z.object({
-  label: z.string().optional(),
-  line1: z.string().min(1),
-  line2: z.string().optional(),
-  city: z.string().min(1),
-  state: z.string().min(1),
-  pincode: z.string().min(1),
-  phone: z.string().min(1),
+  label: z.string().trim().max(60).optional(),
+  line1: z.string().trim().min(3, "Address line 1 is required").max(250),
+  line2: z.string().trim().max(250).optional(),
+  city: z.string().trim().min(2, "City is required").max(100),
+  state: z.string().trim().min(2, "State is required").max(100),
+  pincode: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "Enter a valid 6-digit Indian PIN code"),
+  phone: z
+    .string()
+    .trim()
+    .transform((v) => v.replace(/[\s-]/g, "").replace(/^\+?91(?=[6-9]\d{9}$)/, ""))
+    .refine((v) => /^[6-9]\d{9}$/.test(v), {
+      message: "Enter a valid 10-digit Indian mobile number starting with 6-9",
+    }),
   isDefault: z.boolean().optional(),
 });
 
@@ -38,7 +47,14 @@ router.post("/", requireAuth, async (req: AuthedRequest, res, next) => {
     if (data.isDefault) {
       await prisma.address.updateMany({ where: { userId: req.user!.id }, data: { isDefault: false } });
     }
-    const address = await prisma.address.create({ data: { ...data, userId: req.user!.id } });
+    const address = await prisma.address.create({
+      data: {
+        ...data,
+        userId: req.user!.id,
+        isValidated: true,
+        validationSource: "PINCODE_PHONE_FORMAT",
+      },
+    });
     res.status(201).json(address);
   } catch (err) {
     next(err);
@@ -55,7 +71,13 @@ router.patch("/:id", requireAuth, async (req: AuthedRequest, res, next) => {
     if (data.isDefault) {
       await prisma.address.updateMany({ where: { userId: req.user!.id }, data: { isDefault: false } });
     }
-    const address = await prisma.address.update({ where: { id: req.params.id }, data });
+    const address = await prisma.address.update({
+      where: { id: req.params.id },
+      data: {
+        ...data,
+        ...(data.pincode || data.phone ? { isValidated: true, validationSource: "PINCODE_PHONE_FORMAT" } : {}),
+      },
+    });
     res.json(address);
   } catch (err) {
     next(err);

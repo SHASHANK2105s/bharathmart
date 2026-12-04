@@ -25,7 +25,7 @@ const DEFAULT_CATALOG_CACHE_KEY = "products:default:catalog";
 function buildProductWhere(
   query: Record<string, string | undefined>
 ): Prisma.ProductWhereInput {
-  const { q, category, brand, minPrice, maxPrice, minRating, city, sellerId, mode } = query;
+  const { q, category, brand, minPrice, maxPrice, minRating, city, sellerId, mode, minMoq, maxMoq, inStock } = query;
 
   const modeFilter: Prisma.ProductWhereInput =
     mode === "B2B" || mode === "B2C" ? { seller: { accountType: mode as AccountType } } : {};
@@ -36,12 +36,37 @@ function buildProductWhere(
 
   return {
     status: sellerId ? undefined : "ACTIVE", // seller viewing own catalog can see all statuses via /mine
-    ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { description: { contains: q, mode: "insensitive" } }] } : {}),
+    ...(q
+      ? {
+          OR: [
+            { name: { contains: q, mode: "insensitive" } },
+            { description: { contains: q, mode: "insensitive" } },
+            { brand: { contains: q, mode: "insensitive" } },
+          ],
+        }
+      : {}),
     ...(category ? { category: { slug: category } } : {}),
     ...(brandList.length > 0 ? { brand: { in: brandList, mode: "insensitive" } } : {}),
     ...(minRating ? { seller: { rating: { gte: Number(minRating) } } } : {}),
     ...(city ? { seller: { city: { equals: city, mode: "insensitive" } } } : {}),
     ...(sellerId ? { sellerId } : {}),
+    ...(minMoq || maxMoq
+      ? {
+          moq: {
+            ...(minMoq ? { gte: Number(minMoq) } : {}),
+            ...(maxMoq ? { lte: Number(maxMoq) } : {}),
+          },
+        }
+      : {}),
+    ...(inStock === "1" || inStock === "true"
+      ? {
+          OR: [
+            { stock: { gt: 0 } },
+            { variants: { some: { stock: { gt: 0 } } } },
+            { seller: { accountType: "B2B" } },
+          ],
+        }
+      : {}),
     ...modeFilter,
     AND: [
       ...(minPrice
@@ -77,7 +102,10 @@ const MAX_SPONSORED_SLOTS = 8;
 router.get("/", async (req, res, next) => {
   try {
     const query = req.query as Record<string, string | undefined>;
-    const { sort } = query;
+    const { sort, paginated } = query;
+    const page = Math.max(1, Number(query.page) || 1);
+    const limit = Math.min(60, Math.max(1, Number(query.limit) || (paginated === "1" ? 24 : 60)));
+    const skip = (page - 1) * limit;
 
     const isDefaultQuery =
       !sort &&
@@ -87,8 +115,14 @@ router.get("/", async (req, res, next) => {
       !query.city &&
       !query.minPrice &&
       !query.maxPrice &&
+      !query.minRating &&
+      !query.minMoq &&
+      !query.maxMoq &&
+      !query.inStock &&
       !query.sellerId &&
-      !query.mode;
+      !query.mode &&
+      paginated !== "1" &&
+      page === 1;
 
     if (isDefaultQuery) {
       const cached = await cacheGet<any[]>(DEFAULT_CATALOG_CACHE_KEY);
@@ -99,19 +133,16 @@ router.get("/", async (req, res, next) => {
       price_asc: { priceMin: "asc" },
       price_desc: { priceMax: "desc" },
       newest: { createdAt: "desc" },
+      popular: { views: "desc" },
+      rating_desc: { seller: { rating: "desc" } },
     };
 
     const where = buildProductWhere(query);
-    const sponsoredIds = await getActiveSponsoredProductIds(where);
-    // Only float sponsored products to the top for the "default" ranking
-    // (no explicit sort, or the plain newest sort) — an explicit price
-    // sort is the buyer opting into their own ordering, which a boost
-    // shouldn't override. `isSponsored` still gets tagged either way (see
-    // sponsoredIds usage in the response below).
-    const useSponsoredRanking = !sort || sort === "newest";
-    // `variants` included (lightweight — most products have zero rows) so
-    // ProductCard can tell whether to show "Select options" instead of a
-    // one-click quick-add for a product that needs a size/color pick first.
+    const [sponsoredIds, total] = await Promise.all([
+      getActiveSponsoredProductIds(where),
+      paginated === "1" ? prisma.product.count({ where }) : Promise.resolve(0),
+    ]);
+    const useSponsoredRanking = (!sort || sort === "newest") && page === 1;
     const include = { category: true, seller: true, variants: true } as const;
 
     let products: Awaited<ReturnType<typeof prisma.product.findMany<{ where: typeof where; include: typeof include }>>>;
@@ -128,16 +159,17 @@ router.get("/", async (req, res, next) => {
           where: { ...where, id: { notIn: sponsoredIdList } },
           include,
           orderBy: sortOrder[sort ?? ""] ?? { createdAt: "desc" },
-          take: 60,
+          take: limit,
         }),
       ]);
-      products = [...sponsoredProducts, ...regularProducts].slice(0, 60);
+      products = [...sponsoredProducts, ...regularProducts].slice(0, limit);
     } else {
       products = await prisma.product.findMany({
         where,
         include,
         orderBy: sortOrder[sort ?? ""] ?? { createdAt: "desc" },
-        take: 60,
+        skip,
+        take: limit,
       });
     }
 
@@ -149,6 +181,16 @@ router.get("/", async (req, res, next) => {
 
     if (isDefaultQuery) {
       await cacheSet(DEFAULT_CATALOG_CACHE_KEY, formatted, 60);
+    }
+
+    if (paginated === "1") {
+      return res.json({
+        items: formatted,
+        total,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      });
     }
 
     res.json(formatted);
@@ -315,6 +357,19 @@ router.get("/:id/delivery-options", async (req, res, next) => {
     const buyerState = typeof req.query.state === "string" ? req.query.state : undefined;
     const options = getDeliverySpeedOptions({ city: product.seller.city, state: product.seller.state }, { city: buyerCity, state: buyerState });
     res.json({ options: options.map((o) => ({ speed: o.speed, label: o.label, etaDate: o.etaDate.toISOString(), charge: o.charge })) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/:id/price-history", async (req, res, next) => {
+  try {
+    const history = await prisma.productPriceHistory.findMany({
+      where: { productId: req.params.id },
+      orderBy: { recordedAt: "asc" },
+      take: 60,
+    });
+    res.json(history);
   } catch (err) {
     next(err);
   }
@@ -526,6 +581,12 @@ router.post("/", requireAuth, requireRole("SELLER"), requireVerifiedSeller, asyn
         data: { ...rest, categoryId, sellerId: sellerProfile.id, status: "PENDING" },
       });
       await syncVariants(tx, created.id, variants);
+      const snapshotPrice = created.priceFixed ?? created.priceMin ?? created.priceMax;
+      if (snapshotPrice != null && snapshotPrice > 0) {
+        await tx.productPriceHistory.create({
+          data: { productId: created.id, price: snapshotPrice, source: "CREATED" },
+        });
+      }
       return tx.product.findUniqueOrThrow({ where: { id: created.id }, include: { variants: true } });
     });
     await cacheInvalidate(DEFAULT_CATALOG_CACHE_KEY);
@@ -603,11 +664,18 @@ router.put("/:id", requireAuth, requireRole("SELLER"), requireVerifiedSeller, as
     }
     const { variants, ...rest } = shapeForAccountType(data as z.infer<typeof productSchema>, sellerProfile.accountType);
     const updated = await prisma.$transaction(async (tx) => {
-      await tx.product.update({
+      const saved = await tx.product.update({
         where: { id: req.params.id },
         data: { ...rest, status: "PENDING" }, // edits go back through moderation
       });
       await syncVariants(tx, req.params.id, variants);
+      const oldPrice = product.priceFixed ?? product.priceMin ?? product.priceMax;
+      const newPrice = saved.priceFixed ?? saved.priceMin ?? saved.priceMax;
+      if (newPrice != null && newPrice > 0 && newPrice !== oldPrice) {
+        await tx.productPriceHistory.create({
+          data: { productId: saved.id, price: newPrice, source: "LISTING_UPDATE" },
+        });
+      }
       return tx.product.findUniqueOrThrow({ where: { id: req.params.id }, include: { variants: true } });
     });
     await cacheInvalidate(DEFAULT_CATALOG_CACHE_KEY);

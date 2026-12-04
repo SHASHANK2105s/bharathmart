@@ -31,8 +31,8 @@ button, a, input, select, textarea {
 }
 
 body {
-  background-color: #040812;
-  color: #F8FAFC;
+  background-color: #f8fafc;
+  color: #0f172a;
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
   overflow-x: hidden;
   width: 100%;
@@ -40,7 +40,25 @@ body {
   margin: 0;
   padding: 0;
   background-image:
-    /* Layer 1: Technopac Emerald Aurora Top Center */
+    radial-gradient(ellipse 70% 40% at 50% -5%, rgba(16, 185, 129, 0.08), transparent 70%),
+    radial-gradient(ellipse 50% 35% at 95% 20%, rgba(37, 99, 235, 0.06), transparent 60%);
+  background-attachment: fixed;
+  background-repeat: no-repeat;
+}
+
+#root {
+  width: 100%;
+  min-width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow-x: hidden;
+}
+
+.dark body {
+  background-color: #040812;
+  color: #F8FAFC;
+  background-image:
+    /* Layer 1: BharathMart Emerald Aurora Top Center */
     radial-gradient(ellipse 70% 40% at 50% -5%, rgba(16, 185, 129, 0.28), transparent 70%),
     /* Layer 2: Electric Cyan Beam Top Right */
     radial-gradient(ellipse 50% 35% at 95% 20%, rgba(6, 182, 212, 0.22), transparent 60%),
@@ -58,31 +76,21 @@ body {
   background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, repeat, repeat, repeat;
 }
 
-#root {
-  width: 100%;
-  min-width: 100%;
-  margin: 0;
-  padding: 0;
-  overflow-x: hidden;
-}
-
-.dark body {
-  background-color: #040812;
-}
-
 h1, h2, h3, h4 {
-  @apply font-display text-white;
+  @apply font-display text-slate-900 dark:text-white;
 }
 
 /* ============================================================
-   HIGH-CONTRAST CYBER-INDUSTRIAL GLASS SYSTEM
+   HIGH-CONTRAST LIGHT + DARK ADAPTIVE GLASS SYSTEM
    ============================================================ */
 
 /* ---- Glass panel (cards, asides, table cells that act as cards) ---- */
 .card {
-  @apply relative bg-slate-900/80 backdrop-blur-xl rounded-2xl border border-white/10
-         shadow-[0_12px_40px_rgba(0,0,0,0.5)]
-         ring-1 ring-white/10
+  @apply relative bg-white/90 text-slate-900 backdrop-blur-xl rounded-2xl border border-slate-200/80
+         shadow-[0_8px_30px_rgba(15,23,42,0.06)]
+         ring-1 ring-slate-900/5
+         dark:bg-slate-900/80 dark:text-slate-100 dark:border-white/10
+         dark:shadow-[0_12px_40px_rgba(0,0,0,0.5)] dark:ring-white/10
          transition-all duration-300 ease-out overflow-hidden;
   isolation: isolate;
 }
@@ -95,9 +103,11 @@ h1, h2, h3, h4 {
 }
 
 .card:hover {
-  @apply -translate-y-1.5 bg-slate-900/95 backdrop-blur-2xl
-         border-emerald-500/50
-         shadow-[0_20px_50px_rgba(16,185,129,0.25)]
+  @apply -translate-y-1 bg-white border-emerald-500/40
+         shadow-[0_16px_40px_rgba(16,185,129,0.12)]
+         dark:bg-slate-900/95 dark:backdrop-blur-2xl
+         dark:border-emerald-500/50
+         dark:shadow-[0_20px_50px_rgba(16,185,129,0.25)]
          ring-emerald-500/30;
 }
 

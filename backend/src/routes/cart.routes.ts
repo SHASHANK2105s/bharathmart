@@ -89,6 +89,32 @@ const addSchema = z.object({
   offerId: z.string().optional(),
 });
 
+const RESERVATION_MINUTES = 15;
+
+function nextReservationExpiry() {
+  return new Date(Date.now() + RESERVATION_MINUTES * 60 * 1000);
+}
+
+async function getReservedByOthers(
+  cartId: string,
+  productId: string,
+  variantId: string | null,
+  offerId: string | null
+): Promise<number> {
+  const agg = await prisma.cartItem.aggregate({
+    where: {
+      cartId: { not: cartId },
+      productId,
+      variantId,
+      offerId,
+      savedForLater: false,
+      reservedUntil: { gt: new Date() },
+    },
+    _sum: { quantity: true },
+  });
+  return agg._sum.quantity ?? 0;
+}
+
 // POST /api/cart/items — add a line (or increment its quantity if the
 // same product+variant is already an active cart line).
 router.post("/items", async (req: AuthedRequest, res, next) => {
@@ -98,6 +124,12 @@ router.post("/items", async (req: AuthedRequest, res, next) => {
     const validated = await validateLine(productId, variantId);
     if ("error" in validated) return res.status(400).json({ error: validated.error });
 
+    let availableStock: number | null = validated.product.stock;
+    if (variantId) {
+      const v = validated.product.variants.find((x) => x.id === variantId);
+      availableStock = v ? v.stock : availableStock;
+    }
+
     if (offerId) {
       const offer = await prisma.productOffer.findFirst({
         where: { id: offerId, productId, isActive: true },
@@ -105,21 +137,34 @@ router.post("/items", async (req: AuthedRequest, res, next) => {
       if (!offer) {
         return res.status(404).json({ error: "Offer not found or no longer active" });
       }
+      availableStock = offer.stock;
     }
 
     const cart = await getOrCreateCart(req.user!.id);
     const existing = await findLine(cart.id, productId, variantId ?? null, offerId ?? null);
+    const desiredQty = (existing && !existing.savedForLater ? existing.quantity : 0) + quantity;
+    if (availableStock != null) {
+      const reservedElsewhere = await getReservedByOthers(cart.id, productId, variantId ?? null, offerId ?? null);
+      const effectiveAvailable = Math.max(0, availableStock - reservedElsewhere);
+      if (desiredQty > effectiveAvailable) {
+        return res.status(409).json({
+          error:
+            effectiveAvailable <= 0
+              ? "Currently out of stock or temporarily reserved in another buyer's checkout."
+              : `Only ${effectiveAvailable} units currently available to reserve.`,
+        });
+      }
+    }
+
+    const reservedUntil = nextReservationExpiry();
     if (existing) {
       await prisma.cartItem.update({
         where: { id: existing.id },
-        // Re-adding an item that's currently saved-for-later moves it
-        // back into the active cart (matches the old localStorage
-        // store's behavior, where `add` only ever touched `items`).
-        data: { quantity: existing.quantity + quantity, savedForLater: false },
+        data: { quantity: existing.savedForLater ? quantity : existing.quantity + quantity, savedForLater: false, reservedUntil },
       });
     } else {
       await prisma.cartItem.create({
-        data: { cartId: cart.id, productId, variantId: variantId ?? null, offerId: offerId ?? null, quantity },
+        data: { cartId: cart.id, productId, variantId: variantId ?? null, offerId: offerId ?? null, quantity, reservedUntil },
       });
     }
     res.status(201).json(await loadCartResponse(req.user!.id));
@@ -148,9 +193,26 @@ router.patch("/items/:productId", async (req: AuthedRequest, res, next) => {
       data: {
         ...(quantity != null ? { quantity: Math.max(1, quantity) } : {}),
         ...(savedForLater != null ? { savedForLater } : {}),
+        reservedUntil: savedForLater ? null : nextReservationExpiry(),
       },
     });
     res.json(await loadCartResponse(req.user!.id));
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/cart/reserve — refreshes 15-minute stock reservation hold before checkout
+router.post("/reserve", async (req: AuthedRequest, res, next) => {
+  try {
+    const cart = await getOrCreateCart(req.user!.id);
+    const reservedUntil = nextReservationExpiry();
+    await prisma.cartItem.updateMany({
+      where: { cartId: cart.id, savedForLater: false },
+      data: { reservedUntil },
+    });
+    const cartState = await loadCartResponse(req.user!.id);
+    res.json({ ...cartState, reservedUntil: reservedUntil.toISOString(), reservationMinutes: RESERVATION_MINUTES });
   } catch (err) {
     next(err);
   }

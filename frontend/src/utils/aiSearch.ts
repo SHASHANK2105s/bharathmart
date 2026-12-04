@@ -2,6 +2,10 @@ import { api } from "../api/client";
 
 export interface SearchIntent {
   rawQuery?: string;
+  normalizedQuery?: string;
+  suggestedQuery?: string | null;
+  translatedTerms?: string[];
+  detectedCategory?: { id: string; name: string; slug: string } | null;
   product?: string | null;
   category?: string | null;
   quantity?: number | null;
@@ -19,6 +23,11 @@ export async function aiSearch(payload: {
   minPrice?: number;
   maxPrice?: number;
   minRating?: number;
+  minMoq?: number;
+  maxMoq?: number;
+  inStock?: boolean;
+  specKey?: string;
+  specVal?: string;
   limit?: number;
 }) {
   const { data } = await api.post("/ai-search/search", payload);

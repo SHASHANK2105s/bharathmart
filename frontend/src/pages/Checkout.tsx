@@ -28,8 +28,25 @@ export default function Checkout() {
   const multiSeller = sellerIds().size > 1;
   const { t } = useTranslation();
 
-  const [couponInput, setCouponInput] = useState("");
-  const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
+  const [couponInput, setCouponInput] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem("bharathmart_cart_coupon");
+      return saved ? JSON.parse(saved).code || "" : "";
+    } catch {
+      return "";
+    }
+  });
+  const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(() => {
+    try {
+      const saved = sessionStorage.getItem("bharathmart_cart_coupon");
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [idempotencyKey, setIdempotencyKey] = useState(() =>
+    typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `chk_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+  );
   const [couponError, setCouponError] = useState<string | null>(null);
   const [requestInstallation, setRequestInstallation] = useState(false);
   const [installationDate, setInstallationDate] = useState("");
@@ -97,7 +114,7 @@ export default function Checkout() {
       })
       .catch(() => {
         setPaymentConfig({
-          upi: { enabled: true, vpa: "technomart@upi", name: "TechnoMart Marketplace", zeroFeeNotice: "100% Free - 0% Transaction Fee via Google Pay, PhonePe, Paytm, BHIM" },
+          upi: { enabled: true, vpa: "bharathmart@upi", name: "BharathMart Marketplace", zeroFeeNotice: "100% Free - 0% Transaction Fee via Google Pay, PhonePe, Paytm, BHIM" },
           razorpay: { enabled: false, keyId: null, isTestMode: true },
           cod: { enabled: true, maxLimit: 50000 },
         });
@@ -182,16 +199,25 @@ export default function Checkout() {
   // estimate; the server recomputes and is authoritative for the actual
   // charge.
   const shippingEstimate = (() => {
-    if (isPrime) return 0;
     const subtotalBySeller = new Map<string, number>();
+    const offerFeeBySeller = new Map<string, number>();
     for (const item of items) {
-      const sellerId = item.product.sellerId ?? item.product.seller?.id ?? "";
-      const lineTotal = item.quantity * effectivePrice(item.product, item.variant);
+      const sellerId = item.offer?.sellerId ?? item.product.sellerId ?? item.product.seller?.id ?? "";
+      const unitPrice = item.offer?.price != null ? item.offer.price : effectivePrice(item.product, item.variant);
+      const lineTotal = item.quantity * unitPrice;
       subtotalBySeller.set(sellerId, (subtotalBySeller.get(sellerId) ?? 0) + lineTotal);
+      if (item.offer?.shippingFee != null) {
+        offerFeeBySeller.set(sellerId, Math.max(offerFeeBySeller.get(sellerId) ?? 0, Number(item.offer.shippingFee) || 0));
+      }
     }
     let total = 0;
-    for (const sellerSubtotal of subtotalBySeller.values()) {
-      if (sellerSubtotal < FREE_SHIPPING_THRESHOLD) total += SHIPPING_CHARGE_ESTIMATE;
+    for (const [sellerId, sellerSubtotal] of subtotalBySeller.entries()) {
+      const offerFee = offerFeeBySeller.get(sellerId) ?? 0;
+      if (offerFee > 0) {
+        total += offerFee;
+      } else if (!isPrime && sellerSubtotal < FREE_SHIPPING_THRESHOLD) {
+        total += SHIPPING_CHARGE_ESTIMATE;
+      }
     }
     return total;
   })();
@@ -339,6 +365,7 @@ export default function Checkout() {
         deliverySpeed,
         requestInstallation: requestInstallation || undefined,
         installationDate: requestInstallation && installationDate ? installationDate : undefined,
+        idempotencyKey,
       });
       const { orders, payment } = res.data as {
         orders: { id: string; estimatedDeliveryAt?: string | null }[];
@@ -690,10 +717,10 @@ export default function Checkout() {
         <h3 className="font-semibold text-sm mb-3">{t("checkout.order_summary")}</h3>
         <div className="space-y-2 mb-3">
           {items.map((item) => {
-            const price = effectivePrice(item.product, item.variant);
+            const price = item.offer?.price != null ? item.offer.price : effectivePrice(item.product, item.variant);
             const label = variantLabel(item.variant);
             return (
-              <div key={`${item.productId}:${item.variantId ?? ""}`} className="flex justify-between text-sm">
+              <div key={`${item.productId}:${item.variantId ?? ""}:${item.offerId ?? ""}`} className="flex justify-between text-sm">
                 <span className="text-brand-text/80">
                   {item.product.name}
                   {label ? ` (${label})` : ""} x {item.quantity}
@@ -911,7 +938,26 @@ export default function Checkout() {
         )}
       </div>
 
-      {status === "error" && errorMsg && <p className="text-brand-red text-sm mb-3">{errorMsg}</p>}
+      {status === "error" && errorMsg && (
+        <div className="mb-3 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-sm text-brand-red flex items-center justify-between gap-2 flex-wrap">
+          <span>{errorMsg}</span>
+          <button
+            type="button"
+            onClick={() => {
+              setIdempotencyKey(
+                typeof crypto !== "undefined" && crypto.randomUUID
+                  ? crypto.randomUUID()
+                  : `chk_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+              );
+              setStatus("idle");
+              setErrorMsg(null);
+            }}
+            className="text-xs font-semibold underline shrink-0"
+          >
+            Reset & Retry
+          </button>
+        </div>
+      )}
 
       <button
         onClick={handlePlaceOrder}

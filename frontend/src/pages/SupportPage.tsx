@@ -21,13 +21,15 @@ export default function SupportPage() {
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [selected, setSelected] = useState<SupportTicket | null>(null);
   const [subject, setSubject] = useState("");
+  const [category, setCategory] = useState<"ACCOUNT" | "PAYMENT" | "TECHNICAL" | "ORDER" | "OTHER">("ORDER");
   const [message, setMessage] = useState("");
   const [reply, setReply] = useState("");
   const [opening, setOpening] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
   function load() {
-    api.get<SupportTicket[]>("/support/mine").then((res) => setTickets(res.data));
+    api.get<SupportTicket[]>("/support/mine").then((res) => setTickets(res.data)).catch(() => {});
   }
 
   useEffect(() => {
@@ -37,13 +39,16 @@ export default function SupportPage() {
   async function openTicket(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
+    setError("");
     try {
-      const res = await api.post<SupportTicket>("/support", { subject, message });
+      const res = await api.post<SupportTicket>("/support", { category, subject, message });
       setSubject("");
       setMessage("");
       setOpening(false);
       load();
       setSelected(res.data);
+    } catch (err: any) {
+      setError(err?.response?.data?.error || "Could not create support ticket.");
     } finally {
       setBusy(false);
     }
@@ -53,12 +58,15 @@ export default function SupportPage() {
     e.preventDefault();
     if (!selected) return;
     setBusy(true);
+    setError("");
     try {
-      await api.post(`/support/${selected.id}/messages`, { body: reply });
+      await api.post(`/support/${selected.id}/reply`, { message: reply });
       setReply("");
       const res = await api.get<SupportTicket>(`/support/${selected.id}`);
       setSelected(res.data);
       load();
+    } catch (err: any) {
+      setError(err?.response?.data?.error || "Could not send reply.");
     } finally {
       setBusy(false);
     }
@@ -66,10 +74,14 @@ export default function SupportPage() {
 
   async function closeTicket() {
     if (!selected) return;
-    await api.patch(`/support/${selected.id}/close`);
-    const res = await api.get<SupportTicket>(`/support/${selected.id}`);
-    setSelected(res.data);
-    load();
+    setError("");
+    try {
+      const res = await api.patch<SupportTicket>(`/support/${selected.id}/close`);
+      setSelected(res.data);
+      load();
+    } catch (err: any) {
+      setError(err?.response?.data?.error || "Could not close ticket.");
+    }
   }
 
   if (!user) {
@@ -98,8 +110,21 @@ export default function SupportPage() {
         )}
       </div>
 
+      {error && <p className="text-xs text-brand-red mb-3">{error}</p>}
+
       {opening && (
         <form onSubmit={openTicket} className="card p-4 space-y-2 mb-4">
+          <select
+            value={category}
+            onChange={(e) => setCategory(e.target.value as any)}
+            className="input-glass w-full text-sm"
+          >
+            <option value="ORDER">Order / Delivery Issue</option>
+            <option value="PAYMENT">Payment / Refund / Invoice</option>
+            <option value="ACCOUNT">Account &amp; Verification</option>
+            <option value="TECHNICAL">Technical Support</option>
+            <option value="OTHER">Other Inquiry</option>
+          </select>
           <input
             required
             placeholder="What's this about?"
@@ -136,12 +161,12 @@ export default function SupportPage() {
             <span className={`text-xs font-semibold px-2 py-0.5 rounded-full border ${statusColors[selected.status]}`}>{selected.status}</span>
           </div>
           <div className="space-y-3 mb-4 max-h-96 overflow-y-auto">
-            {selected.messages.map((m) => (
+            {(selected.messages || []).map((m: any) => (
               <div
                 key={m.id}
-                className={`text-sm rounded-lg p-2.5 ${m.authorUserId === user.id ? "bg-brand-blue/10 ml-8" : "bg-white/60 mr-8"}`}
+                className={`text-sm rounded-lg p-2.5 ${(m.authorId ?? m.authorUserId) === user.id ? "bg-brand-blue/10 ml-8" : "bg-white/60 dark:bg-slate-800/60 mr-8"}`}
               >
-                <p>{m.body}</p>
+                <p>{m.message ?? m.body}</p>
                 <p className="text-[10px] text-gray-400 mt-1">{new Date(m.createdAt).toLocaleString()}</p>
               </div>
             ))}

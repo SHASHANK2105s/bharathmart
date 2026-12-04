@@ -141,4 +141,23 @@ router.patch("/:id/status", requireRole("ADMIN", "FINANCE_ADMIN"), async (req: A
   }
 });
 
+// Allow ticket owner or staff to close a support ticket cleanly
+router.patch("/:id/close", async (req: AuthedRequest, res, next) => {
+  try {
+    const existing = await prisma.supportTicket.findUnique({ where: { id: req.params.id } });
+    if (!existing) return res.status(404).json({ error: "Ticket not found" });
+    const isOwner = existing.userId === req.user!.id;
+    const isAdmin = req.user!.role === "ADMIN" || req.user!.role === "FINANCE_ADMIN" || req.user!.role === "SUPER_ADMIN";
+    if (!isOwner && !isAdmin) return res.status(403).json({ error: "Not authorized to close this ticket" });
+    const updated = await prisma.supportTicket.update({
+      where: { id: existing.id },
+      data: { status: "CLOSED" },
+      include: { messages: { orderBy: { createdAt: "asc" } } },
+    });
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
 export default router;

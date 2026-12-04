@@ -1,7 +1,9 @@
 import { Router } from "express";
 import multer from "multer";
 import { prisma } from "../lib/prisma";
+import { AuthedRequest, optionalAuth, requireAuth } from "../middleware/auth";
 import { hashDistance, hashImageBuffer, hashImageUrl, mapWithConcurrency } from "../utils/imageHash";
+import { expandMultilingualQuery, findFuzzySuggestion } from "../utils/searchHelpers";
 
 const router = Router();
 
@@ -180,31 +182,59 @@ const AUTOCOMPLETE_CATEGORY_LIMIT = 4;
 
 router.get("/autocomplete", async (req, res, next) => {
   try {
-    const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
-    if (q.length < AUTOCOMPLETE_MIN_LENGTH) {
-      return res.json({ products: [], brands: [], categories: [] });
+    const rawQ = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    if (rawQ.length < AUTOCOMPLETE_MIN_LENGTH) {
+      return res.json({ products: [], brands: [], categories: [], suggestedQuery: null, detectedCategory: null });
     }
 
-    const [products, brandRows, categories] = await Promise.all([
+    const { normalized } = expandMultilingualQuery(rawQ);
+    const searchTerm = normalized || rawQ;
+
+    let [products, brandRows, categories] = await Promise.all([
       prisma.product.findMany({
-        where: { status: "ACTIVE", name: { contains: q, mode: "insensitive" } },
+        where: {
+          status: "ACTIVE",
+          OR: [
+            { name: { contains: searchTerm, mode: "insensitive" } },
+            ...(searchTerm !== rawQ ? [{ name: { contains: rawQ, mode: "insensitive" as const } }] : []),
+          ],
+        },
         select: { id: true, name: true, images: true },
         orderBy: { views: "desc" },
         take: AUTOCOMPLETE_PRODUCT_LIMIT,
       }),
       prisma.product.groupBy({
         by: ["brand"],
-        where: { status: "ACTIVE", brand: { contains: q, mode: "insensitive", not: null } },
+        where: { status: "ACTIVE", brand: { contains: searchTerm, mode: "insensitive", not: null } },
         _count: { _all: true },
         orderBy: { _count: { brand: "desc" } },
         take: AUTOCOMPLETE_BRAND_LIMIT,
       }),
       prisma.category.findMany({
-        where: { name: { contains: q, mode: "insensitive" } },
+        where: { name: { contains: searchTerm, mode: "insensitive" } },
         select: { id: true, name: true, slug: true },
         take: AUTOCOMPLETE_CATEGORY_LIMIT,
       }),
     ]);
+
+    let suggestedQuery: string | null = searchTerm !== rawQ.toLowerCase() ? searchTerm : null;
+    let detectedCategory = categories[0] ?? null;
+
+    if (products.length === 0 && categories.length === 0) {
+      const fuzzy = await findFuzzySuggestion(searchTerm);
+      if (fuzzy.suggestedQuery) {
+        suggestedQuery = fuzzy.suggestedQuery;
+        products = await prisma.product.findMany({
+          where: { status: "ACTIVE", name: { contains: fuzzy.suggestedQuery, mode: "insensitive" } },
+          select: { id: true, name: true, images: true },
+          orderBy: { views: "desc" },
+          take: AUTOCOMPLETE_PRODUCT_LIMIT,
+        });
+      }
+      if (!detectedCategory && fuzzy.detectedCategory) {
+        detectedCategory = fuzzy.detectedCategory;
+      }
+    }
 
     res.json({
       products: products.map((p: (typeof products)[number]) => ({
@@ -216,10 +246,90 @@ router.get("/autocomplete", async (req, res, next) => {
         .filter((r: (typeof brandRows)[number]) => r.brand)
         .map((r: (typeof brandRows)[number]) => r.brand as string),
       categories,
+      suggestedQuery,
+      detectedCategory,
     });
   } catch (err) {
     next(err);
   }
 });
+
+// Top trending search queries across the marketplace (last 30 days)
+router.get("/trending", async (_req, res, next) => {
+  try {
+    const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const grouped = await prisma.searchHistory.groupBy({
+      by: ["query"],
+      where: { createdAt: { gte: since } },
+      _count: { query: true },
+      orderBy: { _count: { query: "desc" } },
+      take: 10,
+    });
+
+    if (grouped.length > 0) {
+      return res.json({
+        queries: grouped.map((g) => ({ query: g.query, count: g._count.query })),
+      });
+    }
+
+    // Fallback when no searches logged yet: top active category/product names
+    const topCats = await prisma.category.findMany({
+      where: { parentId: null },
+      select: { name: true },
+      take: 8,
+    });
+    res.json({
+      queries: topCats.map((c) => ({ query: c.name, count: 1 })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/history", requireAuth, async (req: AuthedRequest, res, next) => {
+  try {
+    const rows = await prisma.searchHistory.findMany({
+      where: { userId: req.user!.id },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    });
+    // Deduplicate case-insensitively keeping most recent
+    const seen = new Set<string>();
+    const unique = [];
+    for (const r of rows) {
+      const k = r.query.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      unique.push(r);
+      if (unique.length >= 10) break;
+    }
+    res.json(unique);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete("/history/:id", requireAuth, async (req: AuthedRequest, res, next) => {
+  try {
+    await prisma.searchHistory.deleteMany({
+      where: { id: req.params.id, userId: req.user!.id },
+    });
+    res.json({ deleted: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete("/history", requireAuth, async (req: AuthedRequest, res, next) => {
+  try {
+    await prisma.searchHistory.deleteMany({ where: { userId: req.user!.id } });
+    res.json({ cleared: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Keep optionalAuth imported for future personalized trending hooks
+void optionalAuth;
 
 export default router;

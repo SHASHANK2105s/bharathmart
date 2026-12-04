@@ -10,6 +10,7 @@ import MachineWizard from "../components/MachineWizard";
 import { useSelectedCity } from "../components/LocationSelector";
 import { computeBestsellerThresholds } from "../utils/productBadges";
 import { MACHINERY_CATEGORIES, TECHNOPAC_PRODUCTS, MachineryProduct } from "../data/technopacData";
+import { useSeo } from "../utils/useSeo";
 
 // Helper to convert Technopac machinery record into full typed Product with rich specs
 function mapMachineryToProduct(m: MachineryProduct): Product {
@@ -80,9 +81,24 @@ export default function CategoryListing() {
   const [controlFilter, setControlFilter] = useState<string>("all");
   const [activeSubcat, setActiveSubcat] = useState<string>("all");
   const [sort, setSort] = useState("");
+  const [minPrice, setMinPrice] = useState("");
+  const [maxPrice, setMaxPrice] = useState("");
+  const [minMoq, setMinMoq] = useState("");
+  const [maxMoq, setMaxMoq] = useState("");
+  const [minRating, setMinRating] = useState("");
+  const [brandFilter, setBrandFilter] = useState("");
+  const [inStockOnly, setInStockOnly] = useState(false);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalItems, setTotalItems] = useState(0);
 
   const selectedCity = useSelectedCity();
   const bestsellerThresholds = useMemo(() => computeBestsellerThresholds(products), [products]);
+
+  useSeo({
+    title: category ? `${category.name} — BharathMart` : "Catalog | BharathMart",
+    description: `Browse verified B2B & B2C suppliers for ${category?.name || "industrial & retail products"} on BharathMart.`,
+  });
 
   useEffect(() => {
     if (!slug || slug === "all" || slug === "machinery") {
@@ -111,16 +127,36 @@ export default function CategoryListing() {
   }, [slug]);
 
   useEffect(() => {
-    const params: Record<string, string> = slug && slug !== "all" ? { category: slug } : {};
+    setPage(1);
+  }, [slug, sort, selectedCity, minPrice, maxPrice, minMoq, maxMoq, minRating, brandFilter, inStockOnly]);
+
+  useEffect(() => {
+    const params: Record<string, string> = {
+      paginated: "1",
+      page: String(page),
+      limit: "24",
+    };
+    if (slug && slug !== "all") params.category = slug;
     if (sort) params.sort = sort;
     if (selectedCity && selectedCity !== "All India") params.city = selectedCity;
-    
+    if (minPrice) params.minPrice = minPrice;
+    if (maxPrice) params.maxPrice = maxPrice;
+    if (minMoq) params.minMoq = minMoq;
+    if (maxMoq) params.maxMoq = maxMoq;
+    if (minRating) params.minRating = minRating;
+    if (brandFilter.trim()) params.brand = brandFilter.trim();
+    if (inStockOnly) params.inStock = "1";
+
     api
       .get("/products", { params })
       .then((res) => {
-        if (res.data && res.data.length > 0) {
-          // Enrich with specs if missing
-          const enriched = res.data.map((p: Product) => {
+        const list: Product[] = Array.isArray(res.data) ? res.data : res.data?.items || [];
+        const tp = Array.isArray(res.data) ? 1 : res.data?.totalPages || 1;
+        const tot = Array.isArray(res.data) ? list.length : res.data?.total || list.length;
+        setTotalPages(tp);
+        setTotalItems(tot);
+        if (list.length > 0 || page > 1) {
+          const enriched = list.map((p: Product) => {
             const rawMatch = TECHNOPAC_PRODUCTS.find((m) => m.id === p.id);
             if (rawMatch && (!p.specs || Object.keys(p.specs).length === 0)) {
               return mapMachineryToProduct(rawMatch);
@@ -140,16 +176,11 @@ export default function CategoryListing() {
       const filtered = TECHNOPAC_PRODUCTS.filter(
         (m) => !slug || slug === "all" || slug === "machinery" || slug === "packaging" || m.categorySlug === slug
       );
+      setTotalPages(1);
+      setTotalItems(filtered.length);
       setProducts(filtered.map(mapMachineryToProduct));
     }
-
-    // Reset filters on category change
-    setSearchTerm("");
-    setSpeedTier("all");
-    setMaterialFilter("all");
-    setControlFilter("all");
-    setActiveSubcat("all");
-  }, [slug, sort, selectedCity]);
+  }, [slug, sort, selectedCity, minPrice, maxPrice, minMoq, maxMoq, minRating, brandFilter, inStockOnly, page]);
 
   // Facet filtering logic
   const filteredProducts = useMemo(() => {
@@ -487,11 +518,67 @@ export default function CategoryListing() {
               </div>
             </div>
 
+            {/* Commercial Filters (Price, MOQ, Brand, Rating, Stock) */}
+            <div className="pt-4 border-t border-white/10 space-y-2.5">
+              <p className="text-xs font-bold uppercase tracking-wider text-blue-300">Commercial Filters</p>
+              <div className="flex gap-2">
+                <input
+                  value={minPrice}
+                  onChange={(e) => setMinPrice(e.target.value)}
+                  placeholder="Min ₹"
+                  type="number"
+                  className="w-1/2 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-white/15 text-xs text-white"
+                />
+                <input
+                  value={maxPrice}
+                  onChange={(e) => setMaxPrice(e.target.value)}
+                  placeholder="Max ₹"
+                  type="number"
+                  className="w-1/2 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-white/15 text-xs text-white"
+                />
+              </div>
+              <div className="flex gap-2">
+                <input
+                  value={minMoq}
+                  onChange={(e) => setMinMoq(e.target.value)}
+                  placeholder="Min MOQ"
+                  type="number"
+                  className="w-1/2 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-white/15 text-xs text-white"
+                />
+                <input
+                  value={maxMoq}
+                  onChange={(e) => setMaxMoq(e.target.value)}
+                  placeholder="Max MOQ"
+                  type="number"
+                  className="w-1/2 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-white/15 text-xs text-white"
+                />
+              </div>
+              <input
+                value={brandFilter}
+                onChange={(e) => setBrandFilter(e.target.value)}
+                placeholder="Filter by brand..."
+                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-white/15 text-xs text-white"
+              />
+              <select
+                value={minRating}
+                onChange={(e) => setMinRating(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-white/15 text-xs text-white"
+              >
+                <option value="">Any Seller Rating</option>
+                <option value="4">4★ &amp; above</option>
+                <option value="3">3★ &amp; above</option>
+              </select>
+              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                <input type="checkbox" checked={inStockOnly} onChange={(e) => setInStockOnly(e.target.checked)} />
+                In Stock / Ready Dispatch
+              </label>
+            </div>
+
             {/* Factory Direct Assurance */}
             <div className="pt-4 border-t border-white/10 bg-white/5 p-3 rounded-xl">
-              <p className="text-[11px] font-bold text-white mb-1">Technopac Guarantee</p>
+              <p className="text-[11px] font-bold text-white mb-1">BharathMart Marketplace Guarantee</p>
               <p className="text-[10px] text-slate-300 leading-relaxed">
-                All machines ship with 72-hour Factory Acceptance Testing (FAT) certified at our Coimbatore facility with 12 months comprehensive warranty.
+                Verified suppliers, GST-compliant invoicing, and protected B2B/B2C checkout.
               </p>
             </div>
           </aside>
@@ -499,15 +586,42 @@ export default function CategoryListing() {
           {/* Right Machine Grid */}
           <div className="lg:col-span-3">
             {filteredProducts.length > 0 ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
-                {filteredProducts.map((p) => (
-                  <ProductCard
-                    key={p.id}
-                    product={p}
-                    bestsellerViewsThreshold={bestsellerThresholds[p.categoryId ?? p.category?.id ?? ""]}
-                  />
-                ))}
-              </div>
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
+                  {filteredProducts.map((p) => (
+                    <ProductCard
+                      key={p.id}
+                      product={p}
+                      bestsellerViewsThreshold={bestsellerThresholds[p.categoryId ?? p.category?.id ?? ""]}
+                    />
+                  ))}
+                </div>
+                {totalPages > 1 && (
+                  <div className="flex items-center justify-between mt-8 pt-4 border-t border-white/10 text-xs text-slate-300">
+                    <span>
+                      Page {page} of {totalPages} ({totalItems} items)
+                    </span>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        disabled={page <= 1}
+                        onClick={() => setPage((p) => Math.max(1, p - 1))}
+                        className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40"
+                      >
+                        Previous
+                      </button>
+                      <button
+                        type="button"
+                        disabled={page >= totalPages}
+                        onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                        className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
             ) : (
               <div className="bg-white/5 border border-white/10 rounded-2xl p-12 text-center max-w-lg mx-auto">
                 <div className="w-12 h-12 rounded-full bg-blue-500/10 text-blue-400 flex items-center justify-center mx-auto mb-3">

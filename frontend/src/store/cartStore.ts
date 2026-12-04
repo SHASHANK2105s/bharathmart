@@ -222,7 +222,7 @@ export const useCartStore = create<CartState>((set, get) => ({
     });
     if (activeUserId) {
       api
-        .patch<ServerCartResponse>(`/cart/items/${productId}`, { quantity: clamped, variantId })
+        .patch<ServerCartResponse>(`/cart/items/${productId}`, { quantity: clamped, variantId, offerId })
         .then((res) => applyServerCart(res.data))
         .catch(() => undefined);
     }
@@ -278,7 +278,7 @@ export const useCartStore = create<CartState>((set, get) => ({
     });
     if (activeUserId) {
       api
-        .patch<ServerCartResponse>(`/cart/items/${productId}`, { savedForLater: true, variantId })
+        .patch<ServerCartResponse>(`/cart/items/${productId}`, { savedForLater: true, variantId, offerId })
         .then((res) => applyServerCart(res.data))
         .catch(() => undefined);
     }
@@ -300,7 +300,7 @@ export const useCartStore = create<CartState>((set, get) => ({
     });
     if (activeUserId) {
       api
-        .patch<ServerCartResponse>(`/cart/items/${productId}`, { savedForLater: false, variantId })
+        .patch<ServerCartResponse>(`/cart/items/${productId}`, { savedForLater: false, variantId, offerId })
         .then((res) => applyServerCart(res.data))
         .catch(() => undefined);
     }
@@ -347,10 +347,10 @@ useAuthStore.subscribe((state, prevState) => {
     const legacyItems = takeLegacyItems(newUserId, "cart");
     const legacySaved = takeLegacyItems(newUserId, "saved");
     const mergeLines = [
-      ...guestItems.map((i) => ({ productId: i.productId, quantity: i.quantity, variantId: i.variantId })),
-      ...legacyItems.map((i) => ({ productId: i.productId, quantity: i.quantity, variantId: i.variantId })),
-      ...guestSaved.map((i) => ({ productId: i.productId, quantity: i.quantity, variantId: i.variantId, savedForLater: true })),
-      ...legacySaved.map((i) => ({ productId: i.productId, quantity: i.quantity, variantId: i.variantId, savedForLater: true })),
+      ...guestItems.map((i) => ({ productId: i.productId, quantity: i.quantity, variantId: i.variantId, offerId: i.offerId })),
+      ...legacyItems.map((i) => ({ productId: i.productId, quantity: i.quantity, variantId: i.variantId, offerId: i.offerId })),
+      ...guestSaved.map((i) => ({ productId: i.productId, quantity: i.quantity, variantId: i.variantId, offerId: i.offerId, savedForLater: true })),
+      ...legacySaved.map((i) => ({ productId: i.productId, quantity: i.quantity, variantId: i.variantId, offerId: i.offerId, savedForLater: true })),
     ];
 
     if (mergeLines.length === 0) {

@@ -23,6 +23,7 @@ enum Role {
   // or anything else under general Admin. Created by a full ADMIN via the
   // Users tab role dropdown, same as promoting to any other role.
   FINANCE_ADMIN
+  SUPER_ADMIN
   // Technopac Industrial Enterprise Roles:
   CLIENT
   ENGINEER
@@ -460,6 +461,12 @@ model User {
   supplierPurchaseOrders SupplierPurchaseOrder[]
   exportConsignments     ExportConsignment[]
 
+  // --- V2 Marketplace Parity ---
+  buyerProfile           BuyerProfile?
+  searchHistories        SearchHistory[]
+  callCallbackRequests   CallCallbackRequest[]
+  adEvents               AdEvent[]
+
   @@index([role, isBanned])
   @@index([deletedAt])
 }
@@ -647,6 +654,18 @@ model SellerProfile {
   // first generated for one of this seller's orders. Starts at 1 rather
   // than 0 since invoice numbering conventionally starts at 1.
   invoiceSequence Int @default(1)
+  storeSlug       String? @unique
+  storeCollections Json?
+  featuredProductIds String[] @default([])
+  returnPolicy    String?
+  shippingPolicy  String?
+  warrantyPolicy  String?
+  seoTitle        String?
+  seoDescription  String?
+  gstVerificationSource String @default("SELF_DECLARED")
+  addressVerifiedAt     DateTime?
+  bankVerifiedSource    String?
+  identityCheckStatus   String @default("PENDING")
   createdAt      DateTime       @default(now())
 
   products    Product[]
@@ -675,6 +694,12 @@ model SellerProfile {
   disputeCases     DisputeCase[]
   apiKeys          SellerApiKey[]
   offers           ProductOffer[]
+  warehouses       WarehouseLocation[]
+  stockMovements   StockMovement[]
+  adCampaigns      AdCampaign[]
+  leadActivities   SellerLeadActivity[]
+  quickReplyTemplates SellerQuickReplyTemplate[]
+  callCallbackRequests CallCallbackRequest[]
 
   @@index([status])
   @@index([city])
@@ -873,6 +898,14 @@ model Product {
   lengthCm Float?
   widthCm  Float?
   heightCm Float?
+  purchaseCost Float?
+
+  priceHistory      ProductPriceHistory[]
+  inventoryBalances InventoryBalance[]
+  stockMovements    StockMovement[]
+  quotationItems    QuotationItem[]
+  callCallbackRequests CallCallbackRequest[]
+  freightQuotes     FreightQuote[]
 }
 
 // A purchasable size/color/attribute combination of a B2C product, each with
@@ -998,6 +1031,7 @@ model CartItem {
   offer         ProductOffer?   @relation(fields: [offerId], references: [id], onDelete: SetNull)
   quantity      Int             @default(1)
   savedForLater Boolean         @default(false)
+  reservedUntil DateTime?
   createdAt     DateTime        @default(now())
   updatedAt     DateTime        @updatedAt
 
@@ -1088,6 +1122,16 @@ model Quotation {
   // re-deriving it from inquiry.buyerId/sellerId each time.
   proposedBy       QuotationParty
   proposedByUserId String
+  taxRatePercent   Float?
+  shippingCost     Float?
+  discountAmount   Float?
+  warrantyMonths   Int?
+  paymentTerms     String?
+  deliveryTerms    String?
+  technicalSpecs   Json?
+  revisionNumber   Int             @default(1)
+  shareToken       String?         @unique
+  items            QuotationItem[]
 
   @@index([inquiryId])
   @@index([buyRequirementId])
@@ -1134,6 +1178,18 @@ model BuyRequirement {
   quantity    String?
   budget      String?
   status      String   @default("OPEN")
+  unitOfMeasurement         String?
+  technicalSpecs            Json?
+  qualityRequirements       String?
+  targetPrice               Float?
+  deliveryCity              String?
+  deliveryState             String?
+  deliveryTimeline          String?
+  isRecurring               Boolean  @default(false)
+  endUseApplication         String?
+  attachments               String[] @default([])
+  preferredSupplierLocation String?
+  expiresAt                 DateTime?
   createdAt   DateTime @default(now())
 
   sellerLeadStatuses SellerLeadStatus[]
@@ -1154,6 +1210,14 @@ model SellerLeadStatus {
   buyRequirementId String
   buyRequirement   BuyRequirement @relation(fields: [buyRequirementId], references: [id])
   status           LeadStatus    @default(NEW)
+  stage            String        @default("NEW")
+  priority         String        @default("NORMAL")
+  nextActionDate   DateTime?
+  reminderAt       DateTime?
+  notes            String?
+  leadSource       String?
+  assignedToName   String?
+  assignedToEmail  String?
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
 
@@ -1377,6 +1441,8 @@ model Address {
   pincode   String
   phone     String
   isDefault Boolean  @default(false)
+  isValidated      Boolean @default(false)
+  validationSource String?
   createdAt DateTime @default(now())
 
   orders    Order[]
@@ -1534,6 +1600,10 @@ model Order {
   requestInstallation Boolean @default(false)
   installationDate    DateTime?
   quotationId         String?
+  idempotencyKey      String?   @unique
+  rtoStatus           String?
+  rtoReason           String?
+  rtoCharges          Float?
   createdAt     DateTime      @default(now())
 
   items OrderItem[]
@@ -1626,6 +1696,8 @@ model OrderItem {
   variantLabel String?
   offerId      String?
   offer        ProductOffer?   @relation(fields: [offerId], references: [id], onDelete: SetNull)
+  fulfillmentStatus String     @default("PLACED")
+  trackingNumber    String?
 
   returnRequests ReturnRequest[]
 
@@ -1817,6 +1889,10 @@ model ChatMessage {
   text           String?
   attachmentUrl  String?
   attachmentType AttachmentType?
+  deliveredAt    DateTime?
+  readAt         DateTime?
+  cardType       String?
+  cardPayload    Json?
   createdAt      DateTime     @default(now())
 
   @@index([conversationId, createdAt])
@@ -2315,6 +2391,7 @@ model ProductOffer {
   seller          SellerProfile  @relation(fields: [sellerId], references: [id], onDelete: Cascade)
   price           Float
   compareAtPrice  Float?
+  purchaseCost    Float?
   stock           Int            @default(0)
   minOrderQty     Int            @default(1)
   condition       OfferCondition @default(NEW)
@@ -2744,4 +2821,279 @@ model AutoPilotLog {
 
   @@index([entityType, createdAt])
   @@index([createdAt])
+}
+
+
+// ============================================================================
+// BHARATHMART V2 PARITY MODELS (Forward-Only Additive Extensions)
+// ============================================================================
+
+model SearchHistory {
+  id           String   @id @default(cuid())
+  userId       String?
+  user         User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  query        String
+  mode         String?
+  resultsCount Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([query])
+  @@index([createdAt])
+}
+
+model ProductPriceHistory {
+  id         String   @id @default(cuid())
+  productId  String
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  price      Float
+  source     String   @default("LISTING_UPDATE")
+  recordedAt DateTime @default(now())
+
+  @@index([productId, recordedAt])
+}
+
+model BuyerProfile {
+  id                    String   @id @default(cuid())
+  userId                String   @unique
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  businessName          String
+  businessType          String   @default("PROPRIETORSHIP")
+  gstNo                 String?
+  gstVerificationStatus GstinVerificationStatus @default(NOT_SUBMITTED)
+  gstVerificationSource String   @default("SELF_DECLARED")
+  gstLegalName          String?
+  registeredAddress     String?
+  city                  String?
+  state                 String?
+  pincode               String?
+  procurementPreferences Json?
+  deliveryLocations     Json?
+  verificationStatus    VerificationStatus @default(PENDING)
+  verificationNote      String?
+  verifiedAt            DateTime?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([verificationStatus])
+  @@index([gstNo])
+}
+
+model QuotationItem {
+  id             String    @id @default(cuid())
+  quotationId    String
+  quotation      Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  productId      String?
+  product        Product?  @relation(fields: [productId], references: [id], onDelete: SetNull)
+  itemName       String
+  sku            String?
+  quantity       Int
+  unitPrice      Float
+  taxRatePercent Float     @default(18)
+  discountAmount Float     @default(0)
+  lineTotal      Float
+
+  @@index([quotationId])
+}
+
+model CallCallbackRequest {
+  id           String        @id @default(cuid())
+  buyerId      String?
+  buyer        User?         @relation(fields: [buyerId], references: [id], onDelete: SetNull)
+  sellerId     String
+  seller       SellerProfile @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  productId    String?
+  product      Product?      @relation(fields: [productId], references: [id], onDelete: SetNull)
+  buyerName    String?
+  buyerPhone   String
+  preferredSlot String?
+  consentGiven Boolean       @default(false)
+  status       String        @default("REQUESTED")
+  notes        String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([sellerId, status])
+  @@index([buyerId])
+}
+
+model SellerLeadActivity {
+  id           String        @id @default(cuid())
+  sellerId     String
+  seller       SellerProfile @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  leadType     LeadCreditType
+  leadId       String
+  activityType String        // NOTE, CALL, QUOTE, STAGE_CHANGE, REMINDER
+  note         String
+  actorName    String?
+  createdAt    DateTime      @default(now())
+
+  @@index([sellerId, leadType, leadId])
+  @@index([createdAt])
+}
+
+model SellerQuickReplyTemplate {
+  id        String        @id @default(cuid())
+  sellerId  String
+  seller    SellerProfile @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  title     String
+  body      String
+  category  String?
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@index([sellerId])
+}
+
+model WarehouseLocation {
+  id        String        @id @default(cuid())
+  sellerId  String
+  seller    SellerProfile @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  name      String
+  code      String
+  city      String
+  state     String
+  pincode   String
+  address   String?
+  isDefault Boolean       @default(false)
+  createdAt DateTime      @default(now())
+
+  balances  InventoryBalance[]
+  movements StockMovement[]
+
+  @@unique([sellerId, code])
+  @@index([sellerId])
+}
+
+model InventoryBalance {
+  id               String            @id @default(cuid())
+  warehouseId      String
+  warehouse        WarehouseLocation @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+  productId        String
+  product          Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantId        String?
+  availableQty     Int               @default(0)
+  reservedQty      Int               @default(0)
+  damagedQty       Int               @default(0)
+  reorderThreshold Int               @default(5)
+  updatedAt        DateTime          @updatedAt
+
+  @@unique([warehouseId, productId, variantId])
+  @@index([productId])
+}
+
+model StockMovement {
+  id           String             @id @default(cuid())
+  sellerId     String
+  seller       SellerProfile      @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  warehouseId  String?
+  warehouse    WarehouseLocation? @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
+  productId    String
+  product      Product            @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantId    String?
+  changeQty    Int
+  movementType String             // RESTOCK, RESERVE, RELEASE, SALE, RETURN, DAMAGE, RECONCILE
+  referenceId  String?
+  note         String?
+  createdAt    DateTime           @default(now())
+
+  @@index([sellerId, createdAt])
+  @@index([productId, createdAt])
+}
+
+model AdCampaign {
+  id               String        @id @default(cuid())
+  sellerId         String
+  seller           SellerProfile @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  name             String
+  placement        String        @default("SPONSORED_PRODUCT") // SPONSORED_PRODUCT, SPONSORED_CATEGORY
+  status           String        @default("PENDING_APPROVAL")  // PENDING_APPROVAL, ACTIVE, PAUSED, REJECTED, ENDED
+  dailyBudget      Float
+  totalBudget      Float
+  spentToday       Float         @default(0)
+  totalSpent       Float         @default(0)
+  cpcBid           Float         @default(5)
+  targetKeywords   String[]      @default([])
+  targetCategoryId String?
+  productIds       String[]      @default([])
+  startAt          DateTime
+  endAt            DateTime
+  rejectionReason  String?
+  approvedAt       DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  events           AdEvent[]
+
+  @@index([sellerId, status])
+  @@index([status, startAt, endAt])
+}
+
+model AdEvent {
+  id             String     @id @default(cuid())
+  campaignId     String
+  campaign       AdCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  productId      String?
+  eventType      String     // IMPRESSION, CLICK, CONVERSION
+  viewerUserId   String?
+  viewerUser     User?      @relation(fields: [viewerUserId], references: [id], onDelete: SetNull)
+  ipHash         String?
+  revenueAmount  Float?
+  isFraudBlocked Boolean    @default(false)
+  createdAt      DateTime   @default(now())
+
+  @@index([campaignId, eventType, createdAt])
+  @@index([campaignId, ipHash, createdAt])
+}
+
+model PlatformConfig {
+  id                       String   @id @default("default")
+  defaultCommissionPercent Float    @default(5)
+  adClickMinCooldownSec    Int      @default(30)
+  featureFlags             Json?
+  updatedByUserId          String?
+  updatedAt                DateTime @updatedAt
+}
+
+model AdminAuditLog {
+  id         String   @id @default(cuid())
+  action     String
+  severity   String   @default("INFO")
+  actorId    String?
+  actorEmail String?
+  actorRole  String?
+  resource   String
+  status     String   @default("SUCCESS")
+  ipAddress  String?
+  userAgent  String?
+  details    Json?
+  createdAt  DateTime @default(now())
+
+  @@index([action, createdAt])
+  @@index([actorId, createdAt])
+  @@index([createdAt])
+}
+
+model FreightQuote {
+  id                 String   @id @default(cuid())
+  userId             String?
+  productId          String?
+  product            Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  originCity         String
+  originPincode      String
+  destinationCity    String
+  destinationPincode String
+  weightKg           Float
+  lengthCm           Float?
+  widthCm            Float?
+  heightCm           Float?
+  freightMode        String   @default("LTL") // PARCEL, LTL, FTL, HEAVY_MACHINERY
+  craneRequired      Boolean  @default(false)
+  estimatedCost      Float
+  estimatedDays      Int
+  carrierName        String
+  status             String   @default("QUOTED")
+  createdAt          DateTime @default(now())
+
+  @@index([userId, createdAt])
 }

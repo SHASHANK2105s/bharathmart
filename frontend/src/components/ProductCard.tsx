@@ -168,24 +168,32 @@ export default function ProductCard({
           {product.name}
         </h3>
 
-        {/* Flipkart Solid Green Rating Pill + B-Assured Badge */}
+        {/* Rating Pill + Verified Assurance Badge */}
         <div className="flex items-center gap-1.5 mb-1.5 flex-wrap">
-          <span className="inline-flex items-center gap-0.5 bg-[#388e3c] text-white text-[11px] font-bold px-1.5 py-0.5 rounded-sm shadow-xs leading-none">
-            <span>
-              {reviewSummary?.average != null
-                ? reviewSummary.average.toFixed(1)
-                : product.seller?.rating
-                ? product.seller.rating.toFixed(1)
-                : "4.3"}
+          {(reviewSummary?.average != null || (product.seller?.rating ?? 0) > 0) ? (
+            <>
+              <span className="inline-flex items-center gap-0.5 bg-[#388e3c] text-white text-[11px] font-bold px-1.5 py-0.5 rounded-sm shadow-xs leading-none">
+                <span>
+                  {reviewSummary?.average != null
+                    ? reviewSummary.average.toFixed(1)
+                    : product.seller!.rating.toFixed(1)}
+                </span>
+                <Star size={9} fill="white" className="text-white shrink-0" />
+              </span>
+              {reviewSummary?.count != null && reviewSummary.count > 0 && (
+                <span className="text-xs text-slate-400 font-medium">
+                  ({reviewSummary.count.toLocaleString("en-IN")})
+                </span>
+              )}
+            </>
+          ) : (
+            <span className="text-[11px] text-slate-400 font-medium">New Listing</span>
+          )}
+          {product.seller?.verificationStatus === "VERIFIED" && (
+            <span className="inline-flex items-center gap-0.5 text-[10px] font-black italic bg-[#eef4ff] text-[#2874f0] dark:bg-blue-950/70 dark:text-blue-300 px-1.5 py-0.5 rounded border border-blue-200/70 dark:border-blue-800 shadow-xs">
+              B-Assured<span className="text-amber-500 font-bold not-italic ml-0.5">✓</span>
             </span>
-            <Star size={9} fill="white" className="text-white shrink-0" />
-          </span>
-          <span className="text-xs text-slate-400 font-medium">
-            ({(reviewSummary?.count && reviewSummary.count > 0 ? reviewSummary.count : 48).toLocaleString("en-IN")})
-          </span>
-          <span className="inline-flex items-center gap-0.5 text-[10px] font-black italic bg-[#eef4ff] text-[#2874f0] dark:bg-blue-950/70 dark:text-blue-300 px-1.5 py-0.5 rounded border border-blue-200/70 dark:border-blue-800 shadow-xs">
-            B-Assured<span className="text-amber-500 font-bold not-italic ml-0.5">✓</span>
-          </span>
+          )}
         </div>
 
         {/* Flipkart Price Block (Bold Price, Strikethrough MRP, Bold Green % Off) */}

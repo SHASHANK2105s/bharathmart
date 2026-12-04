@@ -104,6 +104,7 @@ const checkoutSchema = z.object({
   // On-Site Machinery Installation & Demonstration booking (Flipkart / Amazon appliance standard)
   requestInstallation: z.boolean().optional().default(false),
   installationDate: z.string().trim().optional(),
+  idempotencyKey: z.string().trim().min(8).max(120).optional(),
 });
 
 interface CheckoutVariant {
@@ -241,7 +242,31 @@ router.get("/payment-config", (req: Request, res: Response) => {
 
 router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer, async (req: AuthedRequest, res, next) => {
   try {
-    const { items, couponCode, redeemPoints, addressId, buyerGstin, paymentMethod, upiUtr, upiApp, upiVpa, upiFlow, saveUpi, giftWrap, giftMessage, deliverySpeed, requestInstallation, installationDate } = checkoutSchema.parse(req.body);
+    const { items, couponCode, redeemPoints, addressId, buyerGstin, paymentMethod, upiUtr, upiApp, upiVpa, upiFlow, saveUpi, giftWrap, giftMessage, deliverySpeed, requestInstallation, installationDate, idempotencyKey } = checkoutSchema.parse(req.body);
+
+    if (idempotencyKey) {
+      const existingOrder = await prisma.order.findFirst({
+        where: { idempotencyKey, buyerId: req.user!.id },
+        include: { items: true, buyer: true, seller: true, address: true },
+      });
+      if (existingOrder) {
+        const siblingOrders = existingOrder.checkoutGroupId
+          ? await prisma.order.findMany({
+              where: { checkoutGroupId: existingOrder.checkoutGroupId, buyerId: req.user!.id },
+              include: { items: true, buyer: true, seller: true, address: true },
+            })
+          : [existingOrder];
+        return res.status(200).json({
+          orders: siblingOrders,
+          checkoutGroupId: existingOrder.checkoutGroupId,
+          idempotent: true,
+          payment: {
+            provider: existingOrder.paymentMethod === "COD" ? "cod" : "mock",
+            requiresAction: false,
+          },
+        });
+      }
+    }
 
     let normalizedUpiVpa: string | undefined;
     let detectedUpiAppName: string | undefined;
@@ -487,7 +512,13 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
 
     for (const group of sellerGroups) {
       group.discountShare = subtotal > 0 ? (group.subtotal / subtotal) * discountAmount : 0;
-      group.shippingCharge = buyerIsPrime || group.subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : SHIPPING_CHARGE;
+      const offerShippingMax = group.items.reduce((mx, line) => Math.max(mx, line.offer?.shippingFee ?? 0), 0);
+      group.shippingCharge =
+        offerShippingMax > 0
+          ? offerShippingMax
+          : buyerIsPrime || group.subtotal >= FREE_SHIPPING_THRESHOLD
+          ? 0
+          : SHIPPING_CHARGE;
       group.total =
         Math.max(group.subtotal - group.discountShare, 0) +
         group.shippingCharge +
@@ -639,6 +670,7 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
               shippingCharge: group.shippingCharge,
               requestInstallation: Boolean(requestInstallation),
               installationDate: installationDate ? new Date(installationDate) : null,
+              idempotencyKey: index === 0 && idempotencyKey ? idempotencyKey : null,
               items: {
                 create: group.items.map((line) => ({
                   productId: line.productId,
@@ -1479,10 +1511,53 @@ router.get("/me", requireAuth, requireRole("BUYER"), async (req: AuthedRequest, 
   try {
     const orders = await prisma.order.findMany({
       where: { buyerId: req.user!.id },
-      include: { items: { include: { product: true, returnRequests: true } }, seller: true, address: true },
+      include: {
+        items: {
+          include: {
+            product: { include: { seller: true, category: true } },
+            returnRequests: true,
+          },
+        },
+        seller: true,
+        address: true,
+      },
       orderBy: { createdAt: "desc" },
     });
     res.json(orders);
+  } catch (err) {
+    next(err);
+  }
+});
+
+const itemFulfillmentSchema = z.object({
+  fulfillmentStatus: z.enum(["PLACED", "CONFIRMED", "PACKED", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"]),
+  trackingNumber: z.string().trim().max(120).optional(),
+});
+
+// Partial per-item fulfillment tracking within an order (Seller / Admin)
+router.patch("/:id/items/:itemId/fulfillment", requireAuth, requireRole("SELLER", "ADMIN", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
+  try {
+    const data = itemFulfillmentSchema.parse(req.body);
+    const order = await prisma.order.findUnique({
+      where: { id: req.params.id },
+      include: { seller: { select: { userId: true } } },
+    });
+    if (!order) return res.status(404).json({ error: "Order not found" });
+    const isAdmin = req.user!.role === "ADMIN" || req.user!.role === "SUPER_ADMIN";
+    if (!isAdmin && order.seller.userId !== req.user!.id) {
+      return res.status(403).json({ error: "Not your order" });
+    }
+    const item = await prisma.orderItem.findFirst({ where: { id: req.params.itemId, orderId: order.id } });
+    if (!item) return res.status(404).json({ error: "Order item not found" });
+
+    const updated = await prisma.orderItem.update({
+      where: { id: item.id },
+      data: {
+        fulfillmentStatus: data.fulfillmentStatus,
+        ...(data.trackingNumber !== undefined ? { trackingNumber: data.trackingNumber || null } : {}),
+      },
+    });
+    res.json(updated);
   } catch (err) {
     next(err);
   }

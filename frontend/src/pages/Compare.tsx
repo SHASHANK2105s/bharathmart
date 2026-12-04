@@ -19,6 +19,7 @@ import {
 import { useCompareStore, MAX_COMPARE_ITEMS } from "../store/compareStore";
 import { TECHNOPAC_PRODUCTS, MachineryProduct } from "../data/technopacData";
 import { Product } from "../types";
+import { api } from "../api/client";
 
 // Helper to convert Technopac product to store Product
 function machineryToStoreProduct(m: MachineryProduct): Product {
@@ -124,9 +125,31 @@ export default function Compare() {
     window.print();
   };
 
-  const handleRfqSubmit = (e: React.FormEvent) => {
+  const handleRfqSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setRfqSubmitted(true);
+    const productNames = items.map((i) => i.name).join(", ");
+    const firstSellerId = items[0]?.sellerId || items[0]?.seller?.id;
+    const firstCategoryId = items[0]?.categoryId || items[0]?.category?.id;
+    const summaryText = `Combined RFQ for compared products: ${productNames}`;
+    try {
+      if (firstCategoryId) {
+        await api.post("/inquiries/buy-requirements", {
+          categoryId: firstCategoryId,
+          description: summaryText,
+        });
+      } else if (firstSellerId) {
+        await api.post("/inquiries", {
+          sellerId: firstSellerId,
+          productId: items[0]?.id,
+          name: "Comparison Buyer",
+          phone: "9999999999",
+          message: summaryText,
+        });
+      }
+      setRfqSubmitted(true);
+    } catch {
+      window.location.href = `/post-requirement?product=${encodeURIComponent(productNames.slice(0, 120))}`;
+    }
   };
 
   return (
@@ -352,11 +375,19 @@ export default function Compare() {
 
                 {/* Pricing / Proposal Row */}
                 <tr className="bg-slate-950/60 font-semibold">
-                  <td className="p-4 text-slate-300 bg-black/30 w-56">Commercial Quote</td>
+                  <td className="p-4 text-slate-300 bg-black/30 w-56">Commercial Price</td>
                   {items.map((p) => (
                     <td key={p.id} className="p-4">
-                      <div className="text-emerald-400 font-bold text-sm">Official Proposal on Request</div>
-                      <span className="text-[11px] text-slate-400 font-normal">Ex-Works Coimbatore • 12M Warranty</span>
+                      <div className="text-emerald-400 font-bold text-sm">
+                        {p.priceFixed != null
+                          ? `₹${p.priceFixed.toLocaleString("en-IN")}`
+                          : p.priceMin != null
+                          ? `₹${p.priceMin.toLocaleString("en-IN")}${p.priceMax ? ` – ₹${p.priceMax.toLocaleString("en-IN")}` : "+"}`
+                          : "Quote on Request"}
+                      </div>
+                      <span className="text-[11px] text-slate-400 font-normal">
+                        {p.moq ? `MOQ: ${p.moq} units` : "Ready to order"} · {p.seller?.city || "Pan-India"}
+                      </span>
                     </td>
                   ))}
                 </tr>

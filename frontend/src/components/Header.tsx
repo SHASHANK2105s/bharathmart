@@ -559,6 +559,9 @@ export default function Header() {
 
           {/* Right Action Buttons */}
           <div className="flex items-center gap-1.5 sm:gap-2 xl:gap-3">
+            <div className="hidden lg:block">
+              <LocationSelector />
+            </div>
             {/* Primary Request a Quote Button */}
             <Link
               to="/post-requirement"

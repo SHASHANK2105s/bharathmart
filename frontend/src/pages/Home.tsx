@@ -38,9 +38,14 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { api } from "../api/client";
-import { Category } from "../types";
+import { Category, Product, PromoBanner, SellerProfile } from "../types";
 import { useAuthStore } from "../store/authStore";
 import { useTheme } from "../context/ThemeContext";
+import ProductCard from "../components/ProductCard";
+import RecentlyViewed from "../components/RecentlyViewed";
+import AIRecommendations from "../components/AIRecommendations";
+import PromoBannerCarousel from "../components/PromoBannerCarousel";
+import { useSelectedCity } from "../components/LocationSelector";
 import {
   TECHNOPAC_COMPANY,
   MACHINERY_CATEGORIES,
@@ -290,6 +295,31 @@ export default function Home() {
   const { user } = useAuthStore();
   const { theme } = useTheme();
   const { t } = useTranslation();
+  const selectedCity = useSelectedCity();
+  const [liveDeals, setLiveDeals] = useState<Product[]>([]);
+  const [trendingProducts, setTrendingProducts] = useState<Product[]>([]);
+  const [featuredSellers, setFeaturedSellers] = useState<SellerProfile[]>([]);
+  const [promoBanners, setPromoBanners] = useState<PromoBanner[]>([]);
+  const [wizardMatches, setWizardMatches] = useState<Product[]>([]);
+  const [rfqError, setRfqError] = useState("");
+  const [rfqSubmitting, setRfqSubmitting] = useState(false);
+
+  useEffect(() => {
+    const cityParam = selectedCity && selectedCity !== "All India" ? { city: selectedCity } : {};
+    api.get<Category[]>("/categories").then((res) => setCategories(res.data || [])).catch(() => {});
+    api.get<PromoBanner[]>("/promo-banners").then((res) => setPromoBanners(res.data || [])).catch(() => {});
+    api.get<Product[]>("/products/deals", { params: cityParam }).then((res) => setLiveDeals((res.data || []).slice(0, 4))).catch(() => {});
+    api.get<Product[]>("/products", { params: { sort: "popular", limit: "8", ...cityParam } }).then((res) => setTrendingProducts((res.data || []).slice(0, 8))).catch(() => {});
+    api.get<SellerProfile[]>("/sellers", { params: cityParam }).then((res) => setFeaturedSellers((res.data || []).slice(0, 6))).catch(() => {});
+  }, [selectedCity]);
+
+  useEffect(() => {
+    if (wizardStep !== 4) return;
+    const kw = wizardFormat.split(" ")[0];
+    api.get<Product[]>("/products", { params: { q: kw, limit: "3" } })
+      .then((res) => setWizardMatches((res.data || []).slice(0, 3)))
+      .catch(() => setWizardMatches([]));
+  }, [wizardStep, wizardFormat]);
 
   // Technopac Hero Slides
   const heroSlides = [
@@ -370,11 +400,28 @@ export default function Home() {
     }, 250);
   };
 
-  const handleRfqSubmit = (e: FormEvent) => {
+  const handleRfqSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setRfqSubmitted(true);
-    setTimeout(() => {
-      setRfqSubmitted(false);
+    setRfqError("");
+    const description = `[${rfqData.machineryInterest}] ${rfqData.message.trim() || "Technical quotation request"} — Contact: ${rfqData.name} (${rfqData.phone}, ${rfqData.email})`;
+    if (!user) {
+      navigate(`/post-requirement?product=${encodeURIComponent(rfqData.machineryInterest)}&description=${encodeURIComponent(description)}`);
+      return;
+    }
+    const defaultCat = categories[0]?.id;
+    if (!defaultCat) {
+      navigate(`/post-requirement?product=${encodeURIComponent(rfqData.machineryInterest)}`);
+      return;
+    }
+    setRfqSubmitting(true);
+    try {
+      await api.post("/inquiries/buy-requirements", {
+        categoryId: defaultCat,
+        description,
+        endUseApplication: rfqData.machineryInterest,
+        deliveryCity: selectedCity && selectedCity !== "All India" ? selectedCity : undefined,
+      });
+      setRfqSubmitted(true);
       setRfqData({
         name: "",
         email: "",
@@ -382,7 +429,11 @@ export default function Home() {
         machineryInterest: "VFFS & Multihead Weighing",
         message: "",
       });
-    }, 5000);
+    } catch (err: any) {
+      setRfqError(err?.response?.data?.error || "Could not submit RFQ — please complete via Post Requirement.");
+    } finally {
+      setRfqSubmitting(false);
+    }
   };
 
   const filteredProducts = useMemo(() => {
@@ -556,6 +607,93 @@ export default function Home() {
           SECTION 3.5: TRENDING CATEGORIES (3D MIRROR-BASED CAROUSEL SLIDES)
           ========================================================================= */}
       <TrendingCategoriesMirrorCarousel />
+
+      {/* =========================================================================
+          SECTION 3.6: LIVE MARKETPLACE DISCOVERY HUB (Deals, Trending, Sellers, Personalized)
+          ========================================================================= */}
+      <section className="py-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-10">
+        {promoBanners.length > 0 && <PromoBannerCarousel banners={promoBanners} />}
+
+        {user?.role === "BUYER" && (
+          <AIRecommendations mode="personalized" title="Recommended For Your Procurement" />
+        )}
+
+        <RecentlyViewed />
+
+        {trendingProducts.length > 0 && (
+          <div>
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h2 className="text-xl sm:text-2xl font-bold">
+                  Trending Across BharathMart{selectedCity && selectedCity !== "All India" ? ` in ${selectedCity}` : ""}
+                </h2>
+                <p className="text-xs text-slate-400">Most viewed industrial &amp; retail listings right now</p>
+              </div>
+              <Link to="/products" className="text-xs font-semibold text-emerald-400 hover:underline">
+                View all catalog →
+              </Link>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              {trendingProducts.slice(0, 4).map((p) => (
+                <ProductCard key={p.id} product={p} />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {liveDeals.length > 0 && (
+          <div>
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h2 className="text-xl sm:text-2xl font-bold">Active Marketplace Deals</h2>
+                <p className="text-xs text-slate-400">Verified B2C limited-time offers</p>
+              </div>
+              <Link to="/deals" className="text-xs font-semibold text-amber-400 hover:underline">
+                All deals →
+              </Link>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              {liveDeals.map((p) => (
+                <ProductCard key={p.id} product={p} />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {featuredSellers.length > 0 && (
+          <div>
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h2 className="text-xl sm:text-2xl font-bold">Featured Verified Suppliers</h2>
+                <p className="text-xs text-slate-400">Approved manufacturers and B2B/B2C storefronts</p>
+              </div>
+              <Link to="/suppliers" className="text-xs font-semibold text-blue-400 hover:underline">
+                Browse directory →
+              </Link>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {featuredSellers.map((s) => (
+                <Link key={s.id} to={`/sellers/${s.id}`} className="card p-4 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-bold text-sm truncate">{s.companyName}</p>
+                    <p className="text-xs text-slate-400 truncate">
+                      {s.city || "India"}{s.state ? `, ${s.state}` : ""} · {s.accountType}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    {s.verificationStatus === "VERIFIED" && (
+                      <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                        Verified
+                      </span>
+                    )}
+                    <p className="text-xs text-amber-400 font-semibold mt-1">{s.rating > 0 ? `${s.rating.toFixed(1)} ★` : "New"}</p>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* =========================================================================
           SECTION 4: INNOVATIVE PACKAGING & AUTOMATION FOR MODERN INDUSTRIES
@@ -1450,18 +1588,32 @@ export default function Home() {
                 <div className="bg-emerald-950/40 border border-emerald-500/40 rounded-2xl p-4 sm:p-6 space-y-4 shadow-xl">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] sm:text-xs font-bold text-emerald-400 uppercase tracking-wider">
-                      Recommended Engineering Solution
+                      Recommended Catalog Configuration
                     </span>
                     <span className="text-[10px] sm:text-xs font-bold bg-emerald-500 text-slate-950 px-2.5 sm:px-3 py-0.5 rounded-full font-black shrink-0">
-                      98.7% Match
+                      {wizardMatches.length > 0 ? `${wizardMatches.length} Live Matches` : "Custom Engineering"}
                     </span>
                   </div>
                   <h4 className="text-lg sm:text-xl font-bold text-white">
-                    {wizardIndustry} • {wizardFormat} High-Speed System
+                    {wizardIndustry} • {wizardFormat} System
                   </h4>
                   <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                    Based on your speed of <strong className="text-white">{wizardSpeed}</strong> and scope <strong className="text-white">{wizardScope}</strong>, Technopac recommends an integrated servo-driven line featuring precision multihead combination dosing, continuous VFFS sealing, and end-of-line dynamic checkweighing.
+                    Configured for <strong className="text-white">{wizardSpeed}</strong> under <strong className="text-white">{wizardScope}</strong>.
                   </p>
+                  {wizardMatches.length > 0 && (
+                    <div className="grid sm:grid-cols-3 gap-2 pt-1">
+                      {wizardMatches.map((m) => (
+                        <Link
+                          key={m.id}
+                          to={`/products/${m.id}`}
+                          className="p-2.5 rounded-xl bg-white/5 border border-white/10 hover:border-emerald-400 text-xs transition"
+                        >
+                          <p className="font-bold text-white line-clamp-1">{m.name}</p>
+                          <p className="text-[11px] text-emerald-400 mt-0.5">{m.seller?.companyName || "Verified Seller"}</p>
+                        </Link>
+                      ))}
+                    </div>
+                  )}
                   <div className="flex flex-col sm:flex-row gap-3 pt-2">
                     <Link
                       to="/post-requirement"
@@ -1758,11 +1910,13 @@ export default function Home() {
                       className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-white/20 text-white placeholder-slate-500 text-xs sm:text-sm focus:outline-none focus:border-emerald-400 transition resize-none"
                     />
                   </div>
+                  {rfqError && <p className="text-xs text-rose-400">{rfqError}</p>}
                   <button
                     type="submit"
-                    className="w-full py-3.5 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-bold text-sm rounded-xl shadow-lg shadow-emerald-500/30 transition-all"
+                    disabled={rfqSubmitting}
+                    className="w-full py-3.5 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-bold text-sm rounded-xl shadow-lg shadow-emerald-500/30 transition-all disabled:opacity-60"
                   >
-                    Submit RFQ to Engineering Team
+                    {rfqSubmitting ? "Submitting RFQ..." : "Submit RFQ to Verified Suppliers"}
                   </button>
                 </form>
               )}

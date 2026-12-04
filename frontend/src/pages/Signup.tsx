@@ -38,12 +38,35 @@ interface PortalOption {
   accent: string;
 }
 
-const PORTAL_OPTIONS: Record<Exclude<PortalType, "admin">, PortalOption> = {
+const PORTAL_OPTIONS: Record<string, PortalOption & { accountType?: "B2B" | "B2C" }> = {
+  buyer: {
+    id: "client",
+    title: "Buyer Account (Retail & B2B)",
+    badge: "Shop Products & Post RFQs",
+    role: "BUYER",
+    accountType: "B2C",
+    destination: "/dashboard/buyer",
+    description: "Buy industrial & retail products with multi-vendor Buy Box protection, GST invoices, or switch to Business Procurement.",
+    icon: Package,
+    accent: "from-blue-600 to-cyan-600",
+  },
+  seller: {
+    id: "supplier",
+    title: "Seller Storefront Onboarding",
+    badge: "Sell B2B Wholesale or B2C Retail",
+    role: "SELLER",
+    accountType: "B2B",
+    destination: "/dashboard/seller",
+    description: "Launch your verified BharathMart storefront, receive BuyLeads & RFQs, send branded quotations, and track settlements.",
+    icon: Factory,
+    accent: "from-emerald-600 to-teal-600",
+  },
   client: {
     id: "client",
     title: "Enterprise Client & Plant Registration",
     badge: "Machine Buyer / Plant Manager",
     role: "CLIENT",
+    accountType: "B2B",
     destination: "/dashboard/client",
     description: "Onboard your manufacturing facility to access line schematics, download certified FAT reports, and manage OEM spares.",
     icon: Factory,
@@ -54,8 +77,9 @@ const PORTAL_OPTIONS: Record<Exclude<PortalType, "admin">, PortalOption> = {
     title: "Field Service & Engineer Registration",
     badge: "Automation & Controls Specialist",
     role: "ENGINEER",
+    accountType: "B2B",
     destination: "/dashboard/service",
-    description: "Register with Technopac's Coimbatore central service dispatch network for on-site commissioning and emergency breakdown handling.",
+    description: "Register with BharathMart's central service dispatch network for on-site commissioning and breakdown handling.",
     icon: Wrench,
     accent: "from-cyan-600 to-blue-600",
   },
@@ -64,6 +88,7 @@ const PORTAL_OPTIONS: Record<Exclude<PortalType, "admin">, PortalOption> = {
     title: "OEM Component Supplier Enlistment",
     badge: "Parts / Material Vendor",
     role: "SUPPLIER",
+    accountType: "B2B",
     destination: "/dashboard/supplier",
     description: "Enlist your enterprise as an accredited vendor for stainless steel raw materials, pneumatic assemblies, and electronic drives.",
     icon: Package,
@@ -74,8 +99,9 @@ const PORTAL_OPTIONS: Record<Exclude<PortalType, "admin">, PortalOption> = {
     title: "Global Export & Channel Partner",
     badge: "International Distributor",
     role: "DISTRIBUTOR",
+    accountType: "B2B",
     destination: "/dashboard/distributor",
-    description: "Partner with Technopac Automation to represent and distribute packaging machinery across your regional country territory.",
+    description: "Partner with BharathMart to represent and distribute packaging machinery across your regional territory.",
     icon: Globe2,
     accent: "from-purple-600 to-indigo-600",
   },
@@ -83,9 +109,10 @@ const PORTAL_OPTIONS: Record<Exclude<PortalType, "admin">, PortalOption> = {
 
 export default function Signup() {
   const [searchParams] = useSearchParams();
-  const initialPortal = (searchParams.get("portal") as Exclude<PortalType, "admin">) || "client";
-  const [activePortal, setActivePortal] = useState<Exclude<PortalType, "admin">>(
-    PORTAL_OPTIONS[initialPortal] ? initialPortal : "client"
+  const initialPortal = searchParams.get("portal") || "buyer";
+  const referralCodeFromUrl = searchParams.get("ref") || "";
+  const [activePortal, setActivePortal] = useState<string>(
+    PORTAL_OPTIONS[initialPortal] ? initialPortal : "buyer"
   );
 
   const [name, setName] = useState("");
@@ -97,19 +124,27 @@ export default function Signup() {
   const [city, setCity] = useState("");
   const [state, setState] = useState("");
   const [gstNo, setGstNo] = useState("");
+  const [accountType, setAccountType] = useState<"B2B" | "B2C">("B2C");
+  const [referralCode, setReferralCode] = useState(referralCodeFromUrl);
+  const [agreedToTerms, setAgreedToTerms] = useState(false);
+  const [marketingOptIn, setMarketingOptIn] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
   const login = useAuthStore((s) => s.login);
   const navigate = useNavigate();
 
-  const portal = PORTAL_OPTIONS[activePortal] || PORTAL_OPTIONS.client;
+  const portal = PORTAL_OPTIONS[activePortal] || PORTAL_OPTIONS.buyer;
   const PortalIcon = portal.icon;
 
   async function handleRegister(e: FormEvent) {
     e.preventDefault();
     setError("");
 
+    if (!agreedToTerms) {
+      setError("Please agree to the Terms of Service and Privacy Policy to create an account.");
+      return;
+    }
     const eErr = emailError(email);
     const pErr = newPasswordError(password);
     if (eErr || pErr) {
@@ -119,6 +154,7 @@ export default function Signup() {
 
     setLoading(true);
     try {
+      const effectiveAccountType = activePortal === "buyer" || activePortal === "seller" ? accountType : "B2B";
       const res = await api.post("/auth/register", {
         name: name.trim(),
         companyName: companyName.trim() || undefined,
@@ -129,7 +165,11 @@ export default function Signup() {
         serviceArea: city || undefined,
         city: city || undefined,
         state: state || undefined,
-        accountType: "B2B",
+        accountType: effectiveAccountType,
+        gstNo: gstNo.trim().toUpperCase() || undefined,
+        referralCode: referralCode.trim() || undefined,
+        agreedToTerms: true,
+        marketingOptIn,
       });
 
       login(res.data.user, res.data.token, res.data.refreshToken);
@@ -178,8 +218,8 @@ export default function Signup() {
 
         {/* Portal Type Selector */}
         <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-2 mb-6 backdrop-blur-xl">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-            {(Object.keys(PORTAL_OPTIONS) as Array<Exclude<PortalType, "admin">>).map((pKey) => {
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs">
+            {Object.keys(PORTAL_OPTIONS).map((pKey) => {
               const p = PORTAL_OPTIONS[pKey];
               const Icon = p.icon;
               const isSelected = activePortal === pKey;
@@ -189,6 +229,7 @@ export default function Signup() {
                   type="button"
                   onClick={() => {
                     setActivePortal(pKey);
+                    if (p.accountType) setAccountType(p.accountType);
                     setError("");
                   }}
                   className={`p-3 rounded-xl text-left transition flex flex-col gap-1 ${
@@ -201,7 +242,7 @@ export default function Signup() {
                     <Icon size={16} className={isSelected ? "text-white" : "text-blue-400"} />
                     {isSelected && <Check size={12} />}
                   </div>
-                  <span className="font-bold text-xs">{p.title.split(" ")[0]} Portal</span>
+                  <span className="font-bold text-xs capitalize">{pKey === "buyer" ? "Buyer" : pKey === "seller" ? "Seller Store" : `${pKey} Portal`}</span>
                   <span className="text-[10px] text-slate-300 truncate">{p.badge}</span>
                 </button>
               );
@@ -353,6 +394,80 @@ export default function Signup() {
                 onChange={setPassword}
                 placeholder="Minimum 8 characters with letters and numbers"
               />
+            </div>
+
+            {(activePortal === "buyer" || activePortal === "seller") && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="text-[11px] uppercase tracking-wider font-bold text-slate-300 block mb-1.5">
+                    Account Mode
+                  </label>
+                  <select
+                    value={accountType}
+                    onChange={(e) => setAccountType(e.target.value as "B2B" | "B2C")}
+                    className="w-full px-3 py-2.5 rounded-xl bg-slate-950/80 border border-white/15 text-xs text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="B2C">Retail / Direct Purchase (B2C)</option>
+                    <option value="B2B">Business / Wholesale (B2B)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[11px] uppercase tracking-wider font-bold text-slate-300 block mb-1.5">
+                    GSTIN (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={gstNo}
+                    onChange={(e) => setGstNo(e.target.value.toUpperCase())}
+                    maxLength={15}
+                    placeholder="e.g. 29ABCDE1234F1Z5"
+                    className="w-full px-4 py-2.5 rounded-xl bg-slate-950/80 border border-white/15 text-xs text-white font-mono placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] uppercase tracking-wider font-bold text-slate-300 block mb-1.5">
+                    Referral Code (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={referralCode}
+                    onChange={(e) => setReferralCode(e.target.value)}
+                    placeholder="Referral code"
+                    className="w-full px-4 py-2.5 rounded-xl bg-slate-950/80 border border-white/15 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2 pt-1 text-xs text-slate-300">
+              <label className="flex items-start gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={agreedToTerms}
+                  onChange={(e) => setAgreedToTerms(e.target.checked)}
+                  className="mt-0.5 rounded text-blue-600"
+                />
+                <span>
+                  I agree to the{" "}
+                  <Link to="/terms" className="text-blue-400 underline">
+                    Terms of Service
+                  </Link>{" "}
+                  and{" "}
+                  <Link to="/privacy" className="text-blue-400 underline">
+                    Privacy Policy
+                  </Link>
+                  .
+                </span>
+              </label>
+              <label className="flex items-start gap-2 cursor-pointer text-slate-400">
+                <input
+                  type="checkbox"
+                  checked={marketingOptIn}
+                  onChange={(e) => setMarketingOptIn(e.target.checked)}
+                  className="mt-0.5 rounded text-blue-600"
+                />
+                <span>Receive order updates and procurement alerts via email/WhatsApp.</span>
+              </label>
             </div>
 
             <div className="pt-2">
