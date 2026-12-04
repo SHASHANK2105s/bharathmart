@@ -17,6 +17,7 @@ import SupportTab from "../components/SupportTab";
 import PrivacyDataTab from "../components/PrivacyDataTab";
 import SavedPaymentMethods from "../components/SavedPaymentMethods";
 import EscrowMilestoneTracker from "../components/EscrowMilestoneTracker";
+import BuyerBusinessProfileTab from "../components/buyer/BuyerBusinessProfileTab";
 import { openInvoicePdf } from "../utils/invoice";
 
 const inquiryStatusColors: Record<string, string> = {
@@ -196,14 +197,15 @@ export default function BuyerDashboard() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const urlTab = searchParams.get("tab");
-  type BuyerTab = "orders" | "inquiries" | "requirements" | "savedSearches" | "addresses" | "notifications" | "loyalty" | "membership" | "subscriptions" | "payments" | "support" | "privacy";
+  type BuyerTab = "orders" | "inquiries" | "requirements" | "businessProfile" | "savedSearches" | "addresses" | "notifications" | "loyalty" | "membership" | "subscriptions" | "payments" | "support" | "privacy";
   const initialTab: BuyerTab =
     urlTab === "business" || urlTab === "requirements"
       ? "requirements"
-      : urlTab === "inquiries" || urlTab === "addresses" || urlTab === "savedSearches" || urlTab === "notifications" || urlTab === "loyalty" || urlTab === "membership" || urlTab === "subscriptions" || urlTab === "payments" || urlTab === "support" || urlTab === "privacy"
+      : urlTab === "businessProfile" || urlTab === "inquiries" || urlTab === "addresses" || urlTab === "savedSearches" || urlTab === "notifications" || urlTab === "loyalty" || urlTab === "membership" || urlTab === "subscriptions" || urlTab === "payments" || urlTab === "support" || urlTab === "privacy"
       ? (urlTab as BuyerTab)
       : "orders";
   const [tab, setTab] = useState<BuyerTab>(initialTab);
+  const [rfqFilter, setRfqFilter] = useState<"ALL" | "DRAFT" | "OPEN" | "QUOTED" | "NEGOTIATION" | "ACCEPTED" | "REJECTED" | "EXPIRED">("ALL");
   const [orders, setOrders] = useState<Order[]>([]);
   const [inquiries, setInquiries] = useState<Inquiry[]>([]);
   const [requirements, setRequirements] = useState<BuyRequirement[]>([]);
@@ -301,7 +303,7 @@ export default function BuyerDashboard() {
     if (!user) return;
     loadOrders();
     api.get("/inquiries/sent").then((res) => setInquiries(res.data)).catch(() => {});
-    if (isBusiness) api.get("/inquiries/buy-requirements/mine").then((res) => setRequirements(res.data)).catch(() => {});
+    api.get("/inquiries/buy-requirements/mine").then((res) => setRequirements(res.data)).catch(() => {});
     api.get("/saved-searches/mine").then((res) => setSavedSearches(res.data)).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
@@ -450,7 +452,10 @@ export default function BuyerDashboard() {
           {t("dashboard.buyer.inquiries")} ({inquiries.length})
         </button>
         <button onClick={() => setTab("requirements")} className={tab === "requirements" ? "tab-glass-active" : "tab-glass"}>
-          {t("dashboard.buyer.requirements", "RFQs & Business")} ({requirements.length})
+          {t("dashboard.buyer.requirements", "RFQ Dashboard")} ({requirements.length})
+        </button>
+        <button onClick={() => setTab("businessProfile")} className={tab === "businessProfile" ? "tab-glass-active" : "tab-glass"}>
+          Business Profile
         </button>
         <button onClick={() => setTab("addresses")} className={tab === "addresses" ? "tab-glass-active" : "tab-glass"}>
           {t("dashboard.buyer.addresses")}
@@ -488,6 +493,7 @@ export default function BuyerDashboard() {
       {tab === "loyalty" && <LoyaltyTab />}
       {tab === "membership" && <MembershipTab />}
       {tab === "subscriptions" && <SubscriptionsTab />}
+      {tab === "businessProfile" && <BuyerBusinessProfileTab />}
 
       {tab === "orders" && (
         <div className="space-y-4">
@@ -696,36 +702,120 @@ export default function BuyerDashboard() {
         </div>
       )}
 
-      {tab === "requirements" && (
-        <div className="space-y-3">
-          <div className="flex justify-end">
-            <Link to="/post-requirement" className="btn-primary text-sm">
-              {t("dashboard.buyer.post_requirement")}
-            </Link>
-          </div>
-          {requirements.map((r) => (
-            <div key={r.id} className="card p-4">
-              <div className="flex items-center justify-between flex-wrap gap-2">
-                <div>
-                  <p className="font-semibold text-sm">{r.category?.name ?? "Requirement"}</p>
-                  <p className="text-sm text-brand-text/80 mt-1">{r.description}</p>
-                  <p className="text-xs text-gray-500 mt-1">
-                    {r.quantity ? `Qty: ${r.quantity}` : ""} {r.budget ? `· Budget: ${r.budget}` : ""}
-                  </p>
-                </div>
-                <span className="text-xs font-semibold px-2 py-1 rounded-full backdrop-blur-sm border bg-brand-blue/15 text-brand-blue border-brand-blue/25 shrink-0">
-                  {r.status}
-                </span>
+      {tab === "requirements" && (() => {
+        const filteredRfqs = requirements.filter((r) => {
+          const qs = r.quotations || [];
+          if (rfqFilter === "ALL") return true;
+          if (rfqFilter === "DRAFT") return r.status === "DRAFT";
+          if (rfqFilter === "OPEN") return r.status === "OPEN";
+          if (rfqFilter === "EXPIRED") return r.status === "EXPIRED";
+          if (rfqFilter === "QUOTED") return qs.length > 0;
+          if (rfqFilter === "NEGOTIATION") return qs.some((q) => q.status === "COUNTERED" || (q.revisionNumber ?? 1) > 1);
+          if (rfqFilter === "ACCEPTED") return qs.some((q) => q.status === "ACCEPTED") || r.status === "CONVERTED";
+          if (rfqFilter === "REJECTED") return qs.length > 0 && qs.every((q) => q.status === "REJECTED");
+          return true;
+        });
+
+        async function updateRfqStatus(id: string, nextStatus: "OPEN" | "CLOSED") {
+          try {
+            const res = await api.put(`/inquiries/buy-requirements/${id}`, { status: nextStatus });
+            setRequirements((prev) => prev.map((item) => (item.id === id ? { ...item, status: res.data.status } : item)));
+          } catch {
+            // Ignore transient error
+          }
+        }
+
+        return (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { key: "ALL", label: "All" },
+                  { key: "DRAFT", label: "Drafts" },
+                  { key: "OPEN", label: "Published" },
+                  { key: "QUOTED", label: "Received Quotes" },
+                  { key: "NEGOTIATION", label: "Negotiations" },
+                  { key: "ACCEPTED", label: "Accepted" },
+                  { key: "REJECTED", label: "Rejected" },
+                  { key: "EXPIRED", label: "Expired" },
+                ].map((f) => (
+                  <button
+                    key={f.key}
+                    type="button"
+                    onClick={() => setRfqFilter(f.key as any)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition ${
+                      rfqFilter === f.key
+                        ? "bg-brand-blue text-white border-brand-blue"
+                        : "bg-black/5 dark:bg-white/5 border-transparent hover:border-black/15"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
               </div>
+              <Link to="/post-requirement" className="btn-primary text-sm">
+                {t("dashboard.buyer.post_requirement")}
+              </Link>
             </div>
-          ))}
-          {requirements.length === 0 && (
-            <p className="text-sm text-gray-400">
-              {t("dashboard.buyer.no_requirements")}
-            </p>
-          )}
-        </div>
-      )}
+
+            {filteredRfqs.map((r) => (
+              <div key={r.id} className="card p-4">
+                <div className="flex items-start justify-between flex-wrap gap-2">
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="font-semibold text-sm">{r.category?.name ?? "Requirement"}</p>
+                      {r.isRecurring && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600">
+                          Recurring
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-sm text-brand-text/80 mt-1">{r.description}</p>
+                    <p className="text-xs text-gray-500 mt-1">
+                      {r.quantity ? `Qty: ${r.quantity} ${r.unitOfMeasurement || ""}` : ""}
+                      {r.budget ? ` · Budget: ${r.budget}` : ""}
+                      {r.targetPrice ? ` · Target ₹${r.targetPrice}/unit` : ""}
+                      {r.deliveryCity ? ` · Deliver to ${r.deliveryCity}` : ""}
+                      {r.deliveryTimeline ? ` · ${r.deliveryTimeline}` : ""}
+                      {r.expiresAt ? ` · Expires ${new Date(r.expiresAt).toLocaleDateString()}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {r.status === "DRAFT" && (
+                      <button
+                        type="button"
+                        onClick={() => updateRfqStatus(r.id, "OPEN")}
+                        className="text-xs px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-500"
+                      >
+                        Publish Draft
+                      </button>
+                    )}
+                    {r.status === "OPEN" && (
+                      <button
+                        type="button"
+                        onClick={() => updateRfqStatus(r.id, "CLOSED")}
+                        className="text-xs px-2.5 py-1 rounded-lg bg-black/5 hover:bg-black/10 font-medium"
+                      >
+                        Close RFQ
+                      </button>
+                    )}
+                    <span className="text-xs font-semibold px-2.5 py-1 rounded-full backdrop-blur-sm border bg-brand-blue/15 text-brand-blue border-brand-blue/25">
+                      {r.status} ({r.quotations?.length || 0} quotes)
+                    </span>
+                  </div>
+                </div>
+                {r.status !== "DRAFT" && <QuotationsCompare buyRequirementId={r.id} />}
+              </div>
+            ))}
+
+            {filteredRfqs.length === 0 && (
+              <p className="text-sm text-gray-400">
+                No RFQs match the "{rfqFilter}" filter yet.
+              </p>
+            )}
+          </div>
+        );
+      })()}
 
       {tab === "addresses" && <AddressBook />}
 

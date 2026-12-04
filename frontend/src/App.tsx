@@ -63,6 +63,8 @@ const ServicePanel = lazy(() => import("./pages/ServicePanel"));
 const SupplierPanel = lazy(() => import("./pages/SupplierPanel"));
 const FatPortal = lazy(() => import("./pages/FatPortal"));
 const DistributorPortal = lazy(() => import("./pages/DistributorPortal"));
+const ChatPage = lazy(() => import("./pages/ChatPage"));
+const SharedQuotationPage = lazy(() => import("./pages/SharedQuotationPage"));
 
 export default function App() {
   // The admin console (see AdminLayout.tsx) is a standalone shell with its
@@ -188,6 +190,8 @@ export default function App() {
             <Route path="/compare" element={<Compare />} />
             <Route path="/deals" element={<Deals />} />
             <Route path="/support" element={<SupportPage />} />
+            <Route path="/chat" element={<ChatPage />} />
+            <Route path="/quotations/shared/:token" element={<SharedQuotationPage />} />
             <Route path="/faq" element={<Faq />} />
             <Route path="/track-order" element={<TrackOrder />} />
             <Route path="/terms" element={<Terms />} />

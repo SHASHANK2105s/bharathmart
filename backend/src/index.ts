@@ -8,6 +8,7 @@ import { createServer } from "http";
 import { Server as SocketIOServer } from "socket.io";
 
 import authRoutes from "./routes/auth.routes";
+import buyerProfileRoutes from "./routes/buyerProfile.routes";
 import privacyRoutes from "./routes/privacy.routes";
 import supportRoutes from "./routes/support.routes";
 import sampleRoutes from "./routes/sample.routes";
@@ -158,6 +159,7 @@ app.use("/api/privacy", privacyRoutes);
 app.use("/api/support", supportRoutes);
 app.use("/api/samples", sampleRoutes);
 app.use("/api/categories", categoryRoutes);
+app.use("/api/buyer-profile", buyerProfileRoutes);
 app.use("/api/products", productRoutes);
 app.use("/api/inquiries", inquiryRoutes);
 app.use("/api/quotations", quotationRoutes);

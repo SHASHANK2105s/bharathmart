@@ -21,6 +21,15 @@ const CATEGORY_LABELS: Record<string, string> = {
   BUY_REQUIREMENT_MATCH: "New supplier matches",
   MESSAGE_RECEIVED: "Chat messages",
   BOOST_EXPIRING: "Boost expiring (sellers)",
+  SAMPLE_REQUESTED: "Sample requests",
+  SAMPLE_APPROVED: "Sample approved",
+  SAMPLE_REJECTED: "Sample rejected",
+  SAMPLE_SHIPPED: "Sample shipped",
+  SELLER_CERTIFICATION_STATUS: "Seller certification updates",
+  BACK_IN_STOCK: "Back in stock alerts",
+  LOW_STOCK: "Low stock alerts",
+  SUBSCRIBE_AND_SAVE_ORDER: "Subscribe & Save renewals",
+  SUBSCRIBE_AND_SAVE_FAILED: "Subscribe & Save payment/stock failures",
 };
 
 interface Preference {

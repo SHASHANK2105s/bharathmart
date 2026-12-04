@@ -575,6 +575,13 @@ export default function Header() {
             {user ? (
               <div className="flex items-center gap-1 sm:gap-1.5">
                 <NotificationBell />
+                <Link
+                  to="/chat"
+                  className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-emerald-400 hover:bg-white/10 transition"
+                  title="Messages"
+                >
+                  <MessageCircle size={16} />
+                </Link>
                 {user.role === "BUYER" && (
                   <Link
                     to="/wishlist"

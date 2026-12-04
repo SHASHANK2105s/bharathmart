@@ -7,11 +7,73 @@ import { notify } from "../lib/notify";
 import { canUnlockLead, consumeLeadCredit, isLeadUnlocked } from "../utils/leadCredits";
 import { generateProformaInvoicePdf } from "../utils/proformaInvoice";
 import { escrowMilestoneEngine } from "../utils/escrowMilestoneEngine";
-import { fromPaise, multiplyPaise, percentOfPaise } from "../utils/money";
+import { fromPaise, multiplyPaise, percentOfPaise, toPaise } from "../utils/money";
 import { createPaymentOrder } from "../utils/paymentAdapter";
 import { assignInvoiceNumber } from "../utils/invoice";
+import { computeQuotationSummary, quotationExtendedFieldsSchema } from "../utils/quotationTotals";
 
 const router = Router();
+
+// Public cryptographic share link for seller/buyer quotation review
+router.get("/shared/:token", async (req, res, next) => {
+  try {
+    const token = String(req.params.token || "").trim();
+    if (token.length < 10) return res.status(404).json({ error: "Quotation share link not found" });
+    const quotation = await prisma.quotation.findUnique({
+      where: { shareToken: token },
+      include: {
+        items: true,
+        inquiry: { select: { id: true, product: { select: { name: true, hsnCode: true, gstRatePercent: true } } } },
+        buyRequirement: { select: { id: true, description: true, category: { select: { name: true } } } },
+        seller: {
+          select: {
+            id: true,
+            companyName: true,
+            city: true,
+            state: true,
+            gstNo: true,
+            verificationStatus: true,
+            rating: true,
+          },
+        },
+      },
+    });
+    if (!quotation) return res.status(404).json({ error: "Quotation share link not found" });
+
+    if (quotation.status === "PENDING" && quotation.validUntil < new Date()) {
+      await prisma.quotation.update({ where: { id: quotation.id }, data: { status: "EXPIRED" } });
+      quotation.status = "EXPIRED";
+    }
+
+    res.json({
+      id: quotation.id,
+      status: quotation.status,
+      revisionNumber: quotation.revisionNumber,
+      unitPrice: quotation.unitPrice,
+      currency: quotation.currency,
+      moq: quotation.moq,
+      deliveryTimeDays: quotation.deliveryTimeDays,
+      validUntil: quotation.validUntil,
+      taxRatePercent: quotation.taxRatePercent ?? 18,
+      shippingCost: quotation.shippingCost ?? 0,
+      discountAmount: quotation.discountAmount ?? 0,
+      warrantyMonths: quotation.warrantyMonths,
+      paymentTerms: quotation.paymentTerms,
+      deliveryTerms: quotation.deliveryTerms,
+      terms: quotation.terms,
+      technicalSpecs: quotation.technicalSpecs,
+      createdAt: quotation.createdAt,
+      items: quotation.items,
+      seller: quotation.seller,
+      contextSummary:
+        quotation.inquiry?.product?.name ||
+        quotation.buyRequirement?.description ||
+        "B2B Commercial Quotation",
+    });
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.use(requireAuth);
 
@@ -19,15 +81,16 @@ async function loadQuotation(id: string) {
   return prisma.quotation.findUnique({
     where: { id },
     include: {
+      items: true,
       inquiry: {
         include: {
-          buyer: { select: { id: true, name: true, email: true, phone: true } },
+          buyer: { select: { id: true, name: true, email: true, phone: true, buyerProfile: true } },
           product: { select: { id: true, name: true, hsnCode: true, gstRatePercent: true } },
         },
       },
       buyRequirement: {
         include: {
-          buyer: { select: { id: true, name: true, email: true, phone: true } },
+          buyer: { select: { id: true, name: true, email: true, phone: true, buyerProfile: true } },
           category: { select: { id: true, name: true } },
         },
       },
@@ -39,6 +102,7 @@ async function loadQuotation(id: string) {
           membershipTier: true,
           commissionPercent: true,
           gstNo: true,
+          address: true,
           city: true,
           state: true,
           user: { select: { id: true, name: true, email: true, phone: true } },
@@ -82,6 +146,10 @@ router.patch("/:id/accept", async (req: AuthedRequest, res, next) => {
     }
     if (quotation.status !== "PENDING") {
       return res.status(400).json({ error: `Cannot accept a quotation that is already ${quotation.status}` });
+    }
+    if (quotation.validUntil < new Date()) {
+      await prisma.quotation.update({ where: { id: quotation.id }, data: { status: "EXPIRED" } });
+      return res.status(400).json({ error: "Quotation has expired" });
     }
 
     const rootId = quotation.threadRootId ?? quotation.id;
@@ -156,6 +224,7 @@ const counterSchema = z.object({
   deliveryTimeDays: z.number().int().positive(),
   validUntil: z.coerce.date(),
   terms: z.string().max(1000).optional(),
+  ...quotationExtendedFieldsSchema,
 });
 
 router.post("/:id/counter", async (req: AuthedRequest, res, next) => {
@@ -171,6 +240,10 @@ router.post("/:id/counter", async (req: AuthedRequest, res, next) => {
     }
     if (tip.status !== "PENDING") {
       return res.status(400).json({ error: `Cannot counter a quotation that is already ${tip.status}` });
+    }
+    if (tip.validUntil < new Date()) {
+      await prisma.quotation.update({ where: { id: tip.id }, data: { status: "EXPIRED" } });
+      return res.status(400).json({ error: "Quotation has expired" });
     }
 
     const rootId = tip.threadRootId ?? tip.id;
@@ -188,10 +261,33 @@ router.post("/:id/counter", async (req: AuthedRequest, res, next) => {
       }
     }
 
+    const computed = computeQuotationSummary({
+      unitPrice: data.unitPrice,
+      moq: data.moq,
+      taxRatePercent: data.taxRatePercent ?? tip.taxRatePercent ?? 18,
+      shippingCost: data.shippingCost ?? tip.shippingCost ?? 0,
+      discountAmount: data.discountAmount ?? 0,
+      items: data.items,
+    });
+
     const [counter] = await prisma.$transaction([
       prisma.quotation.create({
         data: {
-          ...data,
+          unitPrice: computed.effectiveUnitPrice,
+          currency: data.currency || tip.currency || "INR",
+          moq: computed.effectiveMoq,
+          deliveryTimeDays: data.deliveryTimeDays,
+          validUntil: data.validUntil,
+          terms: data.terms,
+          taxRatePercent: data.taxRatePercent ?? tip.taxRatePercent ?? 18,
+          shippingCost: computed.shippingCost,
+          discountAmount: computed.discountTotal,
+          warrantyMonths: data.warrantyMonths ?? tip.warrantyMonths,
+          paymentTerms: data.paymentTerms ?? tip.paymentTerms,
+          deliveryTerms: data.deliveryTerms ?? tip.deliveryTerms,
+          technicalSpecs: (data.technicalSpecs ?? tip.technicalSpecs) as any,
+          revisionNumber: (tip.revisionNumber || 1) + 1,
+          shareToken: randomUUID().replace(/-/g, "").slice(0, 20),
           inquiryId: tip.inquiryId,
           buyRequirementId: tip.buyRequirementId,
           sellerId: tip.sellerId,
@@ -199,7 +295,22 @@ router.post("/:id/counter", async (req: AuthedRequest, res, next) => {
           threadRootId: rootId,
           proposedBy,
           proposedByUserId: req.user!.id,
+          items: computed.items.length
+            ? {
+                create: computed.items.map((item) => ({
+                  productId: item.productId || null,
+                  itemName: item.itemName,
+                  sku: item.sku || null,
+                  quantity: item.quantity,
+                  unitPrice: item.unitPrice,
+                  taxRatePercent: item.taxRatePercent,
+                  discountAmount: item.discountAmount,
+                  lineTotal: item.lineTotal,
+                })),
+              }
+            : undefined,
         },
+        include: { items: true },
       }),
       prisma.quotation.update({ where: { id: tip.id }, data: { status: "COUNTERED" } }),
     ]);
@@ -234,11 +345,41 @@ router.get("/:id/thread", async (req: AuthedRequest, res, next) => {
     const rootId = quotation.threadRootId ?? quotation.id;
     const thread = await prisma.quotation.findMany({
       where: { OR: [{ id: rootId }, { threadRootId: rootId }] },
-      include: { seller: { select: { companyName: true, rating: true, verificationStatus: true } } },
+      include: {
+        items: true,
+        seller: { select: { id: true, companyName: true, rating: true, verificationStatus: true, city: true, gstNo: true } },
+      },
       orderBy: { createdAt: "asc" },
     });
 
+    const now = new Date();
+    const expiredIds = thread.filter((q) => q.status === "PENDING" && q.validUntil < now).map((q) => q.id);
+    if (expiredIds.length) {
+      await prisma.quotation.updateMany({ where: { id: { in: expiredIds } }, data: { status: "EXPIRED" } });
+      thread.forEach((q) => {
+        if (expiredIds.includes(q.id)) q.status = "EXPIRED";
+      });
+    }
+
     res.json(thread);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/:id/share", async (req: AuthedRequest, res, next) => {
+  try {
+    const quotation = await loadQuotation(req.params.id);
+    if (!quotation) return res.status(404).json({ error: "Quotation not found" });
+    const { isBuyer, isSeller } = partyOf(quotation, req.user!.id);
+    if (!isBuyer && !isSeller && req.user!.role !== "ADMIN") {
+      return res.status(403).json({ error: "Not authorized to share this quotation" });
+    }
+    const shareToken = quotation.shareToken || randomUUID().replace(/-/g, "").slice(0, 20);
+    if (!quotation.shareToken) {
+      await prisma.quotation.update({ where: { id: quotation.id }, data: { shareToken } });
+    }
+    res.json({ shareToken, shareUrl: `/quotations/shared/${shareToken}` });
   } catch (err) {
     next(err);
   }
@@ -270,6 +411,7 @@ router.get("/:id/proforma", async (req: AuthedRequest, res, next) => {
     const pdfBuffer = await generateProformaInvoicePdf({
       id: quotation.id,
       quotationNumber: `PI-${quotation.id.slice(-6).toUpperCase()}`,
+      revisionNumber: quotation.revisionNumber || 1,
       date: quotation.createdAt,
       validUntil: quotation.validUntil || new Date(quotation.createdAt.getTime() + 30 * 24 * 60 * 60 * 1000),
       seller: {
@@ -277,22 +419,43 @@ router.get("/:id/proforma", async (req: AuthedRequest, res, next) => {
         contactName: quotation.seller.user?.name,
         email: quotation.seller.user?.email,
         phone: quotation.seller.user?.phone || "N/A",
-        gstNo: quotation.seller.gstNo || "Unregistered",
+        gstNo: quotation.seller.gstNo || "Not Declared",
+        address: quotation.seller.address,
         city: quotation.seller.city || "India",
         state: quotation.seller.state || "",
       },
       buyer: {
+        companyName: buyerInfo?.buyerProfile?.businessName,
         name: buyerInfo?.name || quotation.inquiry?.name || "Buyer",
         email: buyerInfo?.email || quotation.inquiry?.buyer?.email || "",
         phone: buyerInfo?.phone || quotation.inquiry?.phone || undefined,
+        gstNo: buyerInfo?.buyerProfile?.gstNo,
+        deliveryCity: quotation.buyRequirement?.deliveryCity || buyerInfo?.buyerProfile?.city,
+        deliveryState: quotation.buyRequirement?.deliveryState || buyerInfo?.buyerProfile?.state,
       },
       item: {
         name: itemName,
         quantity: qty,
         unitPrice: Math.round(unitPrice),
         totalAmount,
-        gstRatePercent: quotation.inquiry?.product?.gstRatePercent ?? 18,
+        gstRatePercent: quotation.taxRatePercent ?? quotation.inquiry?.product?.gstRatePercent ?? 18,
       },
+      items: quotation.items.length
+        ? quotation.items.map((it) => ({
+            itemName: it.itemName,
+            sku: it.sku,
+            quantity: it.quantity,
+            unitPrice: it.unitPrice,
+            taxRatePercent: it.taxRatePercent,
+            discountAmount: it.discountAmount,
+            lineTotal: it.lineTotal,
+          }))
+        : undefined,
+      shippingCost: quotation.shippingCost ?? 0,
+      discountAmount: quotation.discountAmount ?? 0,
+      warrantyMonths: quotation.warrantyMonths ?? undefined,
+      paymentTerms: quotation.paymentTerms ?? undefined,
+      deliveryTerms: quotation.deliveryTerms ?? undefined,
       notes: quotation.terms || undefined,
     });
 
@@ -384,7 +547,29 @@ router.post("/:id/convert-to-order", requireRole("BUYER", "CLIENT", "ADMIN"), as
       gstRatePercent = fallbackProd.gstRatePercent ?? 18;
     }
 
-    const totalPaise = multiplyPaise(quotation.unitPrice, qty);
+    const hasMultiItems = quotation.items && quotation.items.length > 0;
+    const itemsSummary = hasMultiItems
+      ? computeQuotationSummary({
+          unitPrice: quotation.unitPrice,
+          moq: quotation.moq,
+          taxRatePercent: quotation.taxRatePercent ?? 18,
+          shippingCost: quotation.shippingCost ?? 0,
+          discountAmount: quotation.discountAmount ?? 0,
+          items: quotation.items.map((it) => ({
+            productId: it.productId || undefined,
+            itemName: it.itemName,
+            sku: it.sku || undefined,
+            quantity: it.quantity,
+            unitPrice: it.unitPrice,
+            taxRatePercent: it.taxRatePercent,
+            discountAmount: it.discountAmount,
+          })),
+        })
+      : null;
+
+    const totalPaise = itemsSummary
+      ? toPaise(itemsSummary.grandTotal)
+      : multiplyPaise(quotation.unitPrice, qty) + toPaise(quotation.shippingCost ?? 0);
     const totalAmount = fromPaise(totalPaise);
     const defaultCommPct = Number(process.env.PLATFORM_COMMISSION_PERCENT || 5);
     const commPct = quotation.seller.commissionPercent ?? defaultCommPct;
@@ -432,15 +617,23 @@ router.post("/:id/convert-to-order", requireRole("BUYER", "CLIENT", "ADMIN"), as
           installationDate: body.installationDate ?? null,
           estimatedDeliveryAt: new Date(Date.now() + quotation.deliveryTimeDays * 24 * 60 * 60 * 1000),
           items: {
-            create: [
-              {
-                productId,
-                quantity: qty,
-                price: quotation.unitPrice,
-                hsnCode,
-                gstRatePercent,
-              },
-            ],
+            create: hasMultiItems
+              ? quotation.items.map((it) => ({
+                  productId: it.productId || productId!,
+                  quantity: it.quantity,
+                  price: it.unitPrice,
+                  hsnCode,
+                  gstRatePercent: it.taxRatePercent ?? gstRatePercent,
+                }))
+              : [
+                  {
+                    productId: productId!,
+                    quantity: qty,
+                    price: quotation.unitPrice,
+                    hsnCode,
+                    gstRatePercent: quotation.taxRatePercent ?? gstRatePercent,
+                  },
+                ],
           },
         },
         include: { items: { include: { product: true } }, seller: true, address: true },

@@ -1,9 +1,11 @@
+import { randomUUID } from "crypto";
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AuthedRequest, requireAuth, requireRole } from "../middleware/auth";
 import { notify } from "../lib/notify";
 import { canUnlockLead, consumeLeadCredit, getLeadUsageSummary, isLeadUnlocked } from "../utils/leadCredits";
+import { computeQuotationSummary, quotationExtendedFieldsSchema } from "../utils/quotationTotals";
 
 const router = Router();
 
@@ -101,6 +103,7 @@ const quotationSchema = z.object({
   deliveryTimeDays: z.number().int().positive(),
   validUntil: z.coerce.date(),
   terms: z.string().max(1000).optional(),
+  ...quotationExtendedFieldsSchema,
 });
 
 router.post("/:id/quotations", requireAuth, requireRole("SELLER"), async (req: AuthedRequest, res, next) => {
@@ -112,11 +115,6 @@ router.post("/:id/quotations", requireAuth, requireRole("SELLER"), async (req: A
       return res.status(403).json({ error: "Not your inquiry" });
     }
 
-    // Sending a quotation is itself an engagement action, so it shares the
-    // same lead-credit gate as PATCH /:id/status — a seller who jumps
-    // straight to quoting without first marking the lead Contacted still
-    // gets charged (and blocked if out of credits), and it's a no-op if
-    // this lead was already unlocked either way.
     if (!(await isLeadUnlocked(sellerProfile.id, "INQUIRY", inquiry.id))) {
       const allowed = await canUnlockLead(sellerProfile.id, sellerProfile.membershipTier, "INQUIRY", inquiry.id);
       if (!allowed) {
@@ -127,27 +125,59 @@ router.post("/:id/quotations", requireAuth, requireRole("SELLER"), async (req: A
       await consumeLeadCredit(sellerProfile.id, "INQUIRY", inquiry.id);
     }
 
+    const computed = computeQuotationSummary({
+      unitPrice: data.unitPrice,
+      moq: data.moq,
+      taxRatePercent: data.taxRatePercent,
+      shippingCost: data.shippingCost,
+      discountAmount: data.discountAmount,
+      items: data.items,
+    });
+
     const quotation = await prisma.quotation.create({
-      // Phase 2 (quotation negotiation): this is always the root of a new
-      // thread — proposedBy/proposedByUserId record the seller as the
-      // author so the buyer's later accept/reject/counter calls in
-      // quotation.routes.ts can tell whose "move" it currently is;
-      // threadRootId/parentId stay null (see the schema comment on
-      // Quotation — a null threadRootId IS the root, by convention).
       data: {
-        ...data,
+        unitPrice: computed.effectiveUnitPrice,
+        currency: data.currency || "INR",
+        moq: computed.effectiveMoq,
+        deliveryTimeDays: data.deliveryTimeDays,
+        validUntil: data.validUntil,
+        terms: data.terms,
+        taxRatePercent: data.taxRatePercent ?? 18,
+        shippingCost: computed.shippingCost,
+        discountAmount: computed.discountTotal,
+        warrantyMonths: data.warrantyMonths,
+        paymentTerms: data.paymentTerms,
+        deliveryTerms: data.deliveryTerms,
+        technicalSpecs: data.technicalSpecs as any,
+        revisionNumber: 1,
+        shareToken: randomUUID().replace(/-/g, "").slice(0, 20),
         inquiryId: inquiry.id,
         sellerId: sellerProfile.id,
         proposedBy: "SELLER",
         proposedByUserId: req.user!.id,
+        items: computed.items.length
+          ? {
+              create: computed.items.map((item) => ({
+                productId: item.productId || null,
+                itemName: item.itemName,
+                sku: item.sku || null,
+                quantity: item.quantity,
+                unitPrice: item.unitPrice,
+                taxRatePercent: item.taxRatePercent,
+                discountAmount: item.discountAmount,
+                lineTotal: item.lineTotal,
+              })),
+            }
+          : undefined,
       },
+      include: { items: true },
     });
 
     notify({
       userId: inquiry.buyerId,
       type: "QUOTATION_RECEIVED",
       message: `${sellerProfile.companyName} sent you a quotation.`,
-      link: `/dashboard/buyer`,
+      link: `/dashboard/buyer?tab=inquiries`,
     });
 
     res.status(201).json(quotation);
@@ -170,7 +200,10 @@ router.get("/:id/quotations", requireAuth, async (req: AuthedRequest, res, next)
 
     const quotations = await prisma.quotation.findMany({
       where: { inquiryId: inquiry.id },
-      include: { seller: { select: { companyName: true, rating: true, verificationStatus: true } } },
+      include: {
+        items: true,
+        seller: { select: { id: true, companyName: true, rating: true, verificationStatus: true, city: true, gstNo: true } },
+      },
       orderBy: { createdAt: "desc" },
     });
 
@@ -225,7 +258,7 @@ router.get("/leads", requireAuth, requireRole("SELLER"), async (req: AuthedReque
     const categoryIds = sellerCategories.map((c: { categoryId: string }) => c.categoryId);
     const buyRequirements = categoryIds.length
       ? await prisma.buyRequirement.findMany({
-          where: { categoryId: { in: categoryIds } },
+          where: { categoryId: { in: categoryIds }, status: { not: "DRAFT" } },
           include: {
             category: true,
             buyer: { select: { name: true } },
@@ -300,17 +333,122 @@ router.patch(
 // --- Buy Requirements (public broadcast leads) ---
 
 const buyReqSchema = z.object({
-  categoryId: z.string(),
-  description: z.string().min(10),
-  quantity: z.string().optional(),
-  budget: z.string().optional(),
+  categoryId: z.string().min(1),
+  description: z.string().min(10).max(5000),
+  quantity: z.string().max(120).optional(),
+  budget: z.string().max(120).optional(),
+  status: z.enum(["DRAFT", "OPEN"]).default("OPEN"),
+  unitOfMeasurement: z.string().max(40).optional(),
+  technicalSpecs: z.record(z.any()).optional(),
+  qualityRequirements: z.string().max(1000).optional(),
+  targetPrice: z.number().nonnegative().optional(),
+  deliveryCity: z.string().max(100).optional(),
+  deliveryState: z.string().max(100).optional(),
+  deliveryTimeline: z.string().max(120).optional(),
+  isRecurring: z.boolean().default(false),
+  endUseApplication: z.string().max(500).optional(),
+  attachments: z.array(z.string()).max(10).optional(),
+  preferredSupplierLocation: z.string().max(120).optional(),
+  expiresAt: z.coerce.date().optional(),
 });
 
 router.post("/buy-requirements", requireAuth, requireRole("BUYER"), async (req: AuthedRequest, res, next) => {
   try {
     const data = buyReqSchema.parse(req.body);
-    const requirement = await prisma.buyRequirement.create({ data: { ...data, buyerId: req.user!.id } });
+    const defaultExpiry = data.status === "OPEN" ? data.expiresAt ?? new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) : data.expiresAt;
+    const requirement = await prisma.buyRequirement.create({
+      data: {
+        ...data,
+        technicalSpecs: data.technicalSpecs as any,
+        expiresAt: defaultExpiry,
+        buyerId: req.user!.id,
+      },
+      include: { category: true },
+    });
     res.status(201).json(requirement);
+  } catch (err) {
+    next(err);
+  }
+});
+
+const buyReqUpdateSchema = buyReqSchema.partial().extend({
+  status: z.enum(["DRAFT", "OPEN", "CLOSED", "EXPIRED", "CONVERTED"]).optional(),
+});
+
+router.put("/buy-requirements/:id", requireAuth, requireRole("BUYER"), async (req: AuthedRequest, res, next) => {
+  try {
+    const existing = await prisma.buyRequirement.findUnique({ where: { id: req.params.id } });
+    if (!existing) return res.status(404).json({ error: "Buy requirement not found" });
+    if (existing.buyerId !== req.user!.id) return res.status(403).json({ error: "Not your requirement" });
+
+    const data = buyReqUpdateSchema.parse(req.body);
+    const nextExpiry =
+      data.status === "OPEN" && !existing.expiresAt && !data.expiresAt
+        ? new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+        : data.expiresAt;
+
+    const updated = await prisma.buyRequirement.update({
+      where: { id: existing.id },
+      data: {
+        ...data,
+        technicalSpecs: data.technicalSpecs !== undefined ? (data.technicalSpecs as any) : undefined,
+        expiresAt: nextExpiry,
+      },
+      include: { category: true },
+    });
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+const dispatchSchema = z.object({
+  sellerIds: z.array(z.string().min(1)).min(1).max(20),
+  customMessage: z.string().trim().max(1000).optional(),
+});
+
+router.post("/buy-requirements/:id/dispatch", requireAuth, requireRole("BUYER"), async (req: AuthedRequest, res, next) => {
+  try {
+    const { sellerIds, customMessage } = dispatchSchema.parse(req.body);
+    const existing = await prisma.buyRequirement.findUnique({
+      where: { id: req.params.id },
+      include: { category: true },
+    });
+    if (!existing) return res.status(404).json({ error: "Buy requirement not found" });
+    if (existing.buyerId !== req.user!.id) return res.status(403).json({ error: "Not your requirement" });
+
+    if (existing.status === "DRAFT") {
+      await prisma.buyRequirement.update({
+        where: { id: existing.id },
+        data: {
+          status: "OPEN",
+          expiresAt: existing.expiresAt ?? new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+        },
+      });
+    }
+
+    const sellers = await prisma.sellerProfile.findMany({
+      where: { id: { in: sellerIds }, verificationStatus: { not: "REJECTED" } },
+      select: { id: true, userId: true, companyName: true },
+    });
+
+    await Promise.all(
+      sellers.map((s) =>
+        notify({
+          userId: s.userId,
+          type: "BUY_REQUIREMENT_MATCH",
+          message:
+            customMessage?.trim() ||
+            `Buyer invited ${s.companyName} to quote on RFQ: ${existing.description.slice(0, 90)}`,
+          link: `/dashboard/seller?tab=leads`,
+        })
+      )
+    );
+
+    res.json({
+      dispatchedCount: sellers.length,
+      sellers: sellers.map((s) => ({ id: s.id, companyName: s.companyName })),
+    });
   } catch (err) {
     next(err);
   }
@@ -320,7 +458,10 @@ router.get("/buy-requirements", async (req, res, next) => {
   try {
     const { category } = req.query as Record<string, string | undefined>;
     const requirements = await prisma.buyRequirement.findMany({
-      where: category ? { category: { slug: category } } : {},
+      where: {
+        status: { not: "DRAFT" },
+        ...(category ? { category: { slug: category } } : {}),
+      },
       include: { category: true, buyer: { select: { name: true } } },
       orderBy: { createdAt: "desc" },
       take: 50,
@@ -331,24 +472,60 @@ router.get("/buy-requirements", async (req, res, next) => {
   }
 });
 
-// Buyer's own posted requirements — powers the "Business" tab on
-// BuyerDashboard (RFQs/quotes) for B2B-segment buyers.
+// Buyer's own posted requirements — powers the RFQ Dashboard & Business tab.
 router.get("/buy-requirements/mine", requireAuth, requireRole("BUYER"), async (req: AuthedRequest, res, next) => {
   try {
+    const now = new Date();
+    await prisma.buyRequirement.updateMany({
+      where: {
+        buyerId: req.user!.id,
+        status: "OPEN",
+        expiresAt: { lt: now },
+      },
+      data: { status: "EXPIRED" },
+    });
+
     const requirements = await prisma.buyRequirement.findMany({
       where: { buyerId: req.user!.id },
       include: {
         category: true,
         quotations: {
-          where: { parentId: null },
           include: {
-            seller: { select: { id: true, companyName: true, rating: true, verificationStatus: true, city: true } },
+            items: true,
+            seller: {
+              select: {
+                id: true,
+                companyName: true,
+                rating: true,
+                verificationStatus: true,
+                city: true,
+                state: true,
+                gstNo: true,
+              },
+            },
           },
           orderBy: { createdAt: "desc" },
         },
       },
       orderBy: { createdAt: "desc" },
     });
+
+    const expiredQuoteIds: string[] = [];
+    for (const reqRow of requirements) {
+      for (const q of reqRow.quotations) {
+        if (q.status === "PENDING" && q.validUntil < now) {
+          expiredQuoteIds.push(q.id);
+          q.status = "EXPIRED";
+        }
+      }
+    }
+    if (expiredQuoteIds.length) {
+      await prisma.quotation.updateMany({
+        where: { id: { in: expiredQuoteIds } },
+        data: { status: "EXPIRED" },
+      });
+    }
+
     res.json(requirements);
   } catch (err) {
     next(err);
@@ -363,6 +540,7 @@ const buyReqQuotationSchema = z.object({
   deliveryTimeDays: z.number().int().positive(),
   validUntil: z.coerce.date(),
   terms: z.string().max(1000).optional(),
+  ...quotationExtendedFieldsSchema,
 });
 
 router.post(
@@ -377,6 +555,9 @@ router.post(
 
       const reqRow = await prisma.buyRequirement.findUnique({ where: { id: req.params.id } });
       if (!reqRow) return res.status(404).json({ error: "Buy requirement not found" });
+      if (reqRow.status === "DRAFT" || reqRow.status === "CLOSED" || reqRow.status === "EXPIRED") {
+        return res.status(400).json({ error: `Cannot submit quotation on a ${reqRow.status} RFQ` });
+      }
 
       if (!(await isLeadUnlocked(sellerProfile.id, "BUY_REQUIREMENT", reqRow.id))) {
         const allowed = await canUnlockLead(
@@ -393,27 +574,65 @@ router.post(
         await consumeLeadCredit(sellerProfile.id, "BUY_REQUIREMENT", reqRow.id);
       }
 
+      const computed = computeQuotationSummary({
+        unitPrice: data.unitPrice,
+        moq: data.moq,
+        taxRatePercent: data.taxRatePercent,
+        shippingCost: data.shippingCost,
+        discountAmount: data.discountAmount,
+        items: data.items,
+      });
+
       const [quotation] = await prisma.$transaction([
         prisma.quotation.create({
           data: {
-            ...data,
+            unitPrice: computed.effectiveUnitPrice,
+            currency: data.currency || "INR",
+            moq: computed.effectiveMoq,
+            deliveryTimeDays: data.deliveryTimeDays,
+            validUntil: data.validUntil,
+            terms: data.terms,
+            taxRatePercent: data.taxRatePercent ?? 18,
+            shippingCost: computed.shippingCost,
+            discountAmount: computed.discountTotal,
+            warrantyMonths: data.warrantyMonths,
+            paymentTerms: data.paymentTerms,
+            deliveryTerms: data.deliveryTerms,
+            technicalSpecs: data.technicalSpecs as any,
+            revisionNumber: 1,
+            shareToken: randomUUID().replace(/-/g, "").slice(0, 20),
             buyRequirementId: reqRow.id,
             sellerId: sellerProfile.id,
             proposedBy: "SELLER",
             proposedByUserId: req.user!.id,
+            items: computed.items.length
+              ? {
+                  create: computed.items.map((item) => ({
+                    productId: item.productId || null,
+                    itemName: item.itemName,
+                    sku: item.sku || null,
+                    quantity: item.quantity,
+                    unitPrice: item.unitPrice,
+                    taxRatePercent: item.taxRatePercent,
+                    discountAmount: item.discountAmount,
+                    lineTotal: item.lineTotal,
+                  })),
+                }
+              : undefined,
           },
+          include: { items: true },
         }),
         prisma.sellerLeadStatus.upsert({
           where: { sellerId_buyRequirementId: { sellerId: sellerProfile.id, buyRequirementId: reqRow.id } },
-          update: { status: "CONTACTED" },
-          create: { sellerId: sellerProfile.id, buyRequirementId: reqRow.id, status: "CONTACTED" },
+          update: { status: "CONTACTED", stage: "QUOTATION_SENT" },
+          create: { sellerId: sellerProfile.id, buyRequirementId: reqRow.id, status: "CONTACTED", stage: "QUOTATION_SENT" },
         }),
       ]);
 
       notify({
         userId: reqRow.buyerId,
         type: "QUOTATION_RECEIVED",
-        message: `${sellerProfile.companyName} sent a quotation of ₹${data.unitPrice.toLocaleString("en-IN")}/unit for your RFQ.`,
+        message: `${sellerProfile.companyName} sent a quotation of ₹${computed.effectiveUnitPrice.toLocaleString("en-IN")}/unit for your RFQ.`,
         link: "/dashboard/buyer?tab=business",
       });
 
@@ -444,9 +663,21 @@ router.get("/buy-requirements/:id/quotations", requireAuth, async (req: AuthedRe
         buyRequirementId: reqRow.id,
         ...(req.user!.role === "ADMIN" || isBuyer ? {} : { sellerId }),
       },
-      include: { seller: { select: { id: true, companyName: true, rating: true, verificationStatus: true } } },
+      include: {
+        items: true,
+        seller: { select: { id: true, companyName: true, rating: true, verificationStatus: true, city: true, gstNo: true } },
+      },
       orderBy: { createdAt: "desc" },
     });
+
+    const now = new Date();
+    const expiredIds = quotations.filter((q) => q.status === "PENDING" && q.validUntil < now).map((q) => q.id);
+    if (expiredIds.length) {
+      await prisma.quotation.updateMany({ where: { id: { in: expiredIds } }, data: { status: "EXPIRED" } });
+      quotations.forEach((q) => {
+        if (expiredIds.includes(q.id)) q.status = "EXPIRED";
+      });
+    }
 
     res.json(quotations);
   } catch (err) {

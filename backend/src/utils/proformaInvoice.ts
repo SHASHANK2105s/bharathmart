@@ -1,8 +1,20 @@
 import PDFDocument from "pdfkit";
 
+export interface ProformaLineItem {
+  itemName: string;
+  sku?: string | null;
+  hsnCode?: string | null;
+  quantity: number;
+  unitPrice: number;
+  taxRatePercent?: number;
+  discountAmount?: number;
+  lineTotal?: number;
+}
+
 export interface ProformaQuotationData {
   id: string;
   quotationNumber: string;
+  revisionNumber?: number;
   date: Date;
   validUntil: Date;
   seller: {
@@ -34,12 +46,18 @@ export interface ProformaQuotationData {
     totalAmount: number;
     gstRatePercent?: number;
   };
+  items?: ProformaLineItem[];
+  shippingCost?: number;
+  discountAmount?: number;
+  warrantyMonths?: number;
+  paymentTerms?: string;
+  deliveryTerms?: string;
   notes?: string;
 }
 
 /**
- * Generates an official B2B Commercial Proforma Invoice PDF stream
- * conforming to Indian MSME & GST Commercial Standards.
+ * Generates an official B2B Commercial Proforma Invoice / Quotation PDF stream
+ * conforming to Indian GST & B2B Commercial Standards with dynamic seller/buyer info.
  */
 export function generateProformaInvoicePdf(data: ProformaQuotationData): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -51,151 +69,208 @@ export function generateProformaInvoicePdf(data: ProformaQuotationData): Promise
       doc.on("end", () => resolve(Buffer.concat(buffers)));
       doc.on("error", (err) => reject(err));
 
-      const sellerState = (data.seller.state || "Tamil Nadu").toLowerCase();
-      const buyerState = (data.buyer.deliveryState || "Tamil Nadu").toLowerCase();
-      const isInterState = sellerState !== buyerState;
+      const sellerState = (data.seller.state || "").toLowerCase();
+      const buyerState = (data.buyer.deliveryState || "").toLowerCase();
+      const isInterState = Boolean(sellerState && buyerState && sellerState !== buyerState);
 
-      const gstRate = data.item.gstRatePercent ?? 18;
-      const subtotal = data.item.quantity * data.item.unitPrice;
-      const gstAmount = Math.round((subtotal * (gstRate / 100)) * 100) / 100;
-      const grandTotal = subtotal + gstAmount;
+      const lineItems: ProformaLineItem[] =
+        data.items && data.items.length > 0
+          ? data.items
+          : [
+              {
+                itemName: data.item.name,
+                sku: data.item.model,
+                hsnCode: data.item.hsnCode || "8422",
+                quantity: data.item.quantity,
+                unitPrice: data.item.unitPrice,
+                taxRatePercent: data.item.gstRatePercent ?? 18,
+                discountAmount: 0,
+              },
+            ];
+
+      let subtotal = 0;
+      let totalLineDiscount = 0;
+      let gstAmount = 0;
+      for (const li of lineItems) {
+        const gross = li.quantity * li.unitPrice;
+        const disc = Math.max(0, li.discountAmount || 0);
+        const taxable = Math.max(0, gross - disc);
+        const rate = li.taxRatePercent ?? data.item.gstRatePercent ?? 18;
+        subtotal += gross;
+        totalLineDiscount += disc;
+        gstAmount += taxable * (rate / 100);
+      }
+      const quoteLevelDiscount = Math.max(0, data.discountAmount || 0);
+      const totalDiscount = totalLineDiscount + quoteLevelDiscount;
+      const taxableAfterDiscount = Math.max(0, subtotal - totalDiscount);
+      if (quoteLevelDiscount > 0 && subtotal > 0) {
+        const ratio = taxableAfterDiscount / Math.max(1, subtotal - totalLineDiscount);
+        gstAmount = gstAmount * ratio;
+      }
+      gstAmount = Math.round(gstAmount * 100) / 100;
+      const shipping = Math.max(0, data.shippingCost || 0);
+      const grandTotal = Math.round((taxableAfterDiscount + gstAmount + shipping) * 100) / 100;
+      const displayGstRate = lineItems[0]?.taxRatePercent ?? data.item.gstRatePercent ?? 18;
 
       // Header Banner
-      doc.rect(40, 40, 515, 60).fill("#0f172a");
-      doc.fillColor("#ffffff").font("Helvetica-Bold").fontSize(18).text("BHARATHMART & TECHNOPAC", 55, 52);
-      doc.font("Helvetica").fontSize(8).fillColor("#38bdf8").text("ENTERPRISE B2B SOURCING GATEWAY • COIMBATORE WORKS", 55, 74);
-      doc.font("Helvetica-Bold").fontSize(12).fillColor("#ffffff").text("PROFORMA INVOICE", 380, 52, { align: "right" });
-      doc.font("Helvetica").fontSize(8).fillColor("#cbd5e1").text(`PI Ref: ${data.quotationNumber}`, 380, 70, { align: "right" });
-      doc.text(`Date: ${data.date.toLocaleDateString("en-IN")}`, 380, 82, { align: "right" });
+      doc.rect(40, 40, 515, 62).fill("#0f172a");
+      doc.fillColor("#ffffff").font("Helvetica-Bold").fontSize(17).text("BHARATHMART MARKETPLACE", 55, 50);
+      doc.font("Helvetica").fontSize(8).fillColor("#38bdf8").text("HYBRID B2B + B2C COMMERCIAL QUOTATION & PROFORMA INVOICE", 55, 72);
+      doc.font("Helvetica-Bold").fontSize(12).fillColor("#ffffff").text("PROFORMA INVOICE", 370, 50, { align: "right", width: 170 });
+      doc.font("Helvetica").fontSize(8).fillColor("#cbd5e1").text(
+        `Ref: ${data.quotationNumber}${data.revisionNumber ? ` (Rev ${data.revisionNumber})` : ""}`,
+        370,
+        68,
+        { align: "right", width: 170 }
+      );
+      doc.text(`Date: ${data.date.toLocaleDateString("en-IN")}`, 370, 81, { align: "right", width: 170 });
 
       // Seller & Buyer Details Columns
-      let y = 115;
-      doc.rect(40, y, 250, 95).strokeColor("#e2e8f0").stroke();
-      doc.rect(305, y, 250, 95).strokeColor("#e2e8f0").stroke();
+      let y = 114;
+      doc.rect(40, y, 250, 96).strokeColor("#e2e8f0").stroke();
+      doc.rect(305, y, 250, 96).strokeColor("#e2e8f0").stroke();
 
       // Seller Block
-      doc.font("Helvetica-Bold").fontSize(9).fillColor("#0f172a").text("ISSUED BY (OEM SUPPLIER):", 48, y + 8);
-      doc.font("Helvetica-Bold").fontSize(10).fillColor("#0284c7").text(data.seller.companyName || "Technopac Automation Works", 48, y + 22);
+      doc.font("Helvetica-Bold").fontSize(8.5).fillColor("#0f172a").text("SUPPLIER / SELLER:", 48, y + 8);
+      doc.font("Helvetica-Bold").fontSize(10).fillColor("#0284c7").text(data.seller.companyName, 48, y + 22, { width: 234 });
       doc.font("Helvetica").fontSize(8).fillColor("#475569");
-      doc.text(data.seller.address || "23/1A-2, Idikarai Road, Sengalipalayam", 48, y + 36);
-      doc.text(`${data.seller.city || "Coimbatore"}, ${data.seller.state || "Tamil Nadu"} - 641022`, 48, y + 48);
-      doc.font("Helvetica-Bold").text(`GSTIN: ${data.seller.gstNo || "33AABCT9843Z1Z8"}`, 48, y + 62);
-      doc.font("Helvetica").text(`Phone: ${data.seller.phone || "+91 9843236055"} • ${data.seller.email || "sales@technopac.net"}`, 48, y + 76);
+      doc.text(data.seller.address || [data.seller.city, data.seller.state].filter(Boolean).join(", ") || "Verified Marketplace Seller", 48, y + 36, { width: 234 });
+      doc.text([data.seller.city, data.seller.state].filter(Boolean).join(", ") || "India", 48, y + 49, { width: 234 });
+      doc.font("Helvetica-Bold").text(`GSTIN: ${data.seller.gstNo || "Not Declared"}`, 48, y + 63);
+      doc.font("Helvetica").text(`${data.seller.phone || ""} ${data.seller.email ? `• ${data.seller.email}` : ""}`.trim(), 48, y + 76, { width: 234 });
 
       // Buyer Block
-      doc.font("Helvetica-Bold").fontSize(9).fillColor("#0f172a").text("CONSIGNEE / BUYER:", 313, y + 8);
-      doc.font("Helvetica-Bold").fontSize(10).fillColor("#0f172a").text(data.buyer.companyName || data.buyer.name, 313, y + 22);
+      doc.font("Helvetica-Bold").fontSize(8.5).fillColor("#0f172a").text("BUYER / CONSIGNEE:", 313, y + 8);
+      doc.font("Helvetica-Bold").fontSize(10).fillColor("#0f172a").text(data.buyer.companyName || data.buyer.name, 313, y + 22, { width: 234 });
       doc.font("Helvetica").fontSize(8).fillColor("#475569");
-      doc.text(`Contact: ${data.buyer.name}`, 313, y + 36);
-      doc.text(`Destination: ${data.buyer.deliveryCity || "Coimbatore"}, ${data.buyer.deliveryState || "Tamil Nadu"}`, 313, y + 48);
-      doc.font("Helvetica-Bold").text(`GSTIN: ${data.buyer.gstNo || "Unregistered / Consumer"}`, 313, y + 62);
-      doc.font("Helvetica").text(`Email: ${data.buyer.email}`, 313, y + 76);
+      doc.text(`Attn: ${data.buyer.name}`, 313, y + 36, { width: 234 });
+      doc.text(
+        `Destination: ${[data.buyer.deliveryCity, data.buyer.deliveryState].filter(Boolean).join(", ") || "As per delivery address"}`,
+        313,
+        y + 49,
+        { width: 234 }
+      );
+      doc.font("Helvetica-Bold").text(`GSTIN: ${data.buyer.gstNo || "Unregistered / B2C"}`, 313, y + 63);
+      doc.font("Helvetica").text(`${data.buyer.phone ? `${data.buyer.phone} • ` : ""}${data.buyer.email || ""}`, 313, y + 76, { width: 234 });
 
       // Validity Strip
       y = 220;
       doc.rect(40, y, 515, 20).fill("#f1f5f9");
       doc.fillColor("#0369a1").font("Helvetica-Bold").fontSize(8).text(
-        `QUOTATION VALIDITY: VALID UNTIL ${data.validUntil.toLocaleDateString("en-IN")} • PRICE IS FIXED UNDER BHARATHMART BUYER PROTECTION`,
+        `VALID UNTIL: ${data.validUntil.toLocaleDateString("en-IN")} • CURRENCY: INR • SUBJECT TO BUYER ACCEPTANCE`,
         48,
         y + 6
       );
 
       // Table Header
-      y = 250;
+      y = 248;
       doc.rect(40, y, 515, 22).fill("#0f172a");
       doc.fillColor("#ffffff").font("Helvetica-Bold").fontSize(8);
       doc.text("#", 46, y + 7);
       doc.text("ITEM & SPECIFICATIONS", 65, y + 7);
-      doc.text("HSN", 280, y + 7);
-      doc.text("QTY", 330, y + 7);
-      doc.text("UNIT RATE", 370, y + 7, { align: "right", width: 60 });
-      doc.text("GST %", 440, y + 7, { align: "right", width: 35 });
-      doc.text("TOTAL (INR)", 485, y + 7, { align: "right", width: 60 });
+      doc.text("HSN", 275, y + 7);
+      doc.text("QTY", 322, y + 7);
+      doc.text("UNIT RATE", 362, y + 7, { align: "right", width: 58 });
+      doc.text("GST %", 428, y + 7, { align: "right", width: 35 });
+      doc.text("LINE TOTAL", 470, y + 7, { align: "right", width: 78 });
 
-      // Line Item Row
-      y = 275;
-      doc.rect(40, y, 515, 45).fill("#f8fafc").strokeColor("#e2e8f0").stroke();
-      doc.fillColor("#0f172a").font("Helvetica").fontSize(8);
-      doc.text("1", 46, y + 8);
-      doc.font("Helvetica-Bold").text(data.item.name, 65, y + 8);
-      if (data.item.model) {
-        doc.font("Helvetica").fontSize(7).fillColor("#64748b").text(`Model: ${data.item.model} • Industrial Packaging Grade`, 65, y + 20);
-      }
-      doc.font("Helvetica").fontSize(8).fillColor("#0f172a");
-      doc.text(data.item.hsnCode || "8422", 280, y + 8);
-      doc.text(`${data.item.quantity} Units`, 330, y + 8);
-      doc.text(`₹${data.item.unitPrice.toLocaleString("en-IN")}`, 370, y + 8, { align: "right", width: 60 });
-      doc.text(`${gstRate}%`, 440, y + 8, { align: "right", width: 35 });
-      doc.font("Helvetica-Bold").text(`₹${subtotal.toLocaleString("en-IN")}`, 485, y + 8, { align: "right", width: 60 });
+      y += 24;
+      const visibleItems = lineItems.slice(0, 8);
+      visibleItems.forEach((li, idx) => {
+        const lineTaxable = Math.max(0, li.quantity * li.unitPrice - (li.discountAmount || 0));
+        const rowH = li.sku ? 30 : 24;
+        doc.rect(40, y, 515, rowH).fill(idx % 2 === 0 ? "#f8fafc" : "#ffffff").strokeColor("#e2e8f0").stroke();
+        doc.fillColor("#0f172a").font("Helvetica").fontSize(8);
+        doc.text(String(idx + 1), 46, y + 6);
+        doc.font("Helvetica-Bold").text(li.itemName.slice(0, 52), 65, y + 6, { width: 205 });
+        if (li.sku) {
+          doc.font("Helvetica").fontSize(7).fillColor("#64748b").text(`SKU/Ref: ${li.sku}`, 65, y + 17, { width: 205 });
+        }
+        doc.font("Helvetica").fontSize(8).fillColor("#0f172a");
+        doc.text(li.hsnCode || "8422", 275, y + 6);
+        doc.text(String(li.quantity), 322, y + 6);
+        doc.text(`₹${li.unitPrice.toLocaleString("en-IN")}`, 362, y + 6, { align: "right", width: 58 });
+        doc.text(`${li.taxRatePercent ?? displayGstRate}%`, 428, y + 6, { align: "right", width: 35 });
+        doc.font("Helvetica-Bold").text(`₹${lineTaxable.toLocaleString("en-IN")}`, 470, y + 6, { align: "right", width: 78 });
+        y += rowH;
+      });
 
-      // Tax Calculations Block
-      y = 330;
-      doc.rect(330, y, 225, 80).fill("#f8fafc").strokeColor("#e2e8f0").stroke();
+      // Totals Block
+      y = Math.max(y + 10, 345);
+      doc.rect(320, y, 235, 110).fill("#f8fafc").strokeColor("#e2e8f0").stroke();
       doc.fillColor("#475569").font("Helvetica").fontSize(8);
-      doc.text("Taxable Subtotal:", 340, y + 8);
-      doc.text(`₹${subtotal.toLocaleString("en-IN")}`, 465, y + 8, { align: "right", width: 80 });
+      doc.text("Gross Subtotal:", 330, y + 8);
+      doc.text(`₹${subtotal.toLocaleString("en-IN")}`, 460, y + 8, { align: "right", width: 85 });
+
+      let ty = y + 22;
+      if (totalDiscount > 0) {
+        doc.text("Discount:", 330, ty);
+        doc.text(`-₹${totalDiscount.toLocaleString("en-IN")}`, 460, ty, { align: "right", width: 85 });
+        ty += 14;
+      }
 
       if (isInterState) {
-        doc.text(`IGST (${gstRate}%):`, 340, y + 22);
-        doc.text(`₹${gstAmount.toLocaleString("en-IN")}`, 465, y + 22, { align: "right", width: 80 });
+        doc.text(`IGST (${displayGstRate}%):`, 330, ty);
+        doc.text(`₹${gstAmount.toLocaleString("en-IN")}`, 460, ty, { align: "right", width: 85 });
+        ty += 14;
       } else {
-        const halfRate = gstRate / 2;
-        const halfGst = gstAmount / 2;
-        doc.text(`CGST (${halfRate}%):`, 340, y + 20);
-        doc.text(`₹${halfGst.toLocaleString("en-IN")}`, 465, y + 20, { align: "right", width: 80 });
-        doc.text(`SGST (${halfRate}%):`, 340, y + 32);
-        doc.text(`₹${halfGst.toLocaleString("en-IN")}`, 465, y + 32, { align: "right", width: 80 });
+        const halfRate = displayGstRate / 2;
+        const halfGst = Math.round((gstAmount / 2) * 100) / 100;
+        doc.text(`CGST (${halfRate}%):`, 330, ty);
+        doc.text(`₹${halfGst.toLocaleString("en-IN")}`, 460, ty, { align: "right", width: 85 });
+        ty += 13;
+        doc.text(`SGST (${halfRate}%):`, 330, ty);
+        doc.text(`₹${halfGst.toLocaleString("en-IN")}`, 460, ty, { align: "right", width: 85 });
+        ty += 13;
       }
 
-      doc.rect(330, y + 54, 225, 26).fill("#0f172a");
+      if (shipping > 0) {
+        doc.text("Freight / Shipping:", 330, ty);
+        doc.text(`₹${shipping.toLocaleString("en-IN")}`, 460, ty, { align: "right", width: 85 });
+        ty += 14;
+      }
+
+      doc.rect(320, y + 82, 235, 28).fill("#0f172a");
       doc.fillColor("#ffffff").font("Helvetica-Bold").fontSize(10);
-      doc.text("TOTAL ESTIMATE:", 340, y + 62);
-      doc.text(`₹${grandTotal.toLocaleString("en-IN")}`, 445, y + 62, { align: "right", width: 100 });
+      doc.text("GRAND TOTAL:", 330, y + 91);
+      doc.text(`₹${grandTotal.toLocaleString("en-IN")}`, 445, y + 91, { align: "right", width: 100 });
 
-      // Commercial Terms & Milestones (IndiaMART / Enterprise Standards)
-      y = 425;
-      doc.rect(40, y, 515, 120).strokeColor("#cbd5e1").stroke();
+      // Commercial Terms & Payment Protection
+      y += 124;
+      doc.rect(40, y, 515, 118).strokeColor("#cbd5e1").stroke();
       doc.rect(40, y, 515, 20).fill("#0284c7");
-      doc.fillColor("#ffffff").font("Helvetica-Bold").fontSize(8).text("STANDARD B2B SOURCING & COMMERCIAL ESCROW TERMS", 48, y + 6);
+      doc.fillColor("#ffffff").font("Helvetica-Bold").fontSize(8).text("COMMERCIAL TERMS & MARKETPLACE SETTLEMENT", 48, y + 6);
 
-      const terms = [
-        "1. Milestone Payments: 30% advance on PO confirmation, 60% on Factory Acceptance Test (FAT) signoff, 10% on commissioning.",
-        "2. Delivery Timeline: 4 to 6 weeks Ex-Works Coimbatore manufacturing facility from date of advance remittance.",
-        "3. Warranty & Support: 12 Months comprehensive OEM parts warranty with 24/7 Coimbatore breakdown desk support.",
-        "4. FAT Inspection: Buyer or appointed engineer may conduct live remote video FAT or physical Coimbatore plant inspection.",
-        "5. Transit Insurance: Covered under carrier open marine policy via BharathMart Integrated Logistics."
+      const commercialLines = [
+        `1. Payment Terms: ${data.paymentTerms || "Payable via BharathMart Escrow Checkout / Authorized PO Conversion"}`,
+        `2. Delivery & Dispatch: ${data.deliveryTerms || "Ex-Works / Carrier Dispatch as per agreed timeline"}`,
+        `3. Warranty: ${data.warrantyMonths ? `${data.warrantyMonths} Months seller warranty` : "Standard seller commercial warranty applies"}`,
+        `4. Terms & Notes: ${(data.notes || "Standard marketplace B2B buyer protection and GST invoice rules apply.").slice(0, 140)}`,
+        `5. Payment Channel: Remit only through BharathMart verified checkout or authorized seller payout instruments.`,
       ];
 
       doc.fillColor("#334155").font("Helvetica").fontSize(7.5);
-      let termY = y + 26;
-      for (const term of terms) {
-        doc.text(term, 48, termY);
-        termY += 16;
+      let termY = y + 27;
+      for (const line of commercialLines) {
+        doc.text(line, 48, termY, { width: 500 });
+        termY += 17;
       }
 
-      // Bank Remittance Coordinates (For RTGS / NEFT)
-      y = 555;
-      doc.rect(40, y, 515, 85).fill("#f8fafc").strokeColor("#e2e8f0").stroke();
-      doc.fillColor("#0f172a").font("Helvetica-Bold").fontSize(9).text("OFFICIAL B2B BANK REMITTANCE COORDINATES (RTGS / NEFT):", 48, y + 8);
-      doc.font("Helvetica").fontSize(8).fillColor("#475569");
-      doc.text("Beneficiary Account Name: TECHNOPAC AUTOMATION WORKS BHARATHMART ESCROW", 48, y + 24);
-      doc.text("Account Number (Virtual Remittance): 502000843236055", 48, y + 38);
-      doc.text("Bank Name: HDFC Bank Ltd • Branch: Sengalipalayam, Coimbatore - 641022", 48, y + 52);
-      doc.font("Helvetica-Bold").text("IFSC Code: HDFC0001234 • MICR: 641240012", 48, y + 66);
-
-      // Signatory Stamp & Footer
-      y = 650;
-      doc.rect(350, y, 205, 75).strokeColor("#94a3b8").stroke();
-      doc.fillColor("#0f172a").font("Helvetica-Bold").fontSize(8).text("For TECHNOPAC AUTOMATION", 360, y + 8);
-      doc.font("Helvetica").fontSize(7).fillColor("#64748b").text("[Digitally Verified B2B Quotation Signature]", 360, y + 38);
-      doc.font("Helvetica-Bold").fontSize(8).fillColor("#0f172a").text("Authorized Sourcing Specialist", 360, y + 56);
+      // Signatory Block
+      y += 128;
+      if (y < 710) {
+        doc.rect(350, y, 205, 58).strokeColor("#94a3b8").stroke();
+        doc.fillColor("#0f172a").font("Helvetica-Bold").fontSize(8).text(`For ${data.seller.companyName}`, 360, y + 8, { width: 185 });
+        doc.font("Helvetica").fontSize(7).fillColor("#64748b").text("Generated electronically on BharathMart", 360, y + 30);
+        doc.font("Helvetica-Bold").fontSize(8).fillColor("#0f172a").text("Authorized Seller Representative", 360, y + 43);
+      }
 
       // Bottom Bar
-      doc.rect(40, 745, 515, 25).fill("#0f172a");
+      doc.rect(40, 750, 515, 22).fill("#0f172a");
       doc.fillColor("#94a3b8").font("Helvetica").fontSize(7).text(
-        "BharathMart B2B Sourcing Platform • ISO 9001:2015 & CE Certified Packaging Automation • Support: support@bharathmart.in",
+        "BharathMart Marketplace • Digital Proforma Quotation • System-calculated GST & line totals",
         50,
-        753,
+        757,
         { align: "center", width: 495 }
       );
 

@@ -1,25 +1,34 @@
 import { useState } from "react";
 import QuotationThreadList from "../QuotationThreadList";
 
-// Inline "Compare Quotes" panel embedded in a buyer's inquiry card
-// (BuyerDashboard.tsx). Lazily renders QuotationThreadList (Phase 2:
-// negotiation threads, not just flat quotations) so the inquiries tab
-// stays fast when nobody has quoted yet.
-export default function QuotationsCompare({ inquiryId }: { inquiryId: string }) {
-  const [open, setOpen] = useState(false);
+export default function QuotationsCompare({
+  inquiryId,
+  buyRequirementId,
+  defaultOpen = false,
+}: {
+  inquiryId?: string;
+  buyRequirementId?: string;
+  defaultOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
 
   return (
-    <div className="mt-3 pt-3 border-t border-white/40">
+    <div className="mt-3 pt-3 border-t border-black/10 dark:border-white/10">
       <button
+        type="button"
         onClick={() => setOpen((v) => !v)}
-        className="text-xs py-1 px-2 rounded-lg bg-white/50 border border-brand-blue/40 text-brand-blue font-semibold hover:bg-brand-blue hover:text-white transition-all"
+        className="text-xs py-1 px-2.5 rounded-lg bg-white/60 dark:bg-white/10 border border-brand-blue/40 text-brand-blue font-semibold hover:bg-brand-blue hover:text-white transition-all"
       >
-        {open ? "Hide Quotations" : "Compare Quotations"}
+        {open ? "Hide Quotations & Compare" : "Compare Quotations & Negotiate"}
       </button>
 
       {open && (
         <div className="mt-3">
-          <QuotationThreadList inquiryId={inquiryId} viewerRole="BUYER" />
+          <QuotationThreadList
+            inquiryId={inquiryId}
+            buyRequirementId={buyRequirementId}
+            viewerRole="BUYER"
+          />
         </div>
       )}
     </div>

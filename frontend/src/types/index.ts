@@ -231,16 +231,42 @@ export interface BuyRequirement {
   quantity?: string | null;
   budget?: string | null;
   status: string;
+  unitOfMeasurement?: string | null;
+  technicalSpecs?: Record<string, string> | null;
+  qualityRequirements?: string | null;
+  targetPrice?: number | null;
+  deliveryCity?: string | null;
+  deliveryState?: string | null;
+  deliveryTimeline?: string | null;
+  isRecurring?: boolean;
+  endUseApplication?: string | null;
+  attachments?: string[];
+  preferredSupplierLocation?: string | null;
+  expiresAt?: string | null;
   createdAt: string;
   category?: Category;
   buyer?: { name: string };
+  quotations?: Quotation[];
   leadType?: "BUY_REQUIREMENT";
   leadStatus?: "NEW" | "CONTACTED" | "CONVERTED";
 }
 
+export interface QuotationLineItem {
+  id?: string;
+  productId?: string | null;
+  itemName: string;
+  sku?: string | null;
+  quantity: number;
+  unitPrice: number;
+  taxRatePercent?: number;
+  discountAmount?: number;
+  lineTotal?: number;
+}
+
 export interface Quotation {
   id: string;
-  inquiryId: string;
+  inquiryId?: string | null;
+  buyRequirementId?: string | null;
   sellerId: string;
   unitPrice: number;
   currency: string;
@@ -248,12 +274,23 @@ export interface Quotation {
   deliveryTimeDays: number;
   validUntil: string;
   terms?: string | null;
+  taxRatePercent?: number | null;
+  shippingCost?: number | null;
+  discountAmount?: number | null;
+  warrantyMonths?: number | null;
+  paymentTerms?: string | null;
+  deliveryTerms?: string | null;
+  technicalSpecs?: Record<string, string> | null;
+  revisionNumber?: number;
+  shareToken?: string | null;
+  items?: QuotationLineItem[];
   status: "PENDING" | "ACCEPTED" | "REJECTED" | "EXPIRED" | "COUNTERED";
   createdAt: string;
-  seller?: Pick<SellerProfile, "companyName" | "rating" | "verificationStatus">;
-  // Negotiation thread (Phase 2) — see Quotation in schema.prisma.
-  // `threadRootId` null means THIS row is the root; every reply in the
-  // thread points its threadRootId at that root's id.
+  seller?: Pick<SellerProfile, "companyName" | "rating" | "verificationStatus"> & {
+    id?: string;
+    city?: string | null;
+    gstNo?: string | null;
+  };
   parentId?: string | null;
   threadRootId?: string | null;
   proposedBy: "BUYER" | "SELLER";

@@ -43,16 +43,11 @@ async function notifyOtherParticipants(conversationId: string, senderId: string,
   // (see chat.routes.ts) — reached separately via SellerProfile.userId.
   if (conversation.seller.userId !== senderId) recipientIds.add(conversation.seller.userId);
 
-  // No `link` here: unlike every other notify() call site in this codebase,
-  // there is no web route for chat at all (grep frontend/src/App.tsx — the
-  // buyer-seller chat UI only exists on mobile/, via ChatScreen.js/
-  // ChatListScreen.js). Web pushes/in-app rows for MESSAGE_RECEIVED still
-  // fire and are visible in NotificationBell.tsx, they just don't deep-link
-  // anywhere; mobile's push-tap handler (see mobile/src/lib/push.js) opens
-  // ChatListScreen directly for this type instead of relying on `link`.
   const preview = previewText(text);
   await Promise.all(
-    Array.from(recipientIds).map((userId) => notify({ userId, type: "MESSAGE_RECEIVED", message: preview })),
+    Array.from(recipientIds).map((userId) =>
+      notify({ userId, type: "MESSAGE_RECEIVED", message: preview, link: "/chat" })
+    )
   );
 }
 
@@ -114,21 +109,22 @@ export function attachChatSocket(io: Server) {
         text,
         attachmentUrl,
         attachmentType,
+        cardType,
+        cardPayload,
       }: {
         conversationId: string;
         text?: string;
         attachmentUrl?: string;
         attachmentType?: "IMAGE" | "PDF";
+        cardType?: string;
+        cardPayload?: Record<string, unknown>;
       }) => {
         if (!socket.userId) return;
 
         const trimmedText = text?.trim();
-        // A message needs text or an attachment (not necessarily both) —
-        // enforced here rather than as a DB constraint, matching where the
-        // rest of this handler's invariants (ownership) already live.
-        // attachmentUrl/attachmentType must arrive together or not at all.
         const hasAttachment = !!attachmentUrl && !!attachmentType;
-        if (!trimmedText && !hasAttachment) return;
+        const hasCard = !!cardType && !!cardPayload;
+        if (!trimmedText && !hasAttachment && !hasCard) return;
         if (!!attachmentUrl !== !!attachmentType) return;
 
         try {
@@ -138,6 +134,7 @@ export function attachChatSocket(io: Server) {
             return;
           }
 
+          const now = new Date();
           const message = await prisma.chatMessage.create({
             data: {
               conversationId,
@@ -145,18 +142,14 @@ export function attachChatSocket(io: Server) {
               text: trimmedText || null,
               attachmentUrl: hasAttachment ? attachmentUrl : null,
               attachmentType: hasAttachment ? attachmentType : null,
+              cardType: hasCard ? cardType : null,
+              cardPayload: hasCard ? (cardPayload as any) : undefined,
+              deliveredAt: now,
             },
             include: { sender: { select: { id: true, name: true } } },
           });
           io.to(conversationId).emit("message:new", message);
 
-          // Phase 1 (push notifications): chat previously had no
-          // Notification row or push at all, unlike every other event in
-          // notify()'s call sites — see chat.routes.ts's participant setup
-          // (only the buyer ever gets a ConversationParticipant row; the
-          // seller's access is instead checked against SellerProfile.userId
-          // in canAccessConversation above), so "notify the other side"
-          // means two different lookups depending on who just sent.
           notifyOtherParticipants(conversationId, socket.userId, message.text || "Sent an attachment").catch(() => {
             // best-effort — matches notify()'s own fire-and-forget contract
           });
@@ -165,6 +158,26 @@ export function attachChatSocket(io: Server) {
         }
       }
     );
+
+    socket.on("messages:read", async ({ conversationId }: { conversationId: string }) => {
+      if (!socket.userId || !conversationId) return;
+      try {
+        const allowed = await canAccessConversation(socket.userId, conversationId);
+        if (!allowed) return;
+        const readAt = new Date();
+        await prisma.chatMessage.updateMany({
+          where: {
+            conversationId,
+            senderId: { not: socket.userId },
+            readAt: null,
+          },
+          data: { readAt },
+        });
+        socket.to(conversationId).emit("messages:read", { conversationId, readerId: socket.userId, readAt });
+      } catch {
+        // Ignore transient read receipt failures
+      }
+    });
 
     socket.on("typing", async ({ conversationId }: { conversationId: string }) => {
       if (!socket.userId || !conversationId) return;
