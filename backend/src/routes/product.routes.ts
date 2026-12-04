@@ -86,12 +86,25 @@ function buildProductWhere(
 // "Sponsored" badge in SearchResults/ProductCard still shows even when a
 // buyer has explicitly sorted by price.
 async function getActiveSponsoredProductIds(where: Prisma.ProductWhereInput): Promise<Set<string>> {
-  const boosts = await prisma.productBoost.findMany({
-    where: { status: "ACTIVE", endAt: { gt: new Date() }, product: where },
-    select: { productId: true },
-    orderBy: { startAt: "desc" },
-  });
-  return new Set(boosts.map((b: { productId: string }) => b.productId));
+  const now = new Date();
+  const [boosts, campaigns] = await Promise.all([
+    prisma.productBoost.findMany({
+      where: { status: "ACTIVE", endAt: { gt: now }, product: where },
+      select: { productId: true },
+      orderBy: { startAt: "desc" },
+    }),
+    prisma.adCampaign.findMany({
+      where: { status: "ACTIVE", startAt: { lte: now }, endAt: { gte: now } },
+      select: { productIds: true, totalSpent: true, totalBudget: true, spentToday: true, dailyBudget: true },
+    }),
+  ]);
+  const ids = new Set(boosts.map((b: { productId: string }) => b.productId));
+  for (const c of campaigns) {
+    if (c.totalSpent < c.totalBudget && c.spentToday < c.dailyBudget) {
+      for (const pid of c.productIds) ids.add(pid);
+    }
+  }
+  return ids;
 }
 
 // How many sponsored slots can occupy the top of a single results page —

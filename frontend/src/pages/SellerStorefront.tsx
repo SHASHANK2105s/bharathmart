@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
-import { Star, Building2, Send, MessageCircle, Phone } from "lucide-react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { useParams, Link } from "react-router-dom";
+import { Star, Building2, Send, MessageCircle, Phone, Search, ShieldCheck, PhoneCall, MessageSquare } from "lucide-react";
 import { api } from "../api/client";
 import { useAuthStore } from "../store/authStore";
 import { SellerProfile } from "../types";
@@ -11,6 +11,7 @@ import { buildWhatsappLink, logWhatsappClick } from "../utils/whatsapp";
 import { requestMaskedCallNumber, buildTelLink } from "../utils/call";
 import TrustBadges from "../components/TrustBadges";
 import ResponseRateBadge from "../components/ResponseRateBadge";
+import { useSeo } from "../utils/useSeo";
 
 function Stars({ n, size = 14 }: { n: number; size?: number }) {
   return (
@@ -25,8 +26,18 @@ function Stars({ n, size = 14 }: { n: number; size?: number }) {
 export default function SellerStorefront() {
   const { id } = useParams();
   const { user } = useAuthStore();
-  const [seller, setSeller] = useState<SellerProfile | null>(null);
+  const [seller, setSeller] = useState<any>(null);
   const [showInquiry, setShowInquiry] = useState(false);
+  const [showCallback, setShowCallback] = useState(false);
+  const [cbPhone, setCbPhone] = useState("");
+  const [cbSlot, setCbSlot] = useState("Morning (10 AM - 1 PM IST)");
+  const [cbNotes, setCbNotes] = useState("");
+  const [cbConsent, setCbConsent] = useState(false);
+  const [cbMsg, setCbMsg] = useState("");
+
+  const [storeSearch, setStoreSearch] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState("ALL");
+
   const [reviewForm, setReviewForm] = useState({ rating: 5, comment: "" });
   const [reviewStatus, setReviewStatus] = useState<"idle" | "saving" | "error">("idle");
   const [callNumber, setCallNumber] = useState<string | null>(null);
@@ -37,6 +48,42 @@ export default function SellerStorefront() {
     if (!id) return;
     api.get(`/sellers/${id}`).then((res) => setSeller(res.data));
   }, [id]);
+
+  useSeo({
+    title: seller?.seoTitle || (seller ? `${seller.companyName} — Official Storefront` : "Seller Storefront"),
+    description:
+      seller?.seoDescription ||
+      (seller
+        ? `Explore verified catalog, technical certifications, and direct quotations from ${seller.companyName} (${[seller.city, seller.state].filter(Boolean).join(", ") || "India"}) on BharathMart.`
+        : undefined),
+    ogImage: seller?.logoUrl || undefined,
+  });
+
+  const storeCategories = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of seller?.products || []) {
+      if (p.category?.id && p.category?.name) map.set(p.category.id, p.category.name);
+    }
+    return Array.from(map.entries()).map(([cid, name]) => ({ id: cid, name }));
+  }, [seller]);
+
+  const filteredProducts = useMemo(() => {
+    const q = storeSearch.trim().toLowerCase();
+    return (seller?.products || []).filter((p: any) => {
+      if (selectedCategory !== "ALL" && p.categoryId !== selectedCategory && p.category?.id !== selectedCategory) {
+        return false;
+      }
+      if (q && !`${p.name} ${p.description || ""} ${p.brand || ""}`.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [seller, selectedCategory, storeSearch]);
+
+  const featuredProducts = useMemo(() => {
+    const fIds = new Set<string>(seller?.featuredProductIds || []);
+    return (seller?.products || []).filter((p: any) => fIds.has(p.id));
+  }, [seller]);
 
   async function submitReview() {
     if (!seller) return;
@@ -52,11 +99,31 @@ export default function SellerStorefront() {
     }
   }
 
-  if (!seller) return <div className="max-w-7xl mx-auto px-4 py-16 text-center text-gray-400">Loading...</div>;
+  async function submitCallback(e: FormEvent) {
+    e.preventDefault();
+    if (!seller || !cbConsent) return;
+    setCbMsg("");
+    try {
+      await api.post("/chat/callback-requests", {
+        sellerId: seller.id,
+        buyerPhone: cbPhone.trim(),
+        preferredSlot: cbSlot,
+        consentGiven: true,
+        notes: cbNotes.trim() || undefined,
+      });
+      setCbMsg("Callback request sent! The seller can now reach you during your selected slot.");
+      setCbPhone("");
+      setCbNotes("");
+    } catch (err: any) {
+      setCbMsg(err?.response?.data?.error || "Could not request callback (sign in & enter a 10-digit Indian mobile number).");
+    }
+  }
+
+  if (!seller) return <div className="max-w-7xl mx-auto px-4 py-16 text-center text-gray-400">Loading storefront…</div>;
 
   const whatsappLink =
     seller.whatsappNumber &&
-    buildWhatsappLink(seller.whatsappNumber, `Hi, I'm interested in your products on TechnoMart (link: ${window.location.href})`);
+    buildWhatsappLink(seller.whatsappNumber, `Hi, I'm interested in your products on BharathMart (link: ${window.location.href})`);
 
   const badgeGradient =
     seller.membershipTier === "PLATINUM" || seller.membershipTier === "GOLD" ? "bg-premium-gradient" : "bg-gold-gradient";
@@ -75,13 +142,17 @@ export default function SellerStorefront() {
     }
   }
 
+  const collections: Array<{ title: string; productIds: string[] }> = Array.isArray(seller.storeCollections)
+    ? seller.storeCollections
+    : [];
+
   return (
     <div>
-      <div className="h-40 bg-hero-gradient overflow-hidden">
-        {seller.bannerUrl && <img src={seller.bannerUrl} alt="" className="w-full h-full object-cover" />}
+      <div className="h-44 bg-hero-gradient overflow-hidden">
+        {seller.bannerUrl && <img src={seller.bannerUrl} alt={seller.companyName} className="w-full h-full object-cover" />}
       </div>
       <div className="max-w-7xl mx-auto px-4 -mt-12">
-        <div className="card p-6 flex flex-col md:flex-row gap-4 md:items-center">
+        <div className="card p-6 flex flex-col lg:flex-row gap-4 lg:items-center">
           <div className="w-20 h-20 rounded-full bg-white/80 backdrop-blur-md ring-1 ring-white/60 shadow-glass flex items-center justify-center text-brand-blue shrink-0 overflow-hidden">
             {seller.logoUrl ? (
               <img src={seller.logoUrl} alt={seller.companyName} className="w-full h-full object-cover" />
@@ -97,43 +168,88 @@ export default function SellerStorefront() {
                   {seller.membershipTier} Member
                 </span>
               )}
-              <TrustBadges seller={seller} />
+              <TrustBadges seller={seller as SellerProfile} />
               <ResponseRateBadge sellerId={seller.id} />
             </div>
             <p className="text-sm text-gray-500 dark:text-dark-textMuted">
-              {seller.city}, {seller.state} {seller.yearsInBusiness ? `· ${seller.yearsInBusiness} years in business` : ""}
+              {[seller.city, seller.state].filter(Boolean).join(", ")} {seller.yearsInBusiness ? `· ${seller.yearsInBusiness} years in business` : ""}
             </p>
             <div className="flex items-center gap-1 text-brand-yellow text-sm mt-1">
-              <Star size={16} fill="currentColor" /> {seller.rating.toFixed(1)} rating
+              <Star size={16} fill="currentColor" /> {Number(seller.rating || 0).toFixed(1)} rating ({seller.reviews?.length || 0} reviews)
             </div>
           </div>
-          <button onClick={() => setShowInquiry(true)} className="btn-primary shrink-0">
-            Send Inquiry
-          </button>
-          {whatsappLink && (
-            <a
-              href={whatsappLink}
-              target="_blank"
-              rel="noreferrer"
-              onClick={() => logWhatsappClick(seller.id)}
-              className="btn-secondary shrink-0 inline-flex items-center gap-1.5 !text-[#25D366] !border-[#25D366]"
-            >
-              <MessageCircle size={15} /> Chat on WhatsApp
-            </a>
-          )}
-          <div className="inline-flex flex-col items-start gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={callSeller}
-              disabled={callLoading}
-              className="btn-secondary inline-flex items-center gap-1.5 disabled:opacity-50"
-            >
-              <Phone size={15} /> {callLoading ? "Connecting…" : "Call Seller"}
+          <div className="flex flex-wrap gap-2 shrink-0">
+            <button onClick={() => setShowInquiry(true)} className="btn-primary text-xs">
+              Send Inquiry
             </button>
-            {callNumber && <p className="text-xs text-gray-500 dark:text-dark-textMuted">Dial {callNumber} — routes to the seller.</p>}
-            {callError && <p className="text-xs text-brand-red">{callError}</p>}
+            <Link to={`/chat?sellerId=${seller.id}`} className="btn-glass text-xs inline-flex items-center gap-1.5">
+              <MessageSquare size={14} /> Chat Now
+            </Link>
+            <button type="button" onClick={() => setShowCallback((v) => !v)} className="btn-glass text-xs inline-flex items-center gap-1.5">
+              <PhoneCall size={14} /> Callback
+            </button>
+            {whatsappLink && (
+              <a
+                href={whatsappLink}
+                target="_blank"
+                rel="noreferrer"
+                onClick={() => logWhatsappClick(seller.id)}
+                className="btn-secondary text-xs inline-flex items-center gap-1.5 !text-[#25D366] !border-[#25D366]"
+              >
+                <MessageCircle size={14} /> WhatsApp
+              </a>
+            )}
+            <div className="inline-flex flex-col items-start gap-1">
+              <button
+                type="button"
+                onClick={callSeller}
+                disabled={callLoading}
+                className="btn-secondary text-xs inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <Phone size={14} /> {callLoading ? "Connecting…" : "Call Seller"}
+              </button>
+              {callNumber && <p className="text-[11px] text-gray-500">Dial {callNumber}</p>}
+              {callError && <p className="text-[11px] text-brand-red">{callError}</p>}
+            </div>
           </div>
         </div>
+
+        {/* Consented Callback Request Box */}
+        {showCallback && (
+          <form onSubmit={submitCallback} className="card p-5 mt-4 border border-brand-blue/30 space-y-3 text-xs">
+            <h3 className="font-bold text-sm flex items-center gap-2">
+              <PhoneCall size={15} className="text-brand-blue" /> Request Official Supplier Callback
+            </h3>
+            {cbMsg && <p className="font-semibold text-brand-blue">{cbMsg}</p>}
+            <div className="grid sm:grid-cols-3 gap-3">
+              <input
+                required
+                placeholder="10-digit Indian mobile *"
+                value={cbPhone}
+                onChange={(e) => setCbPhone(e.target.value)}
+                className="input-glass"
+              />
+              <select value={cbSlot} onChange={(e) => setCbSlot(e.target.value)} className="input-glass">
+                <option value="Morning (10 AM - 1 PM IST)">Morning (10 AM - 1 PM IST)</option>
+                <option value="Afternoon (2 PM - 5 PM IST)">Afternoon (2 PM - 5 PM IST)</option>
+                <option value="Evening (5 PM - 7 PM IST)">Evening (5 PM - 7 PM IST)</option>
+              </select>
+              <input
+                placeholder="Notes (product/model needed)"
+                value={cbNotes}
+                onChange={(e) => setCbNotes(e.target.value)}
+                className="input-glass"
+              />
+            </div>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" required checked={cbConsent} onChange={(e) => setCbConsent(e.target.checked)} />
+              <span>I explicitly consent to share my phone number with {seller.companyName} for this business callback.</span>
+            </label>
+            <button type="submit" className="btn-primary text-xs">
+              Submit Callback Request
+            </button>
+          </form>
+        )}
 
         {seller.aboutUs && (
           <div className="card p-6 mt-6">
@@ -142,16 +258,36 @@ export default function SellerStorefront() {
           </div>
         )}
 
-        {/* Facility media + certifications (gap-analysis item) — only
-            ever admin-verified certifications reach this component at
-            all, since the backend's public storefront query already
-            filters to status: "VERIFIED" server-side; no client-side
-            filtering needed or trusted here. */}
+        {/* Store Policies */}
+        {(seller.shippingPolicy || seller.warrantyPolicy || seller.returnPolicy) && (
+          <div className="grid md:grid-cols-3 gap-4 mt-6">
+            {seller.shippingPolicy && (
+              <div className="card p-4 text-xs">
+                <h4 className="font-bold mb-1">Shipping & Dispatch Policy</h4>
+                <p className="text-gray-600 dark:text-gray-300">{seller.shippingPolicy}</p>
+              </div>
+            )}
+            {seller.warrantyPolicy && (
+              <div className="card p-4 text-xs">
+                <h4 className="font-bold mb-1">Warranty & Service</h4>
+                <p className="text-gray-600 dark:text-gray-300">{seller.warrantyPolicy}</p>
+              </div>
+            )}
+            {seller.returnPolicy && (
+              <div className="card p-4 text-xs">
+                <h4 className="font-bold mb-1">Return & Cancellation</h4>
+                <p className="text-gray-600 dark:text-gray-300">{seller.returnPolicy}</p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Facility Media + Verified Certifications */}
         {((seller.facilityPhotos && seller.facilityPhotos.length > 0) || seller.facilityVideoUrl) && (
           <div className="card p-6 mt-6">
-            <h3 className="font-semibold mb-3">Factory & Facility</h3>
+            <h3 className="font-semibold mb-3">Factory &amp; Facility</h3>
             <div className="flex flex-wrap gap-2 mb-3">
-              {seller.facilityPhotos?.map((url) => (
+              {seller.facilityPhotos?.map((url: string) => (
                 <img key={url} src={url} alt="Facility" className="w-28 h-28 object-cover rounded-lg" />
               ))}
             </div>
@@ -165,9 +301,9 @@ export default function SellerStorefront() {
 
         {seller.certifications && seller.certifications.length > 0 && (
           <div className="card p-6 mt-6">
-            <h3 className="font-semibold mb-3">Certifications</h3>
+            <h3 className="font-semibold mb-3">Verified Certifications</h3>
             <div className="flex flex-wrap gap-2">
-              {seller.certifications.map((c) => (
+              {seller.certifications.map((c: any) => (
                 <span key={c.id} className="text-xs font-semibold px-3 py-1.5 rounded-full bg-green-600/10 text-green-700">
                   ✓ {c.name}
                   {c.issuingBody ? ` · ${c.issuingBody}` : ""}
@@ -177,15 +313,9 @@ export default function SellerStorefront() {
           </div>
         )}
 
-        {/* Consumer Protection (E-Commerce) Rules, 2020 require a seller's
-            legal name, registered address, and customer-care contact to be
-            disclosed on their listing/storefront — separate from the
-            gated WhatsApp/Call-Seller lead-gen buttons above, which exist
-            for buyer convenience, not legal compliance. Deliberately
-            understated styling: this is a disclosure, not a promotional
-            element competing with the header above it. */}
+        {/* Legal Disclosure */}
         <div className="card p-4 mt-4 text-xs text-gray-500 dark:text-dark-textMuted">
-          <p className="font-semibold text-gray-600 dark:text-dark-text mb-1">Seller Information</p>
+          <p className="font-semibold text-gray-600 dark:text-dark-text mb-1">Registered Seller Information</p>
           <p>Legal name: {seller.gstinLegalName || seller.companyName}</p>
           {seller.address && (
             <p>
@@ -198,18 +328,83 @@ export default function SellerStorefront() {
           {seller.user?.phone && <p>Customer care phone: {seller.user.phone}</p>}
         </div>
 
-        <div className="mt-8 pb-16">
-          <h3 className="font-semibold text-lg mb-4">Product Catalog</h3>
+        {/* Featured Store Showcase */}
+        {featuredProducts.length > 0 && (
+          <div className="mt-8">
+            <h3 className="font-semibold text-lg mb-3">Featured Products</h3>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+              {featuredProducts.map((p: any) => (
+                <ProductCard key={`feat-${p.id}`} product={p} />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Custom Storefront Collections */}
+        {collections.map((col, idx) => {
+          const items = (seller.products || []).filter((p: any) => col.productIds?.includes(p.id));
+          if (items.length === 0) return null;
+          return (
+            <div key={idx} className="mt-8">
+              <h3 className="font-semibold text-lg mb-3">{col.title}</h3>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+                {items.map((p: any) => (
+                  <ProductCard key={`col-${idx}-${p.id}`} product={p} />
+                ))}
+              </div>
+            </div>
+          );
+        })}
+
+        {/* Full Store Catalog with Category Tabs + Search */}
+        <div className="mt-8 pb-12">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <h3 className="font-semibold text-lg">Full Product Catalog ({filteredProducts.length})</h3>
+            <div className="relative w-full sm:w-64">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+              <input
+                value={storeSearch}
+                onChange={(e) => setStoreSearch(e.target.value)}
+                placeholder="Search in this store..."
+                className="input-glass w-full pl-8 text-xs"
+              />
+            </div>
+          </div>
+
+          {storeCategories.length > 1 && (
+            <div className="flex flex-wrap gap-1.5 mb-4">
+              <button
+                type="button"
+                onClick={() => setSelectedCategory("ALL")}
+                className={selectedCategory === "ALL" ? "tab-glass-active text-xs" : "tab-glass text-xs"}
+              >
+                All Categories
+              </button>
+              {storeCategories.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setSelectedCategory(c.id)}
+                  className={selectedCategory === c.id ? "tab-glass-active text-xs" : "tab-glass text-xs"}
+                >
+                  {c.name}
+                </button>
+              ))}
+            </div>
+          )}
+
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-            {seller.products?.map((p) => (
+            {filteredProducts.map((p: any) => (
               <ProductCard key={p.id} product={p} />
             ))}
-            {(!seller.products || seller.products.length === 0) && (
-              <p className="text-sm text-gray-400 col-span-full">No active products yet.</p>
+            {filteredProducts.length === 0 && (
+              <p className="text-sm text-gray-400 col-span-full">No matching products in this storefront.</p>
             )}
           </div>
         </div>
-        <div className="mt-8 pb-16">
+
+        {/* Verified Store Reviews */}
+        <div className="mt-6 pb-16">
           <h3 className="font-semibold text-lg mb-4">Ratings &amp; Reviews</h3>
 
           {user?.role === "BUYER" && (
@@ -237,10 +432,17 @@ export default function SellerStorefront() {
           )}
 
           <div className="space-y-3">
-            {seller.reviews?.map((r) => (
+            {seller.reviews?.map((r: any) => (
               <div key={r.id} className="card p-4">
                 <div className="flex justify-between flex-wrap gap-2 mb-1">
-                  <p className="font-semibold text-sm">{r.buyer?.name ?? "Verified buyer"}</p>
+                  <div className="flex items-center gap-2">
+                    <p className="font-semibold text-sm">{r.buyer?.name ?? "Buyer"}</p>
+                    {r.verifiedPurchase && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1">
+                        <ShieldCheck size={10} /> Verified Purchase
+                      </span>
+                    )}
+                  </div>
                   <Stars n={r.rating} />
                 </div>
                 {r.comment && <p className="text-sm text-brand-text/80">{r.comment}</p>}
@@ -257,7 +459,7 @@ export default function SellerStorefront() {
         </div>
       </div>
 
-      <div className="mt-6">
+      <div className="mt-6 max-w-7xl mx-auto px-4 pb-8">
         <ReportButton targetType="SELLER" targetId={seller.id} />
       </div>
 

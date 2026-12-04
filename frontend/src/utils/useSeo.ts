@@ -9,9 +9,9 @@ export interface SeoProps {
   ogType?: "website" | "article" | "product";
 }
 
-const DEFAULT_TITLE = "TechnoMart (Official Site) — India's Premier B2B & Wholesale Marketplace | BharatMart";
-const DEFAULT_DESC = "Official TechnoMart platform (BharatMart). Connect directly with verified Indian manufacturers, suppliers, and exporters. Factory-direct pricing with zero-fraud escrow.";
-const BASE_URL = "https://TechnoMart.up.railway.app";
+const DEFAULT_TITLE = "BharathMart — India's Premier Hybrid B2B & B2C Marketplace";
+const DEFAULT_DESC = "Official BharathMart marketplace. Connect directly with verified Indian manufacturers, wholesale suppliers, and trusted retail brands with escrow protection.";
+const BASE_URL = "https://bharathmart.up.railway.app";
 
 export function useSeo({
   title,
@@ -23,7 +23,7 @@ export function useSeo({
 }: SeoProps) {
   useEffect(() => {
     // 1. Update Title
-    const finalTitle = title ? `${title} | TechnoMart (BharatMart)` : DEFAULT_TITLE;
+    const finalTitle = title ? `${title} | BharathMart` : DEFAULT_TITLE;
     document.title = finalTitle;
 
     // Helper to set or create meta tag

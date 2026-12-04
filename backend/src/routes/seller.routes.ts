@@ -52,29 +52,52 @@ router.get("/", async (req, res, next) => {
   }
 });
 
-// Public storefront page: approved sellers only
+// Public storefront page: approved sellers only (lookup by id or custom storeSlug)
 router.get("/:id", async (req, res, next) => {
   try {
     const seller = await prisma.sellerProfile.findFirst({
-      where: { id: req.params.id, status: "APPROVED" },
+      where: {
+        status: "APPROVED",
+        OR: [{ id: req.params.id }, { storeSlug: req.params.id }],
+      },
       include: {
-        products: { where: { status: "ACTIVE" } },
-        reviews: { include: { buyer: { select: { name: true } } } },
-        // Consumer Protection (E-Commerce) Rules, 2020 require a seller's
-        // customer-care contact to be visible on their listing/storefront
-        // — separate from the gated WhatsApp click-to-reveal number below,
-        // which is a lead-gen feature, not the legally-required contact.
+        products: {
+          where: { status: "ACTIVE" },
+          include: { category: { select: { id: true, name: true, slug: true } } },
+        },
+        reviews: { include: { buyer: { select: { name: true } } }, orderBy: { createdAt: "desc" } },
         user: { select: { phone: true, email: true } },
-        // Only ever the admin-verified ones — a PENDING or REJECTED
-        // certification showing up here would defeat the entire point of
-        // requiring admin review in the first place.
         certifications: { where: { status: "VERIFIED" } },
       },
     });
-    if (!seller) return res.status(404).json({ error: "Seller not found or not yet approved" });
-    // Fire-and-forget view log; failures here shouldn't break the storefront response.
+    if (!seller) return res.status(404).json({ error: "Seller profile not found or not yet approved" });
+
+    // Compute verifiedPurchase flag on reviews truthfully from OrderItem history
+    const pairs = seller.reviews
+      .filter((r) => Boolean(r.productId))
+      .map((r) => ({ buyerId: r.buyerId, productId: r.productId! }));
+    const purchasedKeys = new Set<string>();
+    if (pairs.length > 0) {
+      const orders = await prisma.orderItem.findMany({
+        where: {
+          productId: { in: Array.from(new Set(pairs.map((p) => p.productId))) },
+          order: {
+            buyerId: { in: Array.from(new Set(pairs.map((p) => p.buyerId))) },
+            status: { not: "CANCELLED" },
+          },
+        },
+        select: { productId: true, order: { select: { buyerId: true } } },
+      });
+      orders.forEach((o) => purchasedKeys.add(`${o.order.buyerId}:${o.productId}`));
+    }
+
+    const enrichedReviews = seller.reviews.map((r) => ({
+      ...r,
+      verifiedPurchase: Boolean(r.productId && purchasedKeys.has(`${r.buyerId}:${r.productId}`)),
+    }));
+
     prisma.profileView.create({ data: { sellerId: seller.id } }).catch(() => undefined);
-    res.json(withGatedWhatsapp(seller));
+    res.json(withGatedWhatsapp({ ...seller, reviews: enrichedReviews }));
   } catch (err) {
     next(err);
   }
@@ -110,6 +133,28 @@ const profileSchema = z.object({
   contactPhone: zWhatsappNumberOptional,
   facilityPhotos: z.array(safeUrlString).max(10).optional(),
   facilityVideoUrl: safeUrlString.optional(),
+  storeSlug: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9-]{3,60}$/, "Slug must be 3-60 lowercase letters, numbers, or hyphens")
+    .optional()
+    .nullable(),
+  storeCollections: z
+    .array(
+      z.object({
+        title: z.string().min(1).max(80),
+        productIds: z.array(z.string()).max(24),
+      })
+    )
+    .max(12)
+    .optional(),
+  featuredProductIds: z.array(z.string()).max(20).optional(),
+  returnPolicy: z.string().max(2000).optional().nullable(),
+  shippingPolicy: z.string().max(2000).optional().nullable(),
+  warrantyPolicy: z.string().max(2000).optional().nullable(),
+  seoTitle: z.string().max(120).optional().nullable(),
+  seoDescription: z.string().max(320).optional().nullable(),
 });
 
 router.put("/me/profile", requireAuth, requireRole("SELLER"), async (req: AuthedRequest, res, next) => {
@@ -431,6 +476,34 @@ router.put("/me/payout-account", requireAuth, requireRole("SELLER"), async (req:
 
     const { accountNumberEnc, panNumberEnc, ...safe } = account;
     res.json({ ...safe, panOnFile: !!panNumberEnc, routeWarning });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/me/store-analytics", requireAuth, requireRole("SELLER"), async (req: AuthedRequest, res, next) => {
+  try {
+    const seller = await prisma.sellerProfile.findUnique({ where: { userId: req.user!.id } });
+    if (!seller) return res.status(404).json({ error: "Seller profile not found" });
+
+    const since30d = new Date(Date.now() - 30 * 86400_000);
+    const [totalViews, viewsLast30d, totalReviews, activeProducts, inquiriesLast30d] = await Promise.all([
+      prisma.profileView.count({ where: { sellerId: seller.id } }),
+      prisma.profileView.count({ where: { sellerId: seller.id, createdAt: { gte: since30d } } }),
+      prisma.review.count({ where: { sellerId: seller.id } }),
+      prisma.product.count({ where: { sellerId: seller.id, status: "ACTIVE" } }),
+      prisma.inquiry.count({ where: { sellerId: seller.id, createdAt: { gte: since30d } } }),
+    ]);
+
+    res.json({
+      totalViews,
+      viewsLast30d,
+      totalReviews,
+      avgRating: seller.rating,
+      activeProducts,
+      inquiriesLast30d,
+      storeSlug: seller.storeSlug,
+    });
   } catch (err) {
     next(err);
   }

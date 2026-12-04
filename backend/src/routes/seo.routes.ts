@@ -30,13 +30,18 @@ router.get("/sitemap.xml", async (_req, res, next) => {
   try {
     const today = new Date().toISOString().split("T")[0];
 
-    const [categories, products] = await Promise.all([
+    const [categories, products, sellers] = await Promise.all([
       prisma.category.findMany({ select: { slug: true } }),
       prisma.product.findMany({
         where: { status: "ACTIVE" },
         select: { id: true, updatedAt: true },
         take: 20000,
         orderBy: { updatedAt: "desc" },
+      }),
+      prisma.sellerProfile.findMany({
+        where: { status: "APPROVED" },
+        select: { id: true, storeSlug: true },
+        take: 5000,
       }),
     ]);
 
@@ -72,6 +77,16 @@ router.get("/sitemap.xml", async (_req, res, next) => {
       xml += `    <loc>https://${INDEXNOW_HOST}/products/${prod.id}</loc>\n`;
       xml += `    <lastmod>${lastmod}</lastmod>\n`;
       xml += `    <changefreq>daily</changefreq>\n`;
+      xml += `    <priority>0.7</priority>\n`;
+      xml += `  </url>\n`;
+    }
+
+    // Approved Seller Storefronts
+    for (const s of sellers) {
+      xml += `  <url>\n`;
+      xml += `    <loc>https://${INDEXNOW_HOST}/sellers/${s.storeSlug || s.id}</loc>\n`;
+      xml += `    <lastmod>${today}</lastmod>\n`;
+      xml += `    <changefreq>weekly</changefreq>\n`;
       xml += `    <priority>0.7</priority>\n`;
       xml += `  </url>\n`;
     }
@@ -429,6 +444,58 @@ router.get("/category/:slug", async (req, res, next) => {
     res.header("Content-Type", "text/html; charset=utf-8");
     res.header("Cache-Control", "public, max-age=3600");
     res.send(html);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/sellers/:id", async (req, res, next) => {
+  const userAgent = req.headers["user-agent"] || "";
+  const isBot = isBotRequest(userAgent) || req.query.prerender === "1";
+  if (!isBot) return next();
+
+  try {
+    const seller = await prisma.sellerProfile.findFirst({
+      where: { status: "APPROVED", OR: [{ id: req.params.id }, { storeSlug: req.params.id }] },
+      include: { products: { where: { status: "ACTIVE" }, take: 15, select: { id: true, name: true } } },
+    });
+    if (!seller) return next();
+
+    const canonicalUrl = escapeHtml(`https://${INDEXNOW_HOST}/sellers/${seller.storeSlug || seller.id}`);
+    const cleanTitle = escapeHtml(seller.seoTitle || `${seller.companyName} — Verified Supplier on BharathMart`);
+    const cleanDesc = escapeHtml(
+      seller.seoDescription ||
+        `${seller.companyName} in ${[seller.city, seller.state].filter(Boolean).join(", ") || "India"}. Browse ${seller.products.length} verified products.`
+    );
+    const logoImg = escapeHtml(resolveAbsoluteImageUrl(seller.logoUrl));
+    const jsonLd = safeJsonLd({
+      "@context": "https://schema.org",
+      "@type": "Organization",
+      name: seller.companyName,
+      url: canonicalUrl,
+      logo: logoImg,
+      address: { "@type": "PostalAddress", addressLocality: seller.city, addressRegion: seller.state, addressCountry: "IN" },
+    });
+
+    res.header("Content-Type", "text/html; charset=utf-8");
+    res.send(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>${cleanTitle}</title>
+  <meta name="description" content="${cleanDesc}" />
+  <link rel="canonical" href="${canonicalUrl}" />
+  <meta property="og:title" content="${cleanTitle}" />
+  <meta property="og:description" content="${cleanDesc}" />
+  <meta property="og:image" content="${logoImg}" />
+  <script type="application/ld+json">${jsonLd}</script>
+</head>
+<body>
+  <h1>${escapeHtml(seller.companyName)}</h1>
+  <p>${cleanDesc}</p>
+  <ul>${seller.products.map((p) => `<li><a href="/products/${p.id}">${escapeHtml(p.name)}</a></li>`).join("")}</ul>
+</body>
+</html>`);
   } catch (err) {
     next(err);
   }
