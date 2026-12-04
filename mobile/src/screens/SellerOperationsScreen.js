@@ -53,7 +53,7 @@ export default function SellerOperationsScreen() {
         api.getSellerFinancials(token).catch(() => null),
       ]);
       setCrmLeads(crm?.leads || (Array.isArray(crm) ? crm : []));
-      setListingIq(iq?.items || (Array.isArray(iq) ? iq : []));
+      setListingIq(iq?.evaluations || iq?.items || (Array.isArray(iq) ? iq : []));
       setPricingItems(pr?.items || []);
       setInventoryData(inv || { warehouses: [], lowStockAlerts: [], balances: [] });
       setCampaigns(ads?.campaigns || (Array.isArray(ads) ? ads : []));
@@ -70,7 +70,7 @@ export default function SellerOperationsScreen() {
 
   async function advanceLeadStage(lead, nextStage) {
     try {
-      await api.updateSellerCrmLead(token, lead.leadType, lead.leadId, { crmStage: nextStage });
+      await api.updateSellerCrmLead(token, lead.leadType, lead.id, { stage: nextStage });
       Alert.alert('Updated', `Lead moved to ${nextStage}`);
       loadAll();
     } catch (err) {
@@ -106,17 +106,17 @@ export default function SellerOperationsScreen() {
               <Text style={styles.empty}>No active buyer leads or RFQs yet.</Text>
             ) : (
               crmLeads.map((l) => (
-                <View key={`${l.leadType}-${l.leadId}`} style={styles.card}>
+                <View key={`${l.leadType}-${l.id}`} style={styles.card}>
                   <View style={styles.rowBetween}>
                     <Text style={styles.cardTitle}>{l.buyerName || l.title || 'Buyer Lead'}</Text>
                     <View style={styles.scorePill}>
-                      <Text style={styles.scoreText}>Score {l.leadScore ?? '-'}</Text>
+                      <Text style={styles.scoreText}>Score {l.aiScore ?? '-'}</Text>
                     </View>
                   </View>
-                  <Text style={styles.sub}>Stage: {l.crmStage || l.status} · {l.leadType}</Text>
-                  <Text style={styles.body}>{l.message || l.description || '-'}</Text>
-                  {Array.isArray(l.scoreReasons) && l.scoreReasons.length > 0 && (
-                    <Text style={styles.reason}>Signals: {l.scoreReasons.slice(0, 2).join('; ')}</Text>
+                  <Text style={styles.sub}>Stage: {l.stage || 'NEW'} · {l.leadType}</Text>
+                  <Text style={styles.body}>{l.description || '-'}</Text>
+                  {Array.isArray(l.aiReasons) && l.aiReasons.length > 0 && (
+                    <Text style={styles.reason}>Signals: {l.aiReasons.slice(0, 2).join('; ')}</Text>
                   )}
                   <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
                     {['CONTACTED', 'QUOTATION_SENT', 'WON'].map((st) => (

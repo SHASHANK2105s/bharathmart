@@ -159,15 +159,20 @@ export default function MyRfqsScreen({ navigation }) {
           return (
             <TouchableOpacity style={styles.card} onPress={() => openQuotesModal(item)} activeOpacity={0.85}>
               <View style={styles.rowBetween}>
-                <Text style={styles.title} numberOfLines={1}>{item.title}</Text>
+                <Text style={styles.title} numberOfLines={1}>
+                  {item.category?.name || item.description?.slice(0, 42) || 'Buy Requirement'}
+                </Text>
                 <View style={styles.badge}>
                   <Text style={styles.badgeText}>{item.status}</Text>
                 </View>
               </View>
+              <Text style={styles.meta} numberOfLines={2}>
+                {item.description}
+              </Text>
               <Text style={styles.meta}>
-                Qty: {item.quantity || '-'} {item.unit || ''} · Target:{' '}
-                {item.targetUnitPrice ? `₹${item.targetUnitPrice}/unit` : item.budgetMax ? `₹${item.budgetMax}` : 'Open'} ·{' '}
-                {item.deliveryLocation || 'India'}
+                Qty: {item.quantity || '-'} {item.unitOfMeasurement || ''} · Target:{' '}
+                {item.targetPrice ? `₹${item.targetPrice}/unit` : item.budget || 'Open'} ·{' '}
+                {item.deliveryCity || 'India'}
               </Text>
               <View style={[styles.rowBetween, { marginTop: 10 }]}>
                 <Text style={styles.quoteLink}>

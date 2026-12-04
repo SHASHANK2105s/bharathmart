@@ -74,17 +74,25 @@ export default function PostRfqScreen({ route, navigation }) {
 
     setBusy(true);
     try {
+      const catId = selectedCategoryId || categories[0]?.id;
+      if (!catId) {
+        Alert.alert('Category Required', 'Please select or wait for product categories to load.');
+        setBusy(false);
+        return;
+      }
+      const desc = specifications.trim()
+        ? `${productName.trim()} — ${specifications.trim()}`
+        : `Industrial B2B requirement for ${qtyNum} ${selectedUnit} of ${productName.trim()} at ${pincode.trim() || 'India'}.`;
       const result = await api.createBuyRequirement(token, {
-        title: productName.trim(),
-        categoryId: selectedCategoryId || undefined,
-        quantity: qtyNum,
-        unit: selectedUnit,
-        budgetMax: targetPrice ? Number(targetPrice) * qtyNum : undefined,
-        targetUnitPrice: targetPrice ? Number(targetPrice) : undefined,
-        deliveryLocation: pincode.trim() || 'India',
-        deliveryTimeline: deliveryDate,
-        frequency,
-        description: specifications.trim() || `Required ${qtyNum} ${selectedUnit} of ${productName.trim()}`,
+        categoryId: catId,
+        description: desc.length >= 10 ? desc : `${desc} (Standard specs)`,
+        quantity: `${qtyNum}`,
+        unitOfMeasurement: selectedUnit,
+        budget: targetPrice ? `₹${Math.round(Number(targetPrice) * qtyNum)}` : undefined,
+        targetPrice: targetPrice ? Number(targetPrice) : undefined,
+        deliveryCity: pincode.trim() || 'Mumbai',
+        deliveryTimeline: deliveryDate.slice(0, 10),
+        isRecurring: frequency === 'RECURRING',
         qualityRequirements: urgency,
         status: 'OPEN',
       });
@@ -103,14 +111,14 @@ export default function PostRfqScreen({ route, navigation }) {
           <CheckCircleIcon size={56} color="#10B981" />
           <Text style={styles.successTitle}>Requirement Posted!</Text>
           <Text style={styles.successDesc}>
-            Your RFQ for <Text style={{ fontWeight: '800', color: theme.text }}>{createdRfq.title || productName}</Text> ({quantity} {selectedUnit}) is live on BharathMart.
+            Your RFQ for <Text style={{ fontWeight: '800', color: theme.text }}>{productName}</Text> ({quantity} {selectedUnit}) is live on BharathMart.
           </Text>
 
           <View style={styles.supplierCallout}>
             <Text style={styles.supplierCalloutTitle}>RFQ Reference & Status:</Text>
             <Text style={styles.supplierCalloutItem}>• RFQ ID: #{String(createdRfq.id || '').slice(-8)}</Text>
             <Text style={styles.supplierCalloutItem}>• Status: {createdRfq.status || 'OPEN'}</Text>
-            <Text style={styles.supplierCalloutItem}>• Delivery Destination: {createdRfq.deliveryLocation || pincode}</Text>
+            <Text style={styles.supplierCalloutItem}>• Delivery Destination: {createdRfq.deliveryCity || pincode}</Text>
           </View>
 
           <TouchableOpacity
