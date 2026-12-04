@@ -7,6 +7,7 @@ import { requireAuth, AuthedRequest } from "../middleware/auth";
 import { shiprocketService } from "../services/shiprocket.service";
 import { notify } from "../lib/notify";
 import { sendEmail } from "../utils/emailAdapter";
+import { checkBackInStock } from "../utils/stockAlerts";
 
 const router = Router();
 
@@ -510,6 +511,85 @@ router.get("/pickup-locations", requireAuth, async (req: AuthedRequest, res: Res
   } catch (err: any) {
     console.error("[Shipping] Pickup locations error:", err);
     return res.status(500).json({ error: "Failed to fetch pickup locations", details: err.message });
+  }
+});
+
+const rtoSchema = z.object({
+  rtoStatus: z.enum(["RTO_INITIATED", "RTO_DELIVERED"]),
+  rtoReason: z.string().trim().min(2).max(300).default("Undeliverable / Buyer refused shipment"),
+});
+
+router.post("/orders/:id/mark-rto", requireAuth, async (req: AuthedRequest, res: Response, next: NextFunction) => {
+  try {
+    const body = rtoSchema.parse(req.body || {});
+    const order = await prisma.order.findUnique({
+      where: { id: req.params.id },
+      include: { seller: true, items: true },
+    });
+    if (!order) return res.status(404).json({ error: "Order not found" });
+
+    const isAdmin = req.user!.role === "ADMIN" || req.user!.role === "SUPER_ADMIN";
+    if (!isAdmin && order.seller.userId !== req.user!.id) {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+    if (!["SHIPPED", "OUT_FOR_DELIVERY"].includes(order.status)) {
+      return res.status(400).json({ error: `RTO can only be recorded for SHIPPED or OUT_FOR_DELIVERY orders (current: ${order.status})` });
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const nextOrder = await tx.order.update({
+        where: { id: order.id },
+        data: {
+          rtoStatus: body.rtoStatus,
+          rtoReason: body.rtoReason,
+          ...(body.rtoStatus === "RTO_DELIVERED"
+            ? {
+                status: "CANCELLED",
+                cancelledAt: new Date(),
+              }
+            : {}),
+        },
+      });
+
+      if (body.rtoStatus === "RTO_DELIVERED") {
+        for (const item of order.items) {
+          if (item.offerId) {
+            await tx.productOffer.update({ where: { id: item.offerId }, data: { stock: { increment: item.quantity } } });
+          } else if (item.variantId) {
+            await tx.productVariant.update({ where: { id: item.variantId }, data: { stock: { increment: item.quantity } } });
+          } else {
+            await tx.product.update({ where: { id: item.productId }, data: { stock: { increment: item.quantity } } });
+          }
+          await tx.stockMovement.create({
+            data: {
+              sellerId: order.sellerId,
+              productId: item.productId,
+              variantId: item.variantId,
+              changeQty: item.quantity,
+              movementType: "RETURN",
+              referenceId: order.id,
+              note: `RTO Delivered restock: ${body.rtoReason}`,
+            },
+          });
+        }
+      }
+      return nextOrder;
+    });
+
+    if (body.rtoStatus === "RTO_DELIVERED") {
+      order.items.forEach((item) => checkBackInStock(item.productId).catch(() => undefined));
+    }
+
+    notify({
+      userId: order.buyerId,
+      type: "ORDER_STATUS",
+      message: `Shipment update for order #${order.id.slice(-8)}: ${body.rtoStatus.replace(/_/g, " ")} (${body.rtoReason}).`,
+      link: "/dashboard/buyer",
+    });
+
+    res.json({ ok: true, order: updated });
+  } catch (err) {
+    next(err);
   }
 });
 

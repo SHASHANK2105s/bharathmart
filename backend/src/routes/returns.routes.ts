@@ -3,8 +3,8 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AuthedRequest, requireAuth, requireRole } from "../middleware/auth";
 import { notify } from "../lib/notify";
-import { createRefund } from "../utils/paymentAdapter";
 import { computeProRataItemRefundInr } from "../utils/money";
+import { executeOrderRefund } from "../utils/refundHelper";
 
 const router = Router();
 
@@ -276,23 +276,12 @@ router.patch("/:id/refund", requireAuth, requireRole("SELLER", "ADMIN", "FINANCE
       orderDiscountInr: returnRequest.order.discountAmount ?? 0,
       maxRefundableRemainingInr: maxRemainingInr,
     });
-    // Phase 3: actually call Razorpay's refund API when a real payment
-    // exists to refund (COD orders and pre-Razorpay mock orders have no
-    // razorpayPaymentId — nothing to call, same as before). Best-effort:
-    // a refund API failure shouldn't leave the return request stuck
-    // un-actionable, so it's logged and the local state still advances;
-    // an admin can retry the actual money movement from Razorpay's
-    // dashboard using the order id in the error log.
-    let paymentStatus = "mock_refunded";
-    if (returnRequest.order.razorpayPaymentId) {
-      try {
-        await createRefund(returnRequest.order.razorpayPaymentId, refundAmount);
-        paymentStatus = "razorpay_refunded";
-      } catch (err) {
-        console.error(`Razorpay refund failed for order ${returnRequest.orderId}:`, err);
-        paymentStatus = "refund_failed";
-      }
-    }
+    const refundRes = await executeOrderRefund({
+      orderId: returnRequest.orderId,
+      refundAmount,
+      note: `Return #${returnRequest.id.slice(-8)} refund`,
+    });
+    const paymentStatus = refundRes.paymentStatus;
     const updated = await prisma.returnRequest.update({
       where: { id: req.params.id },
       data: { status: "REFUNDED", refundAmount, refundedAt: new Date() },

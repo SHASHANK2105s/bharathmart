@@ -28,6 +28,7 @@ import ReportButton from "../components/ReportButton";
 import ProductReviews from "../components/ProductReviews";
 import ProductQnA from "../components/ProductQnA";
 import AIRecommendations from "../components/AIRecommendations";
+import FreightEstimatorWidget from "../components/FreightEstimatorWidget";
 import AICompatibilityAuto from "../components/AICompatibilityAuto";
 import RecentlyViewed from "../components/RecentlyViewed";
 import Breadcrumb from "../components/Breadcrumb";
@@ -559,6 +560,15 @@ export default function ProductDetail() {
               <span className="text-[10px] text-slate-400">Quality Checked</span>
             </div>
           </div>
+
+          <FreightEstimatorWidget
+            productId={product.id}
+            originCity={product.seller?.city}
+            defaultWeightKg={product.weightKg}
+            lengthCm={product.lengthCm}
+            widthCm={product.widthCm}
+            heightCm={product.heightCm}
+          />
 
           {/* Industrial Engineering HUD */}
           {product.specs && (

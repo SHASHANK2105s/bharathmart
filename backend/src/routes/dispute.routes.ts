@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AuthedRequest, requireAuth, requireRole } from "../middleware/auth";
 import { notify } from "../lib/notify";
-import { createRefund } from "../utils/paymentAdapter";
+import { executeOrderRefund } from "../utils/refundHelper";
 
 // Formal dispute resolution / buyer protection (gap-analysis item #5).
 // See DisputeCase's schema comment for how this differs from
@@ -229,17 +229,12 @@ router.patch("/:id/resolve", requireRole("ADMIN", "FINANCE_ADMIN"), async (req: 
     let paymentStatus: string | undefined;
     if (resolution === "REFUND_BUYER") {
       refundAmount = requestedAmount ?? dispute.order.totalAmount;
-      if (dispute.order.razorpayPaymentId) {
-        try {
-          await createRefund(dispute.order.razorpayPaymentId, refundAmount);
-          paymentStatus = "razorpay_refunded";
-        } catch (err) {
-          console.error(`Razorpay refund failed for dispute ${dispute.id} (order ${dispute.orderId}):`, err);
-          paymentStatus = "refund_failed";
-        }
-      } else {
-        paymentStatus = "mock_refunded";
-      }
+      const refundRes = await executeOrderRefund({
+        orderId: dispute.orderId,
+        refundAmount,
+        note: `Dispute #${dispute.id.slice(-8)} resolution refund`,
+      });
+      paymentStatus = refundRes.paymentStatus;
     }
 
     const [updated] = await prisma.$transaction([

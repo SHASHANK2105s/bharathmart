@@ -1,5 +1,5 @@
 import React, { FormEvent, useEffect, useState } from "react";
-import { Gift, LayoutDashboard, Inbox, ShoppingBag, Undo2, Rocket, Package, CreditCard, Star, Building2, Landmark, BellRing, KeyRound, Phone, Check, Factory, FlaskConical, Sparkles, Calculator, Boxes, Store } from "lucide-react";
+import { Gift, LayoutDashboard, Inbox, ShoppingBag, Undo2, Rocket, Package, CreditCard, Star, Building2, Landmark, BellRing, KeyRound, Phone, Check, Factory, FlaskConical, Sparkles, Calculator, Boxes, Store, Receipt } from "lucide-react";
 import { api } from "../api/client";
 import { useAuthStore } from "../store/authStore";
 import { AccountType, BuyRequirementLead, Category, InquiryLead, LeadUsageSummary, Order, PriceSlab, Product } from "../types";
@@ -12,6 +12,7 @@ import ReviewsTab from "../components/seller/ReviewsTab";
 import ReturnsTab from "../components/seller/ReturnsTab";
 import AdsManagerTab from "../components/seller/AdsManagerTab";
 import BrandStoreTab from "../components/seller/BrandStoreTab";
+import FinancialStatementsTab from "../components/seller/FinancialStatementsTab";
 import CompanyProfileTab from "../components/seller/CompanyProfileTab";
 import PayoutAccountTab from "../components/seller/PayoutAccountTab";
 import NotificationPreferences from "../components/NotificationPreferences";
@@ -31,7 +32,7 @@ import AICatalogQualityAuto from "../components/seller/AICatalogQualityAuto";
 import ProductManager from "../components/seller/ProductManager";
 import { openInvoicePdf } from "../utils/invoice";
 
-type Tab = "analytics" | "leads" | "orders" | "returns" | "samples" | "products" | "listingIq" | "pricing" | "inventory" | "boost" | "brandStore" | "subscription" | "reviews" | "profile" | "facility" | "payoutAccount" | "notifications" | "apiKeys";
+type Tab = "analytics" | "leads" | "orders" | "returns" | "samples" | "products" | "listingIq" | "pricing" | "inventory" | "boost" | "brandStore" | "financials" | "subscription" | "reviews" | "profile" | "facility" | "payoutAccount" | "notifications" | "apiKeys";
 
 // The seller-facing label set from the spec (New/Contacted/Converted) maps onto
 // InquiryStatus's existing NEW/RESPONDED/CLOSED values so we don't have to touch
@@ -787,6 +788,7 @@ export default function SellerDashboard() {
     { key: "samples", label: "Sample Requests", icon: FlaskConical },
     { key: "boost", label: "Ads & Boosts", icon: Rocket },
     { key: "brandStore", label: "Brand Storefront", icon: Store },
+    { key: "financials", label: "Financials & GST", icon: Receipt },
     { key: "products", label: t("dashboard.seller.product_manager"), icon: Package, badge: products.length },
     { key: "listingIq", label: "Listing IQ", icon: Sparkles },
     { key: "pricing", label: "Pricing & Margin", icon: Calculator },
@@ -905,6 +907,7 @@ export default function SellerDashboard() {
       {tab === "inventory" && <InventoryIntelligenceTab />}
       {tab === "boost" && <AdsManagerTab initialProductId={boostProductId} />}
       {tab === "brandStore" && <BrandStoreTab products={products} />}
+      {tab === "financials" && <FinancialStatementsTab />}
       {tab === "profile" && <CompanyProfileTab onProfileSaved={loadSellerProfileSummary} />}
       {tab === "facility" && <FacilityAndCertifications />}
       {tab === "payoutAccount" && <PayoutAccountTab />}
@@ -1149,6 +1152,26 @@ export default function SellerDashboard() {
                           >
                             📍 Live Track
                           </button>
+                          {(order.status === "SHIPPED" || order.status === "OUT_FOR_DELIVERY") && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const reason = prompt("Enter RTO reason (e.g. Undeliverable / Buyer refused):") || "Undeliverable";
+                                try {
+                                  await api.post(`/shipping/orders/${order.id}/mark-rto`, {
+                                    rtoStatus: "RTO_DELIVERED",
+                                    rtoReason: reason,
+                                  });
+                                  refreshAll();
+                                } catch {
+                                  alert("Could not mark RTO.");
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 font-medium text-xs transition"
+                            >
+                              ↩️ Mark RTO Returned
+                            </button>
+                          )}
                         </>
                       )}
                     </div>
