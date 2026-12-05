@@ -93,7 +93,8 @@ export default function CheckoutScreen({ navigation }) {
     if (token) {
       api.getLoyaltyAccount(token)
         .then((res) => {
-          if (res?.points != null) setAvailablePoints(res.points);
+          const pts = res?.balance ?? res?.points;
+          if (pts != null) setAvailablePoints(pts);
         })
         .catch(() => {});
       api.getSavedPaymentMethods(token)
@@ -332,6 +333,15 @@ export default function CheckoutScreen({ navigation }) {
         if (order._payment.upiFlow === 'intent' && order._payment.intentUri) {
           handleOpenUpi(order._payment.intentUri);
         }
+        return;
+      }
+
+      if (order?._payment?.requiresAction || order?._payment?.provider === 'razorpay') {
+        Alert.alert(
+          'Online Payment Required',
+          `Order #${String(order?.id || '').slice(-8)} was created and requires payment completion via Razorpay on the web checkout before confirmation.`
+        );
+        navigation.navigate('Orders');
         return;
       }
 

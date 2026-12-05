@@ -190,23 +190,24 @@ app.use("/api/ads", adsRoutes);
 app.use("/api/freight", freightRoutes);
 app.use("/api/seller-finance", sellerFinanceRoutes);
 app.use("/api/agents", agentRoutes);
-// Mounted before adminRoutes: finance.routes.ts defines only specific
-// paths (no blanket router-level middleware), so any request that
-// doesn't match one of those falls through untouched to adminRoutes
-// below. Requests that DO match (payout-accounts/*, finance summary) are
-// handled here, open to both ADMIN and FINANCE_ADMIN — everything else
-// stays behind adminRoutes' ADMIN-only gate.
-app.use("/api/admin", financeRoutes);
-app.use("/api/admin", systemAdminRoutes);
-app.use("/api/admin", adminRoutes);
+// Specific /api/admin/v2 and /api/admin/v3 routers MUST be mounted BEFORE
+// systemAdminRoutes and adminRoutes, because both of those register
+// router-level `requireRole("ADMIN")` middleware on the `/api/admin` prefix
+// which would otherwise block FINANCE_ADMIN from /api/admin/v3/reconciliation
+// and /api/admin/v3/team.
 app.use("/api/admin/v2", adminV2Routes);
-app.use("/api/admin/v3", v3OpsRoutes);
 app.use("/api/admin/v3/command-center", commandCenterRoutes);
 app.use("/api/admin/v3/workflows", workflowRoutes);
 app.use("/api/admin/v3/team", teamApprovalRoutes);
 app.use("/api/admin/v3/reconciliation", reconciliationRoutes);
 app.use("/api/admin/v3/bi", biRoutes);
 app.use("/api/admin/v3/cost-ops", costOpsRoutes);
+app.use("/api/admin/v3", v3OpsRoutes);
+// financeRoutes defines only specific paths (no blanket router.use guard)
+// so FINANCE_ADMIN passes through before adminRoutes' ADMIN-only gate.
+app.use("/api/admin", financeRoutes);
+app.use("/api/admin", systemAdminRoutes);
+app.use("/api/admin", adminRoutes);
 app.use("/api/kb", kbRoutes);
 app.use("/api/inventory-ops", inventoryOpsRoutes);
 app.use("/api/seller-tasks", sellerTasksRoutes);

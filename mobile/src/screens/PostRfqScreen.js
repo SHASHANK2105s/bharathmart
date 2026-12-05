@@ -26,21 +26,24 @@ const URGENCIES = [
 ];
 
 export default function PostRfqScreen({ route, navigation }) {
-  const { initialProductName = '', initialQuantity = '' } = route.params || {};
+  const params = route.params || {};
+  const resolvedProductName = params.initialProductName || params.prefilledTitle || params.initialTitle || '';
+  const resolvedQuantity = params.initialQuantity || '';
+  const resolvedSpecs = params.prefilledSpecs || params.initialDescription || '';
   const { token } = useAuth();
   const { theme } = useTheme();
   const styles = getStyles(theme);
 
-  const [productName, setProductName] = useState(initialProductName);
+  const [productName, setProductName] = useState(resolvedProductName);
   const [categories, setCategories] = useState([]);
   const [selectedCategoryId, setSelectedCategoryId] = useState('');
-  const [quantity, setQuantity] = useState(initialQuantity);
+  const [quantity, setQuantity] = useState(resolvedQuantity);
   const [selectedUnit, setSelectedUnit] = useState('Pieces');
   const [targetPrice, setTargetPrice] = useState('');
   const [urgency, setUrgency] = useState(URGENCIES[1].label);
   const [pincode, setPincode] = useState('400001');
   const [frequency, setFrequency] = useState('ONE_TIME');
-  const [specifications, setSpecifications] = useState('');
+  const [specifications, setSpecifications] = useState(resolvedSpecs);
   const [busy, setBusy] = useState(false);
   const [createdRfq, setCreatedRfq] = useState(null);
 

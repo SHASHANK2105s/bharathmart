@@ -58,41 +58,7 @@ export default function ProductDetailScreen({ route, navigation }) {
         const defaultVariant = (p.variants || []).find((v) => v.isDefault);
         if (defaultVariant) setSelectedAttrs(defaultVariant.attributes || {});
       } catch (err) {
-        const match = TECHNOPAC_PRODUCTS.find((tp) => tp.id === productId);
-        if (match) {
-          setProduct({
-            id: match.id,
-            name: match.name,
-            description: `${match.model} — ${match.capacity} capacity, speed ${match.speed}.\n\nApplications: ${match.applications.join(', ')}.\n\nKey Engineering Features:\n${match.features.map((f) => '• ' + f).join('\n')}`,
-            priceMin: 480000,
-            priceMax: 1250000,
-            moq: 1,
-            sellerId: 'technopac-seller',
-            seller: {
-              companyName: 'Technopac Automation Coimbatore',
-              city: 'Coimbatore',
-              state: 'Tamil Nadu',
-              rating: 4.9,
-              yearsInBusiness: 25,
-              membershipTier: 'PLATINUM',
-              trustBadgeTier: 'TRUSTSEAL',
-              verificationStatus: 'VERIFIED',
-              whatsappNumber: '9843262378',
-            },
-            specs: {
-              Model: match.model,
-              Capacity: match.capacity,
-              Speed: match.speed,
-              MaterialGrade: match.materialGrade,
-              PowerRequirement: match.powerRequirement,
-              ControlSystem: match.controlSystem,
-              Dimensions: match.dimensions,
-            },
-            images: [],
-          });
-        } else {
-          Alert.alert('Error', err.message);
-        }
+        Alert.alert('Product Unavailable', err?.message || 'Could not load product details from server.');
       } finally {
         setLoading(false);
       }
@@ -179,9 +145,13 @@ export default function ProductDetailScreen({ route, navigation }) {
       Alert.alert('Add a message', 'Let the seller know what you need before sending.');
       return;
     }
+    if (!user?.phone) {
+      Alert.alert('Mobile Number Required', 'Please add your 10-digit mobile number in Profile before sending an inquiry.');
+      return;
+    }
     setInquirySending(true);
     try {
-      await api.sendInquiry(token, product.seller.id, user?.name || 'Buyer', user?.phone || '', inquiryMessage, product.id);
+      await api.sendInquiry(token, product.seller.id, user?.name || 'Buyer', user.phone, inquiryMessage, product.id);
       setShowInquiryForm(false);
       setInquiryMessage('');
       Alert.alert('Inquiry sent', 'The seller will respond with a quotation soon. Check My Inquiries in your account.');
@@ -240,8 +210,13 @@ export default function ProductDetailScreen({ route, navigation }) {
         <Text style={styles.title}>{product.name}</Text>
         {selectedVariant ? (
           <Text style={styles.price}>₹{selectedVariant.priceFixed}</Text>
+        ) : product.priceFixed != null ? (
+          <Text style={styles.price}>₹{Number(product.priceFixed).toLocaleString('en-IN')}</Text>
         ) : (
-          <Text style={styles.price}>₹{product.priceMin} - ₹{product.priceMax}</Text>
+          <Text style={styles.price}>
+            ₹{Number(product.priceMin || 0).toLocaleString('en-IN')}
+            {product.priceMax ? ` - ₹${Number(product.priceMax).toLocaleString('en-IN')}` : ''}
+          </Text>
         )}
         <Text style={styles.moq}>MOQ: {product.moq} units</Text>
         <Text style={styles.description}>{product.description}</Text>

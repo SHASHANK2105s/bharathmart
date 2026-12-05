@@ -117,14 +117,13 @@ export default function BuyerBusinessProfileScreen() {
     setVerifyingGst(true);
     try {
       const res = await api.verifyBuyerGst(token, clean);
-      setGstStatus(res.verification?.status || res.profile?.gstVerificationStatus || 'PENDING_REVIEW');
-      setGstSource(res.verification?.source || res.profile?.gstVerificationSource || 'SELF_DECLARED');
-      setGstLegalName(res.verification?.legalName || res.profile?.gstLegalName || '');
+      const prof = res.profile || res;
+      setGstStatus(prof.gstVerificationStatus || 'PENDING_REVIEW');
+      setGstSource(prof.gstVerificationSource || 'SELF_DECLARED');
+      setGstLegalName(prof.gstLegalName || '');
       Alert.alert(
-        res.verification?.verified ? 'GSTIN Verified' : 'GSTIN Submitted',
-        res.verification?.verified
-          ? `Verified legal name: ${res.verification.legalName || clean}`
-          : res.verification?.note || 'GSTIN recorded for verification.'
+        prof.gstVerificationStatus === 'VERIFIED' ? 'GSTIN Verified' : 'GSTIN Submitted',
+        res.verificationNotice || (prof.gstLegalName ? `Verified legal name: ${prof.gstLegalName}` : 'GSTIN recorded for verification.')
       );
     } catch (err) {
       Alert.alert('Verification Error', err.message || 'Invalid GSTIN');

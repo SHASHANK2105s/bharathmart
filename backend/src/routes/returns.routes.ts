@@ -34,6 +34,7 @@ const returnItemInclude = {
     select: {
       id: true,
       sellerId: true,
+      seller: { select: { id: true, companyName: true } },
       status: true,
       razorpayPaymentId: true,
       totalAmount: true,
@@ -137,7 +138,7 @@ router.get("/seller", requireAuth, requireRole("SELLER", "ADMIN", "FINANCE_ADMIN
 async function loadOwnedReturn(req: AuthedRequest, id: string) {
   const returnRequest = await prisma.returnRequest.findUnique({ where: { id }, include: returnItemInclude });
   if (!returnRequest) return { returnRequest: null, allowed: false };
-  if (req.user!.role === "ADMIN" || req.user!.role === "FINANCE_ADMIN") return { returnRequest, allowed: true };
+  if (req.user!.role === "ADMIN" || req.user!.role === "FINANCE_ADMIN" || req.user!.role === "SUPER_ADMIN") return { returnRequest, allowed: true };
   const sellerProfile = await prisma.sellerProfile.findUnique({ where: { userId: req.user!.id } });
   return { returnRequest, allowed: !!sellerProfile && sellerProfile.id === returnRequest.order.sellerId };
 }

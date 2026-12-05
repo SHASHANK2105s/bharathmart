@@ -410,7 +410,7 @@ export default function SellerDashboard() {
     setShippingActionLoading(orderId);
     try {
       const res = await api.post(`/shipping/orders/${orderId}/schedule-pickup`);
-      alert(`✅ Courier pickup scheduled successfully! Pickup Token: ${res.data.pickupToken || "Confirmed"}`);
+      alert(`✅ Courier pickup scheduled successfully! Pickup Token: ${res.data.pickupToken || res.data.pickupTokenNumber || "Confirmed"}`);
       api.get("/orders/seller/me").then((r) => setOrders(r.data));
     } catch (err: any) {
       alert(err?.response?.data?.error || "Failed to schedule pickup.");
@@ -419,10 +419,13 @@ export default function SellerDashboard() {
     }
   }
 
-  async function verifyUpiPayment(orderId: string) {
-    if (!confirm("Confirm that you have received this payment in your UPI app / bank account?")) return;
+  async function verifyUpiPayment(orderId: string, approve = true) {
+    const promptMsg = approve
+      ? "Confirm that you have received this payment in your UPI app / bank account?"
+      : "Reject this UPI payment proof and ask the buyer to submit a valid UTR?";
+    if (!confirm(promptMsg)) return;
     try {
-      await api.post(`/orders/${orderId}/verify-upi`);
+      await api.post(`/orders/${orderId}/verify-upi`, { approve });
       api.get("/orders/seller/me").then((res) => setOrders(res.data));
     } catch (err: any) {
       alert(err?.response?.data?.error || "Could not verify payment.");
@@ -1004,12 +1007,20 @@ export default function SellerDashboard() {
                           ⚡ Direct UPI: {isVerified ? (extractedUtr ? `Verified (${extractedUtr})` : "Verified & Paid") : extractedUtr ? `UTR: ${extractedUtr}` : "Payment Awaited"}
                         </span>
                         {!isVerified && (
-                          <button
-                            onClick={() => verifyUpiPayment(order.id)}
-                            className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-2 py-0.5 rounded shadow-sm"
-                          >
-                            Verify & Accept
-                          </button>
+                          <>
+                            <button
+                              onClick={() => verifyUpiPayment(order.id, true)}
+                              className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-2 py-0.5 rounded shadow-sm"
+                            >
+                              Verify & Accept
+                            </button>
+                            <button
+                              onClick={() => verifyUpiPayment(order.id, false)}
+                              className="text-xs bg-rose-600 hover:bg-rose-700 text-white font-bold px-2 py-0.5 rounded shadow-sm"
+                            >
+                              Reject Proof
+                            </button>
+                          </>
                         )}
                       </div>
                     );

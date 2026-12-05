@@ -145,85 +145,13 @@ export default function SearchResults() {
                 Object.entries(p.specs).some(([k, v]) => k.toLowerCase().includes(kL) && String(v).toLowerCase().includes(vL))
             );
           }
-          if (rows.length > 0) {
-            setProducts(rows);
-          } else {
-            const kw = q.toLowerCase();
-            const localMatches = TECHNOPAC_PRODUCTS.filter(
-              (m) =>
-                m.name.toLowerCase().includes(kw) ||
-                m.tagline.toLowerCase().includes(kw) ||
-                m.description.toLowerCase().includes(kw) ||
-                m.categoryName.toLowerCase().includes(kw) ||
-                m.categorySlug.toLowerCase().includes(kw) ||
-                m.applications.some((a) => a.toLowerCase().includes(kw))
-            ).map((m) => ({
-              id: m.id,
-              name: m.name,
-              slug: m.id,
-              description: m.description,
-              price: 500000,
-              currency: "INR",
-              images: [m.imageUrl],
-              stock: 5,
-              unit: "Set",
-              moq: 1,
-              seller: {
-                id: "technopac-seller",
-                companyName: "Technopac Automation Coimbatore",
-                rating: 4.9,
-                city: "Coimbatore",
-                membershipTier: "PLATINUM" as const,
-                trustBadgeTier: "TRUSTSEAL" as const,
-              },
-              category: {
-                id: m.categorySlug,
-                name: m.categoryName,
-                slug: m.categorySlug,
-              },
-            } as unknown as Product));
-            setProducts(localMatches);
-          }
+          setProducts(rows);
           setAiIntent(undefined);
           setAiExplanation(undefined);
         }
       } catch {
         if (!cancelled) {
-          const kw = q.toLowerCase();
-          const localMatches = TECHNOPAC_PRODUCTS.filter(
-            (m) =>
-              m.name.toLowerCase().includes(kw) ||
-              m.tagline.toLowerCase().includes(kw) ||
-              m.description.toLowerCase().includes(kw) ||
-              m.categoryName.toLowerCase().includes(kw) ||
-              m.categorySlug.toLowerCase().includes(kw) ||
-              m.applications.some((a) => a.toLowerCase().includes(kw))
-          ).map((m) => ({
-            id: m.id,
-            name: m.name,
-            slug: m.id,
-            description: m.description,
-            price: 500000,
-            currency: "INR",
-            images: [m.imageUrl],
-            stock: 5,
-            unit: "Set",
-            moq: 1,
-            seller: {
-              id: "technopac-seller",
-              companyName: "Technopac Automation Coimbatore",
-              rating: 4.9,
-              city: "Coimbatore",
-              membershipTier: "PLATINUM" as const,
-              trustBadgeTier: "TRUSTSEAL" as const,
-            },
-            category: {
-              id: m.categorySlug,
-              name: m.categoryName,
-              slug: m.categorySlug,
-            },
-          } as unknown as Product));
-          setProducts(localMatches);
+          setProducts([]);
           setAiIntent(undefined);
           setAiExplanation(undefined);
         }

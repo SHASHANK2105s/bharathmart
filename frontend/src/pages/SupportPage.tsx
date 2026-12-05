@@ -21,7 +21,20 @@ export default function SupportPage() {
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [selected, setSelected] = useState<SupportTicket | null>(null);
   const [subject, setSubject] = useState("");
-  const [category, setCategory] = useState<"ACCOUNT" | "PAYMENT" | "TECHNICAL" | "ORDER" | "OTHER">("ORDER");
+  const [category, setCategory] = useState<
+    | "ACCOUNT"
+    | "PAYMENT"
+    | "TECHNICAL"
+    | "ORDER"
+    | "SHIPPING"
+    | "REFUND"
+    | "RETURN"
+    | "SELLER_COMPLAINT"
+    | "PRODUCT_COMPLAINT"
+    | "RFQ_COMPLAINT"
+    | "OTHER"
+  >("ORDER");
+  const [priority, setPriority] = useState<"LOW" | "MEDIUM" | "HIGH" | "URGENT">("MEDIUM");
   const [message, setMessage] = useState("");
   const [reply, setReply] = useState("");
   const [opening, setOpening] = useState(false);
@@ -29,7 +42,7 @@ export default function SupportPage() {
   const [error, setError] = useState("");
 
   function load() {
-    api.get<SupportTicket[]>("/support/mine").then((res) => setTickets(res.data)).catch(() => {});
+    api.get<SupportTicket[]>("/support/mine").then((res) => setTickets(res.data)).catch(() => setError("Failed to load tickets."));
   }
 
   useEffect(() => {
@@ -41,7 +54,7 @@ export default function SupportPage() {
     setBusy(true);
     setError("");
     try {
-      const res = await api.post<SupportTicket>("/support", { category, subject, message });
+      const res = await api.post<SupportTicket>("/support", { category, priority, subject, message });
       setSubject("");
       setMessage("");
       setOpening(false);
@@ -51,6 +64,28 @@ export default function SupportPage() {
       setError(err?.response?.data?.error || "Could not create support ticket.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function reopenTicket(id: string) {
+    setError("");
+    try {
+      const res = await api.post<SupportTicket>(`/support/${id}/reopen`, { reason: "Customer requested follow-up" });
+      setSelected(res.data);
+      load();
+    } catch (err: any) {
+      setError(err?.response?.data?.error || "Could not reopen ticket.");
+    }
+  }
+
+  async function rateTicket(id: string, rating: number) {
+    setError("");
+    try {
+      const res = await api.post(`/support/${id}/csat`, { rating });
+      setSelected((prev) => (prev ? { ...prev, csatRating: res.data.csatRating } : prev));
+      load();
+    } catch (err: any) {
+      setError(err?.response?.data?.error || "Could not submit rating.");
     }
   }
 
@@ -114,17 +149,35 @@ export default function SupportPage() {
 
       {opening && (
         <form onSubmit={openTicket} className="card p-4 space-y-2 mb-4">
-          <select
-            value={category}
-            onChange={(e) => setCategory(e.target.value as any)}
-            className="input-glass w-full text-sm"
-          >
-            <option value="ORDER">Order / Delivery Issue</option>
-            <option value="PAYMENT">Payment / Refund / Invoice</option>
-            <option value="ACCOUNT">Account &amp; Verification</option>
-            <option value="TECHNICAL">Technical Support</option>
-            <option value="OTHER">Other Inquiry</option>
-          </select>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value as any)}
+              className="input-glass w-full text-sm"
+            >
+              <option value="ORDER">Order Issue</option>
+              <option value="PAYMENT">Payment / Invoice</option>
+              <option value="SHIPPING">Shipping / Delivery</option>
+              <option value="REFUND">Refund Tracking</option>
+              <option value="RETURN">Return Issue</option>
+              <option value="SELLER_COMPLAINT">Seller Complaint</option>
+              <option value="PRODUCT_COMPLAINT">Product Quality</option>
+              <option value="RFQ_COMPLAINT">RFQ / Quotation</option>
+              <option value="ACCOUNT">Account &amp; KYC</option>
+              <option value="TECHNICAL">Technical Support</option>
+              <option value="OTHER">Other Inquiry</option>
+            </select>
+            <select
+              value={priority}
+              onChange={(e) => setPriority(e.target.value as any)}
+              className="input-glass w-full text-sm"
+            >
+              <option value="LOW">Low Priority</option>
+              <option value="MEDIUM">Medium Priority</option>
+              <option value="HIGH">High Priority</option>
+              <option value="URGENT">Urgent</option>
+            </select>
+          </div>
           <input
             required
             placeholder="What's this about?"
@@ -188,7 +241,26 @@ export default function SupportPage() {
               </button>
             </form>
           ) : (
-            <p className="text-xs text-gray-400">This ticket is closed.</p>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <p className="text-xs text-gray-400">This ticket is closed.</p>
+                <button type="button" onClick={() => reopenTicket(selected.id)} className="text-xs text-brand-blue underline">
+                  Reopen ticket
+                </button>
+              </div>
+              {selected.csatRating ? (
+                <p className="text-xs text-amber-600 font-semibold">Rated: {selected.csatRating}/5 ★</p>
+              ) : (
+                <div className="flex items-center gap-1.5 text-xs">
+                  <span className="text-gray-500">Rate support:</span>
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <button key={n} type="button" onClick={() => rateTicket(selected.id, n)} className="px-1.5 py-0.5 rounded bg-amber-50 hover:bg-amber-100 text-amber-700 font-bold">
+                      {n}★
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
         </div>
       ) : (

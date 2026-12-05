@@ -54,7 +54,8 @@ export default function AccountScreen({ navigation }) {
     if (token) {
       api.getLoyaltyAccount(token)
         .then((res) => {
-          if (res?.points != null) setLoyaltyPoints(res.points);
+          const pts = res?.balance ?? res?.points;
+          if (pts != null) setLoyaltyPoints(pts);
         })
         .catch(() => {});
 
@@ -195,7 +196,7 @@ export default function AccountScreen({ navigation }) {
           <View style={{ marginLeft: 10 }}>
             <Text style={styles.loyaltyTitle}>Reward Points & Referrals</Text>
             <Text style={styles.loyaltySub}>
-              {loyaltyPoints} Points Available (₹{loyaltyPoints} off) • Refer & Earn ₹250
+              {loyaltyPoints} Points Available (₹{loyaltyPoints} off) • Refer &amp; Earn 100 pts
             </Text>
           </View>
         </View>

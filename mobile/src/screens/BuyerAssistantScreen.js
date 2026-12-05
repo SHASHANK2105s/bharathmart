@@ -52,8 +52,13 @@ export default function BuyerAssistantScreen({ navigation }) {
             <TouchableOpacity
               style={styles.btn}
               onPress={async () => {
-                await addToCart(item.productId, item.lastQuantity || 1);
-                Alert.alert('Added to Cart', `${item.name} added for quick reorder.`);
+                try {
+                  const fullProd = await api.getProduct(item.productId);
+                  await addToCart(fullProd, item.lastQuantity || 1);
+                  Alert.alert('Added to Cart', `${item.name} added for quick reorder.`);
+                } catch (e) {
+                  Alert.alert('Reorder Unavailable', e?.message || 'Could not load verified product.');
+                }
               }}
             >
               <Text style={styles.btnText}>Quick Reorder ({item.lastQuantity || 1})</Text>

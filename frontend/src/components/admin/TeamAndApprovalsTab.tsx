@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
 import { Check, Plus, ShieldCheck, Users, X } from "lucide-react";
 import { api } from "../../api/client";
+import { useAuthStore } from "../../store/authStore";
 import { Pill, StatusBadge } from "./shared";
 
 export default function TeamAndApprovalsTab() {
+  const { user: currentUser } = useAuthStore();
+  const canManageTeam = currentUser?.role === "ADMIN" || currentUser?.role === "SUPER_ADMIN";
   const [approvals, setApprovals] = useState<any[]>([]);
   const [employees, setEmployees] = useState<any[]>([]);
   const [staffUsers, setStaffUsers] = useState<any[]>([]);
@@ -50,16 +53,21 @@ export default function TeamAndApprovalsTab() {
 
   async function saveEmployee(e: React.FormEvent) {
     e.preventDefault();
+    setErrorMsg("");
     if (!empForm.userId) return;
-    await api.post("/admin/v3/team/employees", {
-      userId: empForm.userId,
-      department: empForm.department,
-      title: empForm.title,
-      approvalLimitInr: Number(empForm.approvalLimitInr) || 0,
-      workQueues: [empForm.department],
-    });
-    setShowEmpForm(false);
-    await load();
+    try {
+      await api.post("/admin/v3/team/employees", {
+        userId: empForm.userId,
+        department: empForm.department,
+        title: empForm.title,
+        approvalLimitInr: Number(empForm.approvalLimitInr) || 0,
+        workQueues: [empForm.department],
+      });
+      setShowEmpForm(false);
+      await load();
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.error || "Failed to register employee role.");
+    }
   }
 
   return (
@@ -72,9 +80,11 @@ export default function TeamAndApprovalsTab() {
           </h2>
           <p className="text-xs text-gray-500">Enforces separation of duties (initiator cannot self-approve financial/high-risk actions) and per-employee approval limits.</p>
         </div>
-        <Pill variant="primary" onClick={() => setShowEmpForm(!showEmpForm)}>
-          <Plus size={14} className="inline mr-1" /> Register Employee Role
-        </Pill>
+        {canManageTeam && (
+          <Pill variant="primary" onClick={() => setShowEmpForm(!showEmpForm)}>
+            <Plus size={14} className="inline mr-1" /> Register Employee Role
+          </Pill>
+        )}
       </div>
 
       {errorMsg && <div className="card p-3 border-red-300 bg-red-50 text-red-700 text-xs">{errorMsg}</div>}

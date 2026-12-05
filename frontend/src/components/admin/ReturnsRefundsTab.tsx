@@ -30,7 +30,11 @@ export default function ReturnsRefundsTab() {
   const [error, setError] = useState("");
 
   function load() {
-    api.get("/returns/seller").then((res) => setReturns(res.data));
+    setError("");
+    api
+      .get("/returns/seller")
+      .then((res) => setReturns(res.data))
+      .catch((err: any) => setError(err?.response?.data?.error || "Failed to load return requests."));
   }
 
   useEffect(() => {
@@ -91,6 +95,9 @@ export default function ReturnsRefundsTab() {
       </div>
 
       <div className="space-y-3">
+        {filtered.length === 0 && (
+          <p className="text-sm text-gray-400">No return requests match this status filter.</p>
+        )}
         {filtered.map((r) => (
           <div key={r.id} className="card p-4">
             <div className="flex items-center justify-between flex-wrap gap-2">

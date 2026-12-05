@@ -18,9 +18,14 @@ export default function ApiKeysTab() {
   const [copied, setCopied] = useState<"key" | "secret" | null>(null);
   const [webhookEditingId, setWebhookEditingId] = useState<string | null>(null);
   const [webhookUrlInput, setWebhookUrlInput] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
 
   function load() {
-    api.get<SellerApiKey[]>("/seller/api-keys").then((res) => setKeys(res.data));
+    setErrorMsg("");
+    api
+      .get<SellerApiKey[]>("/seller/api-keys")
+      .then((res) => setKeys(res.data))
+      .catch((err: any) => setErrorMsg(err?.response?.data?.error || "Failed to load API keys."));
   }
 
   useEffect(load, []);
@@ -28,26 +33,39 @@ export default function ApiKeysTab() {
   async function createKey(e: FormEvent) {
     e.preventDefault();
     setCreating(true);
+    setErrorMsg("");
     try {
       const res = await api.post("/seller/api-keys", { name: newKeyName });
       setRevealedKey({ name: res.data.name, apiKey: res.data.apiKey });
       setNewKeyName("");
       load();
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.error || "Failed to create API key.");
     } finally {
       setCreating(false);
     }
   }
 
   async function revoke(id: string) {
-    await api.delete(`/seller/api-keys/${id}`);
-    load();
+    setErrorMsg("");
+    try {
+      await api.delete(`/seller/api-keys/${id}`);
+      load();
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.error || "Failed to revoke API key.");
+    }
   }
 
   async function saveWebhook(id: string) {
-    const res = await api.patch(`/seller/api-keys/${id}/webhook`, { webhookUrl: webhookUrlInput || undefined });
-    if (res.data.webhookSecret) setRevealedWebhookSecret(res.data.webhookSecret);
-    setWebhookEditingId(null);
-    load();
+    setErrorMsg("");
+    try {
+      const res = await api.patch(`/seller/api-keys/${id}/webhook`, { webhookUrl: webhookUrlInput || undefined });
+      if (res.data.webhookSecret) setRevealedWebhookSecret(res.data.webhookSecret);
+      setWebhookEditingId(null);
+      load();
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.error || "Failed to update webhook URL.");
+    }
   }
 
   function copy(text: string, which: "key" | "secret") {
@@ -59,6 +77,7 @@ export default function ApiKeysTab() {
 
   return (
     <div className="space-y-4">
+      {errorMsg && <div className="card p-3 border-red-300 bg-red-50 text-red-700 text-xs">{errorMsg}</div>}
       <div className="card p-4">
         <p className="text-sm font-semibold mb-1 flex items-center gap-1.5">
           <KeyRound size={14} className="text-brand-blue" /> API Keys

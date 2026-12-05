@@ -10,6 +10,8 @@ import {
   Linking,
 } from 'react-native';
 import { useTheme } from '../context/ThemeContext';
+import { useAuth } from '../context/AuthContext';
+import { api } from '../api/client';
 import { TECHNOPAC_COMPANY } from '../data/technopacData';
 
 const SERVICE_TYPES = [
@@ -88,32 +90,62 @@ const AMC_TIERS = [
 
 export default function BookServiceScreen({ navigation }) {
   const { theme } = useTheme();
+  const { token, user } = useAuth();
   const styles = getStyles(theme);
 
   const [selectedType, setSelectedType] = useState('breakdown');
   const [machineModel, setMachineModel] = useState('');
   const [serialNo, setSerialNo] = useState('');
   const [plantLocation, setPlantLocation] = useState('');
-  const [contactName, setContactName] = useState('');
-  const [contactPhone, setContactPhone] = useState('');
+  const [contactName, setContactName] = useState(user?.name || '');
+  const [contactPhone, setContactPhone] = useState(user?.phone || '');
   const [description, setDescription] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [submittedTicket, setSubmittedTicket] = useState(null);
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!plantLocation.trim() || !contactPhone.trim() || !description.trim()) {
       Alert.alert('Required Fields', 'Please fill in Plant Location, Contact Phone, and Issue Description.');
       return;
     }
-
-    const ticketNo = `TP-SVC-2026-${Math.floor(1000 + Math.random() * 9000)}`;
-    setSubmittedTicket({
-      ticketNo,
-      type: SERVICE_TYPES.find((t) => t.id === selectedType)?.title || selectedType,
-      plantLocation,
-      contactName: contactName || 'Plant In-Charge',
-      phone: contactPhone,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    });
+    if (!token) {
+      Alert.alert('Sign In Required', 'Please sign in first to submit and track your service request.', [
+        { text: 'Sign In', onPress: () => navigation.navigate('Login') },
+        { text: 'Cancel', style: 'cancel' },
+      ]);
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const mappedType =
+        selectedType === 'spares'
+          ? 'SPARES_INSTALL'
+          : selectedType === 'amc' || selectedType === 'training'
+          ? 'PREVENTIVE'
+          : selectedType.toUpperCase();
+      const res = await api.createServiceTicket(token, {
+        ticketType: mappedType,
+        priority: selectedType === 'breakdown' ? 'CRITICAL' : 'MEDIUM',
+        title: `${SERVICE_TYPES.find((t) => t.id === selectedType)?.title || selectedType}${machineModel ? ` — ${machineModel}` : ''}`,
+        issueDescription: `${description}${serialNo ? ` (Serial: ${serialNo})` : ''}`,
+        plantLocation: plantLocation.trim(),
+        contactPerson: contactName.trim() || user?.name || 'Plant In-Charge',
+        contactPhone: contactPhone.trim(),
+      });
+      const ticketNo = res?.ticket?.ticketNumber || res?.ticket?.id;
+      setSubmittedTicket({
+        ticketNo,
+        type: SERVICE_TYPES.find((t) => t.id === selectedType)?.title || selectedType,
+        plantLocation,
+        contactName: contactName || 'Plant In-Charge',
+        phone: contactPhone,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      });
+    } catch (err) {
+      Alert.alert('Submission Failed', err?.message || 'Could not log service ticket.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleDialHotline = () => {

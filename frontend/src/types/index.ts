@@ -675,23 +675,49 @@ export interface SellerApiKey {
 export interface SupportTicketMessage {
   id: string;
   ticketId: string;
-  authorUserId: string;
-  body: string;
+  authorId: string;
+  isAdmin?: boolean;
+  isInternal?: boolean;
+  message: string;
+  attachments?: string[];
   createdAt: string;
+  // Legacy optional aliases
+  authorUserId?: string;
+  body?: string;
 }
 
 export interface SupportTicket {
   id: string;
-  openedByUserId: string;
+  userId: string;
+  category:
+    | "ACCOUNT"
+    | "PAYMENT"
+    | "TECHNICAL"
+    | "ORDER"
+    | "SHIPPING"
+    | "REFUND"
+    | "RETURN"
+    | "SELLER_COMPLAINT"
+    | "PRODUCT_COMPLAINT"
+    | "RFQ_COMPLAINT"
+    | "OTHER";
   subject: string;
   status: "OPEN" | "IN_PROGRESS" | "RESOLVED" | "CLOSED";
-  assignedToUserId?: string | null;
+  priority?: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+  assignedToId?: string | null;
+  assignedToName?: string | null;
+  slaDueAt?: string | null;
+  escalatedAt?: string | null;
+  csatRating?: number | null;
+  reopenCount?: number;
   createdAt: string;
   updatedAt: string;
-  closedAt?: string | null;
+  resolvedAt?: string | null;
   messages: SupportTicketMessage[];
-  openedBy?: { id: string; name: string; role: string } | null;
-  assignedTo?: { id: string; name: string; role: string } | null;
+  user?: { id?: string; name: string; email?: string; role?: string } | null;
+  // Legacy optional aliases
+  openedByUserId?: string;
+  closedAt?: string | null;
 }
 
 export interface AdminAnalytics {

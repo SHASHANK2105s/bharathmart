@@ -7,7 +7,7 @@ import { useAuthStore } from "../store/authStore";
 // backend API at https://technomart-api.up.railway.app/api if VITE_API_URL is unset.
 const baseURL =
   import.meta.env.VITE_API_URL ||
-  (typeof window !== "undefined" && window.location.hostname.includes("railway.app")
+  (typeof window !== "undefined" && window.location.hostname === "technomart.up.railway.app"
     ? "https://technomart-api.up.railway.app/api"
     : "/api");
 

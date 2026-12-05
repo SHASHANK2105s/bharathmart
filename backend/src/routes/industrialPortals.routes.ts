@@ -254,7 +254,7 @@ router.get(
 // POST /api/portal/service/ticket/create — Log new breakdown ticket
 router.post(
   "/service/ticket/create",
-  requireRole("CLIENT", "ENGINEER", "AGENT", "ADMIN"),
+  requireRole("BUYER", "SELLER", "CLIENT", "ENGINEER", "AGENT", "ADMIN"),
   async (req: AuthedRequest, res: Response, next: NextFunction) => {
     try {
       const data = createTicketSchema.parse(req.body);

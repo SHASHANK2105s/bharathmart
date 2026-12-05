@@ -47,8 +47,20 @@ router.get("/serviceability", async (req: Request, res: Response) => {
       return res.status(400).json({ error: "Valid 6-digit Indian delivery pincode is required." });
     }
 
-    // Free Self-Ship & Indian courier serviceability (zero third-party cost)
+    // Self-Ship / courier estimate when Shiprocket credentials are not provisioned
     if (!process.env.SHIPROCKET_EMAIL || !process.env.SHIPROCKET_PASSWORD) {
+      if (process.env.NODE_ENV === "production") {
+        return res.json({
+          serviceable: true,
+          provider: "self_ship",
+          configured: false,
+          simulated: false,
+          availableCouriers: [
+            { courierName: "Seller Direct / Standard Logistics", rate: 49, estimatedDeliveryDays: "3 - 6 business days", cod: 1 },
+          ],
+          recommendedCourier: { courierName: "Seller Direct / Standard Logistics", rate: 49, estimatedDeliveryDays: "3 - 6 business days", cod: 1 },
+        });
+      }
       const isNearby = deliveryPincode.slice(0, 3) === pickupPincode.slice(0, 3);
       const isMetro = ["11", "40", "56", "60", "70", "50", "38"].some((prefix) =>
         deliveryPincode.startsWith(prefix)
@@ -70,6 +82,7 @@ router.get("/serviceability", async (req: Request, res: Response) => {
       return res.json({
         serviceable: true,
         provider: "self_ship",
+        simulated: true,
         isNearby,
         sameDay: isNearby,
         estimatedDays: isNearby ? "⚡ Today (Same-Day Delivery)" : isMetro ? "2 - 3 business days" : "4 - 6 business days",
@@ -118,8 +131,9 @@ router.post("/orders/:id/book", requireAuth, async (req: AuthedRequest, res: Res
       return res.status(404).json({ error: "Order not found" });
     }
 
+    const isAdmin = req.user!.role === "ADMIN" || req.user!.role === "SUPER_ADMIN";
     // Only order seller or admin can book courier
-    if (req.user!.role !== "ADMIN" && order.seller.userId !== req.user!.id) {
+    if (!isAdmin && order.seller.userId !== req.user!.id) {
       return res.status(403).json({ error: "Unauthorized to book shipment for this order" });
     }
 
@@ -221,7 +235,8 @@ router.get("/orders/:id/label", requireAuth, async (req: AuthedRequest, res: Res
       return res.status(404).json({ error: "Order not found" });
     }
 
-    if (req.user!.role !== "ADMIN" && order.seller.userId !== req.user!.id) {
+    const isAdmin = req.user!.role === "ADMIN" || req.user!.role === "SUPER_ADMIN";
+    if (!isAdmin && order.seller.userId !== req.user!.id) {
       return res.status(403).json({ error: "Unauthorized" });
     }
 
@@ -346,7 +361,8 @@ router.post("/orders/:id/schedule-pickup", requireAuth, async (req: AuthedReques
       return res.status(404).json({ error: "Order not found" });
     }
 
-    if (req.user!.role !== "ADMIN" && order.seller.userId !== req.user!.id) {
+    const isAdmin = req.user!.role === "ADMIN" || req.user!.role === "SUPER_ADMIN";
+    if (!isAdmin && order.seller.userId !== req.user!.id) {
       return res.status(403).json({ error: "Unauthorized" });
     }
 
@@ -358,7 +374,7 @@ router.post("/orders/:id/schedule-pickup", requireAuth, async (req: AuthedReques
     const pickupDate = req.body.pickupDate; // Optional YYYY-MM-DD
     const result = await shiprocketService.schedulePickup([shipmentId], pickupDate);
 
-    return res.json({ success: true, ...result });
+    return res.json({ success: true, pickupToken: result.pickupTokenNumber, ...result });
   } catch (err: any) {
     console.error("[Shipping] Pickup scheduling error:", err);
     return res.status(500).json({ error: "Failed to schedule pickup", details: err.message });
@@ -373,18 +389,48 @@ router.get("/track/:identifier", async (req: Request, res: Response) => {
   try {
     const identifier = req.params.identifier;
     if (!process.env.SHIPROCKET_EMAIL || !process.env.SHIPROCKET_PASSWORD) {
-      // Mock fallback
+      const dbOrder = await prisma.order.findFirst({
+        where: { OR: [{ trackingNumber: identifier }, { id: identifier }] },
+        select: {
+          trackingNumber: true,
+          carrier: true,
+          status: true,
+          confirmedAt: true,
+          shippedAt: true,
+          outForDeliveryAt: true,
+          deliveredAt: true,
+        },
+      });
+      if (dbOrder) {
+        const scans = [
+          dbOrder.deliveredAt ? { date: dbOrder.deliveredAt.toISOString(), status: "DELIVERED", activity: "Order delivered", location: "Destination" } : null,
+          dbOrder.outForDeliveryAt ? { date: dbOrder.outForDeliveryAt.toISOString(), status: "OUT_FOR_DELIVERY", activity: "Out for delivery", location: "Local Hub" } : null,
+          dbOrder.shippedAt ? { date: dbOrder.shippedAt.toISOString(), status: "SHIPPED", activity: "Dispatched by seller", location: "Origin" } : null,
+          dbOrder.confirmedAt ? { date: dbOrder.confirmedAt.toISOString(), status: "CONFIRMED", activity: "Order confirmed", location: "Seller Facility" } : null,
+        ].filter(Boolean);
+        return res.json({
+          trackingId: dbOrder.trackingNumber || identifier,
+          carrier: dbOrder.carrier || "Seller Self-Ship",
+          currentStatus: dbOrder.status,
+          liveCourierSync: false,
+          scans,
+        });
+      }
+      if (process.env.NODE_ENV === "production") {
+        return res.status(503).json({
+          error: "Live courier tracking unavailable (Shiprocket not configured) and tracking identifier was not found.",
+          configured: false,
+        });
+      }
       return res.json({
         trackingId: identifier,
-        carrier: "Delhivery / Blue Dart",
-        currentStatus: "In Transit",
-        destination: "Destination City",
-        origin: "Origin City",
+        carrier: "Sandbox Courier",
+        currentStatus: "In Transit (Simulated)",
+        simulated: true,
         scans: [
-          { date: new Date().toISOString(), status: "In Transit", activity: "Package arrived at regional sorting center", location: "Hub" },
-          { date: new Date(Date.now() - 86400000).toISOString(), status: "Picked Up", activity: "Picked up by courier partner", location: "Origin" },
+          { date: new Date().toISOString(), status: "In Transit", activity: "Package arrived at regional sorting center (sandbox)", location: "Hub" },
+          { date: new Date(Date.now() - 86400000).toISOString(), status: "Picked Up", activity: "Picked up by courier partner (sandbox)", location: "Origin" },
         ],
-        trackingUrl: `https://shiprocket.co/tracking/${identifier}`,
       });
     }
 
@@ -518,9 +564,17 @@ router.post("/webhook/shiprocket", async (req: Request, res: Response, next: Nex
 router.get("/pickup-locations", requireAuth, async (req: AuthedRequest, res: Response) => {
   try {
     if (!process.env.SHIPROCKET_EMAIL || !process.env.SHIPROCKET_PASSWORD) {
+      if (process.env.NODE_ENV === "production") {
+        return res.status(503).json({
+          error: "Shiprocket credentials are not configured.",
+          configured: false,
+          pickupLocations: [],
+        });
+      }
       return res.json({
+        simulated: true,
         pickupLocations: [
-          { id: 1, pickupLocation: "Primary Warehouse", city: "Bengaluru", state: "Karnataka", pinCode: "560001" },
+          { id: 1, pickupLocation: "Primary Warehouse (Dev)", city: "Bengaluru", state: "Karnataka", pinCode: "560001" },
         ],
       });
     }

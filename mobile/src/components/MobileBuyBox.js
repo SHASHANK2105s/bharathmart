@@ -48,7 +48,7 @@ export default function MobileBuyBox({ product }) {
             deliverySpeed: cand.deliverySpeed,
             shippingFee: cand.shippingFee,
           };
-      await addToCart(product, 1, offerData);
+      await addToCart(product, 1, undefined, offerData?.id);
       Alert.alert(
         'Added to Cart',
         `${product.name} (from ${cand.sellerName} at ₹${cand.price.toLocaleString('en-IN')})`
@@ -71,7 +71,7 @@ export default function MobileBuyBox({ product }) {
         stock: Number(offerStock) || 1,
         deliverySpeed: offerSpeed,
       });
-      Alert.alert('Offer Published', 'Your competitive offer is live on TechnoMart multi-seller catalog!');
+      Alert.alert('Offer Published', 'Your competitive offer is live on BharathMart multi-seller catalog!');
       setShowOfferForm(false);
       setOfferPrice('');
       loadBuyBox();

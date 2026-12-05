@@ -135,50 +135,7 @@ export default function ProductDetail() {
         }
       })
       .catch(() => {
-        const match = TECHNOPAC_PRODUCTS.find((p) => p.id === id);
-        if (match) {
-          const syntheticProduct = {
-            id: match.id,
-            name: match.name,
-            description: `${match.tagline ? match.tagline + "\n\n" : ""}${match.description}\n\nKey Engineering Features:\n${match.features.map((f) => "• " + f).join("\n")}\n\nSuitable Applications:\n${match.applications.map((a) => "• " + a).join("\n")}`,
-            price: 500000,
-            currency: "INR",
-            images: match.images && match.images.length > 0 ? match.images : [match.imageUrl],
-            stock: 5,
-            unit: "Set",
-            moq: 1,
-            specs: {
-              "Operating Speed": match.speed,
-              "Capacity Range": match.capacity,
-              "Material Grade": match.materialGrade,
-              "Power Requirement": match.powerRequirement,
-              "Control System": match.controlSystem,
-              "Dimensions (L x W x H)": match.dimensions,
-              "Quality Compliance": "ISO 9001:2015 & CE Certified",
-              "Pre-Dispatch Verification": "72-Hour Witnessed FAT (Coimbatore Works)",
-            },
-            seller: {
-              id: "technopac-seller",
-              companyName: "Technopac Automation Coimbatore",
-              rating: 4.9,
-              city: "Coimbatore",
-              state: "Tamil Nadu",
-              membershipTier: "PLATINUM",
-              trustBadgeTier: "TRUSTSEAL",
-              yearsInBusiness: 25,
-              accountType: "B2B",
-              whatsappNumber: "919843262378",
-            },
-            category: {
-              id: match.categorySlug,
-              name: match.categoryName,
-              slug: match.categorySlug,
-            },
-          } as unknown as Product;
-          setProduct(syntheticProduct);
-        } else {
-          setNotFound(true);
-        }
+        setNotFound(true);
       });
   }, [id]);
 
@@ -1104,23 +1061,22 @@ export default function ProductDetail() {
                 <form
                   onSubmit={async (e) => {
                     e.preventDefault();
-                    try {
-                      if (product.seller?.id && user) {
-                        await api.post("/inquiries", {
-                          sellerId: product.seller.id,
-                          productId: product.id,
-                          name: fatCompany || user.name,
-                          phone: fatPhone || user.phone || "9999999999",
-                          message: `FAT Trial Booking Request for ${product.name}: Date ${fatDate}, Delegation: ${fatAttendees} engineers.`,
-                        });
-                      }
-                    } catch {
-                      if (!user) {
-                        navigate(`/book-service`);
-                        return;
-                      }
+                    if (!user || !product.seller?.id) {
+                      navigate("/login");
+                      return;
                     }
-                    setFatSubmitted(true);
+                    try {
+                      await api.post("/inquiries", {
+                        sellerId: product.seller.id,
+                        productId: product.id,
+                        name: fatCompany || user.name,
+                        phone: fatPhone || user.phone || "9999999999",
+                        message: `FAT Trial Booking Request for ${product.name}: Date ${fatDate}, Delegation: ${fatAttendees} engineers.`,
+                      });
+                      setFatSubmitted(true);
+                    } catch {
+                      navigate("/book-service");
+                    }
                   }}
                   className="space-y-3"
                 >

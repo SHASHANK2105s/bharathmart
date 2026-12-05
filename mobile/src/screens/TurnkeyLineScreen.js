@@ -205,18 +205,18 @@ export default function TurnkeyLineScreen({ navigation }) {
 }
 
 function getStyles(theme) {
-  const isDark = theme === 'dark';
+  const isDark = theme === 'dark' || theme?.isDark === true || theme?.bg === '#0B1220' || theme?.bg === '#0F172A';
   return StyleSheet.create({
     container: {
       flex: 1,
-      background: isDark ? '#0B1528' : '#F8FAFC',
+      backgroundColor: isDark ? '#0B1528' : '#F8FAFC',
     },
     content: {
       padding: 16,
       paddingBottom: 40,
     },
     heroBox: {
-      background: '#0B1528',
+      backgroundColor: '#0B1528',
       borderRadius: 14,
       padding: 18,
       marginBottom: 16,
@@ -249,7 +249,7 @@ function getStyles(theme) {
       gap: 8,
     },
     statPill: {
-      background: 'rgba(5, 150, 105, 0.2)',
+      backgroundColor: 'rgba(5, 150, 105, 0.2)',
       paddingVertical: 4,
       paddingHorizontal: 10,
       borderRadius: 20,
@@ -262,7 +262,7 @@ function getStyles(theme) {
       fontWeight: '700',
     },
     card: {
-      background: isDark ? '#131F37' : '#FFFFFF',
+      backgroundColor: isDark ? '#131F37' : '#FFFFFF',
       borderRadius: 12,
       padding: 16,
       marginBottom: 16,
@@ -288,12 +288,12 @@ function getStyles(theme) {
       borderRadius: 8,
       borderWidth: 1,
       borderColor: isDark ? '#334155' : '#CBD5E1',
-      background: isDark ? '#1E293B' : '#F1F5F9',
+      backgroundColor: isDark ? '#1E293B' : '#F1F5F9',
       marginBottom: 4,
     },
     optionBtnActive: {
       borderColor: '#059669',
-      background: 'rgba(5, 150, 105, 0.15)',
+      backgroundColor: 'rgba(5, 150, 105, 0.15)',
     },
     optionIcon: {
       fontSize: 16,
@@ -319,11 +319,11 @@ function getStyles(theme) {
       borderRadius: 20,
       borderWidth: 1,
       borderColor: isDark ? '#334155' : '#CBD5E1',
-      background: isDark ? '#1E293B' : '#F8FAFC',
+      backgroundColor: isDark ? '#1E293B' : '#F8FAFC',
     },
     pillBtnActive: {
       borderColor: '#0284C7',
-      background: 'rgba(2, 132, 199, 0.15)',
+      backgroundColor: 'rgba(2, 132, 199, 0.15)',
     },
     pillText: {
       fontSize: 12,
@@ -344,11 +344,11 @@ function getStyles(theme) {
       borderRadius: 8,
       borderWidth: 1,
       borderColor: isDark ? '#334155' : '#E2E8F0',
-      background: isDark ? '#1E293B' : '#F8FAFC',
+      backgroundColor: isDark ? '#1E293B' : '#F8FAFC',
     },
     formatRowActive: {
       borderColor: '#059669',
-      background: 'rgba(5, 150, 105, 0.08)',
+      backgroundColor: 'rgba(5, 150, 105, 0.08)',
     },
     radioOuter: {
       width: 18,
@@ -363,7 +363,7 @@ function getStyles(theme) {
       width: 10,
       height: 10,
       borderRadius: 5,
-      background: '#059669',
+      backgroundColor: '#059669',
     },
     formatTitle: {
       fontSize: 13,
@@ -393,7 +393,7 @@ function getStyles(theme) {
       borderRadius: 8,
       borderLeftWidth: 3,
       borderLeftColor: '#059669',
-      background: isDark ? '#1E293B' : '#F8FAFC',
+      backgroundColor: isDark ? '#1E293B' : '#F8FAFC',
       marginBottom: 8,
       borderWidth: 1,
       borderColor: isDark ? '#334155' : '#E2E8F0',
@@ -413,7 +413,7 @@ function getStyles(theme) {
       fontSize: 9,
       fontWeight: '800',
       color: '#34D399',
-      background: 'rgba(5, 150, 105, 0.2)',
+      backgroundColor: 'rgba(5, 150, 105, 0.2)',
       paddingHorizontal: 6,
       paddingVertical: 2,
       borderRadius: 4,
@@ -430,7 +430,7 @@ function getStyles(theme) {
       fontWeight: '500',
     },
     primaryCta: {
-      background: '#059669',
+      backgroundColor: '#059669',
       paddingVertical: 14,
       borderRadius: 10,
       alignItems: 'center',
@@ -466,7 +466,7 @@ function getStyles(theme) {
     },
     callBtn: {
       flex: 1,
-      background: isDark ? '#1E293B' : '#0F172A',
+      backgroundColor: isDark ? '#1E293B' : '#0F172A',
       paddingVertical: 12,
       borderRadius: 8,
       alignItems: 'center',
@@ -478,7 +478,7 @@ function getStyles(theme) {
     },
     whatsappBtn: {
       flex: 1,
-      background: '#25D366',
+      backgroundColor: '#25D366',
       paddingVertical: 12,
       borderRadius: 8,
       alignItems: 'center',

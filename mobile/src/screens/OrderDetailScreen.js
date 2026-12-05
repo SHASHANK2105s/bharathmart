@@ -220,6 +220,15 @@ export default function OrderDetailScreen({ route, navigation }) {
                   ? 'Same-day dispatch window'
                   : 'Confirmed on dispatch'}
               </Text>
+              {Array.isArray(tracking?.trackingTimeline) && tracking.trackingTimeline.length > 0 && (
+                <View style={{ marginTop: 8, borderTopWidth: 1, borderTopColor: theme.border, paddingTop: 6 }}>
+                  {tracking.trackingTimeline.slice(0, 4).map((ev, idx) => (
+                    <Text key={idx} style={{ fontSize: 11, color: theme.textMuted, marginTop: 2 }}>
+                      • {ev.status}: {ev.description || ev.note || ''}
+                    </Text>
+                  ))}
+                </View>
+              )}
             </View>
           </>
         )}
@@ -235,7 +244,12 @@ export default function OrderDetailScreen({ route, navigation }) {
             <View style={{ flex: 1 }}>
               <Text style={styles.itemName}>{it.product?.name || 'Catalog Product'}</Text>
               <Text style={styles.itemSub}>
-                Qty: {it.quantity} {it.variant ? `· Variant: ${it.variant.name || 'Default'}` : ''}
+                Qty: {it.quantity}{' '}
+                {it.variantLabel
+                  ? `· Variant: ${it.variantLabel}`
+                  : it.variant
+                  ? `· Variant: ${it.variant.name || 'Default'}`
+                  : ''}
               </Text>
               {it.offerId && (
                 <Text style={styles.buyBoxOfferTag}>Buy Box Winner Offer</Text>

@@ -72,12 +72,16 @@ export default function SupportTab() {
 
   const [kbQuery, setKbQuery] = useState("");
   const [kbArticles, setKbArticles] = useState<any[]>([]);
+  const [expandedKbId, setExpandedKbId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState("");
 
   function loadTickets() {
     setLoading(true);
+    setErrorMsg("");
     api
       .get("/support/mine")
       .then((res) => setTickets(res.data))
+      .catch((err: any) => setErrorMsg(err?.response?.data?.error || "Failed to load tickets."))
       .finally(() => setLoading(false));
   }
 
@@ -207,14 +211,24 @@ export default function SupportTab() {
           <button onClick={() => loadKb(kbQuery)} className="btn-secondary text-xs py-1.5 px-3">Search</button>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-          {kbArticles.slice(0, 4).map((a) => (
-            <div key={a.id} className="border border-gray-200/70 dark:border-dark-border rounded-lg p-2.5 text-xs">
-              <p className="font-semibold">{a.title}</p>
+          {kbArticles.slice(0, 6).map((a) => (
+            <button
+              type="button"
+              key={a.id}
+              onClick={() => setExpandedKbId(expandedKbId === a.id ? null : a.id)}
+              className="border border-gray-200/70 dark:border-dark-border rounded-lg p-2.5 text-xs text-left hover:bg-gray-50 dark:hover:bg-dark-border/30"
+            >
+              <p className="font-semibold text-brand-blue">{a.title}</p>
               <p className="text-gray-500 mt-0.5">{a.summary}</p>
-            </div>
+              {expandedKbId === a.id && a.content && (
+                <p className="text-gray-700 dark:text-gray-300 mt-2 pt-2 border-t border-gray-100 whitespace-pre-wrap">{a.content}</p>
+              )}
+            </button>
           ))}
         </div>
       </div>
+
+      {errorMsg && <div className="card p-3 border-red-300 bg-red-50 text-red-700 text-xs">{errorMsg}</div>}
 
       <div className="flex items-center justify-between">
         <h3 className="font-semibold text-sm flex items-center gap-2">

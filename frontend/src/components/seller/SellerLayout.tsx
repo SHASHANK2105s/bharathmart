@@ -1,6 +1,6 @@
 import { ReactNode, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Bell, LogOut, RefreshCw, Store, User as UserIcon } from "lucide-react";
+import { Bell, LogOut, Menu, RefreshCw, Store, User as UserIcon, X } from "lucide-react";
 import { useAuthStore } from "../../store/authStore";
 import { api } from "../../api/client";
 
@@ -44,6 +44,7 @@ export default function SellerLayout({
   const { user, login, logout } = useAuthStore();
   const navigate = useNavigate();
   const [switching, setSwitching] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   async function handleSwitchToBuyer() {
     setSwitching(true);
@@ -60,18 +61,35 @@ export default function SellerLayout({
 
   return (
     <div className="min-h-screen flex bg-gray-100 dark:bg-dark-surface">
-      {/* Sidebar — fixed width, full height, independently scrollable from
-          the content area so the nav list never pushes Log Out / Back to
-          site off screen. */}
-      <aside className="w-64 shrink-0 bg-[#0B1220] text-white flex flex-col h-screen sticky top-0">
-        <div className="flex items-center gap-2.5 px-5 py-5 border-b border-white/10">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-brand-blue to-brand-purple flex items-center justify-center shrink-0">
-            <Store size={18} />
+      {mobileNavOpen && (
+        <div
+          className="fixed inset-0 bg-black/50 z-30 md:hidden"
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
+      <aside
+        className={`w-64 shrink-0 bg-[#0B1220] text-white flex flex-col h-screen fixed md:sticky top-0 left-0 z-40 transition-transform duration-200 ${
+          mobileNavOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2.5 px-5 py-5 border-b border-white/10">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-brand-blue to-brand-purple flex items-center justify-center shrink-0">
+              <Store size={18} />
+            </div>
+            <div className="min-w-0">
+              <p className="font-display font-bold text-sm leading-tight truncate">BharathMart</p>
+              <p className="text-[11px] text-white/50 leading-tight">Seller Console</p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <p className="font-display font-bold text-sm leading-tight truncate">TechnoMart</p>
-            <p className="text-[11px] text-white/50 leading-tight">Seller Console</p>
-          </div>
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(false)}
+            className="md:hidden text-white/70 hover:text-white p-1"
+            aria-label="Close navigation"
+          >
+            <X size={18} />
+          </button>
         </div>
 
         <p className="px-5 pt-4 pb-2 text-[10px] font-bold tracking-wider text-white/40 uppercase truncate">
@@ -85,7 +103,10 @@ export default function SellerLayout({
             return (
               <button
                 key={item.key}
-                onClick={() => onSelect(item.key)}
+                onClick={() => {
+                  onSelect(item.key);
+                  setMobileNavOpen(false);
+                }}
                 className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
                   active ? "bg-gradient-to-r from-brand-blue to-brand-purple text-white" : "text-white/70 hover:bg-white/5 hover:text-white"
                 }`}
@@ -127,10 +148,20 @@ export default function SellerLayout({
 
       {/* Content area */}
       <div className="flex-1 min-w-0">
-        <header className="flex items-center justify-between gap-4 px-6 md:px-8 py-5 bg-white dark:bg-dark-surface2 border-b border-gray-200 dark:border-dark-border">
-          <div className="min-w-0">
-            <h1 className="font-display font-bold text-xl md:text-2xl truncate">{title}</h1>
-            <p className="text-sm text-gray-500 dark:text-dark-textMuted truncate">{subtitle}</p>
+        <header className="flex items-center justify-between gap-4 px-4 sm:px-6 md:px-8 py-5 bg-white dark:bg-dark-surface2 border-b border-gray-200 dark:border-dark-border">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              className="md:hidden icon-btn-glass text-gray-600 dark:text-gray-200 shrink-0"
+              aria-label="Open menu"
+            >
+              <Menu size={18} />
+            </button>
+            <div className="min-w-0">
+              <h1 className="font-display font-bold text-xl md:text-2xl truncate">{title}</h1>
+              <p className="text-sm text-gray-500 dark:text-dark-textMuted truncate">{subtitle}</p>
+            </div>
           </div>
           <div className="flex items-center gap-3 shrink-0">
             {lastUpdated && (
@@ -145,7 +176,12 @@ export default function SellerLayout({
             >
               <RefreshCw size={13} className={refreshing ? "animate-spin" : ""} /> Refresh
             </button>
-            <button className="icon-btn-glass text-gray-400" title="Notifications">
+            <button
+              type="button"
+              onClick={() => onSelect("notifications")}
+              className="icon-btn-glass text-gray-500 hover:text-brand-blue"
+              title="Notification Settings & Alerts"
+            >
               <Bell size={16} />
             </button>
             <div className="w-9 h-9 rounded-full bg-gradient-to-br from-brand-blue to-brand-purple flex items-center justify-center text-white text-sm font-bold shrink-0">

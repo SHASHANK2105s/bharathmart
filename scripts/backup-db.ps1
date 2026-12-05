@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     TechnoMart Enterprise Database Disaster Recovery & Automated Backup Script
 .DESCRIPTION

@@ -25,22 +25,21 @@ type NotifyInput = {
 export async function notify({ userId, type, message, link }: NotifyInput) {
   try {
     await prisma.notification.create({ data: { userId, type, message, link } });
-  } catch {
-    // best-effort only
+  } catch (err: any) {
+    // eslint-disable-next-line no-console
+    console.warn(`[notify] Failed to persist in-app notification for user=${userId} type=${type}:`, err?.message || err);
   }
 
   try {
     const pref = await prisma.notificationPreference.findUnique({
       where: { userId_category: { userId, category: type } },
     });
-    // No row = never opted out = push stays on, matching the "on by
-    // default" behaviour documented on NotificationPreference in
-    // schema.prisma.
     if (pref && !pref.pushEnabled) return;
 
     await sendPush(userId, { title: notificationTitle(type), body: message, link, type });
-  } catch {
-    // best-effort only — a push failing should never fail the caller's flow
+  } catch (err: any) {
+    // eslint-disable-next-line no-console
+    console.warn(`[notify] Push dispatch error for user=${userId} type=${type}:`, err?.message || err);
   }
 }
 
@@ -76,6 +75,6 @@ function notificationTitle(type: NotificationType): string {
     case "BOOST_EXPIRING":
       return "Boost expiring soon";
     default:
-      return "TechnoMart";
+      return "BharathMart";
   }
 }

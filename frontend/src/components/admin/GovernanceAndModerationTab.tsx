@@ -271,7 +271,7 @@ export default function GovernanceAndModerationTab() {
             <div className="grid sm:grid-cols-3 gap-3">
               <input required placeholder="Seller Profile ID" value={commissionSellerId} onChange={(e) => setCommissionSellerId(e.target.value)} className="input-glass" />
               <input placeholder="Rate % (blank for default)" type="number" step="0.1" min="0" max="35" value={commissionSellerRate} onChange={(e) => setCommissionSellerRate(e.target.value)} className="input-glass" />
-              <button type="submit" className="btn-glass text-xs">
+              <button type="submit" disabled={!isSuperAdmin} className="btn-glass text-xs disabled:opacity-50">
                 Update Seller Commission
               </button>
             </div>

@@ -18,19 +18,13 @@ export default function LegalSafetyScreen({ navigation }) {
   function handleRequestAccountDeletion() {
     Alert.alert(
       'Request Account Deletion',
-      'Are you sure you want to request deletion of your TechnoMart account and all associated personal data? This action cannot be undone.\n\nOur compliance team will verify and delete your data within 7 business days as per Indian Data Protection and Play Store policies.',
+      'Review and submit an immediate DPDP data-erasure request on the Privacy & Data screen.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Send Deletion Request',
+          text: 'Open Privacy Controls',
           style: 'destructive',
-          onPress: () => {
-            Linking.openURL('mailto:privacy@technomart.in?subject=Account%20Deletion%20Request&body=Please%20delete%20my%20TechnoMart%20account%20and%20all%20associated%20personal%20data.').catch(
-              () => {
-                Alert.alert('Request Noted', 'Please email privacy@technomart.in from your registered email to finalize deletion.');
-              }
-            );
-          },
+          onPress: () => navigation.navigate('Privacy'),
         },
       ]
     );
@@ -80,17 +74,17 @@ export default function LegalSafetyScreen({ navigation }) {
       <ScrollView style={styles.content} contentContainerStyle={{ paddingBottom: Math.max(insets.bottom + 24, 40) }}>
         {activeTab === 'TERMS' && (
           <View style={styles.section}>
-            <Text style={styles.title}>TechnoMart Terms of Service</Text>
-            <Text style={styles.meta}>Effective Date: October 2026 · Governed by the Laws of India</Text>
+            <Text style={styles.title}>BharathMart Terms of Service</Text>
+            <Text style={styles.meta}>Effective Date: December 2026 · Governed by the Laws of India</Text>
 
             <Text style={styles.heading}>1. Acceptance of Terms</Text>
             <Text style={styles.paragraph}>
-              By downloading, installing, accessing, or using the TechnoMart mobile application and services, you agree to be bound by these Terms of Service. If you do not agree to these terms, please do not use our services.
+              By downloading, installing, accessing, or using the BharathMart mobile application and services, you agree to be bound by these Terms of Service. If you do not agree to these terms, please do not use our services.
             </Text>
 
             <Text style={styles.heading}>2. Marketplace Platform & Role</Text>
             <Text style={styles.paragraph}>
-              TechnoMart operates an intermediary technology platform connecting Indian manufacturers, wholesale suppliers, B2B buyers, and retail consumers. TechnoMart acts as an intermediary under Section 79 of the Information Technology Act, 2000.
+              BharathMart operates an intermediary technology platform connecting Indian manufacturers, wholesale suppliers, B2B buyers, and retail consumers. BharathMart acts as an intermediary under Section 79 of the Information Technology Act, 2000.
             </Text>
 
             <Text style={styles.heading}>3. B2B Sourcing, RFQs & Quotations</Text>
@@ -100,7 +94,7 @@ export default function LegalSafetyScreen({ navigation }) {
 
             <Text style={styles.heading}>4. Payments & Invoicing</Text>
             <Text style={styles.paragraph}>
-              Payments may be made via Cashfree Payments (UPI, Cards, Net Banking) or Cash on Delivery (where applicable). Every completed order includes a standardized GST tax invoice issued by the seller.
+              Payments may be made via Direct UPI, configured online payment gateways (Razorpay / Cashfree), or Cash on Delivery (where applicable). Every completed order includes a standardized GST tax invoice issued by the seller.
             </Text>
 
             <Text style={styles.heading}>5. Returns & Dispute Resolution</Text>
@@ -207,10 +201,10 @@ export default function LegalSafetyScreen({ navigation }) {
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={[styles.contactBtn, { backgroundColor: '#25D366', marginTop: 10 }]}
-              onPress={() => Linking.openURL('https://wa.me/919999999999?text=Hello%20TechnoMart%20Support')}
+              style={[styles.contactBtn, { backgroundColor: '#1A3FA0', marginTop: 10 }]}
+              onPress={() => navigation.navigate('Support')}
             >
-              <Text style={styles.contactBtnText}>Chat on WhatsApp Support</Text>
+              <Text style={styles.contactBtnText}>Open In-App Support Center</Text>
             </TouchableOpacity>
           </View>
         )}

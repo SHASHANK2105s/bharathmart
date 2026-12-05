@@ -179,13 +179,18 @@ export async function sendEmail(message: EmailMessage): Promise<EmailResult> {
         const user = process.env.SMTP_USER;
         const pass = process.env.SMTP_PASS;
         if (!user || !pass) {
-          // eslint-disable-next-line no-console
-          console.warn(
-            `[EMAIL] SMTP credentials not fully configured (user=${user || "none"}, pass=${pass ? "set" : "missing"}). Logging email to console dev mode.`
-          );
-          // eslint-disable-next-line no-console
-          console.log(`[EMAIL-DEV] to=${message.to} subject="${message.subject}" body:\n${message.text}`);
-          return { ok: false, provider: "smtp_unconfigured", error: "SMTP_PASS not configured in backend/.env" };
+          if (process.env.NODE_ENV !== "production") {
+            // eslint-disable-next-line no-console
+            console.warn(
+              `[EMAIL] SMTP credentials not fully configured (user=${user || "none"}, pass=${pass ? "set" : "missing"}). Logging email to console dev mode.`
+            );
+            // eslint-disable-next-line no-console
+            console.log(`[EMAIL-DEV] to=${message.to} subject="${message.subject}" body:\n${message.text}`);
+          } else {
+            // eslint-disable-next-line no-console
+            console.error(`[EMAIL] SMTP credentials incomplete in production (to=${message.to}).`);
+          }
+          return { ok: false, provider: "smtp_unconfigured", error: "SMTP credentials not configured" };
         }
 
         const transport = getSmtpTransport();
@@ -217,6 +222,11 @@ export async function sendEmail(message: EmailMessage): Promise<EmailResult> {
 
       case "console":
       default: {
+        if (process.env.NODE_ENV === "production") {
+          // eslint-disable-next-line no-console
+          console.error(`[EMAIL] Console transport cannot deliver emails in production (to=${message.to}).`);
+          return { ok: false, provider: "unconfigured", error: "Real EMAIL_PROVIDER required in production" };
+        }
         // eslint-disable-next-line no-console
         console.log(`[EMAIL] to=${message.to} subject="${message.subject}" (dev mode: not actually sent)`);
         // eslint-disable-next-line no-console

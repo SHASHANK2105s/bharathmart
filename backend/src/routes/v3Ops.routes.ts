@@ -180,7 +180,7 @@ router.get("/backups", requireRole("ADMIN", "SUPER_ADMIN"), async (_req, res, ne
   }
 });
 
-router.post("/backups", requireRole("ADMIN", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
+router.post("/backups", requireRole("SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
   try {
     const body = z
       .object({
@@ -208,7 +208,7 @@ router.post("/backups", requireRole("ADMIN", "SUPER_ADMIN"), async (req: AuthedR
   }
 });
 
-router.post("/backups/:id/test-restore", requireRole("ADMIN", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
+router.post("/backups/:id/test-restore", requireRole("SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
   try {
     const result = await testBackupRestoration(req.params.id);
     await auditLogger.log({
@@ -226,7 +226,7 @@ router.post("/backups/:id/test-restore", requireRole("ADMIN", "SUPER_ADMIN"), as
   }
 });
 
-router.post("/backups/prune", requireRole("ADMIN", "SUPER_ADMIN"), async (_req, res, next) => {
+router.post("/backups/prune", requireRole("SUPER_ADMIN"), async (_req, res, next) => {
   try {
     const pruned = await enforceBackupRetention();
     res.json({ ok: true, pruned });

@@ -74,8 +74,8 @@ router.put("/platform-config", requireRole("SUPER_ADMIN"), async (req: AuthedReq
   }
 });
 
-// Seller Commission Rate Override
-router.patch("/sellers/:id/commission", async (req: AuthedRequest, res, next) => {
+// Seller Commission Rate Override (SUPER_ADMIN only)
+router.patch("/sellers/:id/commission", requireRole("SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
   try {
     const { commissionPercent } = z
       .object({ commissionPercent: z.number().min(0).max(35).nullable() })
@@ -292,11 +292,34 @@ router.patch("/users/:id/role", requireRole("SUPER_ADMIN"), async (req: AuthedRe
       return res.status(400).json({ error: "Cannot change your own role" });
     }
     const { role } = roleUpdateSchema.parse(req.body);
-    const updated = await prisma.user.update({
-      where: { id: req.params.id },
-      data: { role },
-      select: { id: true, name: true, email: true, role: true },
-    });
+    const target = await prisma.user.findUnique({ where: { id: req.params.id }, select: { name: true } });
+    if (!target) return res.status(404).json({ error: "User not found" });
+
+    const [updated] = await prisma.$transaction([
+      prisma.user.update({
+        where: { id: req.params.id },
+        data: { role },
+        select: { id: true, name: true, email: true, role: true },
+      }),
+      ...(role === "SELLER"
+        ? [
+            prisma.sellerProfile.upsert({
+              where: { userId: req.params.id },
+              update: {},
+              create: { userId: req.params.id, companyName: `${target.name}'s Business` },
+            }),
+          ]
+        : []),
+      ...(role === "AGENT"
+        ? [
+            prisma.agentProfile.upsert({
+              where: { userId: req.params.id },
+              update: {},
+              create: { userId: req.params.id },
+            }),
+          ]
+        : []),
+    ]);
 
     await auditLogger.log({
       action: "ROLE_CHANGED",

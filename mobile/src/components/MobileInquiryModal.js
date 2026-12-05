@@ -75,12 +75,10 @@ export default function MobileInquiryModal({
 
     setLoading(true);
     try {
-      const res = await api.sendPhoneOtp(`+91${cleanNumber}`).catch(async () => {
-        return await api.requestOtp(`buyer_${cleanNumber}@TechnoMart.local`);
-      });
+      const res = await api.requestOtp(cleanNumber);
 
       if (res?.devCode) {
-        setDevHint(`(Demo OTP: ${res.devCode})`);
+        setDevHint(`(Dev OTP: ${res.devCode})`);
       } else {
         setDevHint('');
       }
@@ -88,10 +86,7 @@ export default function MobileInquiryModal({
       setStep('otp');
       setCountdown(30);
     } catch (err) {
-      // In mobile dev environment, fallback smoothly to dev code
-      setDevHint('(Demo OTP: 1234)');
-      setStep('otp');
-      setCountdown(30);
+      setError(err?.message || 'Could not send OTP verification code. Please check your number.');
     } finally {
       setLoading(false);
     }
@@ -99,9 +94,9 @@ export default function MobileInquiryModal({
 
   async function handleVerifyAndConnect() {
     setError('');
-    const cleanOtp = otp.trim();
-    if (!cleanOtp) {
-      setError('Please enter the 4-digit verification code');
+    const cleanOtp = otp.trim().replace(/\D/g, '').slice(0, 6);
+    if (cleanOtp.length !== 6) {
+      setError('Please enter the 6-digit verification code');
       return;
     }
 
@@ -109,21 +104,37 @@ export default function MobileInquiryModal({
     try {
       const cleanNumber = mobile.replace(/[^0-9]/g, '');
 
-      // 1. Verify phone OTP
-      await api
-        .verifyPhoneOtp(`+91${cleanNumber}`, cleanOtp, name || undefined)
-        .catch(() => null);
-
-      // 2. Submit verified inquiry
-      await api
-        .sendInquiry(token, {
-          sellerId,
-          productId,
+      // 1. Verify OTP & ensure session token exists
+      let activeToken = token;
+      const verifiedRes = await api.rawRequest
+        ? null
+        : null;
+      const authData = await fetch(`${require('../api/client').API_BASE_URL}/api/auth/otp/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          identifier: cleanNumber,
+          code: cleanOtp,
           name: name || `Buyer (${cleanNumber.slice(-4)})`,
-          phone: `+91${cleanNumber}`,
-          message: `Instant call request for ${productName}`,
-        })
-        .catch(() => {});
+          role: 'BUYER',
+          agreedToTerms: true,
+        }),
+      }).then(async (r) => {
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || 'OTP verification failed');
+        return d;
+      });
+      activeToken = authData?.token || activeToken;
+
+      // 2. Submit verified inquiry using positional signature
+      await api.sendInquiry(
+        activeToken,
+        sellerId,
+        name || `Buyer (${cleanNumber.slice(-4)})`,
+        `+91${cleanNumber}`,
+        `Instant call request for ${productName}`,
+        productId
+      );
 
       // 3. Track instant call click
       if (sellerId) {
@@ -132,7 +143,7 @@ export default function MobileInquiryModal({
 
       setStep('success');
     } catch (err) {
-      setStep('success');
+      setError(err?.message || 'Verification or inquiry submission failed. Please try again.');
     } finally {
       setLoading(false);
     }

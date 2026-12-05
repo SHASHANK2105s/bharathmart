@@ -75,16 +75,46 @@ export default function SupportTicketsTab() {
   const [busy, setBusy] = useState(false);
   const [kbArticles, setKbArticles] = useState<any[]>([]);
   const [showKb, setShowKb] = useState(false);
+  const [staffUsers, setStaffUsers] = useState<any[]>([]);
+  const [assigneeSelection, setAssigneeSelection] = useState<Record<string, string>>({});
+  const [searchQ, setSearchQ] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
 
   function load() {
-    api.get<Ticket[]>("/support", { params: { status } }).then((res) => setTickets(res.data));
+    setErrorMsg("");
+    api
+      .get<Ticket[]>("/support", {
+        params: {
+          status,
+          ...(categoryFilter ? { category: categoryFilter } : {}),
+          ...(searchQ.trim() ? { q: searchQ.trim() } : {}),
+        },
+      })
+      .then((res) => setTickets(res.data))
+      .catch((err: any) => setErrorMsg(err?.response?.data?.error || "Failed to load support tickets."));
   }
 
   useEffect(() => {
     load();
     api.get("/kb").then((res) => setKbArticles(res.data || [])).catch(() => undefined);
+    api.get("/admin/v3/team/employees").then((res) => setStaffUsers(res.data?.staffUsers || [])).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status]);
+  }, [status, categoryFilter]);
+
+  async function assignStaff(ticketId: string, staffId: string) {
+    setErrorMsg("");
+    try {
+      const staff = staffUsers.find((s) => s.id === staffId);
+      await api.patch(`/support/${ticketId}/assign`, {
+        assignedToId: staffId,
+        assignedToName: staff?.name || "Support Agent",
+      });
+      load();
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.error || "Failed to assign support ticket.");
+    }
+  }
 
   async function expand(id: string) {
     if (expandedId === id) {
@@ -156,7 +186,24 @@ export default function SupportTicketsTab() {
             </button>
           ))}
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 items-center flex-wrap">
+          <input
+            value={searchQ}
+            onChange={(e) => setSearchQ(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") load(); }}
+            placeholder="Search tickets..."
+            className="input-glass text-xs py-1.5 px-2.5 w-44"
+          />
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            className="input-glass text-xs py-1.5 px-2"
+          >
+            <option value="">All Categories</option>
+            {Object.entries(CATEGORY_LABELS).map(([k, lbl]) => (
+              <option key={k} value={k}>{lbl}</option>
+            ))}
+          </select>
           <Pill variant="outline" onClick={() => setShowKb(!showKb)}>
             <BookOpen size={13} className="inline mr-1" /> Knowledge Base ({kbArticles.length})
           </Pill>
@@ -164,13 +211,16 @@ export default function SupportTicketsTab() {
         </div>
       </div>
 
+      {errorMsg && <div className="card p-3 border-red-300 bg-red-50 text-red-700 text-xs">{errorMsg}</div>}
+
       {showKb && (
         <div className="card p-4 space-y-2">
           <h3 className="font-semibold text-sm">Published Help Center Knowledge Base</h3>
           {kbArticles.map((a) => (
-            <div key={a.id} className="text-xs border-b border-gray-100 pb-1.5">
+            <div key={a.id} className="text-xs border-b border-gray-100 pb-2">
               <span className="font-semibold">{a.title}</span> <span className="text-gray-400">[{a.category} · {a.audience}]</span>
               <p className="text-gray-500">{a.summary}</p>
+              {a.content && <p className="text-gray-600 mt-1 whitespace-pre-wrap">{a.content}</p>}
             </div>
           ))}
         </div>
@@ -213,13 +263,27 @@ export default function SupportTicketsTab() {
 
             {expandedId === t.id && (
               <div className="mt-3 pt-3 border-t border-white/40 space-y-3">
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-2 items-center">
                   <Pill variant="outline" disabled={busy} onClick={() => runAiAssist(t.id)}>
                     <Bot size={13} className="inline mr-1" /> AI Triage &amp; Draft Reply
                   </Pill>
                   <Pill variant="outline" onClick={() => escalateTicket(t.id)}>
                     <AlertTriangle size={13} className="inline mr-1" /> Escalate
                   </Pill>
+                  <select
+                    value={assigneeSelection[t.id] || ""}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setAssigneeSelection((prev) => ({ ...prev, [t.id]: val }));
+                      if (val) assignStaff(t.id, val);
+                    }}
+                    className="input-glass text-xs py-1 px-2"
+                  >
+                    <option value="">{t.assignedToName ? `Assigned: ${t.assignedToName}` : "Assign staff..."}</option>
+                    {staffUsers.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name} ({s.role})</option>
+                    ))}
+                  </select>
                 </div>
 
                 {aiAssist && (

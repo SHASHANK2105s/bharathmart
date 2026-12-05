@@ -36,7 +36,7 @@ export default function BulkUploadPanel({ onDone }: { onDone: () => void }) {
     const url = URL.createObjectURL(new Blob([res.data]));
     const a = document.createElement("a");
     a.href = url;
-    a.download = "technomart_catalog_template.csv";
+    a.download = "bharathmart_catalog_template.csv";
     a.click();
     URL.revokeObjectURL(url);
   }

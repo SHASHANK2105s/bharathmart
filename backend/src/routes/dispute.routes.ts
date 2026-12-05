@@ -172,7 +172,7 @@ router.get("/:id", async (req: AuthedRequest, res, next) => {
     const dispute = await loadDispute(req.params.id);
     if (!dispute) return res.status(404).json({ error: "Dispute not found" });
     const { isBuyer, isSeller } = partyOf(dispute, req.user!.id);
-    const isAdmin = req.user!.role === "ADMIN" || req.user!.role === "FINANCE_ADMIN";
+    const isAdmin = req.user!.role === "ADMIN" || req.user!.role === "FINANCE_ADMIN" || req.user!.role === "SUPER_ADMIN";
     if (!isBuyer && !isSeller && !isAdmin) return res.status(403).json({ error: "Not part of this dispute" });
     res.json(dispute);
   } catch (err) {

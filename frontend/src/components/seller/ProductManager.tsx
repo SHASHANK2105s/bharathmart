@@ -412,13 +412,9 @@ export default function ProductManager({ onProductBoost }: { onProductBoost?: (p
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setStoreType((s) => (s === "B2B" ? "B2C" : "B2B"))}
-            className="bg-white/20 hover:bg-white/30 text-white border border-white/40 font-semibold px-3 py-1.5 rounded-xl text-xs transition"
-          >
-            Model: <span className="font-extrabold">{storeType === "B2B" ? "Wholesale (B2B)" : "Retail (B2C)"}</span> 🔄
-          </button>
+          <span className="bg-white/20 text-white border border-white/40 font-semibold px-3 py-1.5 rounded-xl text-xs">
+            Profile Model: <span className="font-extrabold">{storeType === "B2B" ? "Wholesale (B2B)" : "Retail (B2C)"}</span>
+          </span>
         </div>
       </div>
 
@@ -432,7 +428,7 @@ export default function ProductManager({ onProductBoost }: { onProductBoost?: (p
                 {editingProductId ? "Edit Product Listing" : "Upload & List New Product"}
               </h3>
               <p className="text-xs text-gray-500 dark:text-dark-textMuted mt-0.5">
-                Fill details below to publish live to the TechnoMart catalog.
+                Fill details below to publish live to the BharathMart catalog.
               </p>
             </div>
             <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 uppercase tracking-wide">

@@ -39,14 +39,18 @@ export default function UsersTab() {
   const [roleFilter, setRoleFilter] = useState<Role | "ALL">("ALL");
   const [q, setQ] = useState("");
   const [editing, setEditing] = useState<Set<string>>(new Set());
+  const [errorMsg, setErrorMsg] = useState("");
+  const isSuperAdmin = me?.role === "SUPER_ADMIN";
 
   function load() {
+    setErrorMsg("");
     api
       .get("/admin/users", { params: { role: roleFilter, q: q || undefined, page } })
       .then((res) => {
         setUsers(res.data.users);
         setTotal(res.data.total);
-      });
+      })
+      .catch((err: any) => setErrorMsg(err?.response?.data?.error || "Failed to load users."));
   }
 
   useEffect(load, [roleFilter, page]);
@@ -60,15 +64,25 @@ export default function UsersTab() {
   }
 
   async function toggleBan(u: User) {
-    const res = await api.patch(`/admin/users/${u.id}/ban`, { isBanned: !u.isBanned });
-    setUsers((prev) => prev.map((x) => (x.id === u.id ? { ...x, isBanned: res.data.isBanned } : x)));
+    setErrorMsg("");
+    try {
+      const res = await api.patch(`/admin/users/${u.id}/ban`, { isBanned: !u.isBanned });
+      setUsers((prev) => prev.map((x) => (x.id === u.id ? { ...x, isBanned: res.data.isBanned } : x)));
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.error || "Failed to update user ban state.");
+    }
   }
 
   async function changeRole(u: User, role: Role) {
     if (!confirm(`Change ${u.name}'s role to ${role}?`)) return;
-    const res = await api.patch(`/admin/users/${u.id}/role`, { role });
-    setUsers((prev) => prev.map((x) => (x.id === u.id ? { ...x, role: res.data.role } : x)));
-    toggleEdit(u.id);
+    setErrorMsg("");
+    try {
+      const res = await api.patch(`/admin/users/${u.id}/role`, { role });
+      setUsers((prev) => prev.map((x) => (x.id === u.id ? { ...x, role: res.data.role } : x)));
+      toggleEdit(u.id);
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.error || "Role update failed (Super Admin required).");
+    }
   }
 
   const pageSize = 25;
@@ -112,6 +126,7 @@ export default function UsersTab() {
       </div>
 
       <div className="space-y-2">
+        {errorMsg && <div className="card p-3 border-red-300 bg-red-50 text-red-700 text-xs">{errorMsg}</div>}
         {users.map((u) => {
           const isMe = u.id === me?.id;
           const isEditing = editing.has(u.id);
@@ -133,9 +148,11 @@ export default function UsersTab() {
                   </div>
                 </div>
                 <div className="flex items-center gap-3 shrink-0">
-                  <Pill variant="primary" onClick={() => toggleEdit(u.id)} disabled={isMe}>
-                    Edit role
-                  </Pill>
+                  {isSuperAdmin && (
+                    <Pill variant="primary" onClick={() => toggleEdit(u.id)} disabled={isMe}>
+                      Edit role
+                    </Pill>
+                  )}
                   <TextAction variant={u.isBanned ? "success" : "danger"} onClick={() => toggleBan(u)} disabled={isMe}>
                     {u.isBanned ? "Unban" : "Ban"}
                   </TextAction>
@@ -151,7 +168,7 @@ export default function UsersTab() {
                     className="input-glass text-xs py-1.5 px-2"
                   >
                     {(
-                      ["BUYER", "SELLER", "CLIENT", "ENGINEER", "SUPPLIER", "DISTRIBUTOR", "AGENT", "ADMIN", "FINANCE_ADMIN"] as Role[]
+                      ["BUYER", "SELLER", "CLIENT", "ENGINEER", "SUPPLIER", "DISTRIBUTOR", "AGENT", "ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"] as Role[]
                     ).map((r) => (
                       <option key={r} value={r}>
                         {r}

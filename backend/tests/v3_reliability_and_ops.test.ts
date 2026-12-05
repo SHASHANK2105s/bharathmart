@@ -89,7 +89,7 @@ describe("BharathMart V3 Phase 19 — Reliability, Concurrency, Recovery & Secur
     expect(ev).toBeTruthy();
     cleanupIds.outbox.push(ev!.id);
 
-    const dispatched = await dispatchPendingOutboxEvents(10);
+    const dispatched = await dispatchPendingOutboxEvents(100);
     expect(dispatched.dispatched).toBeGreaterThanOrEqual(1);
     const updated = await prisma.outboxEvent.findUnique({ where: { id: ev!.id } });
     expect(updated?.status).toBe("DISPATCHED");

@@ -50,13 +50,26 @@ export default function PrimeMembershipScreen({ navigation }) {
   async function handleSubscribe() {
     setBusy(true);
     try {
-      await api.upgradePrime(token, selectedPlan);
+      await api.upgradePrime(token, 'PRIME');
       Alert.alert(
         'Prime Activated!',
         'Welcome to BharathMart Prime! Enjoy Unlimited Free 1-Day Delivery and wholesale pricing discounts on every order.',
         [{ text: 'Great!', onPress: () => navigation.goBack() }]
       );
     } catch (err) {
+      if (String(err?.message || '').toLowerCase().includes('verified payment')) {
+        try {
+          const checkout = await api.createPrimeCheckout(token);
+          Alert.alert(
+            'Complete Payment on Web Checkout',
+            `Prime membership order (${checkout?.payment?.orderId || 'initiated'}) requires ₹${checkout?.amountRupees || 999} payment via Razorpay checkout in the web portal.`
+          );
+          return;
+        } catch (e2) {
+          Alert.alert('Checkout Required', e2.message || err.message);
+          return;
+        }
+      }
       Alert.alert('Activation Error', err.message);
     } finally {
       setBusy(false);

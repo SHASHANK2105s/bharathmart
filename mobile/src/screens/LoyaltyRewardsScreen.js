@@ -40,17 +40,17 @@ export default function LoyaltyRewardsScreen({ navigation }) {
     })();
   }, [token]);
 
-  const points = loyalty?.points ?? 250;
+  const points = loyalty?.balance ?? loyalty?.points ?? 0;
   const rupeeValue = points; // 1 pt = ₹1
-  const refCode = referral?.referralCode || `TECHNO-${(user?.name || 'USER').toUpperCase().slice(0, 4)}78`;
+  const refCode = referral?.referralCode || 'PENDING-CODE';
 
   async function handleShare() {
-    const shareMessage = `Join TechnoMart with my invite code ${refCode} and get ₹250 instant discount on your first industrial or retail order! Download app: https://technomart.in/app`;
+    const shareMessage = `Join BharathMart with my invite code ${refCode} and earn 100 bonus loyalty points when you complete your first order!`;
     try {
       const canShare = await Sharing.isAvailableAsync();
       if (canShare) {
-        await Sharing.shareAsync('https://technomart.in/app', {
-          dialogTitle: 'Share TechnoMart Referral Code',
+        await Sharing.shareAsync('https://bharathmart.up.railway.app/app', {
+          dialogTitle: 'Share BharathMart Referral Code',
         });
       } else {
         Alert.alert('Referral Code Copied', `Your code: ${refCode}\n\n${shareMessage}`);
@@ -88,10 +88,10 @@ export default function LoyaltyRewardsScreen({ navigation }) {
 
       {/* Refer & Earn Card */}
       <View style={styles.referCard}>
-        <Text style={styles.referTag}>GIVE ₹250, GET ₹250</Text>
+        <Text style={styles.referTag}>REFER &amp; EARN 100 PTS</Text>
         <Text style={styles.referTitle}>Refer Friends & Business Partners</Text>
         <Text style={styles.referSubtitle}>
-          Share your referral code. When they place their first order, both of you get 250 loyalty reward points added instantly!
+          Share your referral code. When they place their first order, you earn 100 loyalty reward points added automatically!
         </Text>
 
         <View style={styles.codeContainer}>
@@ -117,7 +117,7 @@ export default function LoyaltyRewardsScreen({ navigation }) {
           <Text style={styles.stepNum}>2</Text>
           <View style={{ flex: 1, marginLeft: 10 }}>
             <Text style={styles.stepTitle}>Invite Suppliers & Buyers</Text>
-            <Text style={styles.stepDesc}>Earn 250 bonus points for every friend who completes their first order.</Text>
+            <Text style={styles.stepDesc}>Earn 100 bonus points when referred partners complete their first order.</Text>
           </View>
         </View>
 

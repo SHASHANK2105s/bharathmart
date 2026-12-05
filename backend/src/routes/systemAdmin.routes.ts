@@ -59,7 +59,7 @@ router.get("/system/maintenance", (_req: Request, res: Response) => {
  * POST /api/admin/system/maintenance
  * Toggle platform maintenance mode
  */
-router.post("/system/maintenance", async (req: Request, res: Response) => {
+router.post("/system/maintenance", requireRole("SUPER_ADMIN"), async (req: Request, res: Response) => {
   try {
     const parsed = maintenanceToggleSchema.parse(req.body);
     maintenanceState.setMaintenanceMode(parsed.active, parsed.message, parsed.estimatedEnd);

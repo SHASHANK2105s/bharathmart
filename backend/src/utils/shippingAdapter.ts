@@ -51,8 +51,10 @@ export interface ShipmentInput {
   orderId: string;
   sellerCity?: string | null;
   sellerState?: string | null;
+  customerName?: string | null;
+  customerEmail?: string | null;
   address: { line1: string; line2?: string | null; city: string; state: string; pincode: string; phone: string };
-  items: { name: string; quantity: number; price: number }[];
+  items: { name: string; quantity: number; price: number; weightKg?: number | null; lengthCm?: number | null; widthCm?: number | null; heightCm?: number | null }[];
   totalAmount: number;
   paymentMethod: "ONLINE" | "COD";
 }
@@ -144,13 +146,15 @@ async function createShiprocketShipment(input: ShipmentInput): Promise<CreatedSh
       order_id: input.orderId,
       order_date: new Date().toISOString().slice(0, 19).replace("T", " "),
       pickup_location: pickupLocation,
-      billing_customer_name: input.address.line1,
+      billing_customer_name: input.customerName || "Customer",
+      billing_last_name: "",
       billing_address: input.address.line1,
       billing_address_2: input.address.line2 || "",
       billing_city: input.address.city,
       billing_state: input.address.state,
       billing_pincode: input.address.pincode,
       billing_country: "India",
+      billing_email: input.customerEmail || "noreply@bharathmart.in",
       billing_phone: input.address.phone,
       shipping_is_billing: true,
       order_items: input.items.map((item) => ({
@@ -160,10 +164,10 @@ async function createShiprocketShipment(input: ShipmentInput): Promise<CreatedSh
       })),
       payment_method: input.paymentMethod === "COD" ? "COD" : "Prepaid",
       sub_total: input.totalAmount,
-      length: 15,
-      breadth: 15,
-      height: 10,
-      weight: Math.max(0.5, input.items.reduce((sum, i) => sum + i.quantity, 0) * 0.5),
+      length: Math.max(10, ...input.items.map((i) => i.lengthCm || 15)),
+      breadth: Math.max(10, ...input.items.map((i) => i.widthCm || 15)),
+      height: Math.max(5, ...input.items.map((i) => i.heightCm || 10)),
+      weight: Math.max(0.5, input.items.reduce((sum, i) => sum + (i.weightKg || 0.5) * i.quantity, 0)),
     },
     { headers: { Authorization: `Bearer ${token}` } }
   );
@@ -188,7 +192,11 @@ async function getShiprocketTimeline(trackingId: string): Promise<TrackingEvent[
 // --- public API ---
 
 export async function createShipment(input: ShipmentInput): Promise<CreatedShipment> {
-  if (provider === "shiprocket") return createShiprocketShipment(input);
+  const active = (process.env.SHIPPING_PROVIDER || "mock").toLowerCase();
+  if (active === "shiprocket") return createShiprocketShipment(input);
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("SHIPPING_PROVIDER=shiprocket is required for automated shipment booking in production.");
+  }
   return createMockShipment(input);
 }
 
@@ -197,10 +205,14 @@ export async function createShipment(input: ShipmentInput): Promise<CreatedShipm
 // real provider, the courier's own API is the source of truth for when
 // things happened, so it's ignored.
 export async function getTrackingTimeline(trackingId: string, shippedFrom: Date): Promise<TrackingEvent[]> {
-  if (provider === "shiprocket") return getShiprocketTimeline(trackingId);
+  const active = (process.env.SHIPPING_PROVIDER || "mock").toLowerCase();
+  if (active === "shiprocket") return getShiprocketTimeline(trackingId);
+  if (process.env.NODE_ENV === "production") {
+    return [];
+  }
   return mockTrackingTimeline(trackingId, shippedFrom);
 }
 
 export function getShippingProvider(): string {
-  return provider;
+  return process.env.SHIPPING_PROVIDER || "mock";
 }

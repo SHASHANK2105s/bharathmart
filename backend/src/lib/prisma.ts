@@ -12,6 +12,9 @@ const CANONICAL_DB_URL = "postgresql://bharathmart:bharathmart@localhost:15432/b
 function resolveAuthoritativeDatabaseUrl(): string {
   let url = process.env.DATABASE_URL?.trim();
   if (!url) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("FATAL SECURITY/CONFIG ERROR: DATABASE_URL must be explicitly set in production.");
+    }
     url = CANONICAL_DB_URL;
   }
   // Ensure connection pool limits (connection_limit=20, pool_timeout=30) are applied

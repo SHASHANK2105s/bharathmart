@@ -342,7 +342,10 @@ export const api = {
   getLoyaltyAccount: (token) => request('/api/loyalty/me', { token }),
   getReferralInfo: (token) => request('/api/loyalty/referral', { token }),
   getPrimeMembership: (token) => request('/api/buyer-membership/me', { token }),
-  upgradePrime: (token, plan) => request('/api/buyer-membership/upgrade', { method: 'POST', token, body: { plan } }),
+  upgradePrime: (token, tier = 'PRIME') => request('/api/buyer-membership/upgrade', { method: 'POST', token, body: { tier } }),
+  createPrimeCheckout: (token) => request('/api/buyer-membership/checkout', { method: 'POST', token }),
+  verifyPrimePayment: (token, payload) => request('/api/buyer-membership/verify-payment', { method: 'POST', token, body: payload }),
+  createServiceTicket: (token, data) => request('/api/portal/service/ticket/create', { method: 'POST', token, body: data }),
   getDeals: () => request('/api/products?isDeal=true'),
   getSellerOrders: (token) => request('/api/orders/seller/me', { token }),
   updateOrderStatus: (token, orderId, status) =>
@@ -391,13 +394,10 @@ export const api = {
   // --- Shipping & Courier Serviceability ---
   checkShippingServiceability: (pincode) => request(`/api/shipping/serviceability?deliveryPincode=${encodeURIComponent(pincode)}`),
 
-  // --- Categories ---
-  getCategories: () => request('/api/categories'),
-
   // --- V2 B2B Buyer Profile & KYC ---
   getBuyerProfile: (token) => request('/api/buyer-profile/me', { token }),
   updateBuyerProfile: (token, data) => request('/api/buyer-profile/me', { method: 'PUT', token, body: data }),
-  verifyBuyerGst: (token, gstin) => request('/api/buyer-profile/me/verify-gst', { method: 'POST', token, body: { gstin } }),
+  verifyBuyerGst: (token, gstNo) => request('/api/buyer-profile/me/verify-gst', { method: 'POST', token, body: { gstNo } }),
 
   // --- V2 Structured Buy Requirements (RFQs) & Quotations ---
   createBuyRequirement: (token, data) => request('/api/inquiries/buy-requirements', { method: 'POST', token, body: data }),

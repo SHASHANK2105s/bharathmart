@@ -52,7 +52,7 @@ export default function SubscriptionTab() {
         await loadRazorpayScript();
         const rzp = new window.Razorpay({
           key: payment.keyId,
-          amount: payment.amount,
+          amount: Math.round(Number(payment.amount) * 100),
           currency: payment.currency,
           order_id: payment.orderId,
           name: "BharathMart Seller Plans",

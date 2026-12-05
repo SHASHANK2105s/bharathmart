@@ -126,11 +126,11 @@ export default function AnalyticsTab({
             <div className="w-8 h-8 rounded-lg bg-brand-blue/10 text-brand-blue flex items-center justify-center">
               <TrendingUp size={16} />
             </div>
-            <span className="text-xs text-gray-500 dark:text-dark-textMuted font-medium">30-Day GMV</span>
+            <span className="text-xs text-gray-500 dark:text-dark-textMuted font-medium">{days}-Day GMV</span>
           </div>
           <p className="font-display font-bold text-2xl">{formatRupee(total30dGMV)}</p>
           <p className="text-xs text-green-600 font-semibold mt-0.5">
-            {total30dOrders} orders in last 30 days
+            {total30dOrders} orders in last {days} days
           </p>
         </div>
 
@@ -163,7 +163,7 @@ export default function AnalyticsTab({
           <div>
             <h3 className="font-semibold text-sm flex items-center gap-1.5">
               <TrendingUp size={15} className="text-brand-blue" />
-              Gross Merchandise Value (GMV) Trend — Last 30 Days
+              Gross Merchandise Value (GMV) Trend — Last {days} Days
             </h3>
             <p className="text-xs text-gray-500 dark:text-dark-textMuted mt-0.5">
               Daily platform transaction volume (excluding cancelled orders)

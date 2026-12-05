@@ -10,7 +10,19 @@ export default function BuyerAssistantTab() {
   const [query, setQuery] = useState("");
   const [recs, setRecs] = useState<any[]>([]);
   const [searching, setSearching] = useState(false);
+  const [cartNotice, setCartNotice] = useState<string | null>(null);
   const addToCart = useCartStore((s) => s.add);
+
+  async function handleQuickAdd(productId: string, qty: number, name: string) {
+    setCartNotice(null);
+    try {
+      const res = await api.get(`/products/${productId}`);
+      addToCart(res.data, qty);
+      setCartNotice(`Added ${qty} x ${name} to cart.`);
+    } catch {
+      setCartNotice(`Unable to load verified product details for ${name}.`);
+    }
+  }
 
   useEffect(() => {
     api.get("/buyer-assistant/hub").then((res) => setHub(res.data)).catch(() => undefined);
@@ -42,6 +54,9 @@ export default function BuyerAssistantTab() {
         <p className="text-xs text-gray-500">
           Verified catalog procurement search, repeat purchase assistant, refund/delivery tracking, and instant GST invoice retrieval.
         </p>
+        {cartNotice && (
+          <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs">{cartNotice}</div>
+        )}
         <form onSubmit={runSearch} className="flex gap-2">
           <div className="relative flex-1">
             <Search size={14} className="absolute left-3 top-2.5 text-gray-400" />
@@ -71,7 +86,7 @@ export default function BuyerAssistantTab() {
                   </p>
                 </div>
                 {r.accountType === "B2C" && r.inStock && (
-                  <Pill variant="primary" onClick={() => addToCart(r.productId, 1)}>
+                  <Pill variant="primary" onClick={() => handleQuickAdd(r.productId, 1, r.name)}>
                     <ShoppingCart size={12} className="inline mr-1" /> Add
                   </Pill>
                 )}
@@ -95,7 +110,7 @@ export default function BuyerAssistantTab() {
                 </p>
               </div>
               {item.purchasableNow ? (
-                <Pill variant="primary" onClick={() => addToCart(item.productId, item.lastQuantity || 1)}>
+                <Pill variant="primary" onClick={() => handleQuickAdd(item.productId, item.lastQuantity || 1, item.name)}>
                   Reorder ({item.lastQuantity})
                 </Pill>
               ) : (

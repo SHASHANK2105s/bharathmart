@@ -6,11 +6,19 @@ import { StatusBadge } from "./shared";
 export default function BusinessIntelligenceTab() {
   const [days, setDays] = useState(90);
   const [bi, setBi] = useState<any>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    api.get("/admin/v3/bi", { params: { days } }).then((res) => setBi(res.data)).catch(() => undefined);
+    setError(null);
+    api
+      .get("/admin/v3/bi", { params: { days } })
+      .then((res) => setBi(res.data))
+      .catch((err: any) => setError(err?.response?.data?.error || "Failed to load Business Intelligence metrics."));
   }, [days]);
 
+  if (error) {
+    return <div className="card p-6 border-red-300 bg-red-50 text-red-700 text-xs">{error}</div>;
+  }
   if (!bi) {
     return <div className="card p-8 text-center text-sm text-gray-500">Loading Business Intelligence &amp; Forecasting...</div>;
   }

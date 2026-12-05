@@ -214,8 +214,8 @@ function resolveVariant(product: CheckoutProduct, variantId: string | undefined)
 
 // Public endpoint: available payment methods, UPI VPA configuration, and Razorpay readiness
 router.get("/payment-config", (req: Request, res: Response) => {
-  const upiId = process.env.MERCHANT_UPI_ID || "technomart@upi";
-  const upiName = process.env.MERCHANT_UPI_NAME || "TechnoMart Marketplace";
+  const upiId = process.env.MERCHANT_UPI_ID || "bharathmart@upi";
+  const upiName = process.env.MERCHANT_UPI_NAME || "BharathMart Marketplace";
   const razorpayKeyId = process.env.RAZORPAY_KEY_ID || null;
   const activeGateway = (process.env.PAYMENT_PROVIDER || "mock").toLowerCase();
   const isRazorpayConfigured = activeGateway === "razorpay" && !!(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET);
@@ -1187,7 +1187,7 @@ router.post("/:id/verify-upi", requireAuth, requireRole("SELLER", "ADMIN", "FINA
     if (!order) {
       return res.status(404).json({ error: "Order not found" });
     }
-    const isAdmin = req.user!.role === "ADMIN" || req.user!.role === "FINANCE_ADMIN";
+    const isAdmin = req.user!.role === "ADMIN" || req.user!.role === "FINANCE_ADMIN" || req.user!.role === "SUPER_ADMIN";
     if (order.seller.userId !== req.user!.id && !isAdmin) {
       return res.status(403).json({ error: "Only the order seller or admin can verify payment" });
     }
@@ -1800,7 +1800,7 @@ router.get("/:id/invoice", requireAuth, async (req: AuthedRequest, res, next) =>
 
     const isBuyer = order.buyerId === req.user!.id;
     const isSeller = order.seller.userId === req.user!.id;
-    const isAdmin = req.user!.role === "ADMIN" || req.user!.role === "FINANCE_ADMIN";
+    const isAdmin = req.user!.role === "ADMIN" || req.user!.role === "FINANCE_ADMIN" || req.user!.role === "SUPER_ADMIN";
     if (!isBuyer && !isSeller && !isAdmin) {
       return res.status(403).json({ error: "Not your order" });
     }
@@ -1985,8 +1985,18 @@ router.patch("/:id/status", requireAuth, requireRole("SELLER"), async (req: Auth
           orderId: order.id,
           sellerCity: order.seller.city,
           sellerState: order.seller.state,
+          customerName: order.buyer.name,
+          customerEmail: order.buyer.email,
           address: order.address,
-          items: order.items.map((i) => ({ name: i.product.name, quantity: i.quantity, price: i.price })),
+          items: order.items.map((i) => ({
+            name: i.product.name,
+            quantity: i.quantity,
+            price: i.price,
+            weightKg: i.product.weightKg,
+            lengthCm: i.product.lengthCm,
+            widthCm: i.product.widthCm,
+            heightCm: i.product.heightCm,
+          })),
           totalAmount: order.totalAmount,
           paymentMethod: order.paymentMethod,
         });

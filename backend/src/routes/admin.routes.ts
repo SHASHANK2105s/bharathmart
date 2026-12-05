@@ -595,6 +595,7 @@ router.get("/users", async (req, res, next) => {
               | "SELLER"
               | "AGENT"
               | "ADMIN"
+              | "SUPER_ADMIN"
               | "FINANCE_ADMIN"
               | "CLIENT"
               | "ENGINEER"
@@ -664,10 +665,11 @@ router.patch("/users/:id/ban", async (req: AuthedRequest, res, next) => {
 });
 
 const roleChangeSchema = z.object({
-  role: z.enum(["BUYER", "SELLER", "AGENT", "ADMIN", "FINANCE_ADMIN", "CLIENT", "ENGINEER", "SUPPLIER", "DISTRIBUTOR"]),
+  role: z.enum(["BUYER", "SELLER", "AGENT", "ADMIN", "SUPER_ADMIN", "FINANCE_ADMIN", "CLIENT", "ENGINEER", "SUPPLIER", "DISTRIBUTOR"]),
 });
 
-router.patch("/users/:id/role", async (req: AuthedRequest, res, next) => {
+// V4 Security Fix: Only SUPER_ADMIN can mutate user roles (prevents ADMIN privilege escalation to ADMIN/SUPER_ADMIN/FINANCE_ADMIN).
+router.patch("/users/:id/role", requireRole("SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
   try {
     if (req.params.id === req.user!.id) {
       return res.status(400).json({ error: "You can't change your own role" });
@@ -959,7 +961,7 @@ router.get("/auto-pilot/status", async (_req, res, next) => {
 
 const autoPilotToggleSchema = z.object({ active: z.boolean() });
 
-router.post("/auto-pilot/toggle", async (req: AuthedRequest, res, next) => {
+router.post("/auto-pilot/toggle", requireRole("SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
   try {
     const { active } = autoPilotToggleSchema.parse(req.body);
     const current = await AiAdminAutomationModel.toggleAutoPilotAsync(active, req.user?.id);

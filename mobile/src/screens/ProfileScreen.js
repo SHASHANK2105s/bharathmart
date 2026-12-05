@@ -31,7 +31,7 @@ export default function ProfileScreen({ navigation }) {
   const { mode, theme, toggleTheme } = useTheme();
   const styles = getStyles(theme);
 
-  const [loyaltyPoints, setLoyaltyPoints] = useState(250);
+  const [loyaltyPoints, setLoyaltyPoints] = useState(0);
   const [isPrime, setIsPrime] = useState(false);
   const [switchingRole, setSwitchingRole] = useState(false);
 
@@ -39,7 +39,8 @@ export default function ProfileScreen({ navigation }) {
     if (token) {
       api.getLoyaltyAccount(token)
         .then((res) => {
-          if (res?.points != null) setLoyaltyPoints(res.points);
+          const pts = res?.balance ?? res?.points;
+          if (pts != null) setLoyaltyPoints(pts);
         })
         .catch(() => {});
 
@@ -202,7 +203,7 @@ export default function ProfileScreen({ navigation }) {
           <View style={{ flex: 1 }}>
             <Text style={styles.loyaltyTitle}>Reward Points & Referrals</Text>
             <Text style={styles.loyaltySub}>
-              {loyaltyPoints} Points Available (₹{loyaltyPoints} off) • Refer & Earn ₹250
+              {loyaltyPoints} Points Available (₹{loyaltyPoints} off) • Refer &amp; Earn 100 pts
             </Text>
           </View>
         </View>

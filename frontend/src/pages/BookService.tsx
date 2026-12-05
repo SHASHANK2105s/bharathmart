@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Wrench,
   AlertTriangle,
@@ -13,9 +13,13 @@ import {
   Truck,
   Sparkles,
 } from "lucide-react";
+import { api } from "../api/client";
+import { useAuthStore } from "../store/authStore";
 import { TECHNOPAC_COMPANY, TECHNOPAC_PRODUCTS } from "../data/technopacData";
 
 export default function BookService() {
+  const { user } = useAuthStore();
+  const navigate = useNavigate();
   const [model, setModel] = useState("tp-vffs-servo-100");
   const [serialNo, setSerialNo] = useState("");
   const [serviceType, setServiceType] = useState<"BREAKDOWN" | "PREVENTIVE" | "AMC" | "SPARES" | "CALIBRATION" | "TRAINING">("PREVENTIVE");
@@ -26,12 +30,41 @@ export default function BookService() {
   const [email, setEmail] = useState("");
   const [plantLocation, setPlantLocation] = useState("");
   const [notes, setNotes] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
   const [submittedTicket, setSubmittedTicket] = useState<string | null>(null);
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const randomTicket = "TP-SVC-" + Math.floor(100000 + Math.random() * 900000);
-    setSubmittedTicket(randomTicket);
+    setSubmitError("");
+    if (!user) {
+      setSubmitError("Please sign in first so your service ticket can be registered and tracked.");
+      navigate("/login");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const mappedTicketType =
+        serviceType === "AMC" || serviceType === "TRAINING"
+          ? "PREVENTIVE"
+          : serviceType === "SPARES"
+          ? "SPARES_INSTALL"
+          : serviceType;
+      const res = await api.post("/portal/service/ticket/create", {
+        ticketType: mappedTicketType,
+        priority: urgency === "CRITICAL" ? "CRITICAL" : urgency === "HIGH" ? "HIGH" : "MEDIUM",
+        title: `${serviceType} Service Request — ${model}${serialNo ? ` (${serialNo})` : ""}`,
+        issueDescription: notes || `Service requested for ${companyName || user.name} (${email || user.email})`,
+        plantLocation: plantLocation || "India",
+        contactPerson: contactPerson || user.name,
+        contactPhone: phone || user.phone || "9999999999",
+      });
+      setSubmittedTicket(res.data?.ticket?.ticketNumber || res.data?.ticket?.id);
+    } catch (err: any) {
+      setSubmitError(err?.response?.data?.error || "Could not submit service request. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -65,6 +98,12 @@ export default function BookService() {
           </div>
         </div>
       </div>
+
+      {submitError && (
+        <div className="mb-6 p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
+          {submitError}
+        </div>
+      )}
 
       {submittedTicket ? (
         <div className="max-w-2xl mx-auto bg-white dark:bg-slate-900 border-2 border-emerald-500/40 rounded-2xl p-8 text-center shadow-xl animate-scaleIn">

@@ -56,6 +56,7 @@ export default function BrandStoreTab({ products }: { products: Product[] }) {
     try {
       await api.put("/sellers/me/profile", {
         storeSlug: storeSlug.trim() || null,
+        bannerPromoText: bannerPromoText.trim() || null,
         storeCollections: collections,
         featuredProductIds,
         shippingPolicy: shippingPolicy.trim() || null,
@@ -153,6 +154,17 @@ export default function BrandStoreTab({ products }: { products: Product[] }) {
               className="input-glass w-full"
             />
           </div>
+        </div>
+
+        <div>
+          <label className="font-semibold block mb-1">Storefront Banner Promo Text</label>
+          <input
+            value={bannerPromoText}
+            onChange={(e) => setBannerPromoText(e.target.value)}
+            maxLength={180}
+            placeholder="e.g. ISO 9001 Certified · Direct Factory Pricing · Same-Day Dispatch"
+            className="input-glass w-full"
+          />
         </div>
 
         <div>

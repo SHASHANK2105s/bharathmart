@@ -127,6 +127,7 @@ const profileSchema = z.object({
   state: z.string().max(100).optional(),
   logoUrl: safeUrlString.optional(),
   bannerUrl: safeUrlString.optional(),
+  bannerPromoText: z.string().max(180).optional().nullable(),
   aboutUs: z.string().max(2000).optional(),
   yearsInBusiness: z.number().int().optional(),
   whatsappNumber: zWhatsappNumberOptional,

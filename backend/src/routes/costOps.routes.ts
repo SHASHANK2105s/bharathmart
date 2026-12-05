@@ -136,7 +136,7 @@ router.get("/", async (_req, res, next) => {
         severity: "HIGH",
         title: `Storage usage (${storageMb} MB) nearing quota (${storageQuota.monthlyLimit} MB)`,
         description: "Uploads storage exceeded alertThresholdPct.",
-        drillDownPath: "/admin?tab=costOps",
+        drillDownPath: "/admin?tab=backupsExportsCost",
       });
     }
 

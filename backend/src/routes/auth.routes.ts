@@ -773,7 +773,7 @@ router.post("/otp/request", authLimiter, async (req, res, next) => {
         ? "/dashboard/seller"
         : existingUser.role === "AGENT"
         ? "/dashboard/agent"
-        : existingUser.role === "ADMIN" || existingUser.role === "FINANCE_ADMIN"
+        : existingUser.role === "ADMIN" || existingUser.role === "FINANCE_ADMIN" || existingUser.role === "SUPER_ADMIN"
         ? "/admin"
         : "/dashboard/buyer"
       : "/dashboard/buyer";

@@ -138,7 +138,9 @@ export default function FinanceSummaryTab() {
   // Action states
   const [releasingMilestoneId, setReleasingMilestoneId] = useState<string | null>(null);
   const [processingPayoutId, setProcessingPayoutId] = useState<string | null>(null);
+  const [utrInputs, setUtrInputs] = useState<Record<string, string>>({});
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     loadAllFinanceData();
@@ -180,12 +182,14 @@ export default function FinanceSummaryTab() {
   async function handleProcessPayout(orderId: string) {
     setProcessingPayoutId(orderId);
     setActionSuccess(null);
+    setActionError(null);
     try {
-      const res = await api.post(`/admin/payouts/${orderId}/process`);
-      setActionSuccess(`Payout processed! Bank UTR generated: ${res.data?.utr}`);
+      const bankReferenceUtr = (utrInputs[orderId] || "").trim() || undefined;
+      const res = await api.post(`/admin/payouts/${orderId}/process`, bankReferenceUtr ? { bankReferenceUtr } : {});
+      setActionSuccess(`Payout processed! Bank UTR: ${res.data?.utr}`);
       loadAllFinanceData();
     } catch (err: any) {
-      alert(err?.response?.data?.error || "Failed to settle seller payout");
+      setActionError(err?.response?.data?.error || "Failed to settle seller payout");
     } finally {
       setProcessingPayoutId(null);
     }
@@ -291,7 +295,12 @@ export default function FinanceSummaryTab() {
         </button>
       </div>
 
-      {actionSuccess && (
+      {actionError && (
+        <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-300 text-xs">{actionError}</div>
+      )}
+      {payouts.length === 0 ? (
+        <p className="text-xs text-gray-400 py-4 text-center">No seller payouts matching current orders.</p>
+      ) : (
         <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-xs text-emerald-300 flex items-center justify-between">
           <span className="flex items-center gap-2">
             <CheckCircle2 size={16} /> {actionSuccess}
@@ -717,18 +726,26 @@ export default function FinanceSummaryTab() {
                         </td>
                         <td className="py-2.5 px-3 text-right">
                           {!isSettled ? (
-                            <button
-                              onClick={() => handleProcessPayout(p.orderId)}
-                              disabled={processingPayoutId === p.orderId}
-                              className="py-1 px-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-xs font-bold transition flex items-center gap-1 ml-auto"
-                            >
-                              {processingPayoutId === p.orderId ? (
-                                <RefreshCw size={11} className="animate-spin" />
-                              ) : (
-                                <Landmark size={11} />
-                              )}
-                              <span>Disburse</span>
-                            </button>
+                            <div className="flex items-center justify-end gap-1.5">
+                              <input
+                                value={utrInputs[p.orderId] || ""}
+                                onChange={(e) => setUtrInputs((prev) => ({ ...prev, [p.orderId]: e.target.value }))}
+                                placeholder="NEFT/IMPS UTR"
+                                className="input-glass text-[11px] py-1 px-2 w-28"
+                              />
+                              <button
+                                onClick={() => handleProcessPayout(p.orderId)}
+                                disabled={processingPayoutId === p.orderId}
+                                className="py-1 px-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-xs font-bold transition flex items-center gap-1"
+                              >
+                                {processingPayoutId === p.orderId ? (
+                                  <RefreshCw size={11} className="animate-spin" />
+                                ) : (
+                                  <Landmark size={11} />
+                                )}
+                                <span>Disburse</span>
+                              </button>
+                            </div>
                           ) : (
                             <span className="text-[11px] text-gray-400 font-mono">
                               {p.razorpayTransferId?.slice(0, 14)}

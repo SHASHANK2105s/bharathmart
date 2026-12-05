@@ -1,0 +1,23 @@
+# BharathMart V4 — Integration Activation & Verification Report
+
+**Date:** 2026-12-05  
+**Probe Endpoint:** `GET /api/admin/v3/integrations` · `POST /api/admin/v3/integrations/probe-all`
+
+---
+
+## Summary of Integration Verification (No Unverified Live Claims)
+
+| Integration Domain | Code Readiness | Verification Status | V4 Hardening Applied | External Production Blocker |
+|---|---|---|---|---|
+| **PostgreSQL Database (`database`)** | Active via Prisma ORM | **COMPLETE / ACTIVE** (`SELECT 1` P50 `< 5ms`) | Fails closed on boot in `NODE_ENV=production` if `DATABASE_URL` unset (`lib/prisma.ts`). | Railway `DATABASE_URL` with `pgvector` & `pgcrypto` |
+| **Local / Cloud Storage (`storage`)** | `local` disk adapter + `/uploads` CSP/nosniff headers (`s3`/`cloudinary` selectable) | **COMPLETE (`local`)** | Added `/api/uploads/requirement-doc` for authenticated buyer/seller RFQ specs (`scanUploads` + magic-byte verify). | Persistent volume or `S3`/`Cloudinary` keys |
+| **Payments: Razorpay (`razorpay`)** | `utils/paymentAdapter.ts` (`orders`, `verifySignature`, HMAC webhook, `refunds`, Route splits) | **BLOCKED (External Keys)** | Fixed 100x rupee-vs-paise bug in seller `SubscriptionTab.tsx`; wired `QuotationThreadList.tsx` online checkout handler; verified webhook `WebhookEventLog` dedup & failed-refund `OpsAlert` locally. | `PAYMENT_PROVIDER=razorpay`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` |
+| **Payments: Cashfree (`cashfree`)** | `modules/payments/providers/CashfreePaymentProvider.ts` + `/api/payments/webhook` | **BLOCKED (External Keys)** | Timestamp replay check (`<= 5 min`) & raw-body fallback disabled in `production`. *(Note: Checkout UI currently drives Razorpay + Direct UPI + COD; Cashfree checkout widget UI wiring is left for future cutover if Cashfree is chosen as primary).* | `PAYMENT_PROVIDER=cashfree`, `CASHFREE_CLIENT_ID`, `CASHFREE_CLIENT_SECRET`, `CASHFREE_ENVIRONMENT` |
+| **Direct UPI (`upi`)** | QR & NPCI `upi://pay` deep-links, VPA syntax check, UTR proof + seller verification | **COMPLETE (App Mode)** | Disabled `/confirm-upi-demo` in `NODE_ENV=production`; added Seller "Reject Proof" action (`approve: false`); standardized `bharathmart@upi` fallback. | Provision live `MERCHANT_UPI_ID` & `MERCHANT_UPI_NAME` |
+| **Logistics: Shiprocket (`logistics`)** | `services/shiprocket.service.ts`, `utils/shippingAdapter.ts`, `routes/shipping.routes.ts` | **BLOCKED (External Keys)** | Refuses fabricating fake `MOCK...` AWBs or fake `"Delhivery / Blue Dart"` tracking scans in `production`; fixed `customerName`, package dimensions, `SUPER_ADMIN` inline access, and `pickupToken` response alias. | `SHIPPING_PROVIDER=shiprocket`, `SHIPROCKET_EMAIL`, `SHIPROCKET_PASSWORD`, `SHIPROCKET_PICKUP_LOCATION`, `SHIPROCKET_WEBHOOK_SECRET` |
+| **Email (`email`)** | `resend` / `sendgrid` / `smtp` / `console` adapters (`utils/emailAdapter.ts`) | **BLOCKED (External Creds)** | Suppresses OTP codes & email bodies from stdout logs and returns `{ ok: false }` for `console` transport when `NODE_ENV=production`. | `EMAIL_PROVIDER` + `RESEND_API_KEY` / `SENDGRID_API_KEY` / `SMTP_*` |
+| **SMS (`sms`)** | Fast2SMS, 2Factor, Twilio, MSG91 adapters (`utils/smsAdapter.ts`) | **BLOCKED (External Creds)** | `utils/otp.ts` redacts OTP codes from logs in `NODE_ENV=production` and uses Redis store when available. | `FAST2SMS_API_KEY` / `TWOFACTOR_API_KEY` / Twilio / MSG91 |
+| **Push Notifications (`push`)** | Expo Push (`expo-server-sdk`) & Web Push (`web-push` VAPID) | **BLOCKED (VAPID / EAS)** | Fixed silent `catch {}` in `lib/notify.ts` to emit structured warnings; updated default title to `"BharathMart"`. | `PUSH_PROVIDER=real`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, real EAS `projectId` in `mobile/app.json` |
+| **Malware Scanning (`clamav`)** | TCP ClamAV stream scanner (`utils/malwareScan.ts`) | **BLOCKED (Sidecar Offline)** | Fails closed whenever `AV_SCAN_MODE=enforce` and sidecar is unreachable. | `clamav` container & `AV_SCAN_MODE=enforce` |
+| **Redis (`redis`)** | `ioredis` optional client for rate limits & OTP store | **BLOCKED (Offline Locally)** | Rate limiters and OTP verification seamlessly fall back to PostgreSQL/in-memory stores locally and accelerate on `REDIS_URL` reconnect. | Provision `REDIS_URL` |
+| **Python AI Services (`ai-*`)** | FastAPI microservices (`ai-core`, `production`, `recommendation`, `search`) | **READY WITH LIMITATIONS** | All 4 `app.py` files pass `py_compile`; Node fallback paths keep marketplace search, recommendations, and support triage operational when microservices are offline. | Deploy Python containers & set `AI_*_URL` env vars |

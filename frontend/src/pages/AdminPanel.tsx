@@ -110,22 +110,33 @@ const financeTabs: { key: Tab; label: string; icon: typeof LayoutDashboard }[] =
 export default function AdminPanel() {
   const { user } = useAuthStore();
   const isFinanceOnly = user?.role === "FINANCE_ADMIN";
-  const isFullAdmin = user?.role === "ADMIN" || user?.role === "SUPER_ADMIN";
+  const isSuperAdmin = user?.role === "SUPER_ADMIN";
+  const isFullAdmin = user?.role === "ADMIN" || isSuperAdmin;
   const [tab, setTab] = useState<Tab>(isFinanceOnly ? "financeSummary" : "overview");
   const [analyticsDays, setAnalyticsDays] = useState<number>(30);
   const [stats, setStats] = useState<AdminStats | null>(null);
+  const [statsError, setStatsError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   function loadStats(days = analyticsDays) {
     if (!isFullAdmin) return Promise.resolve();
-    return api.get("/admin/stats", { params: { days } }).then((res) => {
-      setStats(res.data);
-      setLastUpdated(new Date());
-    });
+    setStatsError(null);
+    return api
+      .get("/admin/stats", { params: { days } })
+      .then((res) => {
+        setStats(res.data);
+        setLastUpdated(new Date());
+      })
+      .catch((err: any) => {
+        setStatsError(err?.response?.data?.error || "Failed to load admin platform statistics.");
+      });
   }
 
   useEffect(() => {
+    if (isFinanceOnly && !financeTabs.some((t) => t.key === tab)) {
+      setTab("financeSummary");
+    }
     loadStats(analyticsDays);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, tab, analyticsDays]);
@@ -143,7 +154,9 @@ export default function AdminPanel() {
     return <div className="max-w-3xl mx-auto px-4 py-16 text-center text-gray-400">Admin access only.</div>;
   }
 
-  const visibleTabs = isFinanceOnly ? financeTabs : tabs;
+  const visibleTabs = isFinanceOnly
+    ? financeTabs
+    : tabs.filter((t) => isSuperAdmin || (t.key !== "systemOps" && t.key !== "backupsExportsCost"));
   const navItems = visibleTabs.map((t) => ({
     key: t.key,
     label: t.label,
@@ -182,7 +195,14 @@ export default function AdminPanel() {
       lastUpdated={lastUpdated}
       onRefresh={handleRefresh}
       refreshing={refreshing}
+      onNotificationsClick={() => setTab(isFinanceOnly ? "teamApprovals" : "commandCenter")}
     >
+      {statsError && !isFinanceOnly && (
+        <div className="mb-4 card p-3 border-red-300 bg-red-50 text-red-700 text-xs flex items-center justify-between">
+          <span>{statsError}</span>
+          <button onClick={() => loadStats(analyticsDays)} className="underline font-semibold">Retry</button>
+        </div>
+      )}
       {tab === "commandCenter" && !isFinanceOnly && <CommandCenterTab onNavigateTab={(k) => setTab(k as Tab)} />}
       {tab === "overview" && !isFinanceOnly && <OverviewTab stats={stats} />}
       {tab === "bi" && !isFinanceOnly && <BusinessIntelligenceTab />}
@@ -193,9 +213,9 @@ export default function AdminPanel() {
       {tab === "jobsIntegrations" && !isFinanceOnly && <JobsAndIntegrationsTab />}
       {tab === "reconciliation" && <ReconciliationTab />}
       {tab === "teamApprovals" && <TeamAndApprovalsTab />}
-      {tab === "backupsExportsCost" && !isFinanceOnly && <BackupsExportsCostTab />}
+      {tab === "backupsExportsCost" && isSuperAdmin && <BackupsExportsCostTab />}
       {tab === "governance" && !isFinanceOnly && <GovernanceAndModerationTab />}
-      {tab === "systemOps" && !isFinanceOnly && <SystemOpsTab />}
+      {tab === "systemOps" && isSuperAdmin && <SystemOpsTab />}
       {tab === "aiAutoPilot" && !isFinanceOnly && <AIAutoPilotTab />}
       {tab === "users" && !isFinanceOnly && <UsersTab />}
       {tab === "sellers" && !isFinanceOnly && <SellersTab />}
@@ -211,7 +231,7 @@ export default function AdminPanel() {
       {tab === "financeSummary" && <FinanceSummaryTab />}
       {tab === "trustBadgeRequests" && !isFinanceOnly && <TrustBadgeRequestsTab />}
       {tab === "supportTickets" && <SupportTicketsTab />}
-      {tab === "sellerCertifications" && <SellerCertificationsTab />}
+      {tab === "sellerCertifications" && !isFinanceOnly && <SellerCertificationsTab />}
       {tab === "coupons" && !isFinanceOnly && <CouponsTab />}
       {tab === "returns" && <ReturnsRefundsTab />}
     </AdminLayout>

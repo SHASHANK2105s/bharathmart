@@ -151,4 +151,23 @@ router.post(
   }
 );
 
+// B2B Buy Requirement specification / RFQ attachments (PDF or image) for any authenticated buyer or seller
+router.post(
+  "/requirement-doc",
+  requireAuth,
+  upload.single("file"),
+  scanUploads,
+  async (req, res, next) => {
+    try {
+      if (!req.file) return res.status(400).json({ error: "No file provided (field name: file)" });
+      const ext = await verifyUploadedFile(req.file.buffer, "imageOrPdf");
+      const stored = await saveFile(req.file, ext);
+      res.status(201).json(stored);
+    } catch (err) {
+      if (err instanceof InvalidFileTypeError) return res.status(400).json({ error: err.message });
+      next(err);
+    }
+  }
+);
+
 export default router;

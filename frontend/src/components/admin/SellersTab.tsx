@@ -18,29 +18,46 @@ export default function SellersTab() {
   const [status, setStatus] = useState<(typeof statusFilters)[number]>("ALL");
   const [q, setQ] = useState("");
   const [featureText, setFeatureText] = useState<Record<string, string>>({});
+  const [errorMsg, setErrorMsg] = useState("");
 
   function load() {
-    api.get("/admin/sellers", { params: { status, q: q || undefined } }).then((res) => setSellers(res.data));
+    setErrorMsg("");
+    api
+      .get("/admin/sellers", { params: { status, q: q || undefined } })
+      .then((res) => setSellers(res.data))
+      .catch((err: any) => setErrorMsg(err?.response?.data?.error || "Failed to load sellers."));
   }
 
   useEffect(load, [status]);
 
   async function setSellerStatus(id: string, next: "APPROVED" | "REJECTED" | "SUSPENDED") {
-    await api.patch(`/admin/sellers/${id}/status`, { status: next });
-    load();
+    try {
+      await api.patch(`/admin/sellers/${id}/status`, { status: next });
+      load();
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.error || "Failed to update seller status.");
+    }
   }
 
   async function setVerification(id: string, verificationStatus: "VERIFIED" | "REJECTED") {
-    await api.patch(`/admin/sellers/${id}/verification`, { verificationStatus });
-    load();
+    try {
+      await api.patch(`/admin/sellers/${id}/verification`, { verificationStatus });
+      load();
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.error || "Failed to update KYC verification.");
+    }
   }
 
   async function toggleFeatured(s: SellerProfile) {
-    await api.patch(`/admin/sellers/${s.id}/feature`, {
-      isFeatured: !s.isFeatured,
-      bannerPromoText: !s.isFeatured ? featureText[s.id] || undefined : undefined,
-    });
-    load();
+    try {
+      await api.patch(`/admin/sellers/${s.id}/feature`, {
+        isFeatured: !s.isFeatured,
+        bannerPromoText: !s.isFeatured ? featureText[s.id] || undefined : undefined,
+      });
+      load();
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.error || "Failed to update featured flag.");
+    }
   }
 
   return (
@@ -73,6 +90,7 @@ export default function SellersTab() {
       </div>
 
       <div className="space-y-3">
+        {errorMsg && <div className="card p-3 border-red-300 bg-red-50 text-red-700 text-xs">{errorMsg}</div>}
         {sellers.map((s) => (
           <div key={s.id} className="card p-4">
             <div className="flex items-start justify-between flex-wrap gap-3">
@@ -138,6 +156,11 @@ export default function SellersTab() {
                 {s.verificationStatus !== "VERIFIED" && (
                   <TextAction variant="primary" onClick={() => setVerification(s.id, "VERIFIED")}>
                     Mark Verified
+                  </TextAction>
+                )}
+                {s.verificationStatus !== "REJECTED" && (
+                  <TextAction variant="danger" onClick={() => setVerification(s.id, "REJECTED")}>
+                    Reject KYC
                   </TextAction>
                 )}
               </div>

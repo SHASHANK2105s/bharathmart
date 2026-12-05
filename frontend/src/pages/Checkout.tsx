@@ -60,7 +60,7 @@ export default function Checkout() {
   const [redeemPoints, setRedeemPoints] = useState(0);
   useEffect(() => {
     if (!user || user.role !== "BUYER") return;
-    api.get<LoyaltyAccountSummary>("/loyalty/me").then((res) => setLoyalty(res.data));
+    api.get<LoyaltyAccountSummary>("/loyalty/me").then((res) => setLoyalty(res.data)).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
@@ -70,7 +70,7 @@ export default function Checkout() {
   const [isPrime, setIsPrime] = useState(false);
   useEffect(() => {
     if (!user || user.role !== "BUYER") return;
-    api.get<BuyerMembership>("/buyer-membership/me").then((res) => setIsPrime(res.data.tier === "PRIME"));
+    api.get<BuyerMembership>("/buyer-membership/me").then((res) => setIsPrime(res.data.tier === "PRIME")).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
   const [selectedAddress, setSelectedAddress] = useState<Address | null>(null);

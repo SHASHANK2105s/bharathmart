@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import { Quotation } from "../types";
 import { useAuthStore } from "../store/authStore";
 import AIQuoteComparison from "./AIQuoteComparison";
+import { loadRazorpayScript, RazorpayHandlerResponse } from "../utils/razorpay";
 
 const statusColors: Record<Quotation["status"], string> = {
   PENDING: "bg-brand-yellow/25 text-brand-text dark:text-dark-text border-brand-yellow/30",
@@ -142,11 +143,39 @@ function ThreadCard({
     setBusy(true);
     setError("");
     try {
-      await api.post(`/quotations/${tip.id}/convert-to-order`, {
+      const res = await api.post(`/quotations/${tip.id}/convert-to-order`, {
         quantity: tip.moq,
         paymentMethod,
         buyerGstin: buyerGstin.trim() ? buyerGstin.trim().toUpperCase() : undefined,
       });
+      const payment = res.data?.payment;
+      if (payment?.provider === "razorpay" && payment?.requiresAction && payment?.orderId) {
+        await loadRazorpayScript();
+        const rzp = new window.Razorpay({
+          key: payment.keyId,
+          amount: Math.round(Number(payment.amount) * 100),
+          currency: payment.currency || "INR",
+          order_id: payment.orderId,
+          name: "BharathMart B2B Procurement",
+          description: `B2B Order #${String(res.data?.order?.id || "").slice(-8)}`,
+          handler: async (resp: RazorpayHandlerResponse) => {
+            try {
+              await api.post("/orders/verify-payment", {
+                razorpayOrderId: resp.razorpay_order_id,
+                razorpayPaymentId: resp.razorpay_payment_id,
+                razorpaySignature: resp.razorpay_signature,
+              });
+              setConverting(false);
+              onChanged();
+              navigate("/dashboard/buyer?tab=orders");
+            } catch {
+              setError("Payment authorized, but server verification failed. Check My Orders.");
+            }
+          },
+        });
+        rzp.open();
+        return;
+      }
       setConverting(false);
       onChanged();
       navigate("/dashboard/buyer?tab=orders");

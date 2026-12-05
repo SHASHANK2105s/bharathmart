@@ -269,8 +269,10 @@ export async function generateAndStoreOtp(
   const provider = smsDelivered ? smsResult!.provider : emailDelivered ? emailResult!.provider : emailResult?.provider || smsResult?.provider || getEmailProvider();
   const channel = smsDelivered && emailDelivered ? "both" : smsDelivered ? "sms" : emailDelivered ? "email" : "console";
 
-  if (!delivered) {
+  if (!delivered && process.env.NODE_ENV !== "production") {
     console.log(`[OTP] External cellular/email transport offline or unconfigured (${provider}). Active device test code: ${code}`);
+  } else if (!delivered) {
+    console.warn(`[OTP] Delivery failed or unconfigured in production (provider=${provider}). Code redacted from logs.`);
   }
 
   return {

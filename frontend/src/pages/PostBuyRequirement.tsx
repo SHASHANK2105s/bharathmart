@@ -203,7 +203,7 @@ export default function PostBuyRequirement() {
     try {
       const fd = new FormData();
       fd.append("file", file);
-      const res = await api.post("/uploads/catalog", fd);
+      const res = await api.post("/uploads/requirement-doc", fd);
       if (res.data?.url) {
         setAttachments((prev) => [...prev, res.data.url]);
       }
@@ -283,6 +283,7 @@ export default function PostBuyRequirement() {
         code: cleanOtp,
         name: contactName.trim() || "Machinery Buyer",
         role: "BUYER",
+        agreedToTerms: true,
       });
       if (res.data?.user && res.data?.token) {
         login(res.data.user, res.data.token, res.data.refreshToken);
@@ -794,7 +795,7 @@ export default function PostBuyRequirement() {
                     className="w-full bg-slate-950 border border-white/15 focus:border-emerald-500 rounded-xl px-3 py-2.5 text-center text-xl font-mono text-white outline-none tracking-widest shadow-inner"
                   />
                   <p className="text-[10px] text-slate-400 mt-1 text-center">
-                    Universal demo/device test code: <span className="text-emerald-400 font-mono font-bold">123456</span>
+                    Enter the 6-digit verification code sent to your mobile or email.
                   </p>
                 </div>
                 <div className="flex gap-2 pt-2">

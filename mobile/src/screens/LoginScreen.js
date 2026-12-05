@@ -52,15 +52,11 @@ export default function LoginScreen() {
     try {
       const res = await requestOtp(trimmed);
       if (res) {
-        const code = res.devCode || res.code || (!res.delivered ? '123456' : null);
-        if (code) setDevCode(code);
+        if (res.devCode) setDevCode(res.devCode);
         if (res.userExists && res.role) {
           setDetectedAccount({
             exists: true,
             role: res.role,
-            name: res.name,
-            companyName: res.companyName,
-            serviceArea: res.serviceArea,
           });
         }
       }
@@ -85,8 +81,8 @@ export default function LoginScreen() {
 
   return (
     <View style={styles.container}>
-      <Text style={styles.brand}>Techno<Text style={{ color: theme.blue }}>Mart</Text></Text>
-      <Text style={styles.tagline}>India Manufactures. TechnoMart Connects.</Text>
+      <Text style={styles.brand}>Bharath<Text style={{ color: theme.blue }}>Mart</Text></Text>
+      <Text style={styles.tagline}>India Manufactures. BharathMart Connects.</Text>
 
       {/* Real-time Account Role Rectification Card */}
       {detectedAccount && detectedAccount.exists && (
