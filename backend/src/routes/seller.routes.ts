@@ -65,12 +65,19 @@ router.get("/:id", async (req, res, next) => {
           where: { status: "ACTIVE" },
           include: { category: { select: { id: true, name: true, slug: true } } },
         },
-        reviews: { include: { buyer: { select: { name: true } } }, orderBy: { createdAt: "desc" } },
-        user: { select: { phone: true, email: true } },
+        reviews: {
+          where: { moderationStatus: { not: "HIDDEN" } },
+          include: { buyer: { select: { name: true } } },
+          orderBy: { createdAt: "desc" },
+        },
+        user: { select: { name: true } },
         certifications: { where: { status: "VERIFIED" } },
       },
     });
     if (!seller) return res.status(404).json({ error: "Seller profile not found or not yet approved" });
+    if (seller.storefrontStatus === "SUSPENDED") {
+      return res.status(404).json({ error: "Storefront is currently unavailable due to marketplace moderation" });
+    }
 
     // Compute verifiedPurchase flag on reviews truthfully from OrderItem history
     const pairs = seller.reviews
@@ -96,8 +103,65 @@ router.get("/:id", async (req, res, next) => {
       verifiedPurchase: Boolean(r.productId && purchasedKeys.has(`${r.buyerId}:${r.productId}`)),
     }));
 
+    // Hydrate featuredProducts & storeCollections from active products of this seller only
+    const activeById = new Map(seller.products.map((p) => [p.id, p]));
+    const featuredProducts = (seller.featuredProductIds || [])
+      .map((pid) => activeById.get(pid))
+      .filter(Boolean);
+    const rawCollections = Array.isArray(seller.storeCollections) ? (seller.storeCollections as Array<{ title?: string; productIds?: string[] }>) : [];
+    const hydratedCollections = rawCollections
+      .filter((c) => c && typeof c.title === "string")
+      .map((c) => ({
+        title: c.title!,
+        products: (Array.isArray(c.productIds) ? c.productIds : [])
+          .map((pid) => activeById.get(pid))
+          .filter(Boolean),
+      }));
+
+    // Real inquiry/quotation response rate & response time from DB
+    const inquiriesForMetrics = await prisma.inquiry.findMany({
+      where: { sellerId: seller.id },
+      select: {
+        id: true,
+        status: true,
+        createdAt: true,
+        quotations: { select: { createdAt: true }, orderBy: { createdAt: "asc" }, take: 1 },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    });
+    const responded = inquiriesForMetrics.filter((inq) => inq.status !== "NEW" || inq.quotations.length > 0);
+    const responseSample = inquiriesForMetrics.length;
+    const responseRatePct = responseSample >= 1 ? Math.round((responded.length / responseSample) * 100) : null;
+    const quotedMetrics = inquiriesForMetrics.filter((inq) => inq.quotations.length > 0);
+    const avgResponseHours =
+      quotedMetrics.length > 0
+        ? Math.round(
+            (quotedMetrics.reduce(
+              (sum, inq) => sum + Math.max(0.1, (inq.quotations[0].createdAt.getTime() - inq.createdAt.getTime()) / 3600000),
+              0
+            ) /
+              quotedMetrics.length) *
+              10
+          ) / 10
+        : null;
+
     prisma.profileView.create({ data: { sellerId: seller.id } }).catch(() => undefined);
-    res.json(withGatedWhatsapp({ ...seller, reviews: enrichedReviews }));
+    res.json(
+      withGatedWhatsapp({
+        ...seller,
+        reviews: enrichedReviews,
+        featuredProducts,
+        hydratedCollections,
+        contactProtected: true,
+        responseMetrics: {
+          sampleSize: responseSample,
+          respondedCount: responded.length,
+          responseRatePct,
+          avgResponseHours,
+        },
+      })
+    );
   } catch (err) {
     next(err);
   }
@@ -156,6 +220,7 @@ const profileSchema = z.object({
   warrantyPolicy: z.string().max(2000).optional().nullable(),
   seoTitle: z.string().max(120).optional().nullable(),
   seoDescription: z.string().max(320).optional().nullable(),
+  serviceRegions: z.array(z.string().trim().min(2).max(80)).max(40).optional(),
 });
 
 router.put("/me/profile", requireAuth, requireRole("SELLER"), async (req: AuthedRequest, res, next) => {
@@ -163,6 +228,19 @@ router.put("/me/profile", requireAuth, requireRole("SELLER"), async (req: Authed
     const { contactPhone, ...sellerData } = profileSchema.parse(req.body);
     const before = await prisma.sellerProfile.findUnique({ where: { userId: req.user!.id } });
     if (!before) return res.status(404).json({ error: "Seller profile not found" });
+
+    // Validate ownership of any referenced featuredProductIds or storeCollections product IDs
+    const referencedIds = new Set<string>();
+    (sellerData.featuredProductIds || []).forEach((pid) => referencedIds.add(pid));
+    (sellerData.storeCollections || []).forEach((col) => (col.productIds || []).forEach((pid) => referencedIds.add(pid)));
+    if (referencedIds.size > 0) {
+      const ownedCount = await prisma.product.count({
+        where: { id: { in: Array.from(referencedIds) }, sellerId: before.id },
+      });
+      if (ownedCount !== referencedIds.size) {
+        return res.status(403).json({ error: "Storefront collections and featured products can only reference your own listings." });
+      }
+    }
 
     if (contactPhone) {
       const normalizedPhone = toClean10Digit(contactPhone);

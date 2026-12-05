@@ -12,6 +12,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { api } from '../api/client';
+import { tMobile, getMobileLocale, setMobileLocale } from '../utils/i18n';
 import {
   BuildingIcon,
   OrdersIcon,
@@ -31,6 +32,7 @@ export default function AccountScreen({ navigation }) {
   const [loyaltyPoints, setLoyaltyPoints] = useState(0);
   const [isPrime, setIsPrime] = useState(false);
   const [switchingRole, setSwitchingRole] = useState(false);
+  const [locale, setLocale] = useState(getMobileLocale());
 
   async function handleToggleRole() {
     setSwitchingRole(true);
@@ -76,8 +78,25 @@ export default function AccountScreen({ navigation }) {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={{ padding: 16 }}>
+      {/* Quick Language Toggle + Accessibility */}
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel="Toggle language between English and Hindi"
+        style={[styles.card, { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, padding: 12 }]}
+        onPress={() => {
+          const next = locale === 'en' ? 'hi' : 'en';
+          setMobileLocale(next);
+          setLocale(next);
+        }}
+      >
+        <Text style={{ fontWeight: '700', color: theme.text }}>Language / भाषा</Text>
+        <Text style={{ color: theme.blue, fontWeight: '700' }}>{locale === 'en' ? 'English (IN) → हिन्दी' : 'हिन्दी → English'}</Text>
+      </TouchableOpacity>
+
       {/* Top Profile Card */}
       <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel="Open profile settings"
         style={styles.profileCard}
         onPress={() => navigation.navigate('Profile')}
         activeOpacity={0.88}
@@ -98,7 +117,7 @@ export default function AccountScreen({ navigation }) {
           <Text style={styles.email}>{user?.email}</Text>
           <View style={styles.roleTag}>
             <Text style={styles.roleTagText}>
-              {user?.role === 'SELLER' ? '🏢 Verified Seller Account' : '🛍️ Buyer Account'}
+              {user?.role === 'SELLER' ? `🏢 ${tMobile('verifiedSeller')}` : `🛍️ ${tMobile('buyerAccount')}`}
             </Text>
           </View>
         </View>
@@ -107,6 +126,8 @@ export default function AccountScreen({ navigation }) {
 
       {/* 1-Tap Buyer <-> Seller Role Switcher */}
       <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel="Switch between buyer and seller mode"
         style={styles.switchRoleCard}
         onPress={handleToggleRole}
         disabled={switchingRole}
@@ -116,7 +137,7 @@ export default function AccountScreen({ navigation }) {
           <Text style={{ fontSize: 18 }}>{user?.role === 'SELLER' ? '🛍️' : '💼'}</Text>
           <View style={{ flex: 1 }}>
             <Text style={styles.switchRoleTitle}>
-              {user?.role === 'SELLER' ? 'Switch to Buyer Mode' : 'Want to Sell? Switch to Seller Hub'}
+              {user?.role === 'SELLER' ? tMobile('switchToBuyer') : tMobile('switchToSeller')}
             </Text>
             <Text style={styles.switchRoleSub}>
               {user?.role === 'SELLER'

@@ -33,10 +33,13 @@ import ReconciliationTab from "../components/admin/ReconciliationTab";
 import TeamAndApprovalsTab from "../components/admin/TeamAndApprovalsTab";
 import BusinessIntelligenceTab from "../components/admin/BusinessIntelligenceTab";
 import BackupsExportsCostTab from "../components/admin/BackupsExportsCostTab";
+import CommercialMarketingV5Tab from "../components/admin/CommercialMarketingV5Tab";
+import AccountSecurityTab from "../components/buyer/AccountSecurityTab";
 
 type Tab =
   | "commandCenter"
   | "overview"
+  | "commercialV5"
   | "bi"
   | "analytics"
   | "workflows"
@@ -46,6 +49,7 @@ type Tab =
   | "backupsExportsCost"
   | "aiAutoPilot"
   | "governance"
+  | "security"
   | "systemOps"
   | "users"
   | "sellers"
@@ -68,6 +72,7 @@ type Tab =
 const tabs: { key: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { key: "commandCenter", label: "Command Center", icon: ShieldAlert },
   { key: "overview", label: "Overview", icon: LayoutDashboard },
+  { key: "commercialV5", label: "Commercial & Growth V5", icon: TrendingUp },
   { key: "bi", label: "Executive BI & Forecast", icon: BarChart3 },
   { key: "analytics", label: "Analytics & Cohorts", icon: TrendingUp },
   { key: "workflows", label: "Workflow Automation", icon: Workflow },
@@ -76,6 +81,7 @@ const tabs: { key: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { key: "teamApprovals", label: "Team & Approvals", icon: UserCheck },
   { key: "backupsExportsCost", label: "DR, Exports, Cost & Sec", icon: DatabaseBackup },
   { key: "governance", label: "Governance & Trust", icon: Shield },
+  { key: "security", label: "Account Security & MFA", icon: Shield },
   { key: "aiAutoPilot", label: "AI AutoPilot", icon: Bot },
   { key: "financeSummary", label: "Finance & GST", icon: Landmark },
   { key: "systemOps", label: "System & Audit Logs", icon: ServerCog },
@@ -107,12 +113,23 @@ const financeTabs: { key: Tab; label: string; icon: typeof LayoutDashboard }[] =
   { key: "returns", label: "Returns & Refunds", icon: RotateCcw },
 ];
 
+const marketingTabs: { key: Tab; label: string; icon: typeof LayoutDashboard }[] = [
+  { key: "commercialV5", label: "Commercial & Growth V5", icon: TrendingUp },
+  { key: "bi", label: "Executive BI & Forecast", icon: BarChart3 },
+  { key: "banners", label: "Promo Banners", icon: Image },
+  { key: "coupons", label: "Coupons", icon: Tag },
+  { key: "security", label: "Account Security & MFA", icon: Shield },
+];
+
 export default function AdminPanel() {
   const { user } = useAuthStore();
   const isFinanceOnly = user?.role === "FINANCE_ADMIN";
+  const isMarketingOnly = user?.role === "MARKETING_MANAGER";
   const isSuperAdmin = user?.role === "SUPER_ADMIN";
   const isFullAdmin = user?.role === "ADMIN" || isSuperAdmin;
-  const [tab, setTab] = useState<Tab>(isFinanceOnly ? "financeSummary" : "overview");
+  const [tab, setTab] = useState<Tab>(
+    isFinanceOnly ? "financeSummary" : isMarketingOnly ? "commercialV5" : "overview"
+  );
   const [analyticsDays, setAnalyticsDays] = useState<number>(30);
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [statsError, setStatsError] = useState<string | null>(null);
@@ -137,6 +154,9 @@ export default function AdminPanel() {
     if (isFinanceOnly && !financeTabs.some((t) => t.key === tab)) {
       setTab("financeSummary");
     }
+    if (isMarketingOnly && !marketingTabs.some((t) => t.key === tab)) {
+      setTab("commercialV5");
+    }
     loadStats(analyticsDays);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, tab, analyticsDays]);
@@ -150,12 +170,14 @@ export default function AdminPanel() {
     }
   }
 
-  if (!user || (!isFullAdmin && !isFinanceOnly)) {
+  if (!user || (!isFullAdmin && !isFinanceOnly && !isMarketingOnly)) {
     return <div className="max-w-3xl mx-auto px-4 py-16 text-center text-gray-400">Admin access only.</div>;
   }
 
   const visibleTabs = isFinanceOnly
     ? financeTabs
+    : isMarketingOnly
+    ? marketingTabs
     : tabs.filter((t) => isSuperAdmin || (t.key !== "systemOps" && t.key !== "backupsExportsCost"));
   const navItems = visibleTabs.map((t) => ({
     key: t.key,
@@ -203,9 +225,11 @@ export default function AdminPanel() {
           <button onClick={() => loadStats(analyticsDays)} className="underline font-semibold">Retry</button>
         </div>
       )}
-      {tab === "commandCenter" && !isFinanceOnly && <CommandCenterTab onNavigateTab={(k) => setTab(k as Tab)} />}
-      {tab === "overview" && !isFinanceOnly && <OverviewTab stats={stats} />}
+      {tab === "commandCenter" && !isFinanceOnly && !isMarketingOnly && <CommandCenterTab onNavigateTab={(k) => setTab(k as Tab)} />}
+      {tab === "overview" && !isFinanceOnly && !isMarketingOnly && <OverviewTab stats={stats} />}
+      {tab === "commercialV5" && (isFullAdmin || isMarketingOnly) && <CommercialMarketingV5Tab />}
       {tab === "bi" && !isFinanceOnly && <BusinessIntelligenceTab />}
+      {tab === "security" && <AccountSecurityTab />}
       {tab === "analytics" && !isFinanceOnly && (
         <AnalyticsTab stats={stats} days={analyticsDays} onDaysChange={setAnalyticsDays} />
       )}

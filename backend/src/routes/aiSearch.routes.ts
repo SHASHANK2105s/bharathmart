@@ -18,6 +18,7 @@ const searchSchema = z.object({
   minMoq: z.coerce.number().int().positive().optional(),
   maxMoq: z.coerce.number().int().positive().optional(),
   inStock: z.coerce.boolean().optional(),
+  serviceRegion: z.string().trim().max(80).optional(),
   specKey: z.string().trim().max(80).optional(),
   specVal: z.string().trim().max(120).optional(),
   limit: z.coerce.number().int().min(1).max(60).default(24),
@@ -45,6 +46,17 @@ async function fallbackSearch(input: z.infer<typeof searchSchema>, queryOverride
       ? { moq: { ...(input.minMoq !== undefined ? { gte: input.minMoq } : {}), ...(input.maxMoq !== undefined ? { lte: input.maxMoq } : {}) } }
       : {}),
     ...(input.inStock ? { OR: [{ stock: { gt: 0 } }, { variants: { some: { stock: { gt: 0 } } } }, { seller: { accountType: "B2B" } }] } : {}),
+    ...(input.serviceRegion
+      ? {
+          seller: {
+            OR: [
+              { serviceRegions: { has: input.serviceRegion } },
+              { state: { equals: input.serviceRegion, mode: "insensitive" } },
+              { city: { equals: input.serviceRegion, mode: "insensitive" } },
+            ],
+          },
+        }
+      : {}),
     AND: [
       ...(input.minPrice !== undefined ? [{ OR: [{ priceMax: { gte: input.minPrice } }, { priceFixed: { gte: input.minPrice } }] }] : []),
       ...(input.maxPrice !== undefined ? [{ OR: [{ priceMin: { lte: input.maxPrice } }, { priceFixed: { lte: input.maxPrice } }] }] : []),
@@ -88,7 +100,21 @@ router.post("/search", optionalAuth, async (req: AuthedRequest, res, next) => {
     const input = searchSchema.parse(req.body);
     const userId = req.user?.id;
     const { normalized, translatedTerms } = expandMultilingualQuery(input.q);
-    const effectiveInput = normalized !== input.q.toLowerCase() ? { ...input, q: normalized } : input;
+    // DB SearchSynonym expansion alongside static glossary
+    const dbSynonymRow = await prisma.searchSynonym.findFirst({
+      where: {
+        isActive: true,
+        OR: [
+          { term: { equals: normalized, mode: "insensitive" } },
+          { synonyms: { has: normalized } },
+        ],
+      },
+    });
+    const synonymExpanded =
+      dbSynonymRow && dbSynonymRow.synonyms.length > 0 && !normalized.includes(dbSynonymRow.synonyms[0].toLowerCase())
+        ? `${normalized} ${dbSynonymRow.synonyms[0]}`
+        : normalized;
+    const effectiveInput = synonymExpanded !== input.q.toLowerCase() ? { ...input, q: synonymExpanded } : input;
 
     try {
       const result = await aiSearch<{ ids: string[]; scores: Record<string, number>; intent: any; explanation: string[] }>("/search", {
@@ -97,16 +123,51 @@ router.post("/search", optionalAuth, async (req: AuthedRequest, res, next) => {
       });
       const products = result.ids.length
         ? await prisma.product.findMany({
-            where: { id: { in: result.ids }, status: "ACTIVE" },
+            where: {
+              id: { in: result.ids },
+              status: "ACTIVE",
+              ...(input.minMoq !== undefined || input.maxMoq !== undefined
+                ? {
+                    moq: {
+                      ...(input.minMoq !== undefined ? { gte: input.minMoq } : {}),
+                      ...(input.maxMoq !== undefined ? { lte: input.maxMoq } : {}),
+                    },
+                  }
+                : {}),
+              ...(input.inStock
+                ? { OR: [{ stock: { gt: 0 } }, { variants: { some: { stock: { gt: 0 } } } }, { seller: { accountType: "B2B" } }] }
+                : {}),
+              ...(input.serviceRegion
+                ? {
+                    seller: {
+                      OR: [
+                        { serviceRegions: { has: input.serviceRegion } },
+                        { state: { equals: input.serviceRegion, mode: "insensitive" } },
+                        { city: { equals: input.serviceRegion, mode: "insensitive" } },
+                      ],
+                    },
+                  }
+                : {}),
+            },
             include: { category: true, seller: true, variants: true },
           })
         : [];
       const byId = new Map(products.map((p) => [p.id, p]));
-      const ordered = result.ids.flatMap((id) => {
+      let ordered = result.ids.flatMap((id) => {
         const p = byId.get(id);
         if (!p) return [];
         return [{ ...p, aiMatchScore: result.scores[id] ?? 0, seller: withGatedWhatsapp(p.seller) }];
       });
+      if (input.specKey && input.specVal) {
+        const kLower = input.specKey.toLowerCase();
+        const vLower = input.specVal.toLowerCase();
+        ordered = ordered.filter((p) => {
+          if (!p.specs || typeof p.specs !== "object" || Array.isArray(p.specs)) return false;
+          return Object.entries(p.specs as Record<string, unknown>).some(
+            ([k, v]) => k.toLowerCase().includes(kLower) && String(v).toLowerCase().includes(vLower)
+          );
+        });
+      }
       await recordSearchHistory({ userId, query: input.q, mode: input.mode, resultsCount: ordered.length });
       return res.json({
         products: ordered,

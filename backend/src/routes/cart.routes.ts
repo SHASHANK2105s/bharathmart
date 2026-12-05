@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AuthedRequest, requireAuth, requireRole } from "../middleware/auth";
+import { validateMoq } from "../utils/b2bPricing";
 
 const router = Router();
 
@@ -143,6 +144,18 @@ router.post("/items", async (req: AuthedRequest, res, next) => {
     const cart = await getOrCreateCart(req.user!.id);
     const existing = await findLine(cart.id, productId, variantId ?? null, offerId ?? null);
     const desiredQty = (existing && !existing.savedForLater ? existing.quantity : 0) + quantity;
+    const offerRow = offerId
+      ? await prisma.productOffer.findFirst({ where: { id: offerId, productId, isActive: true }, select: { minOrderQty: true } })
+      : null;
+    const moqCheck = validateMoq({
+      productName: validated.product.name,
+      productMoq: validated.product.moq,
+      offerMinOrderQty: offerRow?.minOrderQty,
+      quantity: desiredQty,
+    });
+    if (!moqCheck.ok) {
+      return res.status(400).json({ error: moqCheck.error, minOrderQty: moqCheck.minOrderQty });
+    }
     if (availableStock != null) {
       const reservedElsewhere = await getReservedByOthers(cart.id, productId, variantId ?? null, offerId ?? null);
       const effectiveAvailable = Math.max(0, availableStock - reservedElsewhere);
@@ -187,6 +200,24 @@ router.patch("/items/:productId", async (req: AuthedRequest, res, next) => {
     const cart = await getOrCreateCart(req.user!.id);
     const existing = await findLine(cart.id, req.params.productId, variantId ?? null, offerId ?? null);
     if (!existing) return res.status(404).json({ error: "Cart line not found" });
+
+    if (quantity != null && !(savedForLater ?? existing.savedForLater)) {
+      const [prod, off] = await Promise.all([
+        prisma.product.findUnique({ where: { id: req.params.productId }, select: { name: true, moq: true } }),
+        offerId ? prisma.productOffer.findUnique({ where: { id: offerId }, select: { minOrderQty: true } }) : null,
+      ]);
+      if (prod) {
+        const moqCheck = validateMoq({
+          productName: prod.name,
+          productMoq: prod.moq,
+          offerMinOrderQty: off?.minOrderQty,
+          quantity: Math.max(1, quantity),
+        });
+        if (!moqCheck.ok) {
+          return res.status(400).json({ error: moqCheck.error, minOrderQty: moqCheck.minOrderQty });
+        }
+      }
+    }
 
     await prisma.cartItem.update({
       where: { id: existing.id },

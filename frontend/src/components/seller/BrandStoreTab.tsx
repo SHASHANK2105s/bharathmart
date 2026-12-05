@@ -26,6 +26,7 @@ export default function BrandStoreTab({ products }: { products: Product[] }) {
   const [returnPolicy, setReturnPolicy] = useState("");
   const [seoTitle, setSeoTitle] = useState("");
   const [seoDescription, setSeoDescription] = useState("");
+  const [serviceRegionsText, setServiceRegionsText] = useState("");
   const [newColTitle, setNewColTitle] = useState("");
 
   useEffect(() => {
@@ -42,6 +43,7 @@ export default function BrandStoreTab({ products }: { products: Product[] }) {
         setReturnPolicy(p.returnPolicy || "");
         setSeoTitle(p.seoTitle || "");
         setSeoDescription(p.seoDescription || "");
+        setServiceRegionsText(Array.isArray(p.serviceRegions) ? p.serviceRegions.join(", ") : "");
         setAnalytics(anRes.data);
       })
       .catch(() => {})
@@ -64,6 +66,7 @@ export default function BrandStoreTab({ products }: { products: Product[] }) {
         returnPolicy: returnPolicy.trim() || null,
         seoTitle: seoTitle.trim() || null,
         seoDescription: seoDescription.trim() || null,
+        serviceRegions: serviceRegionsText.split(",").map((s) => s.trim()).filter(Boolean),
       });
       setMsg("Brand Storefront configuration saved!");
     } catch (err: any) {
@@ -125,10 +128,22 @@ export default function BrandStoreTab({ products }: { products: Product[] }) {
             <p className="text-xs text-gray-500">Configure custom store URL slug, collections, featured showcase, policies, and SEO metadata.</p>
           </div>
           {sellerId && (
-            <Link to={storefrontPath} target="_blank" className="btn-glass text-xs inline-flex items-center gap-1.5">
-              <span>Preview Live Store</span>
-              <ExternalLink size={13} />
-            </Link>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(`${window.location.origin}${storefrontPath}`);
+                  setMsg("Shareable storefront link copied!");
+                }}
+                className="btn-glass text-xs"
+              >
+                Copy Share Link
+              </button>
+              <Link to={storefrontPath} target="_blank" className="btn-glass text-xs inline-flex items-center gap-1.5">
+                <span>Preview Live Store</span>
+                <ExternalLink size={13} />
+              </Link>
+            </div>
           )}
         </div>
 
@@ -163,6 +178,16 @@ export default function BrandStoreTab({ products }: { products: Product[] }) {
             onChange={(e) => setBannerPromoText(e.target.value)}
             maxLength={180}
             placeholder="e.g. ISO 9001 Certified · Direct Factory Pricing · Same-Day Dispatch"
+            className="input-glass w-full"
+          />
+        </div>
+
+        <div>
+          <label className="font-semibold block mb-1">Service Regions / Delivery States (comma-separated)</label>
+          <input
+            value={serviceRegionsText}
+            onChange={(e) => setServiceRegionsText(e.target.value)}
+            placeholder="e.g. Tamil Nadu, Karnataka, Maharashtra, Pan-India"
             className="input-glass w-full"
           />
         </div>

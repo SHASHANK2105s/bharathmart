@@ -61,7 +61,7 @@ export function requireRole(...roles: Array<AppRole>) {
     }
     const isSuperInheriting =
       req.user.role === "SUPER_ADMIN" &&
-      (roles.includes("ADMIN") || roles.includes("FINANCE_ADMIN"));
+      (roles.includes("ADMIN") || roles.includes("FINANCE_ADMIN") || roles.includes("MARKETING_MANAGER"));
     if (!roles.includes(req.user.role) && !isSuperInheriting) {
       return res.status(403).json({ error: "Forbidden: insufficient role" });
     }

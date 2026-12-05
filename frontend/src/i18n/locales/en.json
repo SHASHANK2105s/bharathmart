@@ -180,5 +180,12 @@
     "rating": "Rating",
     "rating_and_up": "{{rating}}★ & up",
     "any_rating": "Any rating"
+  },
+  "v5": {
+    "procurement_hub": "Procurement Hub",
+    "warehouse_grn": "Warehouse & GRN",
+    "security_mfa": "Security & MFA",
+    "commercial_growth": "Commercial & Growth V5",
+    "share_storefront": "Share Storefront"
   }
 }

@@ -92,6 +92,12 @@ import buyerAssistantRoutes from "./routes/buyerAssistant.routes";
 import biRoutes from "./routes/bi.routes";
 import exportsRoutes from "./routes/exports.routes";
 import costOpsRoutes from "./routes/costOps.routes";
+import b2bProcurementRoutes from "./routes/b2bProcurement.routes";
+import marketingRoutes from "./routes/marketing.routes";
+import warehouseExpansionRoutes from "./routes/warehouseExpansion.routes";
+import securityV5Routes from "./routes/securityV5.routes";
+import trustV5Routes from "./routes/trustV5.routes";
+import commercialV5Routes from "./routes/commercialV5.routes";
 import { startV3OperationsRuntime, stopV3OperationsRuntime } from "./jobs/v3AutomationScheduler";
 import { requestIdMiddleware } from "./middleware/requestId";
 import { maintenanceMiddleware } from "./middleware/maintenance";
@@ -298,6 +304,14 @@ app.use("/api/database", databaseRoutes);
 
 // Technopac Industrial Enterprise Portals API
 app.use("/api/portal", industrialPortalsRoutes);
+
+// BharathMart V5 Commercial Expansion Modules
+app.use("/api/procurement", b2bProcurementRoutes);
+app.use("/api/marketing", marketingRoutes);
+app.use("/api/warehouse", warehouseExpansionRoutes);
+app.use("/api/security", securityV5Routes);
+app.use("/api/trust", trustV5Routes);
+app.use("/api/commercial", commercialV5Routes);
 
 app.use(errorHandler);
 

@@ -19,6 +19,8 @@ import SavedPaymentMethods from "../components/SavedPaymentMethods";
 import EscrowMilestoneTracker from "../components/EscrowMilestoneTracker";
 import BuyerBusinessProfileTab from "../components/buyer/BuyerBusinessProfileTab";
 import BuyerAssistantTab from "../components/buyer/BuyerAssistantTab";
+import B2BProcurementTab from "../components/buyer/B2BProcurementTab";
+import AccountSecurityTab from "../components/buyer/AccountSecurityTab";
 import { openInvoicePdf } from "../utils/invoice";
 
 const inquiryStatusColors: Record<string, string> = {
@@ -198,11 +200,11 @@ export default function BuyerDashboard() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const urlTab = searchParams.get("tab");
-  type BuyerTab = "orders" | "assistant" | "inquiries" | "requirements" | "businessProfile" | "savedSearches" | "addresses" | "notifications" | "loyalty" | "membership" | "subscriptions" | "payments" | "support" | "privacy";
+  type BuyerTab = "orders" | "assistant" | "inquiries" | "requirements" | "procurement" | "businessProfile" | "savedSearches" | "addresses" | "notifications" | "loyalty" | "membership" | "subscriptions" | "payments" | "support" | "security" | "privacy";
   const initialTab: BuyerTab =
     urlTab === "business" || urlTab === "requirements"
       ? "requirements"
-      : urlTab === "assistant" || urlTab === "businessProfile" || urlTab === "inquiries" || urlTab === "addresses" || urlTab === "savedSearches" || urlTab === "notifications" || urlTab === "loyalty" || urlTab === "membership" || urlTab === "subscriptions" || urlTab === "payments" || urlTab === "support" || urlTab === "privacy"
+      : urlTab === "assistant" || urlTab === "procurement" || urlTab === "businessProfile" || urlTab === "inquiries" || urlTab === "addresses" || urlTab === "savedSearches" || urlTab === "notifications" || urlTab === "loyalty" || urlTab === "membership" || urlTab === "subscriptions" || urlTab === "payments" || urlTab === "support" || urlTab === "security" || urlTab === "privacy"
       ? (urlTab as BuyerTab)
       : "orders";
   const [tab, setTab] = useState<BuyerTab>(initialTab);
@@ -485,11 +487,19 @@ export default function BuyerDashboard() {
         <button onClick={() => setTab("support")} className={tab === "support" ? "tab-glass-active" : "tab-glass"}>
           Support
         </button>
+        <button onClick={() => setTab("procurement")} className={tab === "procurement" ? "tab-glass-active" : "tab-glass"}>
+          Procurement Hub
+        </button>
+        <button onClick={() => setTab("security")} className={tab === "security" ? "tab-glass-active" : "tab-glass"}>
+          Security &amp; MFA
+        </button>
         <button onClick={() => setTab("privacy")} className={tab === "privacy" ? "tab-glass-active" : "tab-glass"}>
           Privacy &amp; Data
         </button>
       </div>
 
+      {tab === "procurement" && <B2BProcurementTab />}
+      {tab === "security" && <AccountSecurityTab />}
       {tab === "assistant" && <BuyerAssistantTab />}
       {tab === "payments" && <SavedPaymentMethods />}
       {tab === "support" && <SupportTab />}

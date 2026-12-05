@@ -27,6 +27,8 @@ export default function PrivacyScreen() {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [password, setPassword] = useState('');
   const [deleting, setDeleting] = useState(false);
+  const [sessionsCount, setSessionsCount] = useState(null);
+  const [mfaEnabled, setMfaEnabled] = useState(false);
 
   useEffect(() => {
     api
@@ -37,6 +39,9 @@ export default function PrivacyScreen() {
       })
       .catch(() => {})
       .finally(() => setConsentLoading(false));
+
+    api.getSecuritySessions(token).then((rows) => setSessionsCount(Array.isArray(rows) ? rows.length : 0)).catch(() => {});
+    api.getMfaStatus(token).then((s) => setMfaEnabled(Boolean(s?.isEnabled))).catch(() => {});
   }, [token]);
 
   async function updateConsent(next) {
@@ -59,7 +64,7 @@ export default function PrivacyScreen() {
       await FileSystem.writeAsStringAsync(fileUri, JSON.stringify(data, null, 2));
       const canShare = await Sharing.isAvailableAsync();
       if (canShare) {
-        await Sharing.shareAsync(fileUri, { mimeType: 'application/json', dialogTitle: 'My TechnoMart Data' });
+        await Sharing.shareAsync(fileUri, { mimeType: 'application/json', dialogTitle: 'My BharathMart Data' });
       } else {
         Alert.alert('Data export ready', `Saved to: ${fileUri}`);
       }
@@ -117,6 +122,29 @@ export default function PrivacyScreen() {
         </Text>
         <TouchableOpacity style={styles.secondaryButton} onPress={downloadMyData} disabled={exporting}>
           <Text style={styles.secondaryButtonText}>{exporting ? 'Preparing…' : 'Download my data'}</Text>
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>🔐 Account Security &amp; Active Sessions</Text>
+        <Text style={styles.cardDesc}>
+          Authenticator MFA: {mfaEnabled ? 'Enabled' : 'Optional / Not Enabled'} · Active Refresh Sessions: {sessionsCount ?? '—'}
+        </Text>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Sign out all active sessions"
+          style={styles.secondaryButton}
+          onPress={async () => {
+            try {
+              const r = await api.revokeAllOtherSessions(token);
+              Alert.alert('Sessions Updated', `Revoked ${r?.revokedCount || 0} active session(s).`);
+              setSessionsCount(0);
+            } catch (err) {
+              Alert.alert('Error', err.message || 'Could not revoke sessions');
+            }
+          }}
+        >
+          <Text style={styles.secondaryButtonText}>Revoke Active Refresh Sessions</Text>
         </TouchableOpacity>
       </View>
 

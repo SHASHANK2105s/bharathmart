@@ -180,5 +180,12 @@
     "rating": "रेटिंग",
     "rating_and_up": "{{rating}}★ और उससे ऊपर",
     "any_rating": "कोई भी रेटिंग"
+  },
+  "v5": {
+    "procurement_hub": "प्रोक्योरमेंट हब",
+    "warehouse_grn": "वेयरहाउस और GRN",
+    "security_mfa": "सुरक्षा और MFA",
+    "commercial_growth": "कमर्शियल और ग्रोथ V5",
+    "share_storefront": "स्टोरफ्रंट शेयर करें"
   }
 }

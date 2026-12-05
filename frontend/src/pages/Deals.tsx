@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import { Product } from "../types";
 import DealCard from "../components/DealCard";
 import { useSelectedCity } from "../components/LocationSelector";
+import { useSeo } from "../utils/useSeo";
 
 // Amazon-parity Phase 3: Deals page. Own route (/deals — see App.tsx),
 // backed by GET /api/products/deals (products flagged isDeal, not yet
@@ -14,6 +15,10 @@ export default function Deals() {
   const [loading, setLoading] = useState(true);
   const [sort, setSort] = useState("");
   const selectedCity = useSelectedCity();
+  useSeo({
+    title: "Today's Industrial & B2C Deals — BharathMart",
+    description: "Limited-time verified supplier deals, machinery discounts, and factory-direct pricing across India on BharathMart.",
+  });
 
   useEffect(() => {
     setLoading(true);

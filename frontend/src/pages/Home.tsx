@@ -67,6 +67,7 @@ import CenterstageSpotlightZoom from "../components/motion/CenterstageSpotlightZ
 import PerspectiveCardsMotion from "../components/motion/PerspectiveCardsMotion";
 import VirtualStudioShowroom from "../components/motion/VirtualStudioShowroom";
 import TurnkeyLineEstimator from "../components/TurnkeyLineEstimator";
+import { useSeo } from "../utils/useSeo";
 
 interface MachineryVideoDemo {
   id: string;
@@ -257,6 +258,10 @@ const PROJECT_LIFECYCLE_STAGES = [
 ];
 
 export default function Home() {
+  useSeo({
+    title: "BharathMart — India's B2B Wholesale & Industrial Marketplace",
+    description: "Source verified Indian manufacturers, packaging machinery, B2B bulk RFQs, enterprise procurement workflows, and escrow-protected orders.",
+  });
   const [categories, setCategories] = useState<Category[]>([]);
   const [selectedCategoryTab, setSelectedCategoryTab] = useState<string>("all");
   const [activeModalProduct, setActiveModalProduct] = useState<MachineryProduct | null>(null);

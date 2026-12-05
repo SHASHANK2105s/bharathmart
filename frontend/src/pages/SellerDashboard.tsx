@@ -24,6 +24,8 @@ import ListingIqTab from "../components/seller/ListingIqTab";
 import PricingIntelligenceTab from "../components/seller/PricingIntelligenceTab";
 import InventoryIntelligenceTab from "../components/seller/InventoryIntelligenceTab";
 import InventoryExceptionsPanel from "../components/seller/InventoryExceptionsPanel";
+import WarehouseExpansionTab from "../components/seller/WarehouseExpansionTab";
+import AccountSecurityTab from "../components/buyer/AccountSecurityTab";
 import SellerTasksTab from "../components/seller/SellerTasksTab";
 import EscrowMilestoneTracker from "../components/EscrowMilestoneTracker";
 import DisputeThread from "../components/DisputeThread";
@@ -34,7 +36,7 @@ import AICatalogQualityAuto from "../components/seller/AICatalogQualityAuto";
 import ProductManager from "../components/seller/ProductManager";
 import { openInvoicePdf } from "../utils/invoice";
 
-type Tab = "tasks" | "analytics" | "leads" | "orders" | "returns" | "samples" | "products" | "listingIq" | "pricing" | "inventory" | "boost" | "brandStore" | "financials" | "subscription" | "reviews" | "profile" | "facility" | "payoutAccount" | "notifications" | "apiKeys";
+type Tab = "tasks" | "analytics" | "leads" | "orders" | "returns" | "samples" | "products" | "listingIq" | "pricing" | "inventory" | "warehouseOps" | "boost" | "brandStore" | "financials" | "subscription" | "reviews" | "profile" | "facility" | "payoutAccount" | "notifications" | "security" | "apiKeys";
 
 // The seller-facing label set from the spec (New/Contacted/Converted) maps onto
 // InquiryStatus's existing NEW/RESPONDED/CLOSED values so we don't have to touch
@@ -799,12 +801,14 @@ export default function SellerDashboard() {
     { key: "listingIq", label: "Listing IQ", icon: Sparkles },
     { key: "pricing", label: "Pricing & Margin", icon: Calculator },
     { key: "inventory", label: "Inventory Hub", icon: Boxes },
+    { key: "warehouseOps", label: "Warehouse & GRN", icon: Boxes },
     { key: "subscription", label: t("dashboard.seller.subscription"), icon: CreditCard },
     { key: "reviews", label: t("dashboard.seller.reviews"), icon: Star },
     { key: "profile", label: t("dashboard.seller.company_profile"), icon: Building2 },
     { key: "facility", label: "Facility & Certs", icon: Factory },
     { key: "payoutAccount", label: t("dashboard.seller.payout_account", "Bank / Payout Account"), icon: Landmark },
     { key: "notifications", label: t("dashboard.seller.notifications", "Notifications"), icon: BellRing },
+    { key: "security", label: "Security & MFA", icon: KeyRound },
     { key: "apiKeys", label: t("dashboard.seller.api_keys", "API Keys"), icon: KeyRound },
   ];
   const activeLabel = navItems.find((n) => n.key === tab)?.label ?? "Dashboard";
@@ -917,6 +921,8 @@ export default function SellerDashboard() {
           <InventoryExceptionsPanel />
         </>
       )}
+      {tab === "warehouseOps" && <WarehouseExpansionTab products={products} />}
+      {tab === "security" && <AccountSecurityTab />}
       {tab === "boost" && <AdsManagerTab initialProductId={boostProductId} />}
       {tab === "brandStore" && <BrandStoreTab products={products} />}
       {tab === "financials" && <FinancialStatementsTab />}

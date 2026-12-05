@@ -1,4 +1,10 @@
+import { useSeo } from "../utils/useSeo";
+
 export default function Privacy() {
+  useSeo({
+    title: "Privacy Policy & DPDP Act 2023 Compliance — BharathMart",
+    description: "DPDP Act 2023 data access, erasure, consent management, and Consumer Protection E-Commerce Rules disclosures on BharathMart.",
+  });
   return (
     <div className="max-w-3xl mx-auto px-4 py-12">
       <div className="card p-8">
@@ -84,9 +90,10 @@ export default function Privacy() {
               <strong>Grievance Officer</strong>
               <br />
               Email:{" "}
-              <a href="mailto:grievance@technomart.example" className="text-brand-blue underline">
-                grievance@technomart.example
+              <a href="mailto:grievance@bharathmart.in" className="text-brand-blue underline">
+                grievance@bharathmart.in
               </a>
+              <span className="text-xs text-gray-500 ml-2">(Designated grievance redressal mailbox pending statutory officer gazette publication)</span>
               <br />
               We acknowledge grievances within 48 hours and aim to resolve them within 30 days, as required
               under the E-Commerce Rules.

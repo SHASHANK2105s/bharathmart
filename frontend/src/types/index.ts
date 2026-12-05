@@ -1,4 +1,4 @@
-export type Role = "BUYER" | "SELLER" | "AGENT" | "ADMIN" | "SUPER_ADMIN" | "FINANCE_ADMIN" | "CLIENT" | "ENGINEER" | "SUPPLIER" | "DISTRIBUTOR";
+export type Role = "BUYER" | "SELLER" | "AGENT" | "ADMIN" | "SUPER_ADMIN" | "FINANCE_ADMIN" | "MARKETING_MANAGER" | "CLIENT" | "ENGINEER" | "SUPPLIER" | "DISTRIBUTOR";
 
 // B2B (business/wholesale) vs B2C (individual/retail) marketplace segment.
 // Buyers pick one to personalize their dashboard; sellers pick one
@@ -78,6 +78,8 @@ export interface SellerProfile {
   state?: string | null;
   logoUrl?: string | null;
   bannerUrl?: string | null;
+  serviceRegions?: string[];
+  storefrontStatus?: string;
   aboutUs?: string | null;
   yearsInBusiness?: number | null;
   membershipTier: "FREE" | "SILVER" | "GOLD" | "PLATINUM";

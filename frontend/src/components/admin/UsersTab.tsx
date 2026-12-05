@@ -16,6 +16,7 @@ const roleFilters: (Role | "ALL")[] = [
   "ADMIN",
   "SUPER_ADMIN",
   "FINANCE_ADMIN",
+  "MARKETING_MANAGER",
 ];
 
 const roleColors: Record<Role, string> = {
@@ -29,6 +30,7 @@ const roleColors: Record<Role, string> = {
   ADMIN: "bg-gray-800/10 text-gray-700 dark:text-dark-textMuted border-gray-300 dark:border-dark-border",
   SUPER_ADMIN: "bg-rose-500/15 text-rose-700 border-rose-300",
   FINANCE_ADMIN: "bg-gray-800/10 text-gray-700 dark:text-dark-textMuted border-gray-300 dark:border-dark-border",
+  MARKETING_MANAGER: "bg-amber-500/15 text-amber-700 border-amber-300",
 };
 
 export default function UsersTab() {
@@ -168,7 +170,7 @@ export default function UsersTab() {
                     className="input-glass text-xs py-1.5 px-2"
                   >
                     {(
-                      ["BUYER", "SELLER", "CLIENT", "ENGINEER", "SUPPLIER", "DISTRIBUTOR", "AGENT", "ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"] as Role[]
+                      ["BUYER", "SELLER", "CLIENT", "ENGINEER", "SUPPLIER", "DISTRIBUTOR", "AGENT", "ADMIN", "FINANCE_ADMIN", "MARKETING_MANAGER", "SUPER_ADMIN"] as Role[]
                     ).map((r) => (
                       <option key={r} value={r}>
                         {r}

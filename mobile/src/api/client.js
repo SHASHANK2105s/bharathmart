@@ -442,4 +442,12 @@ export const api = {
     request(`/api/admin/v3/team/approvals?status=${encodeURIComponent(status)}`, { token }),
   decideApproval: (token, id, decision, decisionNote) =>
     request(`/api/admin/v3/team/approvals/${id}/decide`, { method: 'PATCH', token, body: { decision, decisionNote } }),
+
+  // --- V5 Security, Procurement & Trust ---
+  getSecuritySessions: (token) => request('/api/security/sessions', { token }),
+  revokeAllOtherSessions: (token) => request('/api/security/sessions', { method: 'DELETE', token, body: {} }),
+  getMfaStatus: (token) => request('/api/security/mfa/status', { token }),
+  getProcurementContext: (token) => request('/api/procurement/context', { token }),
+  getProcurementRequisitions: (token) => request('/api/procurement/requisitions', { token }),
+  getSellerTrustScorecard: (sellerId) => request(`/api/trust/seller/${encodeURIComponent(sellerId)}/scorecard`),
 };

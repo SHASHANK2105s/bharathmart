@@ -4,7 +4,10 @@ import crypto from "crypto";
 import { OAuth2Client } from "google-auth-library";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
-import { signAccessToken, generateRefreshToken, hashRefreshToken } from "../utils/jwt";
+import { signAccessToken, generateRefreshToken, hashRefreshToken, signMfaChallengeToken, verifyMfaChallengeToken } from "../utils/jwt";
+import { decryptSecret } from "../utils/encryption";
+import { verifyTotpCode, hashRecoveryCode } from "../utils/totp";
+import { notify } from "../lib/notify";
 import { generateAndStoreOtp, verifyOtp, verifyOtpDetailed, verifyOtpDetailedAsync, storeOtpForIdentifier, getStoredOtp, checkLockout, OtpDeliveryError, OtpSecurityError } from "../utils/otp";
 import { verifyFacebookToken, FacebookAuthError } from "../utils/facebookAuth";
 import { sendEmail } from "../utils/emailAdapter";
@@ -74,13 +77,94 @@ const zNewPassword = z
 
 import { AppRole } from "../utils/jwt";
 
+function extractDeviceLabel(ua?: string | string[]): string | null {
+  const s = Array.isArray(ua) ? ua[0] : ua;
+  if (!s) return null;
+  if (/Edg\//i.test(s)) return "Microsoft Edge";
+  if (/Chrome\//i.test(s)) return "Google Chrome";
+  if (/Firefox\//i.test(s)) return "Mozilla Firefox";
+  if (/Safari\//i.test(s)) return "Safari";
+  if (/Expo|ReactNative|okhttp/i.test(s)) return "BharathMart Mobile App";
+  return s.slice(0, 60);
+}
+
 // Issues an access token + a refresh token, storing only the refresh token's
 // hash in the DB so a leaked database dump can't be replayed as a session.
-async function issueTokens(userId: string, role: AppRole) {
+async function issueTokens(
+  userId: string,
+  role: AppRole,
+  reqMeta?: { ip?: string; userAgent?: string }
+) {
   const accessToken = signAccessToken({ sub: userId, role });
   const { raw, hash, expiresAt } = generateRefreshToken();
-  await prisma.refreshToken.create({ data: { userId, tokenHash: hash, expiresAt } });
+  await prisma.refreshToken.create({
+    data: {
+      userId,
+      tokenHash: hash,
+      expiresAt,
+      ipAddress: reqMeta?.ip?.slice(0, 80) ?? null,
+      userAgent: reqMeta?.userAgent?.slice(0, 240) ?? null,
+      deviceLabel: extractDeviceLabel(reqMeta?.userAgent),
+      lastUsedAt: new Date(),
+    },
+  });
   return { accessToken, refreshToken: raw };
+}
+
+async function recordLoginAttempt(params: {
+  userId?: string;
+  email: string;
+  ip?: string;
+  userAgent?: string;
+  authMethod: string;
+  success: boolean;
+  failureReason?: string;
+}) {
+  const deviceLabel = extractDeviceLabel(params.userAgent);
+  let isSuspicious = false;
+  if (params.userId && params.success && params.ip) {
+    const priorKnown = await prisma.loginHistory.findFirst({
+      where: { userId: params.userId, success: true, ipAddress: params.ip },
+      select: { id: true },
+    });
+    const anyPriorSuccess = await prisma.loginHistory.findFirst({
+      where: { userId: params.userId, success: true },
+      select: { id: true },
+    });
+    if (anyPriorSuccess && !priorKnown) {
+      isSuspicious = true;
+      recordSecurityEvent({
+        eventType: "SUSPICIOUS_LOGIN",
+        severity: "MEDIUM",
+        userId: params.userId,
+        email: params.email,
+        ipAddress: params.ip,
+        userAgent: params.userAgent,
+        description: `Login from unrecognized IP ${params.ip} (${deviceLabel || "Unknown device"})`,
+      }).catch(() => undefined);
+      notify({
+        userId: params.userId,
+        type: "OPS_ALERT",
+        message: `New device or location login detected from IP ${params.ip} (${deviceLabel || "Unknown device"}). Review active sessions if this wasn't you.`,
+        link: "/dashboard",
+      }).catch(() => undefined);
+    }
+  }
+  await prisma.loginHistory
+    .create({
+      data: {
+        userId: params.userId ?? null,
+        email: params.email,
+        ipAddress: params.ip?.slice(0, 80) ?? null,
+        userAgent: params.userAgent?.slice(0, 240) ?? null,
+        deviceLabel,
+        authMethod: params.authMethod,
+        success: params.success,
+        isSuspicious,
+        failureReason: params.failureReason ?? null,
+      },
+    })
+    .catch(() => undefined);
 }
 
 export async function formatAuthUser(user: {
@@ -139,7 +223,7 @@ export async function formatAuthUser(user: {
       ? "/distributor-portal"
       : user.role === "AGENT"
       ? "/dashboard/agent"
-      : user.role === "ADMIN" || user.role === "FINANCE_ADMIN" || user.role === "SUPER_ADMIN"
+      : user.role === "ADMIN" || user.role === "FINANCE_ADMIN" || user.role === "SUPER_ADMIN" || user.role === "MARKETING_MANAGER"
       ? "/admin"
       : "/dashboard/buyer";
 
@@ -364,10 +448,40 @@ router.post("/login", authLimiter, async (req, res, next) => {
         userAgent: req.headers["user-agent"],
         description: `Failed password login attempt for ${user.email}`,
       }).catch(() => undefined);
+      recordLoginAttempt({
+        userId: user.id,
+        email: user.email,
+        ip: req.ip,
+        userAgent: String(req.headers["user-agent"] || ""),
+        authMethod: "PASSWORD",
+        success: false,
+        failureReason: "invalid_password",
+      }).catch(() => undefined);
       return res.status(401).json({ error: "Invalid credentials" });
     }
 
-    const { accessToken, refreshToken } = await issueTokens(user.id, user.role);
+    const mfaConfig = await prisma.userMfaConfig.findUnique({ where: { userId: user.id } });
+    if (mfaConfig?.isEnabled) {
+      return res.json({
+        mfaRequired: true,
+        mfaToken: signMfaChallengeToken(user.id, "PASSWORD"),
+        method: "TOTP",
+        message: "Enter your 6-digit authenticator code or recovery code to complete sign-in.",
+      });
+    }
+
+    const { accessToken, refreshToken } = await issueTokens(user.id, user.role, {
+      ip: req.ip,
+      userAgent: String(req.headers["user-agent"] || ""),
+    });
+    recordLoginAttempt({
+      userId: user.id,
+      email: user.email,
+      ip: req.ip,
+      userAgent: String(req.headers["user-agent"] || ""),
+      authMethod: "PASSWORD",
+      success: true,
+    }).catch(() => undefined);
     auditLogger
       .log({
         action: "AUTH_LOGIN",
@@ -1016,10 +1130,89 @@ router.post("/refresh", authLimiter, async (req, res, next) => {
 
     // Rotate: revoke the used token and issue a brand new pair. This limits
     // the blast radius if a refresh token is ever stolen and replayed.
-    await prisma.refreshToken.update({ where: { id: record.id }, data: { revokedAt: new Date() } });
-    const { accessToken, refreshToken: newRefreshToken } = await issueTokens(user.id, user.role);
+    await prisma.refreshToken.update({ where: { id: record.id }, data: { revokedAt: new Date(), lastUsedAt: new Date() } });
+    const { accessToken, refreshToken: newRefreshToken } = await issueTokens(user.id, user.role, {
+      ip: req.ip,
+      userAgent: String(req.headers["user-agent"] || ""),
+    });
 
     res.json({ token: accessToken, refreshToken: newRefreshToken });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const mfaChallengeSchema = z.object({
+  mfaToken: z.string().min(20),
+  code: z.string().min(6).max(20),
+});
+
+router.post("/mfa/challenge", otpVerifyLimiter, async (req, res, next) => {
+  try {
+    const { mfaToken, code } = mfaChallengeSchema.parse(req.body);
+    let payload: ReturnType<typeof verifyMfaChallengeToken>;
+    try {
+      payload = verifyMfaChallengeToken(mfaToken);
+    } catch {
+      return res.status(401).json({ error: "MFA session expired. Please sign in again." });
+    }
+
+    const user = await prisma.user.findUnique({ where: { id: payload.sub } });
+    if (!user || user.isBanned || user.deletedAt) {
+      return res.status(403).json({ error: "Account unavailable." });
+    }
+
+    const mfaConfig = await prisma.userMfaConfig.findUnique({ where: { userId: user.id } });
+    if (!mfaConfig || !mfaConfig.isEnabled) {
+      return res.status(400).json({ error: "MFA is not enabled on this account." });
+    }
+
+    const secret = decryptSecret(mfaConfig.totpSecretEnc);
+    let verified = verifyTotpCode(secret, code);
+    if (!verified) {
+      const recoveryHash = hashRecoveryCode(code);
+      if (mfaConfig.recoveryCodeHashes.includes(recoveryHash)) {
+        verified = true;
+        await prisma.userMfaConfig.update({
+          where: { userId: user.id },
+          data: {
+            recoveryCodeHashes: mfaConfig.recoveryCodeHashes.filter((h) => h !== recoveryHash),
+          },
+        });
+      }
+    }
+
+    if (!verified) {
+      await recordLoginAttempt({
+        userId: user.id,
+        email: user.email,
+        ip: req.ip,
+        userAgent: String(req.headers["user-agent"] || ""),
+        authMethod: "MFA_TOTP",
+        success: false,
+        failureReason: "invalid_mfa_code",
+      });
+      return res.status(401).json({ error: "Invalid authenticator or recovery code" });
+    }
+
+    const { accessToken, refreshToken } = await issueTokens(user.id, user.role, {
+      ip: req.ip,
+      userAgent: String(req.headers["user-agent"] || ""),
+    });
+    recordLoginAttempt({
+      userId: user.id,
+      email: user.email,
+      ip: req.ip,
+      userAgent: String(req.headers["user-agent"] || ""),
+      authMethod: "MFA_TOTP",
+      success: true,
+    }).catch(() => undefined);
+
+    res.json({
+      token: accessToken,
+      refreshToken,
+      user: await formatAuthUser(user),
+    });
   } catch (err) {
     next(err);
   }

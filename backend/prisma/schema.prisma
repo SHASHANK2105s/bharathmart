@@ -24,6 +24,7 @@ enum Role {
   // Users tab role dropdown, same as promoting to any other role.
   FINANCE_ADMIN
   SUPER_ADMIN
+  MARKETING_MANAGER
   // Technopac Industrial Enterprise Roles:
   CLIENT
   ENGINEER
@@ -473,6 +474,12 @@ model User {
   callCallbackRequests   CallCallbackRequest[]
   adEvents               AdEvent[]
 
+  // --- V5 Commercial Expansion ---
+  mfaConfig              UserMfaConfig?
+  loginHistories         LoginHistory[]
+  companyMembership      CompanyMember?
+  reviewReports          ReviewReport[]
+
   @@index([role, isBanned])
   @@index([deletedAt])
 }
@@ -585,13 +592,17 @@ model ConsentRecord {
 }
 
 model RefreshToken {
-  id        String   @id @default(cuid())
-  userId    String
-  user      User     @relation(fields: [userId], references: [id])
-  tokenHash String   @unique
-  expiresAt DateTime
-  revokedAt DateTime?
-  createdAt DateTime @default(now())
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id])
+  tokenHash   String    @unique
+  ipAddress   String?
+  userAgent   String?
+  deviceLabel String?
+  lastUsedAt  DateTime  @default(now())
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
 
   @@index([userId])
 }
@@ -700,6 +711,11 @@ model SellerProfile {
   addressVerifiedAt     DateTime?
   bankVerifiedSource    String?
   identityCheckStatus   String @default("PENDING")
+  serviceRegions        String[] @default([])
+  storefrontStatus      String @default("ACTIVE") // ACTIVE, UNDER_REVIEW, SUSPENDED
+  storefrontModerationNote String?
+  storefrontModeratedAt    DateTime?
+  storefrontModeratedById  String?
   createdAt      DateTime       @default(now())
 
   products    Product[]
@@ -734,6 +750,17 @@ model SellerProfile {
   leadActivities   SellerLeadActivity[]
   quickReplyTemplates SellerQuickReplyTemplate[]
   callCallbackRequests CallCallbackRequest[]
+  warehouseTransfers       WarehouseTransfer[]
+  stockAdjustmentRequests  StockAdjustmentRequest[]
+  inventoryBatches         InventoryBatch[]
+  warehouseSupplierPos     WarehouseSupplierPO[]
+  goodsReceiptNotes        GoodsReceiptNote[]
+  orderShipments           OrderShipment[]
+  buyerPurchaseOrders      BuyerPurchaseOrder[]
+  negotiatedContractPrices NegotiatedContractPrice[]
+  authenticityDeclarations ProductAuthenticityDeclaration[]
+  coupons                  Coupon[]
+  marketingCampaigns       MarketingCampaign[]
 
   @@index([status])
   @@index([city])
@@ -813,6 +840,7 @@ model Category {
 
   products Product[]
   buyRequirements BuyRequirement[]
+  commissionRule CategoryCommissionRule?
 
   @@index([parentId])
 }
@@ -940,6 +968,14 @@ model Product {
   quotationItems    QuotationItem[]
   callCallbackRequests CallCallbackRequest[]
   freightQuotes     FreightQuote[]
+  warehouseTransfers      WarehouseTransfer[]
+  stockAdjustmentRequests StockAdjustmentRequest[]
+  inventoryBatches        InventoryBatch[]
+  negotiatedPrices        NegotiatedContractPrice[]
+  authenticityDeclarations ProductAuthenticityDeclaration[]
+  requisitionItems        PurchaseRequisitionItem[]
+  buyerPoItems            BuyerPurchaseOrderItem[]
+  procurementListItems    ProcurementListItem[]
 }
 
 // A purchasable size/color/attribute combination of a B2C product, each with
@@ -1322,13 +1358,22 @@ model Review {
   // /uploads/review-media, verified server-side by magic bytes (see
   // fileValidation.ts's "video" kind) before ever being written to disk.
   videos      String[]      @default([])
-  sellerReply String?
-  repliedAt   DateTime?
-  createdAt   DateTime      @default(now())
+  sellerReply       String?
+  repliedAt         DateTime?
+  moderationStatus  String        @default("PUBLISHED") // PUBLISHED, FLAGGED, HIDDEN
+  abuseScore        Float         @default(0)
+  abuseSignals      String[]      @default([])
+  moderationNote    String?
+  moderatedById     String?
+  moderatedAt       DateTime?
+  createdAt         DateTime      @default(now())
+
+  reports ReviewReport[]
 
   @@index([productId])
   @@index([sellerId])
   @@index([buyerId])
+  @@index([moderationStatus])
 }
 
 // One row per storefront view; powers the seller analytics trend/funnel.
@@ -1646,6 +1691,8 @@ model Order {
   payment        Payment?
   escrow         EscrowTransaction?
   shipmentExternalId String?
+  shipments      OrderShipment[]
+  buyerPurchaseOrder BuyerPurchaseOrder?
 
   @@index([razorpayOrderId])
   @@index([checkoutGroupId])
@@ -1951,16 +1998,29 @@ model Report {
 // --- Phase 7: Amazon-parity features ---
 
 model Coupon {
-  id              String       @id @default(cuid())
-  code            String       @unique
-  discountType    DiscountType
-  discountValue   Float
-  minOrderAmount  Float?
-  usageLimit      Int?
-  usedCount       Int          @default(0)
-  expiresAt       DateTime?
-  active          Boolean      @default(true)
-  createdAt       DateTime     @default(now())
+  id                String       @id @default(cuid())
+  code              String       @unique
+  discountType      DiscountType
+  discountValue     Float
+  minOrderAmount    Float?
+  maxDiscountAmount Float?
+  usageLimit        Int?
+  usedCount         Int          @default(0)
+  sellerId          String?
+  seller            SellerProfile? @relation(fields: [sellerId], references: [id], onDelete: SetNull)
+  campaignId        String?
+  campaign          MarketingCampaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  categorySlug      String?
+  productIds        String[]     @default([])
+  targetUserIds     String[]     @default([])
+  stackable         Boolean      @default(false)
+  startsAt          DateTime?
+  expiresAt         DateTime?
+  active            Boolean      @default(true)
+  createdAt         DateTime     @default(now())
+
+  @@index([sellerId])
+  @@index([campaignId])
 }
 
 model Notification {
@@ -2909,6 +2969,14 @@ model BuyerProfile {
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
+  departments              CompanyDepartment[]
+  members                  CompanyMember[]
+  procurementLists         ProcurementList[]
+  purchaseRequisitions     PurchaseRequisition[]
+  buyerPurchaseOrders      BuyerPurchaseOrder[]
+  recurringSchedules       RecurringProcurementSchedule[]
+  negotiatedContractPrices NegotiatedContractPrice[]
+
   @@index([verificationStatus])
   @@index([gstNo])
 }
@@ -2994,6 +3062,12 @@ model WarehouseLocation {
 
   balances  InventoryBalance[]
   movements StockMovement[]
+  transfersFrom WarehouseTransfer[] @relation("TransferFromWarehouse")
+  transfersTo   WarehouseTransfer[] @relation("TransferToWarehouse")
+  adjustmentRequests StockAdjustmentRequest[]
+  batches            InventoryBatch[]
+  supplierPos        WarehouseSupplierPO[]
+  goodsReceipts      GoodsReceiptNote[]
 
   @@unique([sellerId, code])
   @@index([sellerId])
@@ -3644,4 +3718,522 @@ model DataQualityIssue {
 
   @@index([issueType, status])
   @@index([severity, status])
+}
+
+
+// ============================================================================
+// BHARATHMART V5 — COMMERCIAL MARKETPLACE EXPANSION & ENTERPRISE FEATURES
+// ============================================================================
+
+model CompanyDepartment {
+  id               String   @id @default(cuid())
+  buyerProfileId   String
+  buyerProfile     BuyerProfile @relation(fields: [buyerProfileId], references: [id], onDelete: Cascade)
+  name             String
+  code             String
+  perOrderLimitInr Float    @default(250000)
+  monthlyBudgetInr Float    @default(1000000)
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  members            CompanyMember[]
+  requisitions       PurchaseRequisition[]
+  purchaseOrders     BuyerPurchaseOrder[]
+  recurringSchedules RecurringProcurementSchedule[]
+
+  @@unique([buyerProfileId, code])
+  @@index([buyerProfileId])
+}
+
+model CompanyMember {
+  id               String   @id @default(cuid())
+  buyerProfileId   String
+  buyerProfile     BuyerProfile @relation(fields: [buyerProfileId], references: [id], onDelete: Cascade)
+  userId           String   @unique
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  departmentId     String?
+  department       CompanyDepartment? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  procurementRole  String   @default("REQUESTER") // PROCUREMENT_ADMIN, APPROVER, REQUESTER, VIEWER
+  approvalLimitInr Float?
+  isActive         Boolean  @default(true)
+  invitedById      String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([buyerProfileId])
+  @@index([departmentId])
+}
+
+model ProcurementList {
+  id             String   @id @default(cuid())
+  buyerProfileId String
+  buyerProfile   BuyerProfile @relation(fields: [buyerProfileId], references: [id], onDelete: Cascade)
+  createdById    String
+  name           String
+  description    String?
+  listType       String   @default("BOM") // BOM, PREFERRED_SKUS, RECURRING_KIT
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  items ProcurementListItem[]
+
+  @@index([buyerProfileId])
+}
+
+model ProcurementListItem {
+  id           String          @id @default(cuid())
+  listId       String
+  list         ProcurementList @relation(fields: [listId], references: [id], onDelete: Cascade)
+  productId    String
+  product      Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  defaultQty   Int             @default(1)
+  targetPrice  Float?
+  notes        String?
+  createdAt    DateTime        @default(now())
+
+  @@unique([listId, productId])
+}
+
+model PurchaseRequisition {
+  id                      String   @id @default(cuid())
+  requisitionNumber       String   @unique
+  buyerProfileId          String
+  buyerProfile            BuyerProfile @relation(fields: [buyerProfileId], references: [id], onDelete: Cascade)
+  departmentId            String?
+  department              CompanyDepartment? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  requesterUserId         String
+  title                   String
+  notes                   String?
+  shippingAddressId       String?
+  deliveryAddressSnapshot String?
+  status                  String   @default("DRAFT") // DRAFT, PENDING_APPROVAL, APPROVED, REJECTED, CONVERTED_TO_PO, CANCELLED
+  estimatedTotalInr       Float    @default(0)
+  approvalStage           Int      @default(0)
+  approvedById            String?
+  approvedAt              DateTime?
+  rejectedReason          String?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  items          PurchaseRequisitionItem[]
+  approvalSteps  ProcurementApprovalStep[] @relation("ReqApprovals")
+  purchaseOrders BuyerPurchaseOrder[]
+
+  @@index([buyerProfileId, status])
+  @@index([requesterUserId])
+}
+
+model PurchaseRequisitionItem {
+  id            String              @id @default(cuid())
+  requisitionId String
+  requisition   PurchaseRequisition @relation(fields: [requisitionId], references: [id], onDelete: Cascade)
+  productId     String
+  product       Product             @relation(fields: [productId], references: [id], onDelete: Restrict)
+  quantity      Int
+  estimatedUnitPrice Float
+  lineTotal     Float
+  notes         String?
+
+  @@index([requisitionId])
+}
+
+model BuyerPurchaseOrder {
+  id               String   @id @default(cuid())
+  poNumber         String   @unique
+  buyerProfileId   String
+  buyerProfile     BuyerProfile @relation(fields: [buyerProfileId], references: [id], onDelete: Cascade)
+  departmentId     String?
+  department       CompanyDepartment? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  requisitionId    String?
+  requisition      PurchaseRequisition? @relation(fields: [requisitionId], references: [id], onDelete: SetNull)
+  quotationId      String?
+  sellerId         String
+  seller           SellerProfile @relation(fields: [sellerId], references: [id], onDelete: Restrict)
+  createdByUserId  String
+  shippingAddress  String
+  paymentTerms     String   @default("30 DAYS NET / ESCROW MILESTONES")
+  notes            String?
+  subtotalInr      Float
+  gstAmountInr     Float    @default(0)
+  totalAmountInr   Float
+  status           String   @default("PENDING_APPROVAL") // DRAFT, PENDING_APPROVAL, APPROVED, ISSUED, PARTIALLY_FULFILLED, FULFILLED, CANCELLED
+  orderId          String?  @unique
+  order            Order?   @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  issuedAt         DateTime?
+  approvedAt       DateTime?
+  rejectedReason   String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  items         BuyerPurchaseOrderItem[]
+  approvalSteps ProcurementApprovalStep[] @relation("PoApprovals")
+
+  @@index([buyerProfileId, status])
+  @@index([sellerId, status])
+}
+
+model BuyerPurchaseOrderItem {
+  id              String             @id @default(cuid())
+  purchaseOrderId String
+  purchaseOrder   BuyerPurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  productId       String
+  product         Product            @relation(fields: [productId], references: [id], onDelete: Restrict)
+  itemName        String
+  hsnCode         String?
+  quantity        Int
+  unitPriceInr    Float
+  gstRatePercent  Float              @default(18)
+  lineTotalInr    Float
+
+  @@index([purchaseOrderId])
+}
+
+model ProcurementApprovalStep {
+  id              String               @id @default(cuid())
+  entityType      String               // REQUISITION, PURCHASE_ORDER
+  requisitionId   String?
+  requisition     PurchaseRequisition? @relation("ReqApprovals", fields: [requisitionId], references: [id], onDelete: Cascade)
+  purchaseOrderId String?
+  purchaseOrder   BuyerPurchaseOrder?  @relation("PoApprovals", fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  level           Int                  @default(1)
+  requiredRole    String               @default("APPROVER")
+  approverUserId  String?
+  status          String               @default("PENDING") // PENDING, APPROVED, REJECTED
+  note            String?
+  decidedAt       DateTime?
+  createdAt       DateTime             @default(now())
+
+  @@index([requisitionId, level])
+  @@index([purchaseOrderId, level])
+}
+
+model RecurringProcurementSchedule {
+  id              String   @id @default(cuid())
+  buyerProfileId  String
+  buyerProfile    BuyerProfile @relation(fields: [buyerProfileId], references: [id], onDelete: Cascade)
+  departmentId    String?
+  department      CompanyDepartment? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  title           String
+  frequency       String   @default("MONTHLY") // WEEKLY, BIWEEKLY, MONTHLY, QUARTERLY
+  nextRunAt       DateTime
+  lastRunAt       DateTime?
+  itemsJson       Json
+  shippingAddress String
+  status          String   @default("ACTIVE") // ACTIVE, PAUSED, CANCELLED
+  createdByUserId String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([buyerProfileId, status])
+  @@index([status, nextRunAt])
+}
+
+model NegotiatedContractPrice {
+  id             String        @id @default(cuid())
+  sellerId       String
+  seller         SellerProfile @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  buyerProfileId String
+  buyerProfile   BuyerProfile  @relation(fields: [buyerProfileId], references: [id], onDelete: Cascade)
+  productId      String
+  product        Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  unitPriceInr   Float
+  minQty         Int           @default(1)
+  validUntil     DateTime?
+  isActive       Boolean       @default(true)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@unique([sellerId, buyerProfileId, productId, minQty])
+  @@index([buyerProfileId, productId])
+}
+
+model MarketingCampaign {
+  id               String         @id @default(cuid())
+  name             String
+  campaignType     String         // COUPON_PROMO, SEASONAL_SALE, ABANDONED_CART, REORDER_NUDGE, REFERRAL_PUSH, PRICE_DROP
+  createdById      String
+  sellerId         String?
+  seller           SellerProfile? @relation(fields: [sellerId], references: [id], onDelete: SetNull)
+  budgetLimitInr   Float          @default(0)
+  actualSpendInr   Float          @default(0)
+  attributedOrders Int            @default(0)
+  attributedGmvInr Float          @default(0)
+  status           String         @default("ACTIVE") // DRAFT, ACTIVE, PAUSED, COMPLETED
+  startsAt         DateTime?
+  endsAt           DateTime?
+  metadata         Json?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  coupons Coupon[]
+
+  @@index([status, campaignType])
+  @@index([sellerId])
+}
+
+model AbandonedCartReminderLog {
+  id               String    @id @default(cuid())
+  userId           String
+  cartId           String
+  itemCount        Int
+  cartValueInr     Float
+  channel          String    @default("IN_APP_EMAIL")
+  sentAt           DateTime  @default(now())
+  recoveredOrderId String?
+  recoveredAt      DateTime?
+
+  @@index([userId, sentAt])
+  @@index([cartId])
+}
+
+model WarehouseTransfer {
+  id              String            @id @default(cuid())
+  sellerId        String
+  seller          SellerProfile     @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  fromWarehouseId String
+  fromWarehouse   WarehouseLocation @relation("TransferFromWarehouse", fields: [fromWarehouseId], references: [id], onDelete: Restrict)
+  toWarehouseId   String
+  toWarehouse     WarehouseLocation @relation("TransferToWarehouse", fields: [toWarehouseId], references: [id], onDelete: Restrict)
+  productId       String
+  product         Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantId       String?
+  quantity        Int
+  status          String            @default("COMPLETED") // REQUESTED, IN_TRANSIT, COMPLETED, CANCELLED
+  referenceCode   String            @unique
+  note            String?
+  requestedById   String
+  completedAt     DateTime?
+  createdAt       DateTime          @default(now())
+
+  @@index([sellerId, createdAt])
+}
+
+model StockAdjustmentRequest {
+  id            String            @id @default(cuid())
+  sellerId      String
+  seller        SellerProfile     @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  warehouseId   String
+  warehouse     WarehouseLocation @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+  productId     String
+  product       Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantId     String?
+  deltaQty      Int
+  reason        String
+  status        String            @default("PENDING_APPROVAL") // PENDING_APPROVAL, APPROVED, REJECTED
+  requestedById String
+  reviewedById  String?
+  reviewNote    String?
+  reviewedAt    DateTime?
+  createdAt     DateTime          @default(now())
+
+  @@index([sellerId, status])
+  @@index([status, createdAt])
+}
+
+model InventoryBatch {
+  id           String            @id @default(cuid())
+  sellerId     String
+  seller       SellerProfile     @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  warehouseId  String
+  warehouse    WarehouseLocation @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+  productId    String
+  product      Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantId    String?
+  batchNumber  String
+  lotNumber    String?
+  serialNumber String?
+  expiryDate   DateTime?
+  unitCostInr  Float             @default(0)
+  qtyReceived  Int
+  qtyRemaining Int
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  @@index([sellerId, warehouseId])
+  @@index([productId])
+  @@index([expiryDate])
+}
+
+model WarehouseSupplierPO {
+  id              String            @id @default(cuid())
+  poNumber        String            @unique
+  sellerId        String
+  seller          SellerProfile     @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  warehouseId     String
+  warehouse       WarehouseLocation @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  supplierName    String
+  supplierContact String?
+  status          String            @default("ORDERED") // DRAFT, ORDERED, PARTIALLY_RECEIVED, RECEIVED, CANCELLED
+  totalCostInr    Float             @default(0)
+  itemsJson       Json
+  expectedAt      DateTime?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  goodsReceipts GoodsReceiptNote[]
+
+  @@index([sellerId, status])
+}
+
+model GoodsReceiptNote {
+  id                String              @id @default(cuid())
+  grnNumber         String              @unique
+  supplierPoId      String
+  supplierPo        WarehouseSupplierPO @relation(fields: [supplierPoId], references: [id], onDelete: Cascade)
+  warehouseId       String
+  warehouse         WarehouseLocation   @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  sellerId          String
+  seller            SellerProfile       @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  receivedById      String
+  receivedItemsJson Json
+  totalReceivedQty  Int
+  notes             String?
+  receivedAt        DateTime            @default(now())
+
+  @@index([sellerId, receivedAt])
+  @@index([supplierPoId])
+}
+
+model OrderShipment {
+  id             String        @id @default(cuid())
+  orderId        String
+  order          Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  sellerId       String
+  seller         SellerProfile @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  shipmentNumber String
+  courierName    String?
+  trackingNumber String?
+  status         String        @default("PACKED") // PACKED, SHIPPED, IN_TRANSIT, DELIVERED, RTO
+  itemsJson      Json
+  dispatchedAt   DateTime?
+  deliveredAt    DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([orderId])
+  @@index([sellerId])
+}
+
+model UserMfaConfig {
+  id                 String    @id @default(cuid())
+  userId             String    @unique
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  isEnabled          Boolean   @default(false)
+  totpSecretEnc      String
+  recoveryCodeHashes String[]  @default([])
+  verifiedAt         DateTime?
+  enforcedReason     String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+}
+
+model LoginHistory {
+  id            String   @id @default(cuid())
+  userId        String?
+  user          User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  email         String
+  ipAddress     String?
+  userAgent     String?
+  deviceLabel   String?
+  authMethod    String   @default("PASSWORD") // PASSWORD, OTP, GOOGLE, FACEBOOK, MFA_TOTP
+  success       Boolean
+  isSuspicious  Boolean  @default(false)
+  failureReason String?
+  createdAt     DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([email, createdAt])
+}
+
+model DataRetentionRule {
+  id                String    @id @default(cuid())
+  entityKey         String    @unique // LOGIN_HISTORY, SEARCH_HISTORY, SECURITY_EVENTS, NOTIFICATION_READ, EXPIRED_REFRESH_TOKENS, ANONYMIZED_USERS
+  retentionDays     Int
+  action            String    @default("PURGE") // ANONYMIZE, PURGE, ARCHIVE
+  isEnabled         Boolean   @default(true)
+  lastRunAt         DateTime?
+  lastAffectedCount Int       @default(0)
+  updatedById       String?
+  updatedAt         DateTime  @updatedAt
+}
+
+model ReviewReport {
+  id             String   @id @default(cuid())
+  reviewId       String
+  review         Review   @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  reporterUserId String
+  reporterUser   User     @relation(fields: [reporterUserId], references: [id], onDelete: Cascade)
+  reason         String
+  details        String?
+  status         String   @default("OPEN") // OPEN, DISMISSED, ACTIONED
+  createdAt      DateTime @default(now())
+
+  @@unique([reviewId, reporterUserId])
+  @@index([status, createdAt])
+}
+
+model ProductAuthenticityDeclaration {
+  id                 String        @id @default(cuid())
+  productId          String
+  product            Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sellerId           String
+  seller             SellerProfile @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  declarationType    String        // BRAND_AUTHORIZATION, OEM_CERTIFICATE, BATCH_TEST_REPORT, BIS_ISI, CE_ISO
+  certificateNumber  String?
+  issuingAuthority   String?
+  documentUrl        String
+  validUntil         DateTime?
+  status             String        @default("PENDING") // PENDING, VERIFIED, REJECTED
+  reviewNote         String?
+  reviewedById       String?
+  reviewedAt         DateTime?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  @@index([productId, status])
+  @@index([sellerId, status])
+}
+
+model SearchSynonym {
+  id           String   @id @default(cuid())
+  term         String   @unique
+  synonyms     String[] @default([])
+  categorySlug String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model CategoryCommissionRule {
+  id                String   @id @default(cuid())
+  categoryId        String   @unique
+  category          Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  commissionPercent Float
+  updatedById       String?
+  updatedAt         DateTime @updatedAt
+}
+
+model CommercialPlanConfig {
+  id                  String   @id @default(cuid())
+  planCode            String   @unique
+  targetRole          String   @default("SELLER") // SELLER, BUYER
+  displayName         String
+  priceInr            Float
+  durationDays        Int
+  leadCreditsPerMonth Int      @default(0)
+  featuresJson        Json
+  isActive            Boolean  @default(true)
+  updatedAt           DateTime @updatedAt
+}
+
+model CurrencyDisplayRate {
+  id           String   @id @default(cuid())
+  currencyCode String   @unique
+  symbol       String
+  rateFromInr  Float
+  source       String   @default("MANUAL_DORMANT")
+  isVerified   Boolean  @default(false)
+  isActive     Boolean  @default(false)
+  updatedAt    DateTime @updatedAt
 }

@@ -10,6 +10,7 @@ import { mediaFiltration } from "../utils/mediaFiltration";
 import { evaluatePriceRealism } from "../utils/priceRealismModel";
 import { cacheGet, cacheSet, cacheInvalidate } from "../lib/redis";
 import { isSafeMediaOrUploadUrl } from "../utils/urlValidator";
+import { notifyWishlistersOnPriceDrop } from "../utils/growthAlerts";
 
 const router = Router();
 const DEFAULT_CATALOG_CACHE_KEY = "products:default:catalog";
@@ -25,7 +26,7 @@ const DEFAULT_CATALOG_CACHE_KEY = "products:default:catalog";
 function buildProductWhere(
   query: Record<string, string | undefined>
 ): Prisma.ProductWhereInput {
-  const { q, category, brand, minPrice, maxPrice, minRating, city, sellerId, mode, minMoq, maxMoq, inStock } = query;
+  const { q, category, brand, minPrice, maxPrice, minRating, city, sellerId, mode, minMoq, maxMoq, inStock, serviceRegion } = query;
 
   const modeFilter: Prisma.ProductWhereInput =
     mode === "B2B" || mode === "B2C" ? { seller: { accountType: mode as AccountType } } : {};
@@ -49,6 +50,17 @@ function buildProductWhere(
     ...(brandList.length > 0 ? { brand: { in: brandList, mode: "insensitive" } } : {}),
     ...(minRating ? { seller: { rating: { gte: Number(minRating) } } } : {}),
     ...(city ? { seller: { city: { equals: city, mode: "insensitive" } } } : {}),
+    ...(serviceRegion
+      ? {
+          seller: {
+            OR: [
+              { serviceRegions: { has: serviceRegion.trim() } },
+              { state: { equals: serviceRegion.trim(), mode: "insensitive" } },
+              { city: { equals: serviceRegion.trim(), mode: "insensitive" } },
+            ],
+          },
+        }
+      : {}),
     ...(sellerId ? { sellerId } : {}),
     ...(minMoq || maxMoq
       ? {
@@ -693,6 +705,11 @@ router.put("/:id", requireAuth, requireRole("SELLER"), requireVerifiedSeller, as
       return tx.product.findUniqueOrThrow({ where: { id: req.params.id }, include: { variants: true } });
     });
     await cacheInvalidate(DEFAULT_CATALOG_CACHE_KEY);
+    const prevPrice = product.priceFixed ?? product.priceMin ?? product.priceMax;
+    const currPrice = updated.priceFixed ?? updated.priceMin ?? updated.priceMax;
+    if (prevPrice != null && currPrice != null && currPrice < prevPrice) {
+      notifyWishlistersOnPriceDrop(updated.id, updated.name, prevPrice, currPrice).catch(() => undefined);
+    }
     res.json(updated);
   } catch (err) {
     next(err);

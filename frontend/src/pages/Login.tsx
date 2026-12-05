@@ -107,6 +107,8 @@ export default function Login() {
   const [resendCooldown, setResendCooldown] = useState(0);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [mfaToken, setMfaToken] = useState<string | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -140,10 +142,14 @@ export default function Login() {
         email: email.trim(),
         password,
       });
+      if (res.data?.mfaRequired && res.data?.mfaToken) {
+        setMfaToken(res.data.mfaToken);
+        return;
+      }
       login(res.data.user, res.data.token, res.data.refreshToken);
 
       // Route according to chosen portal or user's intrinsic target dashboard
-      if (res.data.user.role === "ADMIN" || res.data.user.role === "FINANCE_ADMIN") {
+      if (res.data.user.role === "ADMIN" || res.data.user.role === "FINANCE_ADMIN" || res.data.user.role === "SUPER_ADMIN" || res.data.user.role === "MARKETING_MANAGER") {
         navigate("/admin");
       } else {
         redirectUser(portal.destination);
@@ -153,6 +159,26 @@ export default function Login() {
         err?.response?.data?.error ||
           "Authentication failed. Please verify your official work email or contact Coimbatore support."
       );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function submitMfaChallenge(e: FormEvent) {
+    e.preventDefault();
+    if (!mfaToken) return;
+    setError("");
+    setLoading(true);
+    try {
+      const res = await api.post("/auth/mfa/challenge", { mfaToken, code: mfaCode.trim() });
+      login(res.data.user, res.data.token, res.data.refreshToken);
+      if (res.data.user.role === "ADMIN" || res.data.user.role === "FINANCE_ADMIN" || res.data.user.role === "SUPER_ADMIN" || res.data.user.role === "MARKETING_MANAGER") {
+        navigate("/admin");
+      } else {
+        redirectUser(portal.destination);
+      }
+    } catch (err: any) {
+      setError(err?.response?.data?.error || "Invalid authenticator code.");
     } finally {
       setLoading(false);
     }
@@ -323,7 +349,29 @@ export default function Login() {
             </div>
           )}
 
-          {mode === "password" ? (
+          {mfaToken ? (
+            <form onSubmit={submitMfaChallenge} className="space-y-4">
+              <div>
+                <label className="text-[11px] uppercase tracking-wider font-bold text-slate-300 block mb-1.5">
+                  Two-Factor Authenticator Code (or Recovery Code)
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={mfaCode}
+                  onChange={(e) => setMfaCode(e.target.value)}
+                  placeholder="Enter 6-digit TOTP code"
+                  className="w-full px-4 py-2.5 rounded-xl bg-slate-950/80 border border-white/15 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
+                />
+              </div>
+              <button type="submit" disabled={loading} className="w-full py-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold text-xs uppercase tracking-wider">
+                {loading ? "Verifying MFA…" : "Verify & Sign In"}
+              </button>
+              <button type="button" onClick={() => { setMfaToken(null); setMfaCode(""); }} className="w-full text-xs text-slate-400 underline">
+                Back to password login
+              </button>
+            </form>
+          ) : mode === "password" ? (
             <form onSubmit={submitPassword} className="space-y-4">
               <div>
                 <label className="text-[11px] uppercase tracking-wider font-bold text-slate-300 block mb-1.5">

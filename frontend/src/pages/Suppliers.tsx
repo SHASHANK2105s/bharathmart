@@ -5,12 +5,17 @@ import { api } from "../api/client";
 import { SellerProfile } from "../types";
 import { DEFAULT_TOP_CITIES } from "../components/TopCitiesGrid";
 import AIRequirementBuilder from "../components/AIRequirementBuilder";
+import { useSeo } from "../utils/useSeo";
 
 export default function Suppliers() {
   const [searchParams, setSearchParams] = useSearchParams();
   const city = searchParams.get("city") || "";
   const [sellers, setSellers] = useState<SellerProfile[]>([]);
   const [loading, setLoading] = useState(true);
+  useSeo({
+    title: city ? `Verified Manufacturers & Suppliers in ${city} — BharathMart` : "Verified Indian Manufacturers & Wholesale Suppliers — BharathMart",
+    description: "Connect directly with verified B2B manufacturers, OEM machinery suppliers, and wholesale exporters across India.",
+  });
 
   useEffect(() => {
     setLoading(true);

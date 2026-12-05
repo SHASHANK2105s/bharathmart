@@ -2,11 +2,29 @@ import jwt from "jsonwebtoken";
 import crypto from "crypto";
 import { Role } from "@prisma/client";
 
-export type AppRole = Role | "BUYER" | "SELLER" | "AGENT" | "ADMIN" | "FINANCE_ADMIN" | "CLIENT" | "ENGINEER" | "SUPPLIER" | "DISTRIBUTOR";
+export type AppRole =
+  | Role
+  | "BUYER"
+  | "SELLER"
+  | "AGENT"
+  | "ADMIN"
+  | "FINANCE_ADMIN"
+  | "SUPER_ADMIN"
+  | "MARKETING_MANAGER"
+  | "CLIENT"
+  | "ENGINEER"
+  | "SUPPLIER"
+  | "DISTRIBUTOR";
 
 export interface AccessTokenPayload {
   sub: string; // user id
   role: AppRole;
+}
+
+export interface MfaChallengePayload {
+  sub: string;
+  purpose: "mfa_challenge";
+  authMethod: string;
 }
 
 function resolveJwtSecret(): string {
@@ -41,6 +59,21 @@ export function verifyAccessToken(token: string): AccessTokenPayload {
   return jwt.verify(token, ACCESS_SECRET, {
     algorithms: ["HS256"],
   }) as AccessTokenPayload;
+}
+
+export function signMfaChallengeToken(userId: string, authMethod = "PASSWORD"): string {
+  return jwt.sign({ sub: userId, purpose: "mfa_challenge", authMethod }, ACCESS_SECRET, {
+    algorithm: "HS256",
+    expiresIn: "5m",
+  });
+}
+
+export function verifyMfaChallengeToken(token: string): MfaChallengePayload {
+  const decoded = jwt.verify(token, ACCESS_SECRET, { algorithms: ["HS256"] }) as MfaChallengePayload;
+  if (decoded.purpose !== "mfa_challenge" || !decoded.sub) {
+    throw new Error("Invalid MFA challenge token");
+  }
+  return decoded;
 }
 
 // Refresh tokens are opaque random strings, stored server-side only as a hash

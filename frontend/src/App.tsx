@@ -119,8 +119,14 @@ export default function App() {
         <div className="decor-blob w-[32rem] h-[32rem] bg-amber-500/15 bottom-10 right-1/4 rounded-full blur-[140px]" />
       </div>
 
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-4 focus:py-2 focus:rounded-lg focus:bg-brand-blue focus:text-white focus:font-bold"
+      >
+        Skip to main content
+      </a>
       <Header />
-      <main className="flex-1 relative pb-16 md:pb-0">
+      <main id="main-content" tabIndex={-1} className="flex-1 relative pb-16 md:pb-0 focus:outline-none">
         <RouteErrorBoundary>
           <Suspense fallback={<div className="py-24 text-center text-sm text-gray-400">Loading…</div>}>
             <Routes>

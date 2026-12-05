@@ -6,6 +6,7 @@ import { checkOverdueSupportTickets } from "../services/supportAi.service";
 import { evaluateSelfMonitoringRules } from "../services/observability.service";
 import { registerAllV3JobHandlers } from "../services/jobHandlers";
 import { startDurableJobWorker, stopDurableJobWorker } from "../services/jobQueue.service";
+import { scanAndNotifyAbandonedCarts } from "../utils/growthAlerts";
 
 const tasks: ScheduledTask[] = [];
 
@@ -26,6 +27,13 @@ export function startV3OperationsRuntime() {
     cron.schedule("*/5 * * * *", () => {
       withCronLease("v3_support_sla_check", 4 * 60_000, () => checkOverdueSupportTickets()).catch(() => undefined);
       withCronLease("v3_observability_eval", 4 * 60_000, () => evaluateSelfMonitoringRules()).catch(() => undefined);
+    }),
+  );
+
+  // Every hour: abandoned cart recovery reminder scan (respects opt-outs & 72h cooldown)
+  tasks.push(
+    cron.schedule("0 * * * *", () => {
+      withCronLease("v5_abandoned_cart_scan", 50 * 60_000, () => scanAndNotifyAbandonedCarts(24)).catch(() => undefined);
     }),
   );
 }

@@ -43,10 +43,13 @@ export default function SellerStorefront() {
   const [callNumber, setCallNumber] = useState<string | null>(null);
   const [callError, setCallError] = useState("");
   const [callLoading, setCallLoading] = useState(false);
+  const [scorecard, setScorecard] = useState<any>(null);
+  const [shareCopied, setShareCopied] = useState(false);
 
   useEffect(() => {
     if (!id) return;
     api.get(`/sellers/${id}`).then((res) => setSeller(res.data));
+    api.get(`/trust/seller/${id}/scorecard`).then((res) => setScorecard(res.data)).catch(() => {});
   }, [id]);
 
   useSeo({
@@ -173,9 +176,31 @@ export default function SellerStorefront() {
             </div>
             <p className="text-sm text-gray-500 dark:text-dark-textMuted">
               {[seller.city, seller.state].filter(Boolean).join(", ")} {seller.yearsInBusiness ? `· ${seller.yearsInBusiness} years in business` : ""}
+              {seller.responseMetrics?.avgResponseHours != null ? ` · Avg response ~${seller.responseMetrics.avgResponseHours}h` : ""}
             </p>
-            <div className="flex items-center gap-1 text-brand-yellow text-sm mt-1">
-              <Star size={16} fill="currentColor" /> {Number(seller.rating || 0).toFixed(1)} rating ({seller.reviews?.length || 0} reviews)
+            {Array.isArray(seller.serviceRegions) && seller.serviceRegions.length > 0 && (
+              <p className="text-xs text-gray-500 mt-0.5">Serves: {seller.serviceRegions.join(", ")}</p>
+            )}
+            <div className="flex items-center gap-3 flex-wrap mt-1">
+              <div className="flex items-center gap-1 text-brand-yellow text-sm">
+                <Star size={16} fill="currentColor" /> {Number(seller.rating || 0).toFixed(1)} rating ({seller.reviews?.length || 0} reviews)
+              </div>
+              {scorecard?.metrics?.fulfillmentRatePct != null && (
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700">
+                  Verified Fulfillment {scorecard.metrics.fulfillmentRatePct}%
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(window.location.href);
+                  setShareCopied(true);
+                  setTimeout(() => setShareCopied(false), 2000);
+                }}
+                className="text-[11px] text-brand-blue underline"
+              >
+                {shareCopied ? "Link Copied!" : "Share Storefront"}
+              </button>
             </div>
           </div>
           <div className="flex flex-wrap gap-2 shrink-0">

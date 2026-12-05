@@ -24,6 +24,7 @@ import {
 } from "../services/stockReservation.service";
 import { recordOrderCaptureLedger, recordWebhookEventLog } from "../services/ledger.service";
 import { writeOutboxEvent } from "../services/outbox.service";
+import { validateMoq } from "../utils/b2bPricing";
 
 const router = Router();
 
@@ -126,6 +127,8 @@ interface CheckoutProduct {
   id: string;
   name: string;
   sellerId: string;
+  categoryId: string;
+  moq: number | null;
   priceMin: number | null;
   priceMax: number | null;
   priceFixed: number | null;
@@ -133,6 +136,7 @@ interface CheckoutProduct {
   hsnCode: string | null;
   gstRatePercent: number | null;
   seller: { accountType: "B2B" | "B2C"; state: string | null; commissionPercent: number | null };
+  category?: { slug: string } | null;
   variants: CheckoutVariant[];
 }
 
@@ -145,11 +149,12 @@ interface ResolvedItem {
   quantity: number;
   product: CheckoutProduct;
   variant?: CheckoutVariant;
-  offer?: {
+    offer?: {
     id: string;
     sellerId: string;
     price: number;
     stock: number;
+    minOrderQty: number;
     condition: string;
     deliverySpeed: string;
     shippingFee: number;
@@ -315,6 +320,7 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
       where: { id: { in: uniqueProductIds } },
       include: {
         seller: { select: { accountType: true, state: true, commissionPercent: true, verificationStatus: true, companyName: true } },
+        category: { select: { slug: true } },
         variants: { select: { id: true, attributes: true, priceFixed: true, stock: true, isDefault: true } },
       },
     });
@@ -401,6 +407,15 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
     }
 
     for (const line of resolvedItems) {
+      const moqCheck = validateMoq({
+        productName: line.product.name,
+        productMoq: line.product.moq,
+        offerMinOrderQty: line.offer?.minOrderQty,
+        quantity: line.quantity,
+      });
+      if (!moqCheck.ok) {
+        return res.status(400).json({ error: moqCheck.error });
+      }
       const stock = stockOf(line.product, line.variant, line.offer);
       if (stock != null && line.quantity > stock) {
         const label = line.variant ? ` (${formatVariantLabel(line.variant.attributes)})` : "";
@@ -418,27 +433,53 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
     let discountPaise = 0;
     let appliedCouponCode: string | undefined;
     let appliedCouponLimit: number | null = null;
+    let appliedCampaignId: string | null = null;
     if (couponCode) {
       const coupon = await prisma.coupon.findUnique({ where: { code: couponCode.trim().toUpperCase() } });
       if (!coupon || !coupon.active) {
         return res.status(400).json({ error: "Invalid or inactive coupon code" });
       }
-      if (coupon.expiresAt && coupon.expiresAt < new Date()) {
+      const now = new Date();
+      if (coupon.startsAt && coupon.startsAt > now) {
+        return res.status(400).json({ error: "This coupon promotion has not started yet" });
+      }
+      if (coupon.expiresAt && coupon.expiresAt < now) {
         return res.status(400).json({ error: "This coupon has expired" });
       }
       if (coupon.usageLimit != null && coupon.usedCount >= coupon.usageLimit) {
         return res.status(400).json({ error: "This coupon has reached its usage limit" });
       }
-      if (coupon.minOrderAmount != null && subtotalPaise < toPaise(coupon.minOrderAmount)) {
-        return res.status(400).json({ error: `This coupon requires a minimum order of ₹${coupon.minOrderAmount}` });
+      if (coupon.targetUserIds.length > 0 && !coupon.targetUserIds.includes(req.user!.id)) {
+        return res.status(403).json({ error: "This coupon is not assigned to your account" });
+      }
+      const matchingLines = resolvedItems.filter((line) => {
+        const lineSellerId = line.offer ? line.offer.sellerId : line.product.sellerId;
+        if (coupon.sellerId && lineSellerId !== coupon.sellerId) return false;
+        if (coupon.productIds.length > 0 && !coupon.productIds.includes(line.productId)) return false;
+        if (coupon.categorySlug && line.product.category?.slug !== coupon.categorySlug) return false;
+        return true;
+      });
+      if (matchingLines.length === 0) {
+        return res.status(400).json({ error: "This coupon does not apply to any items in your cart." });
+      }
+      const eligiblePaise = matchingLines.reduce(
+        (sum, line) => sum + toPaise(priceOf(line.product, line.variant, line.offer)) * line.quantity,
+        0
+      );
+      if (coupon.minOrderAmount != null && eligiblePaise < toPaise(coupon.minOrderAmount)) {
+        return res.status(400).json({ error: `This coupon requires at least ₹${coupon.minOrderAmount} of eligible items` });
       }
       discountPaise =
         coupon.discountType === "PERCENT"
-          ? percentOfPaise(subtotalPaise, coupon.discountValue)
+          ? percentOfPaise(eligiblePaise, coupon.discountValue)
           : toPaise(coupon.discountValue);
-      discountPaise = Math.min(discountPaise, subtotalPaise);
+      if (coupon.maxDiscountAmount != null && coupon.maxDiscountAmount > 0) {
+        discountPaise = Math.min(discountPaise, toPaise(coupon.maxDiscountAmount));
+      }
+      discountPaise = Math.min(discountPaise, eligiblePaise);
       appliedCouponCode = coupon.code;
       appliedCouponLimit = coupon.usageLimit;
+      appliedCampaignId = coupon.campaignId ?? null;
     }
 
     let pointsToRedeem = 0;
@@ -564,9 +605,17 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
     const isMultiSeller = sellerGroups.length > 1;
     const checkoutGroupId = randomUUID();
 
+    const categoryRuleRows = await prisma.categoryCommissionRule.findMany({
+      where: { categoryId: { in: Array.from(new Set(resolvedItems.map((i) => i.product.categoryId))) } },
+    });
+    const categoryCommissionById = new Map(categoryRuleRows.map((r) => [r.categoryId, r.commissionPercent]));
+    const platformConfig = await prisma.platformConfig.findUnique({ where: { id: "default" } });
+    const platformDefaultCommission = platformConfig?.defaultCommissionPercent ?? Number(process.env.PLATFORM_COMMISSION_PERCENT || 5);
+
     function sellerSplitFor(group: SellerGroup) {
       const seller = sellerProfileById.get(group.sellerId);
-      const commissionPercent = seller?.commissionPercent ?? Number(process.env.PLATFORM_COMMISSION_PERCENT || 5);
+      const firstCategoryRate = group.items.map((it) => categoryCommissionById.get(it.product.categoryId)).find((r) => r != null);
+      const commissionPercent = seller?.commissionPercent ?? firstCategoryRate ?? platformDefaultCommission;
       const totalPaise = toPaise(group.total);
       const sellerPaise = percentOfPaise(totalPaise, 100 - commissionPercent);
       const platformPaise = Math.max(0, totalPaise - sellerPaise);
@@ -616,6 +665,16 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
           });
           if (couponUpdate.count === 0) {
             throw new OutOfStockError("Coupon is no longer available or reached its usage limit.");
+          }
+          if (appliedCampaignId) {
+            await tx.marketingCampaign.updateMany({
+              where: { id: appliedCampaignId },
+              data: {
+                attributedOrders: { increment: 1 },
+                attributedGmvInr: { increment: grandTotal },
+                actualSpendInr: { increment: discountAmount },
+              },
+            });
           }
         }
         if (pointsToRedeem > 0) {
