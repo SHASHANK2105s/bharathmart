@@ -8,6 +8,7 @@ import { paymentService } from "../modules/payments/services/PaymentService";
 import { confirmCashfreePaymentForGroup, cancelPendingCashfreeGroup } from "./order.routes";
 import { POPULAR_UPI_HANDLES, UPI_APPS, validateUpiVpaSyntax } from "../utils/upi";
 import { isRazorpayEnabled, validateRazorpayVpa } from "../utils/paymentAdapter";
+import { recordWebhookEventLog } from "../services/ledger.service";
 
 const router = Router();
 
@@ -291,6 +292,13 @@ export async function paymentWebhookHandler(req: Request, res: Response) {
     const provider = getPaymentProvider();
 
     if (!provider.verifyWebhookSignature(rawBody, signature, timestamp)) {
+      await recordWebhookEventLog({
+        provider: "CASHFREE",
+        eventId: req.header("x-webhook-id") || "",
+        eventType: "signature_rejected",
+        signatureValid: false,
+        rawBody,
+      }).catch(() => undefined);
       return res.status(400).json({ error: "Invalid webhook signature" });
     }
 
@@ -299,6 +307,24 @@ export async function paymentWebhookHandler(req: Request, res: Response) {
       payload = JSON.parse(rawBody || "{}");
     } catch {
       return res.status(400).json({ error: "Invalid JSON payload" });
+    }
+
+    const whEventId =
+      req.header("x-webhook-id") ||
+      payload?.data?.payment?.cf_payment_id?.toString() ||
+      payload?.data?.order?.order_id ||
+      "";
+    const whLog = await recordWebhookEventLog({
+      provider: "CASHFREE",
+      eventId: `${payload?.type || payload?.event || "evt"}:${whEventId}`,
+      eventType: payload?.type || payload?.event || "unknown",
+      signatureValid: true,
+      rawBody,
+      payload,
+    }).catch(() => ({ duplicate: false, logId: "" }));
+
+    if (whLog.duplicate) {
+      return res.json({ received: true, duplicate: true });
     }
 
     const orderId =

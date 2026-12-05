@@ -2,47 +2,107 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AuthedRequest, requireAuth, requireRole } from "../middleware/auth";
+import {
+  analyzeSupportTicketWithAi,
+  checkOverdueSupportTickets,
+  computeSupportSlaDueAt,
+} from "../services/supportAi.service";
+import { notify } from "../lib/notify";
+import { raiseOperationalAlert } from "../services/observability.service";
 
 const router = Router();
-
-// Deployment-readiness gap-analysis item: DisputeCase only covers a
-// specific order's buyer/seller disagreement. This is the general
-// support surface for everything else — account issues, payment
-// problems unrelated to a specific order, technical bugs, general
-// questions. Modeled close to dispute.routes.ts's own shape (raise →
-// thread of messages → admin resolves), same reasoning as the schema
-// comment: that pattern already works and is familiar.
 router.use(requireAuth);
 
+const ALL_CATEGORIES = [
+  "ACCOUNT",
+  "PAYMENT",
+  "TECHNICAL",
+  "ORDER",
+  "SHIPPING",
+  "REFUND",
+  "RETURN",
+  "SELLER_COMPLAINT",
+  "PRODUCT_COMPLAINT",
+  "RFQ_COMPLAINT",
+  "OTHER",
+] as const;
+
 const createTicketSchema = z.object({
-  category: z.enum(["ACCOUNT", "PAYMENT", "TECHNICAL", "ORDER", "OTHER"]),
+  category: z.enum(ALL_CATEGORIES),
   subject: z.string().trim().min(3).max(200),
   message: z.string().trim().min(1).max(5000),
+  priority: z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]).optional(),
+  orderId: z.string().optional(),
+  sellerId: z.string().optional(),
+  attachments: z.array(z.string().max(500)).max(5).optional(),
 });
+
+function isStaffRole(role: string) {
+  return role === "ADMIN" || role === "FINANCE_ADMIN" || role === "SUPER_ADMIN";
+}
+
+function filterTicketMessagesForViewer<T extends { messages: Array<{ isInternal?: boolean }> }>(
+  ticket: T,
+  staff: boolean,
+): T {
+  if (staff) return ticket;
+  return {
+    ...ticket,
+    messages: ticket.messages.filter((m) => !m.isInternal),
+  };
+}
 
 router.post("/", async (req: AuthedRequest, res, next) => {
   try {
-    const { category, subject, message } = createTicketSchema.parse(req.body);
+    const parsed = createTicketSchema.parse(req.body);
     const userId = req.user!.id;
+
+    const aiAnalysis = await analyzeSupportTicketWithAi({
+      subject: parsed.subject,
+      messages: [{ isAdmin: false, message: parsed.message }],
+      currentCategory: parsed.category,
+    });
+
+    const priority = parsed.priority || aiAnalysis.suggestedPriority;
+    const slaDueAt = computeSupportSlaDueAt(priority);
 
     const ticket = await prisma.supportTicket.create({
       data: {
         userId,
-        category,
-        subject,
-        messages: { create: { authorId: userId, isAdmin: false, message } },
+        category: parsed.category,
+        subject: parsed.subject,
+        priority,
+        slaDueAt,
+        orderId: parsed.orderId ?? null,
+        sellerId: parsed.sellerId ?? null,
+        aiSummary: aiAnalysis.summary,
+        aiSuggestedCategory: aiAnalysis.suggestedCategory,
+        aiNextSteps: aiAnalysis.nextSteps as any,
+        messages: {
+          create: {
+            authorId: userId,
+            isAdmin: false,
+            isInternal: false,
+            attachments: parsed.attachments ?? [],
+            message: parsed.message,
+          },
+        },
       },
       include: { messages: true },
     });
 
-    res.status(201).json(ticket);
+    res.status(201).json({
+      ...ticket,
+      aiSuggestions: {
+        suggestedArticles: aiAnalysis.suggestedArticles,
+        nextSteps: aiAnalysis.nextSteps,
+      },
+    });
   } catch (err) {
     next(err);
   }
 });
 
-// A person's own tickets, most recently updated first — mirrors
-// dispute.routes.ts's /mine.
 router.get("/mine", async (req: AuthedRequest, res, next) => {
   try {
     const tickets = await prisma.supportTicket.findMany({
@@ -50,59 +110,79 @@ router.get("/mine", async (req: AuthedRequest, res, next) => {
       orderBy: { updatedAt: "desc" },
       include: { messages: { orderBy: { createdAt: "asc" } } },
     });
-    res.json(tickets);
+    res.json(tickets.map((t) => filterTicketMessagesForViewer(t, false)));
   } catch (err) {
     next(err);
   }
 });
 
-// A single ticket — the raiser can see their own; an admin can see any.
 router.get("/:id", async (req: AuthedRequest, res, next) => {
   try {
     const ticket = await prisma.supportTicket.findUnique({
       where: { id: req.params.id },
-      include: { messages: { orderBy: { createdAt: "asc" } } },
+      include: {
+        user: { select: { id: true, name: true, email: true, role: true } },
+        messages: { orderBy: { createdAt: "asc" } },
+      },
     });
     if (!ticket) return res.status(404).json({ error: "Ticket not found" });
     const isOwner = ticket.userId === req.user!.id;
-    const isAdmin = req.user!.role === "ADMIN" || req.user!.role === "FINANCE_ADMIN";
-    if (!isOwner && !isAdmin) return res.status(403).json({ error: "Not authorized to view this ticket" });
-    res.json(ticket);
+    const staff = isStaffRole(req.user!.role);
+    if (!isOwner && !staff) return res.status(403).json({ error: "Not authorized to view this ticket" });
+    res.json(filterTicketMessagesForViewer(ticket, staff));
   } catch (err) {
     next(err);
   }
 });
 
-const replySchema = z.object({ message: z.string().trim().min(1).max(5000) });
+const replySchema = z.object({
+  message: z.string().trim().min(1).max(5000),
+  isInternal: z.boolean().optional(),
+  attachments: z.array(z.string().max(500)).max(5).optional(),
+});
 
-// Either the ticket's own raiser, or an admin, can add to the thread.
-// Deliberately does NOT let one buyer/seller reply on someone else's
-// ticket — same authorization check as the GET above.
 router.post("/:id/reply", async (req: AuthedRequest, res, next) => {
   try {
-    const { message } = replySchema.parse(req.body);
+    const { message, isInternal, attachments } = replySchema.parse(req.body);
     const ticket = await prisma.supportTicket.findUnique({ where: { id: req.params.id } });
     if (!ticket) return res.status(404).json({ error: "Ticket not found" });
 
     const isOwner = ticket.userId === req.user!.id;
-    const isAdmin = req.user!.role === "ADMIN" || req.user!.role === "FINANCE_ADMIN";
-    if (!isOwner && !isAdmin) return res.status(403).json({ error: "Not authorized to reply to this ticket" });
-    if (ticket.status === "CLOSED") return res.status(400).json({ error: "This ticket is closed. Please raise a new one." });
+    const staff = isStaffRole(req.user!.role);
+    if (!isOwner && !staff) return res.status(403).json({ error: "Not authorized to reply to this ticket" });
+    if (ticket.status === "CLOSED") return res.status(400).json({ error: "This ticket is closed. Reopen it first or raise a new one." });
+
+    const internalNote = Boolean(isInternal && staff);
 
     const [reply] = await prisma.$transaction([
       prisma.supportTicketMessage.create({
-        data: { ticketId: ticket.id, authorId: req.user!.id, isAdmin, message },
+        data: {
+          ticketId: ticket.id,
+          authorId: req.user!.id,
+          isAdmin: staff,
+          isInternal: internalNote,
+          attachments: attachments ?? [],
+          message,
+        },
       }),
-      // A reply from either side reopens a RESOLVED ticket back to
-      // IN_PROGRESS — someone still has something to say, so it isn't
-      // actually resolved. An admin reply on a fresh OPEN ticket moves it
-      // to IN_PROGRESS too, so the triage queue reflects it's being
-      // worked rather than sitting unclaimed.
-      prisma.supportTicket.update({
-        where: { id: ticket.id },
-        data: { status: "IN_PROGRESS" },
-      }),
+      ...(internalNote
+        ? []
+        : [
+            prisma.supportTicket.update({
+              where: { id: ticket.id },
+              data: { status: "IN_PROGRESS" },
+            }),
+          ]),
     ]);
+
+    if (staff && !internalNote && ticket.userId !== req.user!.id) {
+      notify({
+        userId: ticket.userId,
+        type: "SUPPORT_TICKET_UPDATE",
+        message: `Support replied to your ticket "${ticket.subject}".`,
+        link: "/support",
+      }).catch(() => undefined);
+    }
 
     res.status(201).json(reply);
   } catch (err) {
@@ -110,15 +190,96 @@ router.post("/:id/reply", async (req: AuthedRequest, res, next) => {
   }
 });
 
-// --- Admin triage ---
-
-router.get("/", requireRole("ADMIN", "FINANCE_ADMIN"), async (req: AuthedRequest, res, next) => {
+// Reopen a RESOLVED or CLOSED ticket
+router.post("/:id/reopen", async (req: AuthedRequest, res, next) => {
   try {
-    const { status } = req.query;
+    const { reason } = z.object({ reason: z.string().trim().min(3).max(1000).optional() }).parse(req.body || {});
+    const ticket = await prisma.supportTicket.findUnique({ where: { id: req.params.id } });
+    if (!ticket) return res.status(404).json({ error: "Ticket not found" });
+
+    const isOwner = ticket.userId === req.user!.id;
+    const staff = isStaffRole(req.user!.role);
+    if (!isOwner && !staff) return res.status(403).json({ error: "Not authorized" });
+
+    const updated = await prisma.$transaction(async (tx) => {
+      if (reason) {
+        await tx.supportTicketMessage.create({
+          data: {
+            ticketId: ticket.id,
+            authorId: req.user!.id,
+            isAdmin: staff,
+            isInternal: false,
+            message: `[REOPENED] ${reason}`,
+          },
+        });
+      }
+      return tx.supportTicket.update({
+        where: { id: ticket.id },
+        data: {
+          status: "OPEN",
+          reopenCount: { increment: 1 },
+          resolvedAt: null,
+          slaDueAt: computeSupportSlaDueAt(ticket.priority),
+        },
+        include: { messages: { orderBy: { createdAt: "asc" } } },
+      });
+    });
+
+    res.json(filterTicketMessagesForViewer(updated, staff));
+  } catch (err) {
+    next(err);
+  }
+});
+
+// CSAT Customer Satisfaction Rating
+router.post("/:id/csat", async (req: AuthedRequest, res, next) => {
+  try {
+    const { rating, comment } = z
+      .object({
+        rating: z.number().int().min(1).max(5),
+        comment: z.string().max(1000).optional(),
+      })
+      .parse(req.body);
+    const ticket = await prisma.supportTicket.findUnique({ where: { id: req.params.id } });
+    if (!ticket) return res.status(404).json({ error: "Ticket not found" });
+    if (ticket.userId !== req.user!.id) return res.status(403).json({ error: "Only ticket owner can rate" });
+
+    const updated = await prisma.supportTicket.update({
+      where: { id: ticket.id },
+      data: { csatRating: rating, csatComment: comment ?? null },
+    });
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// --- Admin / Support Staff Triage & AI Copilot ---
+
+router.get("/", requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
+  try {
+    const { status, category, priority, assignedToId, q } = req.query;
     const tickets = await prisma.supportTicket.findMany({
-      where: status ? { status: status as any } : undefined,
-      orderBy: { createdAt: "asc" }, // oldest-first, same triage-queue convention as dispute.routes.ts
-      include: { user: { select: { name: true, email: true } }, messages: { orderBy: { createdAt: "asc" }, take: 1 } },
+      where: {
+        ...(typeof status === "string" && status !== "ALL" ? { status: status as any } : {}),
+        ...(typeof category === "string" && category !== "ALL" ? { category: category as any } : {}),
+        ...(typeof priority === "string" && priority !== "ALL" ? { priority } : {}),
+        ...(typeof assignedToId === "string" && assignedToId ? { assignedToId } : {}),
+        ...(typeof q === "string" && q.trim()
+          ? {
+              OR: [
+                { subject: { contains: q.trim(), mode: "insensitive" } },
+                { id: { contains: q.trim(), mode: "insensitive" } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: [{ escalatedAt: "desc" }, { createdAt: "asc" }],
+      include: {
+        user: { select: { name: true, email: true, role: true } },
+        messages: { orderBy: { createdAt: "asc" }, take: 3 },
+      },
+      take: 200,
     });
     res.json(tickets);
   } catch (err) {
@@ -126,14 +287,104 @@ router.get("/", requireRole("ADMIN", "FINANCE_ADMIN"), async (req: AuthedRequest
   }
 });
 
-const resolveSchema = z.object({ status: z.enum(["RESOLVED", "CLOSED"]) });
+router.post("/check-sla", requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"), async (_req, res, next) => {
+  try {
+    const escalatedCount = await checkOverdueSupportTickets();
+    res.json({ ok: true, escalatedCount });
+  } catch (err) {
+    next(err);
+  }
+});
 
-router.patch("/:id/status", requireRole("ADMIN", "FINANCE_ADMIN"), async (req: AuthedRequest, res, next) => {
+router.post("/:id/ai-assist", requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"), async (req, res, next) => {
+  try {
+    const ticket = await prisma.supportTicket.findUnique({
+      where: { id: req.params.id },
+      include: { messages: { orderBy: { createdAt: "asc" } } },
+    });
+    if (!ticket) return res.status(404).json({ error: "Ticket not found" });
+
+    const ai = await analyzeSupportTicketWithAi({
+      subject: ticket.subject,
+      messages: ticket.messages,
+      currentCategory: ticket.category,
+    });
+
+    await prisma.supportTicket.update({
+      where: { id: ticket.id },
+      data: {
+        aiSummary: ai.summary,
+        aiSuggestedCategory: ai.suggestedCategory,
+        aiNextSteps: ai.nextSteps as any,
+      },
+    });
+
+    res.json(ai);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch("/:id/assign", requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
+  try {
+    const { assignedToId, assignedToName, priority } = z
+      .object({
+        assignedToId: z.string().min(1),
+        assignedToName: z.string().max(120).optional(),
+        priority: z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]).optional(),
+      })
+      .parse(req.body);
+    const staffUser = await prisma.user.findUnique({ where: { id: assignedToId }, select: { name: true, email: true } });
+    const updated = await prisma.supportTicket.update({
+      where: { id: req.params.id },
+      data: {
+        assignedToId,
+        assignedToName: assignedToName || staffUser?.name || staffUser?.email || assignedToId,
+        ...(priority ? { priority, slaDueAt: computeSupportSlaDueAt(priority) } : {}),
+        status: "IN_PROGRESS",
+      },
+    });
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/:id/escalate", requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
+  try {
+    const { reason } = z.object({ reason: z.string().trim().min(3).max(500) }).parse(req.body);
+    const updated = await prisma.supportTicket.update({
+      where: { id: req.params.id },
+      data: {
+        priority: "URGENT",
+        escalatedAt: new Date(),
+        escalatedReason: reason,
+      },
+    });
+    await raiseOperationalAlert({
+      alertKey: `SUP_ESC_${updated.id}`,
+      category: "DISPUTE",
+      severity: "HIGH",
+      title: `Support Ticket Escalated: ${updated.subject}`,
+      description: reason,
+      entityType: "SupportTicket",
+      entityId: updated.id,
+      drillDownPath: "/admin?tab=supportTickets",
+    });
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+const resolveSchema = z.object({ status: z.enum(["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"]) });
+
+router.patch("/:id/status", requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
   try {
     const { status } = resolveSchema.parse(req.body);
     const ticket = await prisma.supportTicket.update({
       where: { id: req.params.id },
-      data: { status, resolvedAt: status === "RESOLVED" ? new Date() : undefined },
+      data: { status, resolvedAt: status === "RESOLVED" ? new Date() : null },
     });
     res.json(ticket);
   } catch (err) {
@@ -141,20 +392,19 @@ router.patch("/:id/status", requireRole("ADMIN", "FINANCE_ADMIN"), async (req: A
   }
 });
 
-// Allow ticket owner or staff to close a support ticket cleanly
 router.patch("/:id/close", async (req: AuthedRequest, res, next) => {
   try {
     const existing = await prisma.supportTicket.findUnique({ where: { id: req.params.id } });
     if (!existing) return res.status(404).json({ error: "Ticket not found" });
     const isOwner = existing.userId === req.user!.id;
-    const isAdmin = req.user!.role === "ADMIN" || req.user!.role === "FINANCE_ADMIN" || req.user!.role === "SUPER_ADMIN";
-    if (!isOwner && !isAdmin) return res.status(403).json({ error: "Not authorized to close this ticket" });
+    const staff = isStaffRole(req.user!.role);
+    if (!isOwner && !staff) return res.status(403).json({ error: "Not authorized to close this ticket" });
     const updated = await prisma.supportTicket.update({
       where: { id: existing.id },
       data: { status: "CLOSED" },
       include: { messages: { orderBy: { createdAt: "asc" } } },
     });
-    res.json(updated);
+    res.json(filterTicketMessagesForViewer(updated, staff));
   } catch (err) {
     next(err);
   }

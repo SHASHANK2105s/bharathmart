@@ -234,6 +234,16 @@ router.patch("/:id/resolve", requireRole("ADMIN", "FINANCE_ADMIN"), async (req: 
         refundAmount,
         note: `Dispute #${dispute.id.slice(-8)} resolution refund`,
       });
+      if (!refundRes.ok) {
+        await prisma.order.update({
+          where: { id: dispute.orderId },
+          data: { paymentStatus: refundRes.paymentStatus },
+        });
+        return res.status(502).json({
+          error: refundRes.error || "Gateway refund failed; dispute remains open and escalated to Operations.",
+          paymentStatus: refundRes.paymentStatus,
+        });
+      }
       paymentStatus = refundRes.paymentStatus;
     }
 

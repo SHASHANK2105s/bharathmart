@@ -368,7 +368,7 @@ export default function SellerHubScreen({ navigation }) {
                             color:
                               ord.status === 'DELIVERED'
                                 ? '#10B981'
-                                : ord.status === 'DISPATCHED'
+                                : ord.status === 'SHIPPED' || ord.status === 'OUT_FOR_DELIVERY'
                                 ? '#3B82F6'
                                 : '#F59E0B',
                           },
@@ -407,7 +407,7 @@ export default function SellerHubScreen({ navigation }) {
                     )}
 
                     <View style={styles.actionRow}>
-                      {ord.status === 'CONFIRMED' || ord.status === 'PENDING' ? (
+                      {ord.status === 'CONFIRMED' || ord.status === 'PLACED' ? (
                         <TouchableOpacity
                           style={styles.primaryBtn}
                           onPress={() => {
@@ -415,9 +415,9 @@ export default function SellerHubScreen({ navigation }) {
                             setDispatchModalVisible(true);
                           }}
                         >
-                          <Text style={styles.primaryBtnText}>🚚 Fulfill / Mark Dispatched</Text>
+                          <Text style={styles.primaryBtnText}>🚚 Fulfill / Mark Shipped</Text>
                         </TouchableOpacity>
-                      ) : ord.status === 'DISPATCHED' ? (
+                      ) : ord.status === 'SHIPPED' || ord.status === 'OUT_FOR_DELIVERY' ? (
                         <TouchableOpacity
                           style={[styles.primaryBtn, { backgroundColor: '#10B981' }]}
                           onPress={async () => {

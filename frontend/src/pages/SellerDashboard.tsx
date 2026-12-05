@@ -1,5 +1,5 @@
 import React, { FormEvent, useEffect, useState } from "react";
-import { Gift, LayoutDashboard, Inbox, ShoppingBag, Undo2, Rocket, Package, CreditCard, Star, Building2, Landmark, BellRing, KeyRound, Phone, Check, Factory, FlaskConical, Sparkles, Calculator, Boxes, Store, Receipt } from "lucide-react";
+import { Gift, LayoutDashboard, Inbox, ShoppingBag, Undo2, Rocket, Package, CreditCard, Star, Building2, Landmark, BellRing, KeyRound, Phone, Check, Factory, FlaskConical, Sparkles, Calculator, Boxes, Store, Receipt, ClipboardList } from "lucide-react";
 import { api } from "../api/client";
 import { useAuthStore } from "../store/authStore";
 import { AccountType, BuyRequirementLead, Category, InquiryLead, LeadUsageSummary, Order, PriceSlab, Product } from "../types";
@@ -23,6 +23,8 @@ import LeadManagerCrmTab from "../components/seller/LeadManagerCrmTab";
 import ListingIqTab from "../components/seller/ListingIqTab";
 import PricingIntelligenceTab from "../components/seller/PricingIntelligenceTab";
 import InventoryIntelligenceTab from "../components/seller/InventoryIntelligenceTab";
+import InventoryExceptionsPanel from "../components/seller/InventoryExceptionsPanel";
+import SellerTasksTab from "../components/seller/SellerTasksTab";
 import EscrowMilestoneTracker from "../components/EscrowMilestoneTracker";
 import DisputeThread from "../components/DisputeThread";
 import BulkUploadPanel from "../components/seller/BulkUploadPanel";
@@ -32,7 +34,7 @@ import AICatalogQualityAuto from "../components/seller/AICatalogQualityAuto";
 import ProductManager from "../components/seller/ProductManager";
 import { openInvoicePdf } from "../utils/invoice";
 
-type Tab = "analytics" | "leads" | "orders" | "returns" | "samples" | "products" | "listingIq" | "pricing" | "inventory" | "boost" | "brandStore" | "financials" | "subscription" | "reviews" | "profile" | "facility" | "payoutAccount" | "notifications" | "apiKeys";
+type Tab = "tasks" | "analytics" | "leads" | "orders" | "returns" | "samples" | "products" | "listingIq" | "pricing" | "inventory" | "boost" | "brandStore" | "financials" | "subscription" | "reviews" | "profile" | "facility" | "payoutAccount" | "notifications" | "apiKeys";
 
 // The seller-facing label set from the spec (New/Contacted/Converted) maps onto
 // InquiryStatus's existing NEW/RESPONDED/CLOSED values so we don't have to touch
@@ -781,6 +783,7 @@ export default function SellerDashboard() {
   }
 
   const navItems = [
+    { key: "tasks", label: "Today's Tasks", icon: ClipboardList },
     { key: "analytics", label: t("dashboard.seller.analytics"), icon: LayoutDashboard },
     { key: "leads", label: t("dashboard.seller.leads_inbox"), icon: Inbox, badge: inquiryLeads.length + buyRequirementLeads.length },
     { key: "orders", label: t("dashboard.seller.orders"), icon: ShoppingBag, badge: orders.length },
@@ -902,9 +905,15 @@ export default function SellerDashboard() {
       {tab === "reviews" && <ReviewsTab />}
       {tab === "returns" && <ReturnsTab />}
       {tab === "samples" && <SellerSamplesTab />}
+      {tab === "tasks" && <SellerTasksTab onNavigateTab={(next) => setTab(next as Tab)} />}
       {tab === "listingIq" && <ListingIqTab />}
       {tab === "pricing" && <PricingIntelligenceTab />}
-      {tab === "inventory" && <InventoryIntelligenceTab />}
+      {tab === "inventory" && (
+        <>
+          <InventoryIntelligenceTab />
+          <InventoryExceptionsPanel />
+        </>
+      )}
       {tab === "boost" && <AdsManagerTab initialProductId={boostProductId} />}
       {tab === "brandStore" && <BrandStoreTab products={products} />}
       {tab === "financials" && <FinancialStatementsTab />}

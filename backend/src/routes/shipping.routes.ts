@@ -8,6 +8,7 @@ import { shiprocketService } from "../services/shiprocket.service";
 import { notify } from "../lib/notify";
 import { sendEmail } from "../utils/emailAdapter";
 import { checkBackInStock } from "../utils/stockAlerts";
+import { releaseReservationsForOrder } from "../services/stockReservation.service";
 
 const router = Router();
 
@@ -466,10 +467,28 @@ router.post("/webhook/shiprocket", async (req: Request, res: Response, next: Nex
         updateData.cancelledAt = new Date();
       }
 
-      await prisma.order.update({
-        where: { id: order.id },
-        data: updateData,
+      await prisma.$transaction(async (tx) => {
+        const claimed = await tx.order.updateMany({
+          where: { id: order.id, status: order.status },
+          data: updateData,
+        });
+        if (claimed.count > 0 && newStatus === "CANCELLED") {
+          const items = await tx.orderItem.findMany({ where: { orderId: order.id } });
+          for (const item of items) {
+            if (item.offerId) {
+              await tx.productOffer.update({ where: { id: item.offerId }, data: { stock: { increment: item.quantity } } });
+            } else if (item.variantId) {
+              await tx.productVariant.update({ where: { id: item.variantId }, data: { stock: { increment: item.quantity } } });
+            } else {
+              await tx.product.updateMany({ where: { id: item.productId, stock: { not: null } }, data: { stock: { increment: item.quantity } } });
+            }
+          }
+        }
       });
+
+      if (newStatus === "CANCELLED") {
+        await releaseReservationsForOrder(order.id, "SHIPROCKET_CANCELLED").catch(() => undefined);
+      }
 
       notify({
         userId: order.buyerId,

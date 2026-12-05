@@ -260,8 +260,36 @@ export default function AccountScreen({ navigation }) {
         <ChevronRightIcon size={16} color={theme.textMuted} />
       </TouchableOpacity>
 
+      <TouchableOpacity
+        style={styles.row}
+        onPress={() => navigation.navigate('BuyerAssistant')}
+      >
+        <Text style={styles.rowIcon}>🤖</Text>
+        <Text style={styles.rowLabel}>Smart Buyer Assistant &amp; Reorder</Text>
+        <ChevronRightIcon size={16} color={theme.textMuted} />
+      </TouchableOpacity>
+
+      {(user?.role === 'ADMIN' || user?.role === 'FINANCE_ADMIN' || user?.role === 'SUPER_ADMIN') && (
+        <TouchableOpacity
+          style={styles.row}
+          onPress={() => navigation.navigate('AdminOps')}
+        >
+          <Text style={styles.rowIcon}>🛡️</Text>
+          <Text style={styles.rowLabel}>Admin Command Center &amp; Approvals</Text>
+          <ChevronRightIcon size={16} color={theme.textMuted} />
+        </TouchableOpacity>
+      )}
+
       {user?.role === 'SELLER' && (
         <>
+          <TouchableOpacity
+            style={styles.row}
+            onPress={() => navigation.navigate('SellerTasks')}
+          >
+            <Text style={styles.rowIcon}>✅</Text>
+            <Text style={styles.rowLabel}>Today&apos;s Seller Business Task Center</Text>
+            <ChevronRightIcon size={16} color={theme.textMuted} />
+          </TouchableOpacity>
           <TouchableOpacity
             style={styles.sellerBannerCard}
             onPress={() => navigation.navigate('SellerHub')}

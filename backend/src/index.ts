@@ -80,6 +80,19 @@ import databaseRoutes from "./routes/database.routes";
 import industrialPortalsRoutes from "./routes/industrialPortals.routes";
 import healthRoutes from "./routes/health.routes";
 import systemAdminRoutes from "./routes/systemAdmin.routes";
+import v3OpsRoutes from "./routes/v3Ops.routes";
+import commandCenterRoutes from "./routes/commandCenter.routes";
+import workflowRoutes from "./routes/workflow.routes";
+import teamApprovalRoutes from "./routes/teamApproval.routes";
+import kbRoutes from "./routes/kb.routes";
+import reconciliationRoutes from "./routes/reconciliation.routes";
+import inventoryOpsRoutes from "./routes/inventoryOps.routes";
+import sellerTasksRoutes from "./routes/sellerTasks.routes";
+import buyerAssistantRoutes from "./routes/buyerAssistant.routes";
+import biRoutes from "./routes/bi.routes";
+import exportsRoutes from "./routes/exports.routes";
+import costOpsRoutes from "./routes/costOps.routes";
+import { startV3OperationsRuntime, stopV3OperationsRuntime } from "./jobs/v3AutomationScheduler";
 import { requestIdMiddleware } from "./middleware/requestId";
 import { maintenanceMiddleware } from "./middleware/maintenance";
 import { prisma } from "./lib/prisma";
@@ -187,6 +200,18 @@ app.use("/api/admin", financeRoutes);
 app.use("/api/admin", systemAdminRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/admin/v2", adminV2Routes);
+app.use("/api/admin/v3", v3OpsRoutes);
+app.use("/api/admin/v3/command-center", commandCenterRoutes);
+app.use("/api/admin/v3/workflows", workflowRoutes);
+app.use("/api/admin/v3/team", teamApprovalRoutes);
+app.use("/api/admin/v3/reconciliation", reconciliationRoutes);
+app.use("/api/admin/v3/bi", biRoutes);
+app.use("/api/admin/v3/cost-ops", costOpsRoutes);
+app.use("/api/kb", kbRoutes);
+app.use("/api/inventory-ops", inventoryOpsRoutes);
+app.use("/api/seller-tasks", sellerTasksRoutes);
+app.use("/api/buyer-assistant", buyerAssistantRoutes);
+app.use("/api/exports", exportsRoutes);
 app.use("/api/reviews", reviewRoutes);
 app.use("/api/subscriptions", subscriptionRoutes);
 app.use("/api/analytics", analyticsRoutes);
@@ -298,6 +323,7 @@ httpServer.listen(PORT, "0.0.0.0", () => {
 // up; it doesn't actually depend on the HTTP server being live.
 startBoostExpiryJob();
 startSubscribeAndSaveBillingJob();
+startV3OperationsRuntime();
 mediaFiltration.initializeRegistry().catch((err) => {
   console.error("Media filtration registry initialization error:", err);
 });
@@ -318,6 +344,7 @@ const handleShutdown = async (signal: string) => {
   console.log(`[Lifecycle] Received ${signal}. Draining active connections and shutting down gracefully...`);
   httpServer.close(async () => {
     try {
+      await stopV3OperationsRuntime();
       await prisma.$disconnect();
       if (redis) {
         await redis.quit();

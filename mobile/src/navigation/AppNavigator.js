@@ -53,6 +53,9 @@ import RoiCalculatorScreen from '../screens/RoiCalculatorScreen';
 import BuyerBusinessProfileScreen from '../screens/BuyerBusinessProfileScreen';
 import MyRfqsScreen from '../screens/MyRfqsScreen';
 import SellerOperationsScreen from '../screens/SellerOperationsScreen';
+import SellerTasksScreen from '../screens/SellerTasksScreen';
+import AdminOpsScreen from '../screens/AdminOpsScreen';
+import BuyerAssistantScreen from '../screens/BuyerAssistantScreen';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -234,6 +237,9 @@ export default function AppNavigator() {
             <Stack.Screen name="BuyerBusinessProfile" component={BuyerBusinessProfileScreen} options={{ title: 'Business Profile & KYC' }} />
             <Stack.Screen name="MyRfqs" component={MyRfqsScreen} options={{ title: 'My RFQs & Quotations' }} />
             <Stack.Screen name="SellerOperations" component={SellerOperationsScreen} options={{ title: 'Seller Operations Hub' }} />
+            <Stack.Screen name="SellerTasks" component={SellerTasksScreen} options={{ title: "Today's Seller Tasks" }} />
+            <Stack.Screen name="AdminOps" component={AdminOpsScreen} options={{ title: 'Admin Command & Approvals' }} />
+            <Stack.Screen name="BuyerAssistant" component={BuyerAssistantScreen} options={{ title: 'Smart Buyer Assistant' }} />
       </Stack.Navigator>
     </NavigationContainer>
   );

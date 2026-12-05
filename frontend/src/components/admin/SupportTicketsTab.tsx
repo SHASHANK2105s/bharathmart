@@ -1,14 +1,26 @@
 import { useEffect, useState } from "react";
-import { LifeBuoy } from "lucide-react";
+import { AlertTriangle, BookOpen, Bot, LifeBuoy, Lock } from "lucide-react";
 import { api } from "../../api/client";
 import { Pill, TextAction, RowIcon, StatusBadge } from "./shared";
 
-type Category = "ACCOUNT" | "PAYMENT" | "TECHNICAL" | "ORDER" | "OTHER";
+type Category =
+  | "ACCOUNT"
+  | "PAYMENT"
+  | "TECHNICAL"
+  | "ORDER"
+  | "SHIPPING"
+  | "REFUND"
+  | "RETURN"
+  | "SELLER_COMPLAINT"
+  | "PRODUCT_COMPLAINT"
+  | "RFQ_COMPLAINT"
+  | "OTHER";
 type Status = "OPEN" | "IN_PROGRESS" | "RESOLVED" | "CLOSED";
 
 interface TicketMessage {
   id: string;
   isAdmin: boolean;
+  isInternal?: boolean;
   message: string;
   createdAt: string;
 }
@@ -18,9 +30,15 @@ interface Ticket {
   category: Category;
   subject: string;
   status: Status;
+  priority?: string;
+  assignedToName?: string | null;
+  slaDueAt?: string | null;
+  escalatedAt?: string | null;
+  csatRating?: number | null;
+  aiSummary?: string | null;
   createdAt: string;
   user: { name: string; email: string };
-  messages: TicketMessage[]; // list view only sends the first message (take: 1) — see support.routes.ts's GET /
+  messages: TicketMessage[];
 }
 
 const statusFilters = ["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"] as const;
@@ -37,52 +55,78 @@ const CATEGORY_LABELS: Record<Category, string> = {
   PAYMENT: "Payment problem",
   TECHNICAL: "Technical bug",
   ORDER: "Order question",
+  SHIPPING: "Shipping / Delivery",
+  REFUND: "Refund issue",
+  RETURN: "Return pickup",
+  SELLER_COMPLAINT: "Seller complaint",
+  PRODUCT_COMPLAINT: "Product complaint",
+  RFQ_COMPLAINT: "RFQ / Quote issue",
   OTHER: "Something else",
 };
 
-// Admin (and FINANCE_ADMIN — payment-category tickets are exactly the
-// kind of thing that role needs to see, same reasoning as
-// dispute.routes.ts's requireRole) triage queue for the general
-// SupportTicket system — separate from DisputesTab.tsx, which only
-// covers order-specific buyer/seller disputes. Modeled directly on that
-// file's row pattern since it already works well for this shape of data.
 export default function SupportTicketsTab() {
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [status, setStatus] = useState<(typeof statusFilters)[number]>("OPEN");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [expandedThread, setExpandedThread] = useState<TicketMessage[] | null>(null);
+  const [aiAssist, setAiAssist] = useState<any>(null);
   const [reply, setReply] = useState("");
+  const [isInternal, setIsInternal] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [kbArticles, setKbArticles] = useState<any[]>([]);
+  const [showKb, setShowKb] = useState(false);
 
   function load() {
     api.get<Ticket[]>("/support", { params: { status } }).then((res) => setTickets(res.data));
   }
 
-  useEffect(load, [status]);
+  useEffect(() => {
+    load();
+    api.get("/kb").then((res) => setKbArticles(res.data || [])).catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status]);
 
   async function expand(id: string) {
     if (expandedId === id) {
       setExpandedId(null);
       setExpandedThread(null);
+      setAiAssist(null);
       return;
     }
     setExpandedId(id);
+    setAiAssist(null);
     const res = await api.get(`/support/${id}`);
     setExpandedThread(res.data.messages);
+  }
+
+  async function runAiAssist(id: string) {
+    setBusy(true);
+    try {
+      const res = await api.post(`/support/${id}/ai-assist`);
+      setAiAssist(res.data);
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function sendReply(id: string) {
     if (!reply.trim()) return;
     setBusy(true);
     try {
-      await api.post(`/support/${id}/reply`, { message: reply });
+      await api.post(`/support/${id}/reply`, { message: reply, isInternal });
       setReply("");
+      setIsInternal(false);
       const res = await api.get(`/support/${id}`);
       setExpandedThread(res.data.messages);
-      load(); // status likely just moved to IN_PROGRESS — refresh the list/filter counts
+      load();
     } finally {
       setBusy(false);
     }
+  }
+
+  async function escalateTicket(id: string) {
+    await api.post(`/support/${id}/escalate`, { reason: "Escalated from Unified Support Triage Center" });
+    load();
   }
 
   async function setTicketStatus(id: string, newStatus: "RESOLVED" | "CLOSED") {
@@ -97,15 +141,40 @@ export default function SupportTicketsTab() {
     }
   }
 
+  async function checkSla() {
+    await api.post("/support/check-sla");
+    load();
+  }
+
   return (
-    <div>
-      <div className="flex gap-1.5 mb-4 flex-wrap">
-        {statusFilters.map((s) => (
-          <button key={s} onClick={() => setStatus(s)} className={status === s ? "tab-glass-active" : "tab-glass"}>
-            {s.replace("_", " ").toLowerCase().replace(/^./, (c) => c.toUpperCase())}
-          </button>
-        ))}
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex gap-1.5 flex-wrap">
+          {statusFilters.map((s) => (
+            <button key={s} onClick={() => setStatus(s)} className={status === s ? "tab-glass-active" : "tab-glass"}>
+              {s.replace("_", " ").toLowerCase().replace(/^./, (c) => c.toUpperCase())}
+            </button>
+          ))}
+        </div>
+        <div className="flex gap-2">
+          <Pill variant="outline" onClick={() => setShowKb(!showKb)}>
+            <BookOpen size={13} className="inline mr-1" /> Knowledge Base ({kbArticles.length})
+          </Pill>
+          <Pill variant="outline" onClick={checkSla}>Check Overdue SLAs</Pill>
+        </div>
       </div>
+
+      {showKb && (
+        <div className="card p-4 space-y-2">
+          <h3 className="font-semibold text-sm">Published Help Center Knowledge Base</h3>
+          {kbArticles.map((a) => (
+            <div key={a.id} className="text-xs border-b border-gray-100 pb-1.5">
+              <span className="font-semibold">{a.title}</span> <span className="text-gray-400">[{a.category} · {a.audience}]</span>
+              <p className="text-gray-500">{a.summary}</p>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="space-y-3">
         {tickets.map((t) => (
@@ -116,9 +185,20 @@ export default function SupportTicketsTab() {
                   <LifeBuoy size={16} />
                 </RowIcon>
                 <div className="min-w-0">
-                  <p className="font-semibold text-sm">{t.subject}</p>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <p className="font-semibold text-sm">{t.subject}</p>
+                    {t.priority && (
+                      <StatusBadge
+                        label={t.priority}
+                        className={t.priority === "URGENT" ? "bg-red-100 text-red-700" : t.priority === "HIGH" ? "bg-amber-100 text-amber-800" : "bg-blue-50 text-blue-700"}
+                      />
+                    )}
+                    {t.escalatedAt && <StatusBadge label="ESCALATED" className="bg-red-100 text-red-700" />}
+                    {t.csatRating && <span className="text-xs text-amber-600 font-semibold">CSAT: {t.csatRating}/5 ★</span>}
+                  </div>
                   <p className="text-xs text-gray-500 dark:text-dark-textMuted truncate">
-                    {CATEGORY_LABELS[t.category]} · {t.user?.name ?? "User"} ({t.user?.email})
+                    {CATEGORY_LABELS[t.category] || t.category} · {t.user?.name ?? "User"} ({t.user?.email})
+                    {t.slaDueAt && ` · SLA: ${new Date(t.slaDueAt).toLocaleString()}`}
                   </p>
                   {t.messages[0] && <p className="text-xs text-gray-400 truncate mt-1">{t.messages[0].message}</p>}
                 </div>
@@ -126,31 +206,69 @@ export default function SupportTicketsTab() {
               <div className="flex items-center gap-2 shrink-0">
                 <StatusBadge label={t.status.replace("_", " ")} className={statusColors[t.status]} />
                 <TextAction variant="outline" onClick={() => expand(t.id)}>
-                  {expandedId === t.id ? "Hide" : "View"}
+                  {expandedId === t.id ? "Hide" : "View & Triage"}
                 </TextAction>
               </div>
             </div>
 
             {expandedId === t.id && (
               <div className="mt-3 pt-3 border-t border-white/40 space-y-3">
+                <div className="flex flex-wrap gap-2">
+                  <Pill variant="outline" disabled={busy} onClick={() => runAiAssist(t.id)}>
+                    <Bot size={13} className="inline mr-1" /> AI Triage &amp; Draft Reply
+                  </Pill>
+                  <Pill variant="outline" onClick={() => escalateTicket(t.id)}>
+                    <AlertTriangle size={13} className="inline mr-1" /> Escalate
+                  </Pill>
+                </div>
+
+                {aiAssist && (
+                  <div className="p-3 rounded-xl bg-brand-blue/5 border border-brand-blue/20 text-xs space-y-2">
+                    <p className="font-semibold text-brand-blue">AI Support Copilot (Advisory Only)</p>
+                    <p>{aiAssist.summary}</p>
+                    <p>Suggested Category: <strong>{aiAssist.suggestedCategory}</strong> · Priority: <strong>{aiAssist.suggestedPriority}</strong></p>
+                    <ul className="list-disc pl-4 space-y-0.5">
+                      {(aiAssist.nextSteps || []).map((s: string, i: number) => <li key={i}>{s}</li>)}
+                    </ul>
+                    {aiAssist.draftReply && (
+                      <TextAction variant="outline" onClick={() => setReply(aiAssist.draftReply)}>
+                        Insert AI Draft into Reply Box
+                      </TextAction>
+                    )}
+                  </div>
+                )}
+
                 <div className="space-y-2 max-h-64 overflow-y-auto">
                   {expandedThread?.map((m) => (
                     <div
                       key={m.id}
-                      className={`p-2.5 rounded-lg text-sm max-w-[85%] ${m.isAdmin ? "bg-brand-blue/10 ml-auto" : "bg-gray-100 dark:bg-dark-border"}`}
+                      className={`p-2.5 rounded-lg text-sm max-w-[85%] ${
+                        m.isInternal
+                          ? "bg-amber-50 border border-amber-200 ml-auto"
+                          : m.isAdmin
+                          ? "bg-brand-blue/10 ml-auto"
+                          : "bg-gray-100 dark:bg-dark-border"
+                      }`}
                     >
-                      <p className="text-[10px] text-gray-400 mb-1">{m.isAdmin ? "Support Team" : t.user?.name ?? "User"}</p>
+                      <p className="text-[10px] text-gray-500 mb-1 flex items-center gap-1">
+                        {m.isInternal && <Lock size={10} />}
+                        {m.isInternal ? "Internal Staff Note (Hidden from customer)" : m.isAdmin ? "Support Team" : t.user?.name ?? "User"}
+                      </p>
                       {m.message}
                     </div>
                   ))}
                 </div>
                 {t.status !== "CLOSED" && (
                   <>
+                    <label className="flex items-center gap-1.5 text-xs text-amber-700">
+                      <input type="checkbox" checked={isInternal} onChange={(e) => setIsInternal(e.target.checked)} />
+                      Internal staff note only (not visible to buyer/seller)
+                    </label>
                     <div className="flex gap-2">
                       <input
                         value={reply}
                         onChange={(e) => setReply(e.target.value)}
-                        placeholder="Reply to this ticket…"
+                        placeholder={isInternal ? "Add internal investigation note…" : "Reply to customer…"}
                         className="input-glass text-sm flex-1"
                       />
                       <Pill variant="primary" disabled={busy || !reply.trim()} onClick={() => sendReply(t.id)}>
@@ -158,10 +276,12 @@ export default function SupportTicketsTab() {
                       </Pill>
                     </div>
                     <div className="flex gap-2">
-                      <TextAction variant="outline" onClick={() => setTicketStatus(t.id, "RESOLVED")}>
-                        Mark resolved
-                      </TextAction>
-                      <TextAction variant="outline" onClick={() => setTicketStatus(t.id, "CLOSED")}>
+                      {t.status !== "RESOLVED" && (
+                        <TextAction variant="outline" disabled={busy} onClick={() => setTicketStatus(t.id, "RESOLVED")}>
+                          Mark resolved
+                        </TextAction>
+                      )}
+                      <TextAction variant="outline" disabled={busy} onClick={() => setTicketStatus(t.id, "CLOSED")}>
                         Close ticket
                       </TextAction>
                     </div>
@@ -171,7 +291,11 @@ export default function SupportTicketsTab() {
             )}
           </div>
         ))}
-        {tickets.length === 0 && <p className="text-sm text-gray-400">No tickets in this status.</p>}
+        {tickets.length === 0 && (
+          <div className="card p-10 text-center text-sm text-gray-500 dark:text-dark-textMuted">
+            No {status.toLowerCase().replace("_", " ")} support tickets.
+          </div>
+        )}
       </div>
     </div>
   );

@@ -1,0 +1,43 @@
+# BharathMart V3 — Operational Audit
+
+**Repository:** `C:\samp`  
+**Audit Date:** 2026-12-05  
+**Scope:** End-to-end operational inspection of `backend/` (64 route files, Prisma schema, middleware, jobs, utils, services), `frontend/` (42 pages, 95+ components, PWA/Vite), `mobile/` (Expo React Native app, 30+ screens), `ai-services/` (4 FastAPI microservices), and `scripts/`.
+
+---
+
+## 1. Existing Operational Baseline (Verified Working)
+
+### 1.1 Backend (`C:\samp\backend`)
+- **HTTP Server & Graceful Lifecycle (`src/index.ts`)**: Express + Socket.IO (`attachChatSocket`), `trust proxy = 1`, `requestIdMiddleware` (`X-Request-Id` / `X-Response-Time`), `helmet`, `cors` (enforced in `production`), raw-body webhook mounts (`/api/orders/webhook/razorpay`, `/api/payments/webhook`), `SIGTERM`/`SIGINT` graceful drain with `prisma.$disconnect()` and `redis.quit()`.
+- **Database & Schema (`prisma/schema.prisma`)**: PostgreSQL (`pgvector` + `pgcrypto`), 55+ migrations (`20261204120000_bharathmart_v2_parity`), ~94 models covering Identity, Catalog/BuyBox, Multi-Location Inventory (`WarehouseLocation`, `InventoryBalance`, `StockMovement`), Multi-Vendor Orders (`checkoutGroupId`, `idempotencyKey`), Payments (`Payment`), Escrow (`EscrowTransaction`, `EscrowMilestone`), B2B RFQ/Quotations (`BuyRequirement`, `Quotation`, `QuotationItem`), Lead CRM (`SellerLeadStatus`, `SellerLeadActivity`), Support & Disputes (`SupportTicket`, `SupportTicketMessage`, `DisputeCase`, `DisputeEvidence`, `ReturnRequest`), Governance (`PlatformConfig`, `AdminAuditLog`, `AutoPilotSetting`, `AutoPilotLog`), and AI Audit (`AiDecisionAudit`, `AiMarketplaceEvent`, `AiTrustSnapshot`).
+- **Scheduled Jobs (`src/jobs/`)**: `boostExpiry.ts` (`0 * * * *`) and `subscribeAndSaveBilling.ts` (`0 6 * * *`) via `node-cron`.
+- **Health Endpoints (`src/routes/health.routes.ts`, `database.routes.ts`)**:
+  - `GET /api/health`, `GET /api/health/live`, `GET /api/health/ready`, `GET /api/health/metrics` (`ADMIN`).
+  - `GET /api/database/health`, `GET /api/database/stats` (`ADMIN`).
+- **Security Controls**: HS256 JWT (`15m`) + SHA-256 `RefreshToken` rotation, `SUPER_ADMIN`/`ADMIN`/`FINANCE_ADMIN` RBAC (`src/middleware/auth.ts`), AES-256-GCM payout encryption (`utils/encryption.ts`), ClamAV `INSTREAM` scanner (`utils/malwareScan.ts`), SSRF DNS/IP/redirect guard (`utils/urlValidator.ts`), Redis-backed rate limiting (`middleware/rateLimit.ts`), paise arithmetic (`utils/money.ts`).
+
+### 1.2 Frontend (`C:\samp\frontend`)
+- **Admin Panel (`src/pages/AdminPanel.tsx`)**: Overview, Analytics (cohorts, category GMV), Governance & Moderation (V2), AI Auto-Pilot (`AIAutoPilotTab.tsx`), Finance Summary (`FinanceSummaryTab.tsx`), System Ops (`SystemOpsTab.tsx`), Disputes (`DisputesTab.tsx`), Support Tickets (`SupportTicketsTab.tsx`), Returns & Refunds (`ReturnsRefundsTab.tsx`), Payout Accounts (`PayoutAccountsTab.tsx`), Users/Sellers/Agents/Products/Orders/Reviews/Reports/TrustBadges/Certifications/Coupons.
+- **Seller Dashboard (`src/pages/SellerDashboard.tsx`)**: Analytics, Lead CRM (`LeadManagerCrmTab.tsx`), Orders + Shiprocket + UPI UTR + Escrow + Disputes, Returns, Samples, Ads (`AdsManagerTab.tsx`), Brand Store (`BrandStoreTab.tsx`), Financials (`FinancialStatementsTab.tsx`), Product Manager + AI Auto-Fill + Bulk CSV/XLSX Upload, Listing IQ (`ListingIqTab.tsx`), Pricing Intelligence (`PricingIntelligenceTab.tsx`), Multi-Location Inventory (`InventoryIntelligenceTab.tsx`), Payout Account, API Keys.
+- **Buyer Experience (`src/pages/BuyerDashboard.tsx`, `SupportPage.tsx`)**: Orders/Tracking/Invoices/Returns/Disputes, RFQs & Quotations Comparison, Business Profile/GST KYC, Saved Searches, Subscribe & Save, Loyalty/Prime, Support.
+
+### 1.3 Mobile (`C:\samp\mobile`) & AI Services (`C:\samp\ai-services`)
+- **Mobile**: Rebranded to `BharathMart` (`app.json`), offline network tagging in `src/api/client.js`, 30+ screens including `SellerHubScreen.js`, `SellerOperationsScreen.js` (6 V2 tabs), `DisputesScreen.js`, `SupportScreen.js`, `BuyerBusinessProfileScreen.js`, `MyRfqsScreen.js`.
+- **AI Services**: 4 FastAPI apps (`ai-core` `:8300`, `production` `:8200`, `recommendation` `:8001`, `search` `:8100`) with Node-side Prisma fallbacks in `aiMajor.routes.ts` / `aiProductionClient.ts` / `aiSearchClient.ts`.
+
+---
+
+## 2. Current End-to-End Workflow Mapping
+
+| Workflow | Current Flow | Verified Operational Weakness |
+|---|---|---|
+| **Checkout & Payment** | `POST /api/orders/checkout` -> validates items -> computes paise totals -> creates gateway order -> `$transaction` decrements `Product`/`Variant`/`Offer.stock` -> returns payment intent/QR. | Inline `checkoutSchema` diverges from `src/schemas/checkout.schema.ts`; auto-creates dummy Delhi address if `addressId` omitted; idempotency replay drops real payment session data; `StockReservation` TTL & `InventoryBalance` sync missing; abandoned online/UPI orders keep stock locked indefinitely. |
+| **Webhooks & Refunds** | `/api/orders/webhook/razorpay` & `/api/payments/webhook` verify HMAC -> update `Order.paymentStatus` -> `confirmCashfreePaymentForGroup` does not update `Payment` row; `executeOrderRefund` catches errors -> returns `refund_failed`. | No `WebhookEventLog` deduplication; `razorpayWebhookHandler` decrements `coupon.usedCount` without `gt: 0` guard; `returns.routes.ts` and `dispute.routes.ts` mark `Order.status = "REFUNDED"` even when `executeOrderRefund` returns `refund_failed`, and flip full order status on partial item return. |
+| **Inventory & Fulfillment** | Checkout decrements `Product`/`Variant`/`Offer.stock`; seller `InventoryIntelligenceTab` adjusts `InventoryBalance` + `StockMovement` (`variantId: null` only). | `order.routes.ts` checkout & cancel never update `InventoryBalance` or `StockMovement`; `shipping.routes.ts` Shiprocket `CANCELLED` webhook never restores stock; `cart.routes.ts` `PATCH` & `merge` skip `reservedUntil` checks; `checkout` never clears/releases `CartItem` reservations. |
+| **Escrow & Settlements** | `finance.routes.ts` aggregates orders (`escrowMilestoneEngine.ts` + `/payouts/:orderId/process` + `/gst-report`). | `releaseMilestone()` only updates DB rows (never invokes Razorpay Route); `getAllEscrows()` caps at 200; `/escrow-transactions` mutates DB on GET and caps at 50; `/gst-report` caps at 1000; no immutable double-entry ledger or automated gateway/UPI reconciliation matching. |
+| **Background Jobs & Webhooks** | `taskQueue.ts` in-memory queue (unused); `node-cron` runs `boostExpiry` & `subscribeAndSaveBilling`; `webhookDelivery.ts` uses 5s fire-and-forget `fetch`. | Zero callers to `taskQueue.enqueue`; no persistent job storage, no DLQ replay, no transactional outbox; `subscribeAndSaveBilling` charges card *before* atomic stock check (can charge without order); no distributed cron lock across replicas; seller webhooks fail silently with no retry/log. |
+| **Support & Disputes** | `support.routes.ts` (5 categories, no priority/assignee/SLA/internal notes/CSAT/KB); `dispute.routes.ts` (72h fixed SLA, no AI copilot/KB). | Fragmented across `SupportTicket`, `DisputeCase`, `ReturnRequest`, `Report`; no Knowledge Base; no AI triage/summarization/drafting; no SLA escalation job. |
+| **Security & Auth** | `auth.routes.ts`, `auditLogger.service.ts`, `rateLimit.ts`, `otp.ts`. | `POST /api/auth/switch-role` allows self-switching to `ENGINEER`/`CLIENT`/`SUPPLIER`/`DISTRIBUTOR` and omits `SUPER_ADMIN` from blocklist; `otp.ts` writes Redis but reads only in-memory `Map`; `otp/request` returns `devCode` in catch block without non-prod guard; `aiLimiter`/`chatbotLimiter`/`maintenanceState` are in-memory only; `auditLogger` not wired to auth/order/payment/refund events. |
+| **Observability & DR** | `/api/health/live`, `/ready`, `/metrics`; `scripts/backup-db.ps1` / `backup-db.sh`. | `/ready` omits storage/ClamAV/AI probes and stays 200 when Redis is down; `backup-db.ps1` falls back to writing a 4-line simulation text file if `pg_dump` is not on PATH; zero automated restoration verification; no admin backup/export management UI. |
+| **Frontend & Mobile Ops** | `AdminPanel`, `SellerDashboard`, `BuyerDashboard`, `mobile/` screens. | Orphaned mock `AIPersonalizationDashboard.tsx`; `ServicePanel`/`ClientPanel`/`SupplierPanel`/`FatPortal`/`DistributorPortal` contain hardcoded sample fallbacks & `alert()` stubs; `AdminLayout` bell button is unwired; mobile `SellerHubScreen.js` checks broken `'PENDING'`/`'DISPATCHED'` statuses, `OrderDetailScreen.js` renders hardcoded Mumbai fallback address, `BookServiceScreen.js` is stubbed, `app.json` has placeholder EAS `projectId`, and mobile has zero offline mutation queue or tests. |

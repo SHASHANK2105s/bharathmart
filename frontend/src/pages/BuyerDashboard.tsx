@@ -18,6 +18,7 @@ import PrivacyDataTab from "../components/PrivacyDataTab";
 import SavedPaymentMethods from "../components/SavedPaymentMethods";
 import EscrowMilestoneTracker from "../components/EscrowMilestoneTracker";
 import BuyerBusinessProfileTab from "../components/buyer/BuyerBusinessProfileTab";
+import BuyerAssistantTab from "../components/buyer/BuyerAssistantTab";
 import { openInvoicePdf } from "../utils/invoice";
 
 const inquiryStatusColors: Record<string, string> = {
@@ -197,11 +198,11 @@ export default function BuyerDashboard() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const urlTab = searchParams.get("tab");
-  type BuyerTab = "orders" | "inquiries" | "requirements" | "businessProfile" | "savedSearches" | "addresses" | "notifications" | "loyalty" | "membership" | "subscriptions" | "payments" | "support" | "privacy";
+  type BuyerTab = "orders" | "assistant" | "inquiries" | "requirements" | "businessProfile" | "savedSearches" | "addresses" | "notifications" | "loyalty" | "membership" | "subscriptions" | "payments" | "support" | "privacy";
   const initialTab: BuyerTab =
     urlTab === "business" || urlTab === "requirements"
       ? "requirements"
-      : urlTab === "businessProfile" || urlTab === "inquiries" || urlTab === "addresses" || urlTab === "savedSearches" || urlTab === "notifications" || urlTab === "loyalty" || urlTab === "membership" || urlTab === "subscriptions" || urlTab === "payments" || urlTab === "support" || urlTab === "privacy"
+      : urlTab === "assistant" || urlTab === "businessProfile" || urlTab === "inquiries" || urlTab === "addresses" || urlTab === "savedSearches" || urlTab === "notifications" || urlTab === "loyalty" || urlTab === "membership" || urlTab === "subscriptions" || urlTab === "payments" || urlTab === "support" || urlTab === "privacy"
       ? (urlTab as BuyerTab)
       : "orders";
   const [tab, setTab] = useState<BuyerTab>(initialTab);
@@ -478,6 +479,9 @@ export default function BuyerDashboard() {
         <button onClick={() => setTab("subscriptions")} className={tab === "subscriptions" ? "tab-glass-active" : "tab-glass"}>
           {t("dashboard.buyer.subscriptions", "Subscribe & Save")}
         </button>
+        <button onClick={() => setTab("assistant")} className={tab === "assistant" ? "tab-glass-active" : "tab-glass"}>
+          Smart Assistant
+        </button>
         <button onClick={() => setTab("support")} className={tab === "support" ? "tab-glass-active" : "tab-glass"}>
           Support
         </button>
@@ -486,6 +490,7 @@ export default function BuyerDashboard() {
         </button>
       </div>
 
+      {tab === "assistant" && <BuyerAssistantTab />}
       {tab === "payments" && <SavedPaymentMethods />}
       {tab === "support" && <SupportTab />}
       {tab === "privacy" && <PrivacyDataTab />}

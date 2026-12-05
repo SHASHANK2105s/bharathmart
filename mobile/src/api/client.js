@@ -60,8 +60,8 @@ async function refreshAccessToken() {
   }
 }
 
-async function request(path, { method = 'GET', token, body, _retry = false } = {}) {
-  const headers = { 'Content-Type': 'application/json' };
+export async function rawRequest(path, { method = 'GET', token, body, headers: extraHeaders = {}, _retry = false } = {}) {
+  const headers = { 'Content-Type': 'application/json', ...extraHeaders };
   if (token) headers.Authorization = `Bearer ${token}`;
 
   let res;
@@ -90,13 +90,15 @@ async function request(path, { method = 'GET', token, body, _retry = false } = {
       }
       const newToken = await refreshPromise;
       if (newToken) {
-        return request(path, { method, token: newToken, body, _retry: true });
+        return rawRequest(path, { method, token: newToken, body, headers: extraHeaders, _retry: true });
       }
     }
     throw new Error(data.error || `Request failed: ${res.status}`);
   }
   return data;
 }
+
+const request = rawRequest;
 
 export const api = {
   identify: (identifier) => request('/api/auth/identify', { method: 'POST', body: { identifier } }),
@@ -423,4 +425,21 @@ export const api = {
   getSellerInventory: (token) => request('/api/seller-intelligence/inventory', { token }),
   getSellerAdCampaigns: (token) => request('/api/ads/campaigns/mine', { token }),
   getSellerFinancials: (token) => request('/api/seller-finance/summary', { token }),
+
+  // --- V3 Operations, Task Center, Admin Command & Buyer Assistant ---
+  getSellerTasks: (token, status = 'OPEN') =>
+    request(`/api/seller-tasks/today?status=${encodeURIComponent(status)}`, { token }),
+  updateSellerTask: (token, id, data) =>
+    request(`/api/seller-tasks/${id}`, { method: 'PATCH', token, body: data }),
+  getInventoryExceptions: (token) => request('/api/inventory-ops/overview', { token }),
+  getBuyerAssistantHub: (token) => request('/api/buyer-assistant/hub', { token }),
+  requestReturn: (token, orderItemId, quantity, reason) =>
+    request('/api/returns', { method: 'POST', token, body: { orderItemId, quantity, reason } }),
+  getCommandCenter: (token) => request('/api/admin/v3/command-center?sync=1', { token }),
+  ackOpsAlert: (token, id) =>
+    request(`/api/admin/v3/command-center/alerts/${id}/acknowledge`, { method: 'PATCH', token, body: {} }),
+  getTeamApprovals: (token, status = 'PENDING') =>
+    request(`/api/admin/v3/team/approvals?status=${encodeURIComponent(status)}`, { token }),
+  decideApproval: (token, id, decision, decisionNote) =>
+    request(`/api/admin/v3/team/approvals/${id}/decide`, { method: 'PATCH', token, body: { decision, decisionNote } }),
 };

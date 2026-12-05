@@ -109,9 +109,11 @@ export const globalLimiter = rateLimit({
 const configuredAiLimit = Number(process.env.AI_RATE_LIMIT_MAX);
 const configuredAiWindowMs = Number(process.env.AI_RATE_LIMIT_WINDOW_MS);
 
+const aiWindowMs = Number.isFinite(configuredAiWindowMs) && configuredAiWindowMs > 0 ? configuredAiWindowMs : 15 * 60 * 1000;
 export const aiLimiter = rateLimit({
-  windowMs: Number.isFinite(configuredAiWindowMs) && configuredAiWindowMs > 0 ? configuredAiWindowMs : 15 * 60 * 1000, // 15 minutes
+  windowMs: aiWindowMs,
   limit: Number.isFinite(configuredAiLimit) && configuredAiLimit > 0 ? configuredAiLimit : 20, // 20 requests per IP per window
+  store: createRedisBackedStore("ai", aiWindowMs),
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: "Too many AI/document requests from this IP, please try again later." },
@@ -121,6 +123,7 @@ export const aiLimiter = rateLimit({
 export const proposalLimiter = rateLimit({
   windowMs: 10 * 60 * 1000, // 10 minutes
   limit: 20, // 20 proposals per IP per 10 minutes
+  store: createRedisBackedStore("proposal", 10 * 60 * 1000),
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: "Too many proposal generation requests from this IP, please try again later." },
@@ -130,6 +133,7 @@ export const proposalLimiter = rateLimit({
 export const chatbotLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute
   limit: 40, // 40 chatbot interactions per minute
+  store: createRedisBackedStore("chatbot", 60 * 1000),
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: "Too many assistant queries, please slow down." },

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     TechnoMart Enterprise Database Disaster Recovery & Automated Backup Script
 .DESCRIPTION
@@ -91,13 +91,13 @@ if ($pgDump) {
         $hash = (Get-FileHash -Path $dumpFile -Algorithm SHA256).Hash
         $hash | Out-File -FilePath $shaFile -Encoding ascii
         Write-Host "[CHECKSUM] SHA-256: $hash" -ForegroundColor Gray
+    } else {
+        Write-Error "pg_dump exited without producing backup file: $dumpFile"
+        exit 1
     }
 } else {
-    Write-Host "[WARN] pg_dump utility not installed on host PATH. Using node export simulation." -ForegroundColor Yellow
-    $simContent = "-- TechnoMart Disaster Recovery Snapshot`n-- Date: $(Get-Date)`n-- Database: $dbName`n-- Host: $dbHost`n"
-    $simContent | Out-File -FilePath $dumpFile -Encoding utf8
-    $hash = (Get-FileHash -Path $dumpFile -Algorithm SHA256).Hash
-    $hash | Out-File -FilePath $shaFile -Encoding ascii
+    Write-Error "pg_dump utility not found on PATH or standard PostgreSQL directories. Install PostgreSQL client tools before running backups."
+    exit 1
 }
 
 # Retention Rotation: Purge backups older than $RetentionDays

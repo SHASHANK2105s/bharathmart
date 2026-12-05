@@ -245,6 +245,12 @@ enum NotificationType {
   LOW_STOCK
   SUBSCRIBE_AND_SAVE_ORDER
   SUBSCRIBE_AND_SAVE_FAILED
+  OPS_ALERT
+  WORKFLOW_NOTIFICATION
+  APPROVAL_REQUIRED
+  SUPPORT_TICKET_UPDATE
+  STOCK_RESERVATION_EXPIRING
+  EXPORT_READY
 }
 
 // Device/browser push targets registered for a user. One row per
@@ -487,6 +493,23 @@ model SupportTicket {
 
   status SupportTicketStatus @default(OPEN)
 
+  // V3 Unified Support Extensions
+  priority            String    @default("MEDIUM") // LOW, MEDIUM, HIGH, URGENT
+  assignedToId        String?
+  assignedToName      String?
+  slaDueAt            DateTime?
+  escalatedAt         DateTime?
+  escalatedReason     String?
+  csatRating          Int?
+  csatComment         String?
+  reopenCount         Int       @default(0)
+  orderId             String?
+  sellerId            String?
+  aiSummary           String?
+  aiSuggestedCategory String?
+  aiNextSteps         Json?
+  tags                String[]  @default([])
+
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
   resolvedAt DateTime?
@@ -495,6 +518,9 @@ model SupportTicket {
 
   @@index([userId])
   @@index([status])
+  @@index([priority, status])
+  @@index([assignedToId, status])
+  @@index([slaDueAt])
 }
 
 // The ticket's own opening message is just the first row here (author =
@@ -502,14 +528,16 @@ model SupportTicket {
 // SupportTicket itself — one thread, no special-cased first message,
 // same as how a chat conversation works elsewhere in this codebase.
 model SupportTicketMessage {
-  id        String        @id @default(cuid())
-  ticketId  String
-  ticket    SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
-  authorId  String
-  author    User          @relation(fields: [authorId], references: [id])
-  isAdmin   Boolean       @default(false)
-  message   String
-  createdAt DateTime      @default(now())
+  id          String        @id @default(cuid())
+  ticketId    String
+  ticket      SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  authorId    String
+  author      User          @relation(fields: [authorId], references: [id])
+  isAdmin     Boolean       @default(false)
+  isInternal  Boolean       @default(false)
+  attachments String[]      @default([])
+  message     String
+  createdAt   DateTime      @default(now())
 
   @@index([ticketId])
 }
@@ -519,6 +547,12 @@ enum SupportTicketCategory {
   PAYMENT
   TECHNICAL
   ORDER
+  SHIPPING
+  REFUND
+  RETURN
+  SELLER_COMPLAINT
+  PRODUCT_COMPLAINT
+  RFQ_COMPLAINT
   OTHER
 }
 
@@ -3096,4 +3130,518 @@ model FreightQuote {
   createdAt          DateTime @default(now())
 
   @@index([userId, createdAt])
+}
+
+// ============================================================================
+// BHARATHMART V3 AUTONOMOUS OPERATIONS, WORKFLOWS & RELIABILITY MODELS
+// ============================================================================
+
+model OpsAlert {
+  id               String   @id @default(cuid())
+  alertKey         String?  @unique
+  category         String   // ORDER, PAYMENT, REFUND, SETTLEMENT, SHIPMENT, DISPUTE, SELLER_KYC, PRODUCT_APPROVAL, RFQ, JOB_FAILURE, INTEGRATION, DATABASE, AI_SERVICE, NOTIFICATION, SECURITY, INVENTORY
+  severity         String   @default("MEDIUM") // LOW, MEDIUM, HIGH, CRITICAL
+  title            String
+  description      String
+  entityType       String?
+  entityId         String?
+  drillDownPath    String?
+  status           String   @default("OPEN") // OPEN, ACKNOWLEDGED, IN_PROGRESS, RESOLVED, DISMISSED
+  assignedToId     String?
+  assignedToName   String?
+  acknowledgedById String?
+  acknowledgedAt   DateTime?
+  resolvedById     String?
+  resolvedAt       DateTime?
+  resolutionNote   String?
+  metadata         Json?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  activities       OpsAlertActivity[]
+
+  @@index([status, severity, createdAt])
+  @@index([category, status])
+  @@index([assignedToId, status])
+}
+
+model OpsAlertActivity {
+  id        String   @id @default(cuid())
+  alertId   String
+  alert     OpsAlert @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  actorId   String?
+  actorName String?
+  action    String   // CREATED, ACKNOWLEDGED, ASSIGNED, NOTE, STATUS_CHANGED, RESOLVED, ESCALATED
+  note      String?
+  createdAt DateTime @default(now())
+
+  @@index([alertId, createdAt])
+}
+
+model WorkflowDefinition {
+  id               String   @id @default(cuid())
+  name             String
+  description      String?
+  triggerEvent     String
+  conditions       Json?
+  actions          Json
+  retryMax         Int      @default(3)
+  retryBackoffMs   Int      @default(2000)
+  version          Int      @default(1)
+  isEnabled        Boolean  @default(true)
+  requiresApproval Boolean  @default(false)
+  createdById      String?
+  updatedById      String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  executions       WorkflowExecution[]
+
+  @@index([triggerEvent, isEnabled])
+}
+
+model WorkflowExecution {
+  id              String             @id @default(cuid())
+  workflowId      String
+  workflow        WorkflowDefinition @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  workflowVersion Int                @default(1)
+  triggerEvent    String
+  dedupKey        String?            @unique
+  correlationId   String?
+  entityType      String?
+  entityId        String?
+  depth           Int                @default(0)
+  status          String             @default("PENDING") // PENDING, RUNNING, AWAITING_APPROVAL, COMPLETED, FAILED, SKIPPED
+  inputPayload    Json?
+  actionResults   Json?
+  errorMessage    String?
+  attempts        Int                @default(0)
+  startedAt       DateTime?
+  completedAt     DateTime?
+  createdAt       DateTime           @default(now())
+
+  @@index([workflowId, createdAt])
+  @@index([status, createdAt])
+}
+
+model BackgroundJob {
+  id            String   @id @default(cuid())
+  jobType       String
+  dedupKey      String?  @unique
+  priority      Int      @default(5)
+  status        String   @default("PENDING") // PENDING, RUNNING, COMPLETED, FAILED, DEAD_LETTER
+  payload       Json
+  result        Json?
+  attempts      Int      @default(0)
+  maxAttempts   Int      @default(4)
+  timeoutMs     Int      @default(30000)
+  runAt         DateTime @default(now())
+  lockedBy      String?
+  lockedAt      DateTime?
+  startedAt     DateTime?
+  completedAt   DateTime?
+  lastError     String?
+  correlationId String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([status, priority, runAt])
+  @@index([jobType, status])
+  @@index([lockedAt])
+}
+
+model OutboxEvent {
+  id            String    @id @default(cuid())
+  aggregateType String
+  aggregateId   String
+  eventType     String
+  dedupKey      String?   @unique
+  payload       Json
+  status        String    @default("PENDING") // PENDING, DISPATCHED, FAILED
+  attempts      Int       @default(0)
+  lastError     String?
+  dispatchedAt  DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([status, createdAt])
+  @@index([aggregateType, aggregateId])
+}
+
+model DeadLetterJob {
+  id            String    @id @default(cuid())
+  originalJobId String
+  jobType       String
+  payload       Json
+  errorMessage  String
+  attempts      Int
+  replayedAt    DateTime?
+  replayedById  String?
+  replayedJobId String?
+  createdAt     DateTime  @default(now())
+
+  @@index([jobType, createdAt])
+  @@index([replayedAt])
+}
+
+model WorkerHeartbeat {
+  id             String   @id @default(cuid())
+  workerId       String   @unique
+  hostname       String
+  pid            Int
+  status         String   @default("ACTIVE")
+  activeJobs     Int      @default(0)
+  processedCount Int      @default(0)
+  failedCount    Int      @default(0)
+  lastSeenAt     DateTime @default(now())
+  metadata       Json?
+
+  @@index([lastSeenAt])
+}
+
+model CronLease {
+  jobName    String    @id
+  lockedBy   String
+  leaseUntil DateTime
+  lastRunAt  DateTime?
+  lastStatus String?
+  lastError  String?
+}
+
+model KnowledgeBaseArticle {
+  id           String   @id @default(cuid())
+  slug         String   @unique
+  title        String
+  category     String
+  summary      String
+  content      String
+  tags         String[] @default([])
+  audience     String   @default("ALL") // ALL, BUYER, SELLER
+  isPublished  Boolean  @default(true)
+  helpfulCount Int      @default(0)
+  viewCount    Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([category, isPublished])
+  @@index([audience, isPublished])
+}
+
+model FinancialLedgerEntry {
+  id             String   @id @default(cuid())
+  entryGroupId   String
+  orderId        String?
+  paymentId      String?
+  sellerId       String?
+  buyerId        String?
+  entryType      String   // ORDER_CAPTURE, GATEWAY_FEE, COMMISSION, SHIPPING_FEE, SELLER_PAYABLE, SELLER_PAYOUT, REFUND, ADJUSTMENT, TCS_WITHHOLDING
+  direction      String   // CREDIT, DEBIT
+  amountPaise    Int
+  currency       String   @default("INR")
+  idempotencyKey String   @unique
+  referenceType  String?
+  referenceId    String?
+  description    String
+  isReversal     Boolean  @default(false)
+  parentEntryId  String?
+  actorId        String?
+  metadata       Json?
+  createdAt      DateTime @default(now())
+
+  @@index([orderId, createdAt])
+  @@index([sellerId, createdAt])
+  @@index([entryGroupId])
+  @@index([entryType, createdAt])
+}
+
+model ReconciliationRecord {
+  id                String    @id @default(cuid())
+  orderId           String?
+  paymentId         String?
+  provider          String
+  externalRef       String?
+  expectedPaise     Int
+  actualPaise       Int
+  discrepancyPaise  Int       @default(0)
+  status            String    @default("MATCHED") // MATCHED, UNMATCHED_GATEWAY, UNMATCHED_ORDER, AMOUNT_MISMATCH, DUPLICATE_DETECTED, DELAYED_CONFIRMATION, FAILED_REFUND, SETTLEMENT_DIFF, INVESTIGATING, RESOLVED
+  resolutionNote    String?
+  resolvedById      String?
+  resolvedAt        DateTime?
+  approvalRequestId String?
+  metadata          Json?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([status, createdAt])
+  @@index([orderId])
+  @@index([externalRef])
+}
+
+model WebhookEventLog {
+  id             String   @id @default(cuid())
+  provider       String
+  eventId        String
+  eventType      String
+  signatureValid Boolean
+  idempotencyKey String   @unique
+  payloadHash    String
+  status         String   @default("PROCESSED") // PROCESSED, DUPLICATE, FAILED, REJECTED
+  errorMessage   String?
+  payload        Json?
+  createdAt      DateTime @default(now())
+
+  @@index([provider, eventType, createdAt])
+  @@index([status, createdAt])
+}
+
+model StockReservation {
+  id          String    @id @default(cuid())
+  userId      String
+  productId   String
+  variantId   String?
+  offerId     String?
+  warehouseId String?
+  orderId     String?
+  quantity    Int
+  status      String    @default("ACTIVE") // ACTIVE, COMMITTED, EXPIRED, RELEASED
+  expiresAt   DateTime
+  releasedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([status, expiresAt])
+  @@index([productId, status])
+  @@index([userId, status])
+  @@index([orderId])
+}
+
+model InventoryDiscrepancy {
+  id           String    @id @default(cuid())
+  sellerId     String
+  warehouseId  String?
+  productId    String
+  expectedQty  Int
+  actualQty    Int
+  deltaQty     Int
+  reason       String
+  status       String    @default("OPEN") // OPEN, INVESTIGATING, RESOLVED
+  resolvedNote String?
+  resolvedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([sellerId, status])
+  @@index([productId])
+}
+
+model SellerTask {
+  id          String    @id @default(cuid())
+  sellerId    String
+  taskType    String    // PENDING_ORDER, UNANSWERED_INQUIRY, PENDING_QUOTATION, FOLLOW_UP_REMINDER, LOW_STOCK, REJECTED_LISTING, EXPIRING_DOC, PENDING_RETURN, PAYMENT_ISSUE, SETTLEMENT_ISSUE, SUBSCRIPTION_EXPIRY
+  priority    String    @default("MEDIUM") // LOW, MEDIUM, HIGH, URGENT
+  status      String    @default("OPEN") // OPEN, IN_PROGRESS, DONE, DISMISSED
+  title       String
+  description String
+  entityType  String?
+  entityId    String?
+  actionPath  String?
+  dueAt       DateTime?
+  completedAt DateTime?
+  metadata    Json?
+  dedupKey    String?   @unique
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([sellerId, status, priority])
+  @@index([dueAt])
+}
+
+model IntegrationHealthCheck {
+  id            String    @id @default(cuid())
+  serviceKey    String
+  serviceName   String
+  category      String    // DATABASE, CACHE, PAYMENT, UPI, LOGISTICS, EMAIL, SMS, PUSH, AI, SEARCH, STORAGE, SECURITY
+  status        String    // HEALTHY, DEGRADED, DOWN, UNCONFIGURED
+  configured    Boolean   @default(false)
+  latencyMs     Float?
+  errorRate     Float     @default(0)
+  lastSuccessAt DateTime?
+  lastFailureAt DateTime?
+  lastError     String?
+  details       Json?
+  checkedAt     DateTime  @default(now())
+
+  @@index([serviceKey, checkedAt])
+  @@index([status, checkedAt])
+}
+
+model TelemetryMetricLog {
+  id            String   @id @default(cuid())
+  metricType    String   // REQUEST_LATENCY, API_ERROR, DB_QUERY, QUEUE_DEPTH, MEMORY_RSS, CPU_LOAD, AI_CALL, SECURITY_EVENT
+  name          String
+  value         Float
+  unit          String
+  statusCode    Int?
+  correlationId String?
+  metadata      Json?
+  createdAt     DateTime @default(now())
+
+  @@index([metricType, createdAt])
+  @@index([correlationId])
+}
+
+model AlertRule {
+  id              String    @id @default(cuid())
+  ruleKey         String    @unique
+  name            String
+  metricType      String
+  threshold       Float
+  comparison      String    @default("GT") // GT, LT, EQ
+  severity        String    @default("HIGH")
+  isEnabled       Boolean   @default(true)
+  cooldownMin     Int       @default(15)
+  lastTriggeredAt DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+}
+
+model InternalEmployee {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  department       String   // OPERATIONS, FINANCE, TRUST_SAFETY, SUPPORT, ENGINEERING
+  title            String
+  approvalLimitInr Float    @default(0)
+  workQueues       String[] @default([])
+  isActive         Boolean  @default(true)
+  supervisorId     String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([department, isActive])
+}
+
+model ApprovalRequest {
+  id            String    @id @default(cuid())
+  actionType    String    // SELLER_VERIFICATION, PRODUCT_MODERATION, REFUND, PAYOUT, HIGH_VALUE_ORDER, COMMISSION_CHANGE, ACCOUNT_SUSPENSION, SENSITIVE_CONFIG, WORKFLOW_ACTION
+  entityType    String
+  entityId      String
+  title         String
+  description   String
+  amountInr     Float?
+  initiatorId   String
+  initiatorEmail String?
+  approverId    String?
+  approverEmail String?
+  status        String    @default("PENDING") // PENDING, APPROVED, REJECTED, CANCELLED
+  reason        String?
+  decisionNote  String?
+  payload       Json?
+  decidedAt     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([status, actionType, createdAt])
+  @@index([initiatorId])
+  @@index([entityType, entityId])
+}
+
+model BackupSnapshot {
+  id                 String    @id @default(cuid())
+  backupType         String    // FULL_DB, CONFIG_SNAPSHOT, SCHEMA_ONLY
+  filePath           String
+  sizeBytes          Int       @default(0)
+  sha256             String
+  status             String    @default("PENDING") // PENDING, COMPLETED, VERIFIED, FAILED
+  restoreTestedAt    DateTime?
+  restoreTestStatus  String?
+  restoreTestDetails String?
+  retentionUntil     DateTime
+  triggeredById      String?
+  errorMessage       String?
+  createdAt          DateTime  @default(now())
+
+  @@index([status, createdAt])
+  @@index([retentionUntil])
+}
+
+model DataExportJob {
+  id              String    @id @default(cuid())
+  requestedById   String
+  requestedByRole String
+  scopeSellerId   String?
+  entityType      String    // PRODUCTS, SELLERS, BUYERS, ORDERS, PAYMENTS, SETTLEMENTS, RFQS, QUOTATIONS, INVENTORY, REVIEWS, SUPPORT_TICKETS, ANALYTICS
+  format          String    // CSV, XLSX, PDF
+  filters         Json?
+  status          String    @default("PENDING") // PENDING, PROCESSING, READY, FAILED, EXPIRED
+  filePath        String?
+  fileName        String?
+  rowCount        Int       @default(0)
+  expiresAt       DateTime?
+  downloadCount   Int       @default(0)
+  errorMessage    String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([requestedById, createdAt])
+  @@index([status, createdAt])
+}
+
+model PlatformUsageLog {
+  id               String   @id @default(cuid())
+  resourceType     String   // AI_TOKENS, EMAIL, SMS, PUSH, IMAGE_PROCESSING, BACKGROUND_JOB, STORAGE_MB, DB_QUERY
+  operation        String
+  units            Float
+  estimatedCostInr Float    @default(0)
+  correlationId    String?
+  metadata         Json?
+  createdAt        DateTime @default(now())
+
+  @@index([resourceType, createdAt])
+}
+
+model UsageQuotaConfig {
+  id                String   @id @default(cuid())
+  resourceType      String   @unique
+  dailyLimit        Float
+  monthlyLimit      Float
+  alertThresholdPct Float    @default(80)
+  unitCostInr       Float    @default(0)
+  isEnabled         Boolean  @default(true)
+  updatedAt         DateTime @updatedAt
+}
+
+model SecurityEventLog {
+  id           String   @id @default(cuid())
+  eventType    String   // SUSPICIOUS_LOGIN, BRUTE_FORCE, PERMISSION_ESCALATION, SENSITIVE_CHANGE, ABUSE_SIGNAL, INVALID_WEBHOOK, RATE_LIMIT_HIT
+  severity     String   @default("MEDIUM") // LOW, MEDIUM, HIGH, CRITICAL
+  userId       String?
+  email        String?
+  ipAddress    String?
+  userAgent    String?
+  description  String
+  status       String   @default("OPEN") // OPEN, INVESTIGATING, DISMISSED, ACTIONED
+  reviewedById String?
+  reviewNote   String?
+  metadata     Json?
+  createdAt    DateTime @default(now())
+
+  @@index([eventType, status, createdAt])
+  @@index([userId, createdAt])
+}
+
+model DataQualityIssue {
+  id           String   @id @default(cuid())
+  issueType    String   // DUPLICATE_CUSTOMER, DUPLICATE_PRODUCT, INVALID_PRODUCT, BROKEN_IMAGE, INCONSISTENT_PRICE, INVALID_INVENTORY, DUPLICATE_PAYMENT, ORPHANED_TRANSACTION
+  severity     String   @default("MEDIUM") // LOW, MEDIUM, HIGH, CRITICAL
+  entityType   String
+  entityId     String
+  title        String
+  details      Json?
+  status       String   @default("OPEN") // OPEN, REVIEWED, FIXED, IGNORED
+  dedupKey     String?  @unique
+  resolvedById String?
+  resolvedNote String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([issueType, status])
+  @@index([severity, status])
 }

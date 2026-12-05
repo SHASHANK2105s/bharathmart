@@ -17,6 +17,13 @@ import { createShipment, getTrackingTimeline } from "../utils/shippingAdapter";
 import { activateBoost, cancelBoostPayment, findBoostByRazorpayOrderId } from "./boost.routes";
 import { POPULAR_UPI_HANDLES, UPI_APPS, buildUpiLinks, validateUpiVpaSyntax } from "../utils/upi";
 import { fromPaise, percentOfPaise, roundInr, toPaise } from "../utils/money";
+import {
+  recordCheckoutReservationInTx,
+  commitReservationsForOrder,
+  releaseReservationsForOrder,
+} from "../services/stockReservation.service";
+import { recordOrderCaptureLedger, recordWebhookEventLog } from "../services/ledger.service";
+import { writeOutboxEvent } from "../services/outbox.service";
 
 const router = Router();
 
@@ -689,7 +696,15 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
           created.push(order);
         }
 
+        const createdBySellerId = new Map(created.map((o) => [o.sellerId, o]));
+        const committedImmediately =
+          paymentMethod === "COD" ||
+          initialPaymentStatus.startsWith("mock_paid:") ||
+          initialPaymentStatus === "upi_pending_verification";
+
         for (const line of resolvedItems) {
+          const lineSellerId = line.offer ? line.offer.sellerId : line.product.sellerId;
+          const lineOrder = createdBySellerId.get(lineSellerId);
           if (line.offer) {
             // Multi-seller offer sold — decrement the offer's own stock
             const result = await tx.productOffer.updateMany({
@@ -700,6 +715,17 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
               throw new OutOfStockError(
                 `Only a few units of "${line.product.name}" from ${line.offer.seller.companyName} were left and someone else just bought them. Please review your cart.`
               );
+            }
+            if (lineOrder) {
+              await recordCheckoutReservationInTx(tx, {
+                userId: req.user!.id,
+                sellerId: lineSellerId,
+                orderId: lineOrder.id,
+                productId: line.productId,
+                offerId: line.offer.id,
+                quantity: line.quantity,
+                committedImmediately,
+              });
             }
             continue;
           }
@@ -715,6 +741,17 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
               const label = formatVariantLabel(line.variant.attributes);
               throw new OutOfStockError(`Only a few of "${line.product.name}"${label ? ` (${label})` : ""} were left and someone else just bought them. Please review your cart.`);
             }
+            if (lineOrder) {
+              await recordCheckoutReservationInTx(tx, {
+                userId: req.user!.id,
+                sellerId: lineSellerId,
+                orderId: lineOrder.id,
+                productId: line.productId,
+                variantId: line.variant.id,
+                quantity: line.quantity,
+                committedImmediately,
+              });
+            }
             continue;
           }
           if (line.product.stock == null) continue; // unlimited-stock listing, nothing to decrement
@@ -725,6 +762,33 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
           if (result.count === 0) {
             throw new OutOfStockError(`Only a few of "${line.product.name}" were left and someone else just bought them. Please review your cart.`);
           }
+          if (lineOrder) {
+            await recordCheckoutReservationInTx(tx, {
+              userId: req.user!.id,
+              sellerId: lineSellerId,
+              orderId: lineOrder.id,
+              productId: line.productId,
+              quantity: line.quantity,
+              committedImmediately,
+            });
+          }
+        }
+
+        for (const o of created) {
+          await writeOutboxEvent(tx, {
+            aggregateType: "Order",
+            aggregateId: o.id,
+            eventType: "ORDER_PLACED",
+            dedupKey: `outbox_order_placed_${o.id}`,
+            payload: {
+              orderId: o.id,
+              userId: o.buyerId,
+              sellerId: o.sellerId,
+              totalAmount: o.totalAmount,
+              message: `Order #${o.id.slice(-8)} placed (₹${o.totalAmount.toLocaleString("en-IN")}).`,
+              link: "/dashboard/buyer",
+            },
+          });
         }
 
         return created;
@@ -1226,6 +1290,17 @@ async function confirmRazorpayPaymentForGroup(siblingOrders: OrderWithBuyerAndPa
       },
     }).catch(() => undefined);
 
+    await commitReservationsForOrder(order.id).catch(() => undefined);
+    await recordOrderCaptureLedger({
+      id: updated.id,
+      buyerId: updated.buyerId,
+      sellerId: updated.sellerId,
+      totalAmount: updated.totalAmount,
+      platformCommission: updated.platformCommission,
+      sellerPayoutAmount: updated.sellerPayoutAmount,
+      shippingCharge: updated.shippingCharge,
+    }).catch(() => undefined);
+
     sendOrderConfirmedNotifications(updated, updated.totalAmount);
     updatedOrders.push(updated);
   }
@@ -1258,6 +1333,36 @@ export async function confirmCashfreePaymentForGroup(siblingOrders: any[], cashf
       where: { id: order.id },
       include: { buyer: true, seller: true },
     });
+    await prisma.payment.upsert({
+      where: { orderId: order.id },
+      create: {
+        orderId: order.id,
+        userId: order.buyerId,
+        provider: "CASHFREE",
+        providerOrderId: order.id,
+        providerPaymentId: cashfreePaymentId,
+        amount: order.totalAmount,
+        currency: "INR",
+        status: "PAID",
+        paymentMethod: order.paymentMethod,
+        paidAt: new Date(),
+      },
+      update: {
+        providerPaymentId: cashfreePaymentId,
+        status: "PAID",
+        paidAt: new Date(),
+      },
+    }).catch(() => undefined);
+    await commitReservationsForOrder(order.id).catch(() => undefined);
+    await recordOrderCaptureLedger({
+      id: updated.id,
+      buyerId: updated.buyerId,
+      sellerId: updated.sellerId,
+      totalAmount: updated.totalAmount,
+      platformCommission: updated.platformCommission,
+      sellerPayoutAmount: updated.sellerPayoutAmount,
+      shippingCharge: updated.shippingCharge,
+    }).catch(() => undefined);
     sendOrderConfirmedNotifications(updated as any, updated.totalAmount);
     updatedOrders.push(updated);
   }
@@ -1326,6 +1431,13 @@ export async function razorpayWebhookHandler(req: Request, res: Response) {
   const rawBody = (req.body as Buffer).toString("utf8");
 
   if (!verifyWebhookSignature(rawBody, signature)) {
+    await recordWebhookEventLog({
+      provider: "RAZORPAY",
+      eventId: req.header("x-razorpay-event-id") || "",
+      eventType: "signature_rejected",
+      signatureValid: false,
+      rawBody,
+    }).catch(() => undefined);
     return res.status(400).json({ error: "Invalid webhook signature" });
   }
 
@@ -1340,6 +1452,20 @@ export async function razorpayWebhookHandler(req: Request, res: Response) {
     payload = JSON.parse(rawBody);
   } catch {
     return res.status(400).json({ error: "Invalid JSON" });
+  }
+
+  const eventId = req.header("x-razorpay-event-id") || `${payload.event || "evt"}:${payload.payload?.payment?.entity?.id || ""}:${payload.payload?.payment?.entity?.order_id || ""}`;
+  const whLog = await recordWebhookEventLog({
+    provider: "RAZORPAY",
+    eventId,
+    eventType: payload.event || "unknown",
+    signatureValid: true,
+    rawBody,
+    payload,
+  }).catch(() => ({ duplicate: false, logId: "" }));
+
+  if (whLog.duplicate) {
+    return res.json({ received: true, duplicate: true });
   }
 
   const razorpayOrderId = payload.payload?.payment?.entity?.order_id;
@@ -1419,7 +1545,7 @@ export async function razorpayWebhookHandler(req: Request, res: Response) {
         }
         const couponCode = pendingOrders[0]?.couponCode;
         if (couponCode) {
-          await tx.coupon.update({ where: { code: couponCode }, data: { usedCount: { decrement: 1 } } });
+          await tx.coupon.updateMany({ where: { code: couponCode, usedCount: { gt: 0 } }, data: { usedCount: { decrement: 1 } } });
         }
         // Phase 4 (buyer loyalty): symmetric restore for the deduction
         // made at checkout — see the redeemedLoyaltyPoints field comment
@@ -1745,13 +1871,15 @@ router.post("/:id/cancel", requireAuth, requireRole("BUYER"), async (req: Authed
             data: { stock: { increment: item.quantity } },
           });
         } else {
-          await tx.product.update({
-            where: { id: item.productId },
+          await tx.product.updateMany({
+            where: { id: item.productId, stock: { not: null } },
             data: { stock: { increment: item.quantity } },
           });
         }
       }
     });
+
+    await releaseReservationsForOrder(order.id, "BUYER_CANCELLED").catch(() => undefined);
 
     notify({
       userId: order.seller.userId,

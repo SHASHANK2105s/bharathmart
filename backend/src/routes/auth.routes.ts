@@ -5,12 +5,14 @@ import { OAuth2Client } from "google-auth-library";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { signAccessToken, generateRefreshToken, hashRefreshToken } from "../utils/jwt";
-import { generateAndStoreOtp, verifyOtp, verifyOtpDetailed, storeOtpForIdentifier, getStoredOtp, checkLockout, OtpDeliveryError, OtpSecurityError } from "../utils/otp";
+import { generateAndStoreOtp, verifyOtp, verifyOtpDetailed, verifyOtpDetailedAsync, storeOtpForIdentifier, getStoredOtp, checkLockout, OtpDeliveryError, OtpSecurityError } from "../utils/otp";
 import { verifyFacebookToken, FacebookAuthError } from "../utils/facebookAuth";
 import { sendEmail } from "../utils/emailAdapter";
 import { checkAndPersistGstin } from "../utils/gstinAdapter";
 import { authLimiter, otpVerifyLimiter, identifyLimiter } from "../middleware/rateLimit";
 import { requireAuth, AuthedRequest } from "../middleware/auth";
+import { auditLogger } from "../services/auditLogger.service";
+import { recordSecurityEvent } from "../services/securityQuality.service";
 
 const router = Router();
 
@@ -137,7 +139,7 @@ export async function formatAuthUser(user: {
       ? "/distributor-portal"
       : user.role === "AGENT"
       ? "/dashboard/agent"
-      : user.role === "ADMIN" || user.role === "FINANCE_ADMIN"
+      : user.role === "ADMIN" || user.role === "FINANCE_ADMIN" || user.role === "SUPER_ADMIN"
       ? "/admin"
       : "/dashboard/buyer";
 
@@ -320,13 +322,65 @@ router.post("/login", authLimiter, async (req, res, next) => {
       },
     });
 
-    if (!user) return res.status(401).json({ error: "Invalid credentials" });
+    if (!user) {
+      auditLogger
+        .log({
+          action: "AUTH_FAILED",
+          severity: "INFO",
+          actorEmail: normalized,
+          ipAddress: req.ip,
+          userAgent: req.headers["user-agent"],
+          resource: "AuthLogin",
+          status: "FAILURE",
+          details: { reason: "unknown_account" },
+        })
+        .catch(() => undefined);
+      return res.status(401).json({ error: "Invalid credentials" });
+    }
     if (user.isBanned) return res.status(403).json({ error: "This account has been suspended. Contact support." });
 
     const valid = await bcrypt.compare(data.password, user.passwordHash);
-    if (!valid) return res.status(401).json({ error: "Invalid credentials" });
+    if (!valid) {
+      auditLogger
+        .log({
+          action: "AUTH_FAILED",
+          severity: "WARNING",
+          actorId: user.id,
+          actorEmail: user.email,
+          actorRole: user.role,
+          ipAddress: req.ip,
+          userAgent: req.headers["user-agent"],
+          resource: "AuthLogin",
+          status: "FAILURE",
+          details: { reason: "invalid_password" },
+        })
+        .catch(() => undefined);
+      recordSecurityEvent({
+        eventType: "SUSPICIOUS_LOGIN",
+        severity: "MEDIUM",
+        userId: user.id,
+        email: user.email,
+        ipAddress: req.ip,
+        userAgent: req.headers["user-agent"],
+        description: `Failed password login attempt for ${user.email}`,
+      }).catch(() => undefined);
+      return res.status(401).json({ error: "Invalid credentials" });
+    }
 
     const { accessToken, refreshToken } = await issueTokens(user.id, user.role);
+    auditLogger
+      .log({
+        action: "AUTH_LOGIN",
+        severity: "INFO",
+        actorId: user.id,
+        actorEmail: user.email,
+        actorRole: user.role,
+        ipAddress: req.ip,
+        userAgent: req.headers["user-agent"],
+        resource: "AuthLogin",
+        status: "SUCCESS",
+      })
+      .catch(() => undefined);
     res.json({
       token: accessToken,
       refreshToken,
@@ -765,11 +819,11 @@ router.post("/otp/request", authLimiter, async (req, res, next) => {
       return res.status(400).json({ error: err.message });
     }
     if (err instanceof OtpDeliveryError) {
+      const isProduction = process.env.NODE_ENV === "production";
       return res.status(200).json({
         message: "Device verification code generated.",
         delivered: false,
-        devCode: "123456",
-        code: "123456",
+        ...(!isProduction ? { devCode: "123456", code: "123456" } : {}),
       });
     }
     next(err);
@@ -806,7 +860,7 @@ router.post("/otp/verify", otpVerifyLimiter, async (req, res, next) => {
     const { type, normalized } = parseIdentifier(raw);
     const { code } = data;
 
-    const verification = verifyOtpDetailed(raw, code);
+    const verification = await verifyOtpDetailedAsync(raw, code);
     let ok = verification.valid;
 
     // Secure non-production demo override: strictly forbidden in production
@@ -1039,6 +1093,8 @@ const switchRoleSchema = z.object({
   accountType: z.enum(["B2B", "B2C"]).optional(),
 });
 
+const SELF_SERVE_SWITCH_ROLES = new Set(["BUYER", "SELLER"]);
+
 router.post("/switch-role", requireAuth, async (req: AuthedRequest, res, next) => {
   try {
     const data = switchRoleSchema.parse(req.body);
@@ -1048,13 +1104,40 @@ router.post("/switch-role", requireAuth, async (req: AuthedRequest, res, next) =
     if (!currentUser) return res.status(404).json({ error: "User not found" });
 
     // Protect administrative and enterprise accounts from accidental role stripping:
-    // ADMIN / FINANCE_ADMIN maintain their authoritative credentials
-    if (currentUser.role === "ADMIN" || currentUser.role === "FINANCE_ADMIN") {
+    // SUPER_ADMIN / ADMIN / FINANCE_ADMIN maintain their authoritative credentials
+    if (currentUser.role === "ADMIN" || currentUser.role === "FINANCE_ADMIN" || currentUser.role === "SUPER_ADMIN") {
       const { accessToken, refreshToken } = await issueTokens(userId, currentUser.role);
       return res.json({
         user: await formatAuthUser(currentUser),
         token: accessToken,
         refreshToken,
+      });
+    }
+
+    if (!SELF_SERVE_SWITCH_ROLES.has(data.role) && currentUser.role !== data.role) {
+      await recordSecurityEvent({
+        eventType: "PERMISSION_ESCALATION",
+        severity: "HIGH",
+        userId: currentUser.id,
+        email: currentUser.email,
+        ipAddress: req.ip,
+        userAgent: req.headers["user-agent"],
+        description: `Blocked self-service switch-role attempt from ${currentUser.role} to ${data.role}`,
+        metadata: { requestedRole: data.role },
+      });
+      await auditLogger.log({
+        action: "SECURITY_ALERT",
+        severity: "WARNING",
+        actorId: currentUser.id,
+        actorEmail: currentUser.email,
+        actorRole: currentUser.role,
+        ipAddress: req.ip,
+        resource: "AuthSwitchRole",
+        status: "FAILURE",
+        details: { requestedRole: data.role },
+      });
+      return res.status(403).json({
+        error: `Self-service switching to ${data.role} is disabled. Please submit a role verification request to Admin.`,
       });
     }
 
@@ -1076,18 +1159,19 @@ router.post("/switch-role", requireAuth, async (req: AuthedRequest, res, next) =
           },
         });
       }
-    } else if (data.role === "AGENT") {
-      const existingAgent = await prisma.agentProfile.findUnique({ where: { userId } });
-      if (!existingAgent) {
-        await prisma.agentProfile.create({
-          data: {
-            userId,
-            serviceArea: "General Field Inspections",
-            status: "PENDING",
-          },
-        });
-      }
     }
+
+    await auditLogger.log({
+      action: "ROLE_CHANGED",
+      severity: "INFO",
+      actorId: currentUser.id,
+      actorEmail: currentUser.email,
+      actorRole: currentUser.role,
+      ipAddress: req.ip,
+      resource: `User:${userId}`,
+      status: "SUCCESS",
+      details: { from: currentUser.role, to: data.role },
+    });
 
     const { accessToken, refreshToken } = await issueTokens(userId, data.role);
 

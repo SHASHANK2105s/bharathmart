@@ -205,14 +205,20 @@ export default function OrderDetailScreen({ route, navigation }) {
               <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
                 <TruckIcon size={14} color="#1A3FA0" />
                 <Text style={styles.trackingProvider}>
-                  Carrier: {currentOrder.shipment?.courierName || 'BlueDart Express'} · AWB #{currentOrder.shipment?.trackingNumber || 'BD-89217823'}
+                  Carrier: {currentOrder.carrier || 'Pending Carrier'}
+                  {currentOrder.trackingNumber ? ` · AWB #${currentOrder.trackingNumber}` : ''}
                 </Text>
               </View>
               <Text style={styles.trackingStatusText}>
-                Status: {tracking?.currentStatus || 'In transit to destination delivery hub'}
+                Status: {tracking?.currentStatus || currentOrder.status}
               </Text>
               <Text style={styles.estimatedDelivery}>
-                Estimated Delivery: {currentOrder.deliverySpeed === 'SAME_DAY' ? 'Today by 9 PM' : 'Tomorrow by 2 PM'}
+                Estimated Delivery:{' '}
+                {currentOrder.estimatedDeliveryAt
+                  ? new Date(currentOrder.estimatedDeliveryAt).toLocaleDateString('en-IN')
+                  : currentOrder.deliverySpeed === 'SAME_DAY'
+                  ? 'Same-day dispatch window'
+                  : 'Confirmed on dispatch'}
               </Text>
             </View>
           </>
@@ -249,7 +255,9 @@ export default function OrderDetailScreen({ route, navigation }) {
         </View>
         <View style={styles.priceBreakdownRow}>
           <Text style={styles.priceLabel}>Delivery Speed ({order.deliverySpeed || 'STANDARD'})</Text>
-          <Text style={[styles.priceVal, { color: '#059669' }]}>FREE (Prime Benefit)</Text>
+          <Text style={[styles.priceVal, { color: '#059669' }]}>
+            {order.shippingCharge ? `₹${Number(order.shippingCharge).toLocaleString('en-IN')}` : '₹0'}
+          </Text>
         </View>
         <View style={styles.priceBreakdownRow}>
           <Text style={styles.priceLabel}>GST (18% Included)</Text>
@@ -264,13 +272,19 @@ export default function OrderDetailScreen({ route, navigation }) {
       {/* Shipping Address */}
       <View style={styles.card}>
         <Text style={styles.cardHeading}>Shipping Address</Text>
-        <Text style={styles.addressLine}>
-          {order.shippingAddress?.line1 || '102 Industrial Tech Park, MIDC'}, {order.shippingAddress?.city || 'Mumbai'}
-        </Text>
-        <Text style={styles.addressLine}>
-          {order.shippingAddress?.state || 'Maharashtra'} - {order.shippingAddress?.pincode || '400001'}
-        </Text>
-        <Text style={styles.addressPhone}>Phone: {order.shippingAddress?.phone || '9876543210'}</Text>
+        {order.address ? (
+          <>
+            <Text style={styles.addressLine}>
+              {order.address.line1}{order.address.line2 ? `, ${order.address.line2}` : ''}, {order.address.city}
+            </Text>
+            <Text style={styles.addressLine}>
+              {order.address.state} - {order.address.pincode}
+            </Text>
+            {order.address.phone && <Text style={styles.addressPhone}>Phone: {order.address.phone}</Text>}
+          </>
+        ) : (
+          <Text style={styles.addressLine}>Delivery address not attached to this order.</Text>
+        )}
       </View>
 
       {/* Action Buttons */}

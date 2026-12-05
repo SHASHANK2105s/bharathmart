@@ -12,6 +12,8 @@ import { prisma } from "../lib/prisma";
 import { notify } from "../lib/notify";
 import { chargeSavedToken } from "../utils/paymentAdapter";
 import { checkLowStock } from "../utils/stockAlerts";
+import { withCronLease } from "../services/cronLock.service";
+import { raiseOperationalAlert } from "../services/observability.service";
 
 // Duplicated from order.routes.ts's own (unexported, route-file-local)
 // helper rather than importing across a route file into a job — small
@@ -157,6 +159,16 @@ async function processOne(sub: DueSubscription) {
     // silently swallowing, even though there's no automatic refund-on-
     // race wired up here (see this phase's "deliberately out of scope").
     console.error(`Subscribe & Save order creation failed AFTER a successful charge (payment ${paymentId}) for subscription ${sub.id}:`, err);
+    await raiseOperationalAlert({
+      alertKey: `SUB_SAVE_ORPHAN_CHARGE_${sub.id}_${paymentId}`,
+      category: "REFUND",
+      severity: "CRITICAL",
+      title: `Subscribe & Save charged without order (Payment ${paymentId})`,
+      description: `Subscription ${sub.id} charged ₹${amount} before stock race failure; requires immediate refund/reconciliation.`,
+      entityType: "SubscribeAndSave",
+      entityId: sub.id,
+      drillDownPath: "/admin?tab=reconciliation",
+    });
     await recordFailure(sub, "Payment succeeded but the order couldn't be created — contact support referencing this subscription");
     return;
   }
@@ -190,14 +202,9 @@ export async function runSubscribeAndSaveBillingSweep() {
 }
 
 export function startSubscribeAndSaveBillingJob() {
-  // Once daily at 6am — early enough that a same-day dispatch is
-  // realistic, late enough not to compete with any midnight-run batch
-  // jobs elsewhere. Also runs once immediately on boot, same reasoning
-  // as boostExpiry.ts: a subscription that came due while the server was
-  // down shouldn't wait up to 24h after restart.
-  runSubscribeAndSaveBillingSweep().catch(() => undefined);
+  withCronLease("subscribe_and_save_billing", 30 * 60 * 1000, runSubscribeAndSaveBillingSweep).catch(() => undefined);
   cron.schedule("0 6 * * *", () => {
-    runSubscribeAndSaveBillingSweep().catch(() => undefined);
+    withCronLease("subscribe_and_save_billing", 30 * 60 * 1000, runSubscribeAndSaveBillingSweep).catch(() => undefined);
   });
 }
 

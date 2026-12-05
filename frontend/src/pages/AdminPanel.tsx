@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { LayoutDashboard, Users, Store, Briefcase, Package, ShoppingBag, FolderTree, Star, Flag, Image, Landmark, BadgeCheck, ShieldAlert, LifeBuoy, Award, Bot, TrendingUp, Tag, RotateCcw, ServerCog, Shield } from "lucide-react";
+import { LayoutDashboard, Users, Store, Briefcase, Package, ShoppingBag, FolderTree, Star, Flag, Image, Landmark, BadgeCheck, ShieldAlert, LifeBuoy, Award, Bot, TrendingUp, Tag, RotateCcw, ServerCog, Shield, Activity, Workflow, Scale, UserCheck, DatabaseBackup, BarChart3 } from "lucide-react";
 import { api } from "../api/client";
 import { useAuthStore } from "../store/authStore";
 import { AdminStats } from "../types";
@@ -26,10 +26,24 @@ import CouponsTab from "../components/admin/CouponsTab";
 import ReturnsRefundsTab from "../components/admin/ReturnsRefundsTab";
 import SystemOpsTab from "../components/admin/SystemOpsTab";
 import GovernanceAndModerationTab from "../components/admin/GovernanceAndModerationTab";
+import CommandCenterTab from "../components/admin/CommandCenterTab";
+import WorkflowAutomationTab from "../components/admin/WorkflowAutomationTab";
+import JobsAndIntegrationsTab from "../components/admin/JobsAndIntegrationsTab";
+import ReconciliationTab from "../components/admin/ReconciliationTab";
+import TeamAndApprovalsTab from "../components/admin/TeamAndApprovalsTab";
+import BusinessIntelligenceTab from "../components/admin/BusinessIntelligenceTab";
+import BackupsExportsCostTab from "../components/admin/BackupsExportsCostTab";
 
 type Tab =
+  | "commandCenter"
   | "overview"
+  | "bi"
   | "analytics"
+  | "workflows"
+  | "jobsIntegrations"
+  | "reconciliation"
+  | "teamApprovals"
+  | "backupsExportsCost"
   | "aiAutoPilot"
   | "governance"
   | "systemOps"
@@ -52,8 +66,15 @@ type Tab =
   | "returns";
 
 const tabs: { key: Tab; label: string; icon: typeof LayoutDashboard }[] = [
+  { key: "commandCenter", label: "Command Center", icon: ShieldAlert },
   { key: "overview", label: "Overview", icon: LayoutDashboard },
-  { key: "analytics", label: "Analytics & BI", icon: TrendingUp },
+  { key: "bi", label: "Executive BI & Forecast", icon: BarChart3 },
+  { key: "analytics", label: "Analytics & Cohorts", icon: TrendingUp },
+  { key: "workflows", label: "Workflow Automation", icon: Workflow },
+  { key: "jobsIntegrations", label: "Jobs, Outbox & Health", icon: Activity },
+  { key: "reconciliation", label: "Reconciliation & Ledger", icon: Scale },
+  { key: "teamApprovals", label: "Team & Approvals", icon: UserCheck },
+  { key: "backupsExportsCost", label: "DR, Exports, Cost & Sec", icon: DatabaseBackup },
   { key: "governance", label: "Governance & Trust", icon: Shield },
   { key: "aiAutoPilot", label: "AI AutoPilot", icon: Bot },
   { key: "financeSummary", label: "Finance & GST", icon: Landmark },
@@ -78,6 +99,8 @@ const tabs: { key: Tab; label: string; icon: typeof LayoutDashboard }[] = [
 
 const financeTabs: { key: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { key: "financeSummary", label: "Finance Summary", icon: LayoutDashboard },
+  { key: "reconciliation", label: "Reconciliation & Ledger", icon: Scale },
+  { key: "teamApprovals", label: "Approvals Desk", icon: UserCheck },
   { key: "payoutAccounts", label: "Payout Accounts", icon: Landmark },
   { key: "disputes", label: "Disputes", icon: ShieldAlert },
   { key: "supportTickets", label: "Support Tickets", icon: LifeBuoy },
@@ -160,10 +183,17 @@ export default function AdminPanel() {
       onRefresh={handleRefresh}
       refreshing={refreshing}
     >
+      {tab === "commandCenter" && !isFinanceOnly && <CommandCenterTab onNavigateTab={(k) => setTab(k as Tab)} />}
       {tab === "overview" && !isFinanceOnly && <OverviewTab stats={stats} />}
+      {tab === "bi" && !isFinanceOnly && <BusinessIntelligenceTab />}
       {tab === "analytics" && !isFinanceOnly && (
         <AnalyticsTab stats={stats} days={analyticsDays} onDaysChange={setAnalyticsDays} />
       )}
+      {tab === "workflows" && !isFinanceOnly && <WorkflowAutomationTab />}
+      {tab === "jobsIntegrations" && !isFinanceOnly && <JobsAndIntegrationsTab />}
+      {tab === "reconciliation" && <ReconciliationTab />}
+      {tab === "teamApprovals" && <TeamAndApprovalsTab />}
+      {tab === "backupsExportsCost" && !isFinanceOnly && <BackupsExportsCostTab />}
       {tab === "governance" && !isFinanceOnly && <GovernanceAndModerationTab />}
       {tab === "systemOps" && !isFinanceOnly && <SystemOpsTab />}
       {tab === "aiAutoPilot" && !isFinanceOnly && <AIAutoPilotTab />}

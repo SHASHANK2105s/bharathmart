@@ -10,3 +10,6 @@ uploads/
 .env.local
 .env.*
 !.env.example
+backups/
+__pycache__/
+*.pyc

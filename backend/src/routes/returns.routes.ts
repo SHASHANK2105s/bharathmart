@@ -281,16 +281,36 @@ router.patch("/:id/refund", requireAuth, requireRole("SELLER", "ADMIN", "FINANCE
       refundAmount,
       note: `Return #${returnRequest.id.slice(-8)} refund`,
     });
+    if (!refundRes.ok) {
+      await prisma.order.update({
+        where: { id: returnRequest.orderId },
+        data: { paymentStatus: refundRes.paymentStatus },
+      });
+      return res.status(502).json({
+        error: refundRes.error || "Payment gateway refund failed; escalated to Operations Command Center.",
+        paymentStatus: refundRes.paymentStatus,
+      });
+    }
     const paymentStatus = refundRes.paymentStatus;
     const updated = await prisma.returnRequest.update({
       where: { id: req.params.id },
       data: { status: "REFUNDED", refundAmount, refundedAt: new Date() },
       include: returnItemInclude,
     });
-    await prisma.order.update({
-      where: { id: returnRequest.orderId },
-      data: { status: "REFUNDED", refundedAt: new Date(), paymentStatus },
-    });
+    // Only mark the entire Order as REFUNDED when total refunded equals order totalAmount (full refund);
+    // partial single-item refunds keep coarse status aligned via reconcileOrderStatus.
+    if (previouslyRefunded + refundAmount >= returnRequest.order.totalAmount - 0.01) {
+      await prisma.order.update({
+        where: { id: returnRequest.orderId },
+        data: { status: "REFUNDED", refundedAt: new Date(), paymentStatus },
+      });
+    } else {
+      await prisma.order.update({
+        where: { id: returnRequest.orderId },
+        data: { paymentStatus: `${paymentStatus}_partial` },
+      });
+      await reconcileOrderStatus(returnRequest.orderId);
+    }
     notify({
       userId: returnRequest.buyerId,
       type: "ORDER_STATUS",

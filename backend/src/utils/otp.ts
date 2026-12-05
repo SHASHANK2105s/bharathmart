@@ -408,3 +408,71 @@ export function verifyOtpDetailed(identifier: string, code: string): OtpVerifica
 export function verifyOtp(identifier: string, code: string): boolean {
   return verifyOtpDetailed(identifier, code).valid;
 }
+
+/**
+ * Multi-instance Redis-aware async OTP verification (falls back to in-memory Map when Redis is offline).
+ */
+export async function verifyOtpDetailedAsync(identifier: string, code: string): Promise<OtpVerificationResult> {
+  const key = identifier.trim().toLowerCase();
+  if (redis && redis.status === "ready") {
+    try {
+      const lockRaw = await redis.get(`otp:lock:${key}`);
+      if (lockRaw) {
+        const lockObj = JSON.parse(lockRaw) as LockoutEntry;
+        if (Date.now() < lockObj.lockedUntil) {
+          return {
+            valid: false,
+            locked: true,
+            error: `Account temporarily locked due to multiple failed verification attempts. Please retry in ${Math.ceil((lockObj.lockedUntil - Date.now()) / 1000)} seconds.`,
+          };
+        }
+      }
+
+      if (!otpStore.has(key)) {
+        const candidates = [key];
+        const cleanPhone = key.replace(/[\s\-\(\)]/g, "");
+        const phoneMatch = cleanPhone.match(/^(?:\+?91|0)?([6-9]\d{9})$/);
+        if (phoneMatch) {
+          const raw10 = phoneMatch[1];
+          candidates.push(raw10, `+91${raw10}`, `91${raw10}`, `${raw10}@mobile.technomart.in`, `${raw10}@mobile.bharathmart.in`);
+        }
+        for (const cand of candidates) {
+          const raw = await redis.get(`otp:entry:${cand}`);
+          if (raw) {
+            otpStore.set(cand, JSON.parse(raw) as OtpEntry);
+            break;
+          }
+        }
+      }
+    } catch {
+      // fall through to in-memory
+    }
+  }
+
+  const res = verifyOtpDetailed(identifier, code);
+
+  if (redis && redis.status === "ready") {
+    const cleanPhone = key.replace(/[\s\-\(\)]/g, "");
+    const phoneMatch = cleanPhone.match(/^(?:\+?91|0)?([6-9]\d{9})$/);
+    const allKeys = [key];
+    if (phoneMatch) {
+      const raw10 = phoneMatch[1];
+      allKeys.push(raw10, `+91${raw10}`, `91${raw10}`, `${raw10}@mobile.technomart.in`, `${raw10}@mobile.bharathmart.in`);
+    }
+    if (res.valid || res.locked) {
+      await Promise.all(allKeys.map((k) => redis!.del(`otp:entry:${k}`).catch(() => {})));
+    }
+    if (res.locked) {
+      await redis
+        .set(
+          `otp:lock:${key}`,
+          JSON.stringify({ lockedUntil: Date.now() + LOCKOUT_DURATION_MS, reason: "Excessive failed OTP attempts" }),
+          "EX",
+          Math.ceil(LOCKOUT_DURATION_MS / 1000),
+        )
+        .catch(() => {});
+    }
+  }
+
+  return res;
+}

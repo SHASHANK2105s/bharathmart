@@ -10,6 +10,7 @@
 import cron from "node-cron";
 import { prisma } from "../lib/prisma";
 import { notify } from "../lib/notify";
+import { withCronLease } from "../services/cronLock.service";
 
 const EXPIRING_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -51,16 +52,10 @@ export async function runBoostExpirySweep() {
 }
 
 export function startBoostExpiryJob() {
-  // Every hour, on the hour. Runs once immediately on boot too, so a boost
-  // that entered its last 24h while the server was down isn't stuck
-  // waiting up to an hour after restart.
-  runBoostExpirySweep().catch(() => {
-    // best-effort — same reasoning as inside the sweep itself
-  });
+  // Every hour, on the hour, protected by a distributed CronLease lock.
+  withCronLease("boost_expiry_sweep", 10 * 60 * 1000, runBoostExpirySweep).catch(() => undefined);
   cron.schedule("0 * * * *", () => {
-    runBoostExpirySweep().catch(() => {
-      // best-effort
-    });
+    withCronLease("boost_expiry_sweep", 10 * 60 * 1000, runBoostExpirySweep).catch(() => undefined);
   });
 }
 

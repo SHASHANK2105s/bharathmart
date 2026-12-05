@@ -1,9 +1,13 @@
 import { Router, Request, Response } from "express";
+import fs from "fs/promises";
 import os from "os";
+import path from "path";
 import { prisma } from "../lib/prisma";
 import { redis } from "../lib/redis";
 import { maintenanceState } from "../middleware/maintenance";
 import { requireAuth, requireRole } from "../middleware/auth";
+import { getInMemoryTelemetrySummary } from "../services/observability.service";
+import { getDurableQueueMetrics } from "../services/jobQueue.service";
 
 const router = Router();
 const startTime = Date.now();
@@ -84,7 +88,27 @@ router.get("/ready", async (_req: Request, res: Response) => {
     };
   }
 
-  // 3. Maintenance Mode Probe
+  // 3. Storage Writability Probe
+  const uploadDir = path.join(__dirname, "../..", "uploads");
+  const stStart = performance.now();
+  try {
+    await fs.mkdir(uploadDir, { recursive: true });
+    const probeFile = path.join(uploadDir, `.ready-${process.pid}`);
+    await fs.writeFile(probeFile, "ok", "utf8");
+    await fs.unlink(probeFile);
+    checks.storage = {
+      status: "up",
+      latencyMs: Number((performance.now() - stStart).toFixed(2)),
+    };
+  } catch (err: any) {
+    checks.storage = {
+      status: "degraded",
+      latencyMs: Number((performance.now() - stStart).toFixed(2)),
+      message: process.env.NODE_ENV === "production" ? "Storage write probe failed" : err?.message,
+    };
+  }
+
+  // 4. Maintenance Mode Probe
   const maintenance = maintenanceState.getStatus();
   if (maintenance.maintenanceActive) {
     checks.maintenance = {
@@ -119,6 +143,11 @@ router.get("/metrics", requireAuth, requireRole("ADMIN"), async (_req: Request, 
     dbStatus = "disconnected";
   }
 
+  const [queueMetrics, recentAlertsCount] = await Promise.all([
+    getDurableQueueMetrics(),
+    prisma.opsAlert.count({ where: { status: { in: ["OPEN", "ACKNOWLEDGED", "IN_PROGRESS"] } } }).catch(() => 0),
+  ]);
+
   return res.status(200).json({
     service: "BharathMart",
     nodeVersion: process.version,
@@ -147,6 +176,9 @@ router.get("/metrics", requireAuth, requireRole("ADMIN"), async (_req: Request, 
     redis: {
       status: redis ? redis.status : "unconfigured",
     },
+    httpTelemetry: getInMemoryTelemetrySummary(),
+    backgroundQueue: queueMetrics,
+    openOpsAlerts: recentAlertsCount,
     maintenance: maintenanceState.getStatus(),
     timestamp: new Date().toISOString(),
   });
