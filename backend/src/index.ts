@@ -98,6 +98,15 @@ import warehouseExpansionRoutes from "./routes/warehouseExpansion.routes";
 import securityV5Routes from "./routes/securityV5.routes";
 import trustV5Routes from "./routes/trustV5.routes";
 import commercialV5Routes from "./routes/commercialV5.routes";
+import workforceV6Routes from "./routes/workforceV6.routes";
+import devopsV6Routes from "./routes/devopsV6.routes";
+import securityRiskV6Routes from "./routes/securityRiskV6.routes";
+import complianceV6Routes from "./routes/complianceV6.routes";
+import integrationsV6Routes from "./routes/integrationsV6.routes";
+import catalogueV6Routes from "./routes/catalogueV6.routes";
+import crmGrowthV6Routes from "./routes/crmGrowthV6.routes";
+import logisticsV6Routes from "./routes/logisticsV6.routes";
+import procurementAdminV6Routes from "./routes/procurementAdminV6.routes";
 import { startV3OperationsRuntime, stopV3OperationsRuntime } from "./jobs/v3AutomationScheduler";
 import { requestIdMiddleware } from "./middleware/requestId";
 import { maintenanceMiddleware } from "./middleware/maintenance";
@@ -312,6 +321,17 @@ app.use("/api/warehouse", warehouseExpansionRoutes);
 app.use("/api/security", securityV5Routes);
 app.use("/api/trust", trustV5Routes);
 app.use("/api/commercial", commercialV5Routes);
+
+// BharathMart V6 Specialized Enterprise Panels & Governance
+app.use("/api/v6/workforce", workforceV6Routes);
+app.use("/api/v6/devops", devopsV6Routes);
+app.use("/api/v6/security-risk", securityRiskV6Routes);
+app.use("/api/v6/compliance", complianceV6Routes);
+app.use("/api/v6/integrations", integrationsV6Routes);
+app.use("/api/v6/catalogue", catalogueV6Routes);
+app.use("/api/v6/crm-growth", crmGrowthV6Routes);
+app.use("/api/v6/logistics", logisticsV6Routes);
+app.use("/api/v6/procurement-admin", procurementAdminV6Routes);
 
 app.use(errorHandler);
 

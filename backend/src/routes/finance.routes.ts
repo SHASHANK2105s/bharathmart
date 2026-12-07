@@ -10,8 +10,8 @@ import { fromPaise, percentOfPaise, roundInr, splitGstInclusivePaise, toPaise } 
 
 const router = Router();
 
-// Reachable by a full ADMIN and FINANCE_ADMIN
-const requireFinanceAccess = [requireAuth, requireRole("ADMIN", "FINANCE_ADMIN")];
+// Reachable by a full ADMIN, FINANCE_ADMIN, and FINANCE_OFFICER
+const requireFinanceAccess = [requireAuth, requireRole("ADMIN", "FINANCE_ADMIN", "FINANCE_OFFICER")];
 
 // --- 1. Seller payout account (bank details) verification queue -------------
 router.get("/payout-accounts/pending", ...requireFinanceAccess, async (_req, res, next) => {

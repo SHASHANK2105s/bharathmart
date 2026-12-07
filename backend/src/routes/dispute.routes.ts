@@ -172,7 +172,7 @@ router.get("/:id", async (req: AuthedRequest, res, next) => {
     const dispute = await loadDispute(req.params.id);
     if (!dispute) return res.status(404).json({ error: "Dispute not found" });
     const { isBuyer, isSeller } = partyOf(dispute, req.user!.id);
-    const isAdmin = req.user!.role === "ADMIN" || req.user!.role === "FINANCE_ADMIN" || req.user!.role === "SUPER_ADMIN";
+    const isAdmin = req.user!.role === "ADMIN" || req.user!.role === "FINANCE_ADMIN" || req.user!.role === "FINANCE_OFFICER" || req.user!.role === "SUPPORT_AGENT" || req.user!.role === "SUPER_ADMIN";
     if (!isBuyer && !isSeller && !isAdmin) return res.status(403).json({ error: "Not part of this dispute" });
     res.json(dispute);
   } catch (err) {
@@ -182,7 +182,7 @@ router.get("/:id", async (req: AuthedRequest, res, next) => {
 
 // --- Admin triage ---
 
-router.get("/", requireRole("ADMIN", "FINANCE_ADMIN"), async (req: AuthedRequest, res, next) => {
+router.get("/", requireRole("ADMIN", "FINANCE_ADMIN", "FINANCE_OFFICER", "SUPPORT_AGENT"), async (req: AuthedRequest, res, next) => {
   try {
     const statusFilter = typeof req.query.status === "string" ? req.query.status : undefined;
     const disputes = await prisma.disputeCase.findMany({
@@ -196,7 +196,7 @@ router.get("/", requireRole("ADMIN", "FINANCE_ADMIN"), async (req: AuthedRequest
   }
 });
 
-router.patch("/:id/review", requireRole("ADMIN", "FINANCE_ADMIN"), async (req: AuthedRequest, res, next) => {
+router.patch("/:id/review", requireRole("ADMIN", "FINANCE_ADMIN", "FINANCE_OFFICER", "SUPPORT_AGENT"), async (req: AuthedRequest, res, next) => {
   try {
     const dispute = await prisma.disputeCase.findUnique({ where: { id: req.params.id } });
     if (!dispute) return res.status(404).json({ error: "Dispute not found" });

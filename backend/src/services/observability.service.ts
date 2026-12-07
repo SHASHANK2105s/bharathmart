@@ -175,6 +175,8 @@ export async function raiseOperationalAlert(input: {
   entityType?: string;
   entityId?: string;
   drillDownPath?: string;
+  recommendedAction?: string;
+  assignedToName?: string;
   metadata?: Record<string, unknown>;
 }) {
   try {
@@ -187,6 +189,8 @@ export async function raiseOperationalAlert(input: {
             severity: input.severity,
             title: input.title,
             description: input.description,
+            ...(input.recommendedAction ? { recommendedAction: input.recommendedAction } : {}),
+            ...(input.assignedToName && !existing.assignedToName ? { assignedToName: input.assignedToName } : {}),
             metadata: input.metadata ? (input.metadata as any) : undefined,
           },
         });
@@ -221,6 +225,8 @@ export async function raiseOperationalAlert(input: {
         entityType: input.entityType,
         entityId: input.entityId,
         drillDownPath: input.drillDownPath,
+        recommendedAction: input.recommendedAction,
+        assignedToName: input.assignedToName,
         metadata: input.metadata ? (input.metadata as any) : undefined,
         activities: {
           create: { action: "CREATED", actorName: "System Monitor", note: input.title },

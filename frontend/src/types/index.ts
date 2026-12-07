@@ -1,4 +1,26 @@
-export type Role = "BUYER" | "SELLER" | "AGENT" | "ADMIN" | "SUPER_ADMIN" | "FINANCE_ADMIN" | "MARKETING_MANAGER" | "CLIENT" | "ENGINEER" | "SUPPLIER" | "DISTRIBUTOR";
+export type Role =
+  | "BUYER"
+  | "SELLER"
+  | "AGENT"
+  | "ADMIN"
+  | "SUPER_ADMIN"
+  | "FINANCE_ADMIN"
+  | "FINANCE_OFFICER"
+  | "MARKETING_MANAGER"
+  | "DEVOPS_ENGINEER"
+  | "SECURITY_OFFICER"
+  | "COMPLIANCE_OFFICER"
+  | "CATALOGUE_MANAGER"
+  | "CUSTOMER_SUCCESS_MANAGER"
+  | "LOGISTICS_MANAGER"
+  | "WAREHOUSE_MANAGER"
+  | "PROCUREMENT_MANAGER"
+  | "INTEGRATION_MANAGER"
+  | "SUPPORT_AGENT"
+  | "CLIENT"
+  | "ENGINEER"
+  | "SUPPLIER"
+  | "DISTRIBUTOR";
 
 // B2B (business/wholesale) vs B2C (individual/retail) marketplace segment.
 // Buyers pick one to personalize their dashboard; sellers pick one

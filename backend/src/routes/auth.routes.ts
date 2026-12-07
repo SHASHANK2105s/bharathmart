@@ -76,6 +76,9 @@ const zNewPassword = z
   .regex(/[^A-Za-z0-9]/, "Password must include a special character (e.g. ! @ # $)");
 
 import { AppRole } from "../utils/jwt";
+import { STAFF_OPERATIONAL_ROLES, getStaticPermissionsForRole } from "../utils/rbac";
+
+const STAFF_ROLE_SET = new Set<string>(STAFF_OPERATIONAL_ROLES);
 
 function extractDeviceLabel(ua?: string | string[]): string | null {
   const s = Array.isArray(ua) ? ua[0] : ua;
@@ -223,7 +226,7 @@ export async function formatAuthUser(user: {
       ? "/distributor-portal"
       : user.role === "AGENT"
       ? "/dashboard/agent"
-      : user.role === "ADMIN" || user.role === "FINANCE_ADMIN" || user.role === "SUPER_ADMIN" || user.role === "MARKETING_MANAGER"
+      : STAFF_ROLE_SET.has(user.role)
       ? "/admin"
       : "/dashboard/buyer";
 
@@ -239,6 +242,7 @@ export async function formatAuthUser(user: {
     companyName,
     serviceArea,
     targetDashboard,
+    permissions: getStaticPermissionsForRole(user.role),
   };
 }
 
@@ -780,7 +784,7 @@ router.all("/identify", identifyLimiter, async (req, res, next) => {
         ? "/dashboard/seller"
         : user.role === "AGENT"
         ? "/dashboard/agent"
-        : user.role === "ADMIN" || user.role === "FINANCE_ADMIN"
+        : STAFF_ROLE_SET.has(user.role)
         ? "/admin"
         : "/dashboard/buyer";
 
@@ -887,7 +891,7 @@ router.post("/otp/request", authLimiter, async (req, res, next) => {
         ? "/dashboard/seller"
         : existingUser.role === "AGENT"
         ? "/dashboard/agent"
-        : existingUser.role === "ADMIN" || existingUser.role === "FINANCE_ADMIN" || existingUser.role === "SUPER_ADMIN"
+        : STAFF_ROLE_SET.has(existingUser.role)
         ? "/admin"
         : "/dashboard/buyer"
       : "/dashboard/buyer";
@@ -1296,9 +1300,8 @@ router.post("/switch-role", requireAuth, async (req: AuthedRequest, res, next) =
     const currentUser = await prisma.user.findUnique({ where: { id: userId } });
     if (!currentUser) return res.status(404).json({ error: "User not found" });
 
-    // Protect administrative and enterprise accounts from accidental role stripping:
-    // SUPER_ADMIN / ADMIN / FINANCE_ADMIN maintain their authoritative credentials
-    if (currentUser.role === "ADMIN" || currentUser.role === "FINANCE_ADMIN" || currentUser.role === "SUPER_ADMIN") {
+    // Protect administrative and specialized staff accounts from accidental role stripping
+    if (STAFF_ROLE_SET.has(currentUser.role)) {
       const { accessToken, refreshToken } = await issueTokens(userId, currentUser.role);
       return res.json({
         user: await formatAuthUser(currentUser),

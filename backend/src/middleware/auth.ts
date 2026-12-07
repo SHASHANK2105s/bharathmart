@@ -54,6 +54,23 @@ export function optionalAuth(req: AuthedRequest, _res: Response, next: NextFunct
   next();
 }
 
+const SUPER_ADMIN_INHERITABLE_ROLES = new Set<AppRole>([
+  "ADMIN",
+  "FINANCE_ADMIN",
+  "FINANCE_OFFICER",
+  "MARKETING_MANAGER",
+  "DEVOPS_ENGINEER",
+  "SECURITY_OFFICER",
+  "COMPLIANCE_OFFICER",
+  "CATALOGUE_MANAGER",
+  "CUSTOMER_SUCCESS_MANAGER",
+  "LOGISTICS_MANAGER",
+  "WAREHOUSE_MANAGER",
+  "PROCUREMENT_MANAGER",
+  "INTEGRATION_MANAGER",
+  "SUPPORT_AGENT",
+]);
+
 export function requireRole(...roles: Array<AppRole>) {
   return (req: AuthedRequest, res: Response, next: NextFunction) => {
     if (!req.user) {
@@ -61,7 +78,7 @@ export function requireRole(...roles: Array<AppRole>) {
     }
     const isSuperInheriting =
       req.user.role === "SUPER_ADMIN" &&
-      (roles.includes("ADMIN") || roles.includes("FINANCE_ADMIN") || roles.includes("MARKETING_MANAGER"));
+      roles.some((r) => SUPER_ADMIN_INHERITABLE_ROLES.has(r));
     if (!roles.includes(req.user.role) && !isSuperInheriting) {
       return res.status(403).json({ error: "Forbidden: insufficient role" });
     }

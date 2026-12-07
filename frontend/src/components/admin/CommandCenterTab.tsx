@@ -20,6 +20,7 @@ interface OpsAlert {
   entityType?: string | null;
   entityId?: string | null;
   drillDownPath?: string | null;
+  recommendedAction?: string | null;
   status: "OPEN" | "ACKNOWLEDGED" | "IN_PROGRESS" | "RESOLVED" | "DISMISSED";
   assignedToId?: string | null;
   assignedToName?: string | null;
@@ -48,7 +49,15 @@ interface CommandCenterSnapshot {
     aiServiceHealth: { total: number; healthy: number; status: string };
     notificationDeliveryFailures: number;
     criticalSecurityAlerts: number;
+    activeReleasesCount?: number;
+    openSecurityIncidentsCount?: number;
+    complianceDeadlinesCount?: number;
+    warehouseExceptionsCount?: number;
+    purchaseApprovalBacklogCount?: number;
+    financialDiscrepanciesCount?: number;
+    supportSlaBreachesCount?: number;
   };
+  roleView?: string;
   exceptionQueue: OpsAlert[];
 }
 
@@ -182,7 +191,14 @@ export default function CommandCenterTab({ onNavigateTab }: { onNavigateTab?: (t
         { label: "DB Health", value: `${m.databaseHealth.status} (${m.databaseHealth.latencyMs}ms)`, tab: "jobsIntegrations", warn: m.databaseHealth.status !== "HEALTHY" },
         { label: "AI Services", value: `${m.aiServiceHealth.healthy}/${m.aiServiceHealth.total} (${m.aiServiceHealth.status})`, tab: "jobsIntegrations" },
         { label: "Notification Failures", value: m.notificationDeliveryFailures, tab: "jobsIntegrations", warn: m.notificationDeliveryFailures > 0 },
-        { label: "Critical Security Alerts", value: m.criticalSecurityAlerts, tab: "backupsExportsCost", warn: m.criticalSecurityAlerts > 0 },
+        { label: "Critical Security Alerts", value: m.criticalSecurityAlerts, tab: "securityRiskV6", warn: m.criticalSecurityAlerts > 0 },
+        { label: "Active Releases", value: m.activeReleasesCount ?? 0, tab: "devopsV6" },
+        { label: "Security Incidents", value: m.openSecurityIncidentsCount ?? 0, tab: "securityRiskV6", warn: (m.openSecurityIncidentsCount ?? 0) > 0 },
+        { label: "Compliance Deadlines", value: m.complianceDeadlinesCount ?? 0, tab: "complianceV6", warn: (m.complianceDeadlinesCount ?? 0) > 0 },
+        { label: "Warehouse Exceptions", value: m.warehouseExceptionsCount ?? 0, tab: "logisticsV6", warn: (m.warehouseExceptionsCount ?? 0) > 0 },
+        { label: "B2B Approval Backlog", value: m.purchaseApprovalBacklogCount ?? 0, tab: "procurementV6" },
+        { label: "Finance Discrepancies", value: m.financialDiscrepanciesCount ?? 0, tab: "reconciliation", warn: (m.financialDiscrepanciesCount ?? 0) > 0 },
+        { label: "Support SLA Breaches", value: m.supportSlaBreachesCount ?? 0, tab: "supportTickets", warn: (m.supportSlaBreachesCount ?? 0) > 0 },
       ]
     : [];
 
@@ -254,7 +270,7 @@ export default function CommandCenterTab({ onNavigateTab }: { onNavigateTab?: (t
         </select>
         <select value={category} onChange={(e) => setCategory(e.target.value)} className="input-glass text-xs">
           <option value="ALL">All Categories</option>
-          {["ORDER", "PAYMENT", "REFUND", "SHIPMENT", "DISPUTE", "JOB_FAILURE", "INTEGRATION", "DATABASE", "SECURITY", "INVENTORY", "RFQ"].map((c) => (
+          {["ORDER", "PAYMENT", "REFUND", "SHIPMENT", "DISPUTE", "JOB_FAILURE", "INTEGRATION", "DATABASE", "SECURITY", "INVENTORY", "RFQ", "RELEASE", "COMPLIANCE", "PROCUREMENT", "RECONCILIATION"].map((c) => (
             <option key={c} value={c}>{c}</option>
           ))}
         </select>
@@ -267,7 +283,7 @@ export default function CommandCenterTab({ onNavigateTab }: { onNavigateTab?: (t
       <div className="space-y-3">
         {loading && !data ? (
           <div className="card p-8 text-center text-sm text-gray-500">Loading operational exception queue...</div>
-        ) : (data?.exceptionQueue.length || 0) === 0 ? (
+        ) : (data?.exceptionQueue?.length || 0) === 0 ? (
           <div className="card p-8 text-center text-sm text-emerald-600 flex flex-col items-center gap-2">
             <CheckCircle2 size={28} />
             No operational exceptions match your current filters.
@@ -290,6 +306,9 @@ export default function CommandCenterTab({ onNavigateTab }: { onNavigateTab?: (t
                     {alert.title}
                   </p>
                   <p className="text-xs text-gray-600 dark:text-dark-textMuted">{alert.description}</p>
+                  {alert.recommendedAction && (
+                    <p className="text-xs text-brand-blue dark:text-blue-300">Recommended Action: {alert.recommendedAction}</p>
+                  )}
                   {alert.resolutionNote && (
                     <p className="text-xs text-emerald-700 dark:text-emerald-400">Resolution: {alert.resolutionNote}</p>
                   )}

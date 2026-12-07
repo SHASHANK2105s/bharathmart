@@ -25,6 +25,17 @@ enum Role {
   FINANCE_ADMIN
   SUPER_ADMIN
   MARKETING_MANAGER
+  DEVOPS_ENGINEER
+  SECURITY_OFFICER
+  COMPLIANCE_OFFICER
+  CATALOGUE_MANAGER
+  CUSTOMER_SUCCESS_MANAGER
+  LOGISTICS_MANAGER
+  WAREHOUSE_MANAGER
+  PROCUREMENT_MANAGER
+  INTEGRATION_MANAGER
+  FINANCE_OFFICER
+  SUPPORT_AGENT
   // Technopac Industrial Enterprise Roles:
   CLIENT
   ENGINEER
@@ -587,6 +598,9 @@ model ConsentRecord {
   analyticsCookies Boolean  @default(false)
   marketingCookies Boolean  @default(false)
   policyVersion    String   @default("2026-09-v1")
+  policyVersionId  String?
+  termsVersion     String?
+  privacyVersion   String?
   consentedAt      DateTime @default(now())
   updatedAt        DateTime @updatedAt
 }
@@ -837,10 +851,15 @@ model Category {
   // Tile image for the "Explore by Industry" homepage rows (#1) — separate from
   // `icon` (used elsewhere for small badge icons) so both can coexist.
   imageUrl String?
+  isRestricted     Boolean  @default(false)
+  restrictionNote  String?
+  requiresApproval Boolean  @default(false)
 
   products Product[]
   buyRequirements BuyRequirement[]
   commissionRule CategoryCommissionRule?
+  attributes CategoryAttribute[]
+  merchandisingRules MerchandisingRule[]
 
   @@index([parentId])
 }
@@ -961,6 +980,8 @@ model Product {
   widthCm  Float?
   heightCm Float?
   purchaseCost Float?
+  isFeatured Boolean @default(false)
+  merchandisingBoost Float @default(0)
 
   priceHistory      ProductPriceHistory[]
   inventoryBalances InventoryBalance[]
@@ -976,6 +997,9 @@ model Product {
   requisitionItems        PurchaseRequisitionItem[]
   buyerPoItems            BuyerPurchaseOrderItem[]
   procurementListItems    ProcurementListItem[]
+  versionHistory          ProductVersionHistory[]
+  mediaModerationItems    MediaModerationItem[]
+  merchandisingRules      MerchandisingRule[]
 }
 
 // A purchasable size/color/attribute combination of a B2C product, each with
@@ -3220,6 +3244,7 @@ model OpsAlert {
   entityType       String?
   entityId         String?
   drillDownPath    String?
+  recommendedAction String?
   status           String   @default("OPEN") // OPEN, ACKNOWLEDGED, IN_PROGRESS, RESOLVED, DISMISSED
   assignedToId     String?
   assignedToName   String?
@@ -3584,7 +3609,11 @@ model InternalEmployee {
   title            String
   approvalLimitInr Float    @default(0)
   workQueues       String[] @default([])
+  permissions      String[] @default([])
+  teamName         String?
   isActive         Boolean  @default(true)
+  suspendedAt      DateTime?
+  suspensionReason String?
   supervisorId     String?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
@@ -4236,4 +4265,440 @@ model CurrencyDisplayRate {
   isVerified   Boolean  @default(false)
   isActive     Boolean  @default(false)
   updatedAt    DateTime @updatedAt
+}
+
+
+// ============================================================================
+// BHARATHMART V6 — SPECIALIZED ENTERPRISE PANELS, GOVERNANCE & OPERATIONS
+// ============================================================================
+
+model RoleDefinition {
+  id          String   @id @default(cuid())
+  roleKey     String   @unique
+  displayName String
+  description String?
+  permissions String[] @default([])
+  isSystem    Boolean  @default(false)
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model PermissionChangeLog {
+  id            String   @id @default(cuid())
+  targetType    String   // ROLE, EMPLOYEE, USER
+  targetId      String
+  actorId       String
+  actorEmail    String?
+  previousValue Json?
+  newValue      Json?
+  reason        String?
+  createdAt     DateTime @default(now())
+
+  @@index([targetType, targetId, createdAt])
+}
+
+model ReleaseRecord {
+  id                 String    @id @default(cuid())
+  versionTag         String    @unique
+  environment        String    @default("STAGING") // STAGING, PRODUCTION
+  gitCommitSha       String?
+  releaseNotes       String
+  buildVerified      Boolean   @default(false)
+  testVerified       Boolean   @default(false)
+  testSummary        String?
+  migrationStatus    String    @default("UP_TO_DATE")
+  rollbackReady      Boolean   @default(false)
+  previousVersionTag String?
+  status             String    @default("DRAFT") // DRAFT, PENDING_APPROVAL, APPROVED, DEPLOYED, ROLLED_BACK, FAILED
+  createdById        String?
+  approvedById       String?
+  approvedAt         DateTime?
+  deployedAt         DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  events             DeploymentEvent[]
+
+  @@index([environment, status, createdAt])
+}
+
+model DeploymentEvent {
+  id         String         @id @default(cuid())
+  releaseId  String?
+  release    ReleaseRecord? @relation(fields: [releaseId], references: [id], onDelete: SetNull)
+  environment String        @default("STAGING")
+  versionTag String?
+  eventType  String         // BUILD_CHECK, TEST_CHECK, APPROVAL, DEPLOY, ROLLBACK, FAILURE, MAINTENANCE, FEATURE_FLAG
+  status     String         @default("SUCCESS") // SUCCESS, FAILED, BLOCKED, PENDING
+  actorId    String?
+  actorEmail String?
+  summary    String
+  details    Json?
+  createdAt  DateTime       @default(now())
+
+  @@index([environment, createdAt])
+  @@index([eventType, createdAt])
+}
+
+model RecoveryRunbook {
+  id           String    @id @default(cuid())
+  slug         String    @unique
+  title        String
+  category     String    // DATABASE, DEPLOYMENT, PAYMENTS, INTEGRATIONS, SECURITY
+  severity     String    @default("HIGH")
+  ownerRole    String    @default("DEVOPS_ENGINEER")
+  stepsJson    Json
+  lastTestedAt DateTime?
+  updatedById  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+model SecurityIncident {
+  id                 String    @id @default(cuid())
+  incidentNumber     String    @unique
+  title              String
+  description        String
+  category           String    // ACCOUNT_TAKEOVER, BRUTE_FORCE, API_ABUSE, DATA_EXPOSURE, FRAUD_RING, MALWARE, PRIVILEGE_ABUSE
+  severity           String    @default("MEDIUM") // LOW, MEDIUM, HIGH, CRITICAL
+  status             String    @default("OPEN") // OPEN, TRIAGED, INVESTIGATING, CONTAINED, RESOLVED, POSTMORTEM_COMPLETE
+  assignedOfficerId  String?
+  escalatedToId      String?
+  evidenceUrls       String[]  @default([])
+  resolutionSummary  String?
+  postIncidentReport String?
+  reportedById       String?
+  resolvedAt         DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  timeline           SecurityIncidentEvent[]
+
+  @@index([status, severity, createdAt])
+  @@index([assignedOfficerId, status])
+}
+
+model SecurityIncidentEvent {
+  id         String           @id @default(cuid())
+  incidentId String
+  incident   SecurityIncident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  actorId    String?
+  actorName  String?
+  action     String
+  note       String?
+  metadata   Json?
+  createdAt  DateTime         @default(now())
+
+  @@index([incidentId, createdAt])
+}
+
+model FraudRiskCase {
+  id              String    @id @default(cuid())
+  caseNumber      String    @unique
+  targetType      String    // BUYER, SELLER, ORDER, PAYOUT, PRODUCT
+  targetId        String
+  riskType        String    // SUSPICIOUS_BUYER, SUSPICIOUS_SELLER, DUPLICATE_ACCOUNT, PAYMENT_RISK, ABNORMAL_REFUND, PAYOUT_CHANGE, PRODUCT_ABUSE
+  severity        String    @default("MEDIUM")
+  status          String    @default("OPEN") // OPEN, UNDER_INVESTIGATION, ESCALATED, CLEARED, CONFIRMED_ACTIONED
+  evidenceSummary String
+  evidenceJson    Json?
+  assignedToId    String?
+  decisionNote    String?
+  autoSuspended   Boolean   @default(false)
+  decidedById     String?
+  decidedAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([status, severity, createdAt])
+  @@index([targetType, targetId])
+}
+
+model SecurityScanReport {
+  id            String   @id @default(cuid())
+  scanType      String   // DEPENDENCY_AUDIT, CONFIG_CHECK, AUTH_SECURITY, API_SECURITY, FILE_MALWARE
+  scannerName   String
+  status        String   // PASS, WARN, FAIL
+  findingsCount Int      @default(0)
+  criticalCount Int      @default(0)
+  highCount     Int      @default(0)
+  mediumCount   Int      @default(0)
+  lowCount      Int      @default(0)
+  summary       String
+  findingsJson  Json
+  runById       String?
+  createdAt     DateTime @default(now())
+
+  @@index([scanType, createdAt])
+}
+
+model LegalPolicyVersion {
+  id            String   @id @default(cuid())
+  policyType    String   // TERMS_OF_SERVICE, PRIVACY_POLICY, SELLER_AGREEMENT, BUYER_POLICY
+  version       String
+  title         String
+  summary       String
+  content       String
+  effectiveFrom DateTime
+  isActive      Boolean  @default(false)
+  publishedById String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([policyType, version])
+  @@index([policyType, isActive])
+}
+
+model GrievanceRecord {
+  id                String    @id @default(cuid())
+  grievanceNumber   String    @unique
+  complainantUserId String?
+  complainantEmail  String
+  category          String    // CONSUMER_COMPLAINT, SELLER_DISPUTE, IP_TAKEDOWN, DATA_PRIVACY, BILLING_GST, OTHER
+  subject           String
+  description       String
+  status            String    @default("OPEN") // OPEN, ASSIGNED, INVESTIGATING, RESOLVED, ESCALATED
+  priority          String    @default("MEDIUM") // LOW, MEDIUM, HIGH, URGENT
+  assignedOfficerId String?
+  slaDueAt          DateTime
+  resolutionNote    String?
+  resolvedAt        DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([status, slaDueAt])
+  @@index([assignedOfficerId, status])
+}
+
+model RegulatoryNotice {
+  id              String   @id @default(cuid())
+  noticeNumber    String   @unique
+  authority       String   // CCPA, GSTN, CERT_IN, MEITY, RBI, OTHER
+  subject         String
+  category        String
+  receivedAt      DateTime
+  dueDate         DateTime?
+  status          String   @default("OPEN") // OPEN, IN_REVIEW, RESPONDED, CLOSED
+  assignedToId    String?
+  documentUrl     String?
+  responseSummary String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([status, dueDate])
+}
+
+model LegalDocument {
+  id           String    @id @default(cuid())
+  title        String
+  docType      String    // AGREEMENT, POLICY, STATUTORY_FILING, DPO_RECORD, TAX_CERTIFICATE, SOP
+  jurisdiction String    @default("INDIA")
+  version      String    @default("1.0")
+  fileUrl      String?
+  ownerId      String?
+  validUntil   DateTime?
+  status       String    @default("ACTIVE") // ACTIVE, EXPIRING_SOON, EXPIRED, ARCHIVED
+  notes        String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([docType, status])
+}
+
+model TaxComplianceTask {
+  id              String    @id @default(cuid())
+  periodLabel     String    // e.g. 2026-12, FY2026-27 Q3
+  filingType      String    // GSTR_1, GSTR_3B, GSTR_8_TCS, TDS_194O, ANNUAL_GST_AUDIT
+  dueDate         DateTime
+  status          String    @default("UPCOMING") // UPCOMING, IN_PROGRESS, FILED, OVERDUE
+  referenceNumber String?
+  ownerId         String?
+  notes           String?
+  filedAt         DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([status, dueDate])
+}
+
+model DataSubjectRequest {
+  id            String    @id @default(cuid())
+  requestNumber String    @unique
+  userId        String
+  requestType   String    // ACCESS, CORRECTION, ERASURE
+  status        String    @default("PENDING") // PENDING, IN_PROGRESS, COMPLETED, REJECTED
+  slaDueAt      DateTime
+  assignedToId  String?
+  notes         String?
+  completedAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([userId, status])
+  @@index([status, slaDueAt])
+}
+
+model CategoryAttribute {
+  id         String   @id @default(cuid())
+  categoryId String
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  key        String
+  label      String
+  dataType   String   @default("TEXT") // TEXT, NUMBER, SELECT, BOOLEAN
+  unit       String?
+  options    String[] @default([])
+  isRequired Boolean  @default(false)
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([categoryId, key])
+}
+
+model ProductVersionHistory {
+  id            String   @id @default(cuid())
+  productId     String
+  product       Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  versionNumber Int
+  actorId       String?
+  actorRole     String?
+  changeType    String   // CREATE, UPDATE, MODERATE, BULK_IMPORT, BULK_CORRECTION
+  snapshotJson  Json
+  note          String?
+  createdAt     DateTime @default(now())
+
+  @@index([productId, createdAt])
+}
+
+model MediaModerationItem {
+  id             String    @id @default(cuid())
+  productId      String
+  product        Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sellerId       String
+  mediaType      String    // IMAGE, CATALOG_PDF, CERTIFICATE
+  mediaUrl       String
+  status         String    @default("PENDING") // PENDING, APPROVED, REJECTED, FLAGGED
+  moderationNote String?
+  moderatedById  String?
+  moderatedAt    DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([status, mediaType, createdAt])
+  @@index([productId])
+}
+
+model MerchandisingRule {
+  id          String    @id @default(cuid())
+  title       String
+  ruleType    String    // FEATURED_PRODUCT, SEARCH_PIN, CATEGORY_BOOST
+  queryTerm   String?
+  categoryId  String?
+  category    Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  productId   String?
+  product     Product?  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  boostWeight Float     @default(1.0)
+  isActive    Boolean   @default(true)
+  startsAt    DateTime?
+  endsAt      DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([isActive, ruleType])
+}
+
+model CrmInteractionLog {
+  id             String    @id @default(cuid())
+  entityType     String    // BUYER, SELLER
+  entityId       String
+  channel        String    // EMAIL, PHONE, IN_APP, MEETING, TICKET
+  summary        String
+  outcome        String?
+  nextFollowUpAt DateTime?
+  actorId        String?
+  createdAt      DateTime  @default(now())
+
+  @@index([entityType, entityId, createdAt])
+}
+
+model CrmAccountState {
+  id             String   @id @default(cuid())
+  entityType     String   // BUYER, SELLER
+  entityId       String
+  lifecycleStage String   @default("ONBOARDING")
+  segmentTag     String?
+  ownerId        String?
+  healthNotes    String?
+  updatedAt      DateTime @updatedAt
+
+  @@unique([entityType, entityId])
+}
+
+model WarehouseStaffAssignment {
+  id          String   @id @default(cuid())
+  warehouseId String
+  userId      String
+  staffRole   String   // SUPERVISOR, PACKER, DISPATCHER, INVENTORY_CLERK
+  shift       String   @default("DAY")
+  isActive    Boolean  @default(true)
+  assignedAt  DateTime @default(now())
+
+  @@unique([warehouseId, userId])
+  @@index([warehouseId, isActive])
+}
+
+model ShipmentExceptionCase {
+  id             String    @id @default(cuid())
+  caseNumber     String    @unique
+  orderId        String
+  shipmentId     String?
+  exceptionType  String    // FAILED_DELIVERY, DAMAGED, LOST, RTO_PENDING, SLA_BREACH
+  status         String    @default("OPEN") // OPEN, INVESTIGATING, CLAIM_FILED, RESOLVED
+  courierName    String?
+  awbNumber      String?
+  ownerId        String?
+  evidenceUrl    String?
+  claimAmountInr Float?
+  resolutionNote String?
+  resolvedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([status, exceptionType, createdAt])
+  @@index([orderId])
+}
+
+model IntegrationProviderConfig {
+  id                   String    @id @default(cuid())
+  serviceKey           String    @unique
+  providerName         String
+  category             String
+  environment          String    @default("UNCONFIGURED") // SANDBOX, PRODUCTION, LOCAL, UNCONFIGURED
+  slaTargetPct         Float     @default(99.9)
+  operationalOwner     String?
+  recoveryInstructions String?
+  webhookStatus        String    @default("UNKNOWN")
+  lastErrorSummary     String?
+  failureCount         Int       @default(0)
+  lastSuccessAt        DateTime?
+  lastFailureAt        DateTime?
+  updatedById          String?
+  updatedAt            DateTime  @updatedAt
+}
+
+model IntegrationIncident {
+  id             String    @id @default(cuid())
+  serviceKey     String
+  title          String
+  severity       String    @default("HIGH")
+  status         String    @default("OPEN") // OPEN, INVESTIGATING, MITIGATED, RESOLVED
+  impactSummary  String
+  ownerId        String?
+  resolutionNote String?
+  startedAt      DateTime  @default(now())
+  resolvedAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([serviceKey, status, createdAt])
 }

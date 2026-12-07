@@ -11,7 +11,7 @@ import { fromPaise, toPaise } from "../utils/money";
 import { auditLogger } from "../services/auditLogger.service";
 
 const router = Router();
-router.use(requireAuth, requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"));
+router.use(requireAuth, requireRole("ADMIN", "FINANCE_ADMIN", "FINANCE_OFFICER", "SUPER_ADMIN"));
 
 router.get("/summary", async (_req, res, next) => {
   try {

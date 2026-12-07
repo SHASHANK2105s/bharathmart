@@ -46,12 +46,24 @@ export default function AdminLayout({
   const { user, logout } = useAuthStore();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
-  const roleBadge =
-    user?.role === "FINANCE_ADMIN"
-      ? "Finance Admin"
-      : user?.role === "SUPER_ADMIN"
-      ? "Super Admin"
-      : "Operations Admin";
+  const roleLabels: Record<string, string> = {
+    SUPER_ADMIN: "Super Admin",
+    ADMIN: "Operations Admin",
+    FINANCE_ADMIN: "Finance Admin",
+    FINANCE_OFFICER: "Finance Officer",
+    MARKETING_MANAGER: "Marketing Manager",
+    DEVOPS_ENGINEER: "DevOps Engineer",
+    SECURITY_OFFICER: "Security Officer",
+    COMPLIANCE_OFFICER: "Compliance Officer",
+    CATALOGUE_MANAGER: "Catalogue Manager",
+    CUSTOMER_SUCCESS_MANAGER: "Customer Success",
+    LOGISTICS_MANAGER: "Logistics Manager",
+    WAREHOUSE_MANAGER: "Warehouse Manager",
+    PROCUREMENT_MANAGER: "Procurement Manager",
+    INTEGRATION_MANAGER: "Integration Manager",
+    SUPPORT_AGENT: "Support Agent",
+  };
+  const roleBadge = (user?.role && roleLabels[user.role]) || "Operations Console";
 
   return (
     <div className="min-h-screen flex bg-gray-100 dark:bg-dark-surface dark:bg-dark-bg">

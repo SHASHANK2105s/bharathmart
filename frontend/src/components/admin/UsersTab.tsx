@@ -16,7 +16,18 @@ const roleFilters: (Role | "ALL")[] = [
   "ADMIN",
   "SUPER_ADMIN",
   "FINANCE_ADMIN",
+  "FINANCE_OFFICER",
   "MARKETING_MANAGER",
+  "DEVOPS_ENGINEER",
+  "SECURITY_OFFICER",
+  "COMPLIANCE_OFFICER",
+  "CATALOGUE_MANAGER",
+  "CUSTOMER_SUCCESS_MANAGER",
+  "LOGISTICS_MANAGER",
+  "WAREHOUSE_MANAGER",
+  "PROCUREMENT_MANAGER",
+  "INTEGRATION_MANAGER",
+  "SUPPORT_AGENT",
 ];
 
 const roleColors: Record<Role, string> = {
@@ -30,7 +41,18 @@ const roleColors: Record<Role, string> = {
   ADMIN: "bg-gray-800/10 text-gray-700 dark:text-dark-textMuted border-gray-300 dark:border-dark-border",
   SUPER_ADMIN: "bg-rose-500/15 text-rose-700 border-rose-300",
   FINANCE_ADMIN: "bg-gray-800/10 text-gray-700 dark:text-dark-textMuted border-gray-300 dark:border-dark-border",
+  FINANCE_OFFICER: "bg-gray-800/10 text-gray-700 dark:text-dark-textMuted border-gray-300 dark:border-dark-border",
   MARKETING_MANAGER: "bg-amber-500/15 text-amber-700 border-amber-300",
+  DEVOPS_ENGINEER: "bg-sky-500/15 text-sky-700 border-sky-300",
+  SECURITY_OFFICER: "bg-red-500/15 text-red-700 border-red-300",
+  COMPLIANCE_OFFICER: "bg-indigo-500/15 text-indigo-700 border-indigo-300",
+  CATALOGUE_MANAGER: "bg-teal-500/15 text-teal-700 border-teal-300",
+  CUSTOMER_SUCCESS_MANAGER: "bg-emerald-500/15 text-emerald-700 border-emerald-300",
+  LOGISTICS_MANAGER: "bg-orange-500/15 text-orange-700 border-orange-300",
+  WAREHOUSE_MANAGER: "bg-yellow-500/15 text-yellow-800 border-yellow-300",
+  PROCUREMENT_MANAGER: "bg-violet-500/15 text-violet-700 border-violet-300",
+  INTEGRATION_MANAGER: "bg-cyan-500/15 text-cyan-700 border-cyan-300",
+  SUPPORT_AGENT: "bg-pink-500/15 text-pink-700 border-pink-300",
 };
 
 export default function UsersTab() {

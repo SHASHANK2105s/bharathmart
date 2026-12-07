@@ -590,18 +590,7 @@ router.get("/users", async (req, res, next) => {
       deletedAt: null,
       ...(role
         ? {
-            role: role as
-              | "BUYER"
-              | "SELLER"
-              | "AGENT"
-              | "ADMIN"
-              | "SUPER_ADMIN"
-              | "FINANCE_ADMIN"
-              | "MARKETING_MANAGER"
-              | "CLIENT"
-              | "ENGINEER"
-              | "SUPPLIER"
-              | "DISTRIBUTOR",
+            role: role as any,
           }
         : {}),
       ...(q
@@ -666,7 +655,30 @@ router.patch("/users/:id/ban", async (req: AuthedRequest, res, next) => {
 });
 
 const roleChangeSchema = z.object({
-  role: z.enum(["BUYER", "SELLER", "AGENT", "ADMIN", "SUPER_ADMIN", "FINANCE_ADMIN", "MARKETING_MANAGER", "CLIENT", "ENGINEER", "SUPPLIER", "DISTRIBUTOR"]),
+  role: z.enum([
+    "BUYER",
+    "SELLER",
+    "AGENT",
+    "ADMIN",
+    "SUPER_ADMIN",
+    "FINANCE_ADMIN",
+    "FINANCE_OFFICER",
+    "MARKETING_MANAGER",
+    "DEVOPS_ENGINEER",
+    "SECURITY_OFFICER",
+    "COMPLIANCE_OFFICER",
+    "CATALOGUE_MANAGER",
+    "CUSTOMER_SUCCESS_MANAGER",
+    "LOGISTICS_MANAGER",
+    "WAREHOUSE_MANAGER",
+    "PROCUREMENT_MANAGER",
+    "INTEGRATION_MANAGER",
+    "SUPPORT_AGENT",
+    "CLIENT",
+    "ENGINEER",
+    "SUPPLIER",
+    "DISTRIBUTOR",
+  ]),
 });
 
 // V4 Security Fix: Only SUPER_ADMIN can mutate user roles (prevents ADMIN privilege escalation to ADMIN/SUPER_ADMIN/FINANCE_ADMIN).

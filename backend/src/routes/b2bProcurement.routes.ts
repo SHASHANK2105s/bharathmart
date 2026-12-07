@@ -702,6 +702,14 @@ router.post("/requisitions/:id/convert-to-po", requireAuth, requireRole("BUYER")
     if (reqRow.status !== "APPROVED") {
       return res.status(400).json({ error: "Only APPROVED requisitions can be converted to Purchase Orders." });
     }
+    const existingPo = await prisma.buyerPurchaseOrder.findFirst({ where: { requisitionId: reqRow.id } });
+    if (existingPo) {
+      return res.status(409).json({
+        error: `Duplicate PO blocked: Requisition ${reqRow.requisitionNumber} was already converted to PO ${existingPo.poNumber}.`,
+        code: "DUPLICATE_PURCHASE_ORDER",
+        existingPoNumber: existingPo.poNumber,
+      });
+    }
 
     // Group items by seller
     const bySeller = new Map<string, typeof reqRow.items>();
@@ -883,7 +891,29 @@ router.post("/purchase-orders", requireAuth, requireRole("BUYER"), async (req: A
     const gstAmountInr = Math.round(lineItems.reduce((s, l) => s + l.gstOnly, 0) * 100) / 100;
     const totalAmountInr = Math.round((subtotalInr + gstAmountInr) * 100) / 100;
 
+    // Prevent duplicate PO creation within 60 seconds for identical company/seller/amount
+    const oneMinuteAgo = new Date(Date.now() - 60 * 1000);
+    const recentDup = await prisma.buyerPurchaseOrder.findFirst({
+      where: {
+        buyerProfileId: ctx.buyerProfile.id,
+        sellerId: seller.id,
+        totalAmountInr,
+        createdByUserId: req.user!.id,
+        createdAt: { gte: oneMinuteAgo },
+      },
+    });
+    if (recentDup) {
+      return res.status(409).json({
+        error: `Duplicate Purchase Order blocked: PO ${recentDup.poNumber} for ₹${totalAmountInr} was already created within the last minute.`,
+        code: "DUPLICATE_PURCHASE_ORDER",
+        existingPoId: recentDup.id,
+      });
+    }
+
     let needsApproval = totalAmountInr >= 50000 || !canApprove(ctx.procurementRole);
+    if (!ctx.isOwner && ctx.approvalLimitInr != null && totalAmountInr > ctx.approvalLimitInr) {
+      needsApproval = true;
+    }
     if (departmentId) {
       const dept = await prisma.companyDepartment.findFirst({
         where: { id: departmentId, buyerProfileId: ctx.buyerProfile.id },

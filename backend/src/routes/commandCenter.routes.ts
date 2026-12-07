@@ -8,10 +8,12 @@ import {
 } from "../services/commandCenter.service";
 import { auditLogger } from "../services/auditLogger.service";
 
-const router = Router();
-router.use(requireAuth, requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"));
+import { STAFF_OPERATIONAL_ROLES } from "../utils/rbac";
 
-router.get("/", async (req, res, next) => {
+const router = Router();
+router.use(requireAuth, requireRole(...STAFF_OPERATIONAL_ROLES));
+
+router.get("/", async (req: AuthedRequest, res, next) => {
   try {
     const from = typeof req.query.from === "string" && req.query.from ? new Date(req.query.from) : undefined;
     const to = typeof req.query.to === "string" && req.query.to ? new Date(req.query.to) : undefined;
@@ -33,6 +35,7 @@ router.get("/", async (req, res, next) => {
       status,
       assignedToId,
       q,
+      viewerRole: req.user?.role,
     });
     res.json(snapshot);
   } catch (err) {

@@ -1,8 +1,43 @@
 import { useEffect, useState } from "react";
-import { LayoutDashboard, Users, Store, Briefcase, Package, ShoppingBag, FolderTree, Star, Flag, Image, Landmark, BadgeCheck, ShieldAlert, LifeBuoy, Award, Bot, TrendingUp, Tag, RotateCcw, ServerCog, Shield, Activity, Workflow, Scale, UserCheck, DatabaseBackup, BarChart3 } from "lucide-react";
+import {
+  LayoutDashboard,
+  Users,
+  Store,
+  Briefcase,
+  Package,
+  ShoppingBag,
+  FolderTree,
+  Star,
+  Flag,
+  Image,
+  Landmark,
+  BadgeCheck,
+  ShieldAlert,
+  LifeBuoy,
+  Award,
+  Bot,
+  TrendingUp,
+  Tag,
+  RotateCcw,
+  ServerCog,
+  Shield,
+  Activity,
+  Workflow,
+  Scale,
+  UserCheck,
+  DatabaseBackup,
+  BarChart3,
+  Rocket,
+  Gavel,
+  Warehouse,
+  Building2,
+  Plug,
+  HeartHandshake,
+  Layers,
+} from "lucide-react";
 import { api } from "../api/client";
 import { useAuthStore } from "../store/authStore";
-import { AdminStats } from "../types";
+import { AdminStats, Role } from "../types";
 import AdminLayout from "../components/admin/AdminLayout";
 import OverviewTab from "../components/admin/OverviewTab";
 import AnalyticsTab from "../components/admin/AnalyticsTab";
@@ -35,10 +70,28 @@ import BusinessIntelligenceTab from "../components/admin/BusinessIntelligenceTab
 import BackupsExportsCostTab from "../components/admin/BackupsExportsCostTab";
 import CommercialMarketingV5Tab from "../components/admin/CommercialMarketingV5Tab";
 import AccountSecurityTab from "../components/buyer/AccountSecurityTab";
+import DevOpsV6Panel from "../components/admin/v6/DevOpsV6Panel";
+import SecurityRiskV6Panel from "../components/admin/v6/SecurityRiskV6Panel";
+import ComplianceV6Panel from "../components/admin/v6/ComplianceV6Panel";
+import CatalogueV6Panel from "../components/admin/v6/CatalogueV6Panel";
+import CrmGrowthV6Panel from "../components/admin/v6/CrmGrowthV6Panel";
+import LogisticsWarehouseV6Panel from "../components/admin/v6/LogisticsWarehouseV6Panel";
+import B2BProcurementV6Panel from "../components/admin/v6/B2BProcurementV6Panel";
+import IntegrationsV6Panel from "../components/admin/v6/IntegrationsV6Panel";
+import WorkforceRolesV6Panel from "../components/admin/v6/WorkforceRolesV6Panel";
 
 type Tab =
   | "commandCenter"
   | "overview"
+  | "devopsV6"
+  | "securityRiskV6"
+  | "complianceV6"
+  | "catalogueV6"
+  | "crmGrowthV6"
+  | "logisticsV6"
+  | "procurementV6"
+  | "integrationsV6"
+  | "workforceV6"
   | "commercialV5"
   | "bi"
   | "analytics"
@@ -69,9 +122,18 @@ type Tab =
   | "coupons"
   | "returns";
 
-const tabs: { key: Tab; label: string; icon: typeof LayoutDashboard }[] = [
-  { key: "commandCenter", label: "Command Center", icon: ShieldAlert },
+const allTabs: { key: Tab; label: string; icon: typeof LayoutDashboard }[] = [
+  { key: "commandCenter", label: "Control Center", icon: ShieldAlert },
   { key: "overview", label: "Overview", icon: LayoutDashboard },
+  { key: "devopsV6", label: "DevOps & Releases", icon: Rocket },
+  { key: "securityRiskV6", label: "Security & Risk", icon: ShieldAlert },
+  { key: "complianceV6", label: "Legal & Compliance", icon: Gavel },
+  { key: "catalogueV6", label: "Catalogue & PIM", icon: Layers },
+  { key: "crmGrowthV6", label: "CRM & Growth", icon: HeartHandshake },
+  { key: "logisticsV6", label: "Logistics & Warehouse", icon: Warehouse },
+  { key: "procurementV6", label: "B2B Procurement", icon: Building2 },
+  { key: "integrationsV6", label: "Partner Integrations", icon: Plug },
+  { key: "workforceV6", label: "Workforce & Roles", icon: Users },
   { key: "commercialV5", label: "Commercial & Growth V5", icon: TrendingUp },
   { key: "bi", label: "Executive BI & Forecast", icon: BarChart3 },
   { key: "analytics", label: "Analytics & Cohorts", icon: TrendingUp },
@@ -103,38 +165,63 @@ const tabs: { key: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { key: "returns", label: "Returns & Refunds", icon: RotateCcw },
 ];
 
-const financeTabs: { key: Tab; label: string; icon: typeof LayoutDashboard }[] = [
-  { key: "financeSummary", label: "Finance Summary", icon: LayoutDashboard },
-  { key: "reconciliation", label: "Reconciliation & Ledger", icon: Scale },
-  { key: "teamApprovals", label: "Approvals Desk", icon: UserCheck },
-  { key: "payoutAccounts", label: "Payout Accounts", icon: Landmark },
-  { key: "disputes", label: "Disputes", icon: ShieldAlert },
-  { key: "supportTickets", label: "Support Tickets", icon: LifeBuoy },
-  { key: "returns", label: "Returns & Refunds", icon: RotateCcw },
-];
+const ROLE_ALLOWED_TABS: Partial<Record<Role, Tab[]>> = {
+  DEVOPS_ENGINEER: ["devopsV6", "jobsIntegrations", "commandCenter", "security"],
+  SECURITY_OFFICER: ["securityRiskV6", "commandCenter", "security"],
+  COMPLIANCE_OFFICER: ["complianceV6", "commandCenter", "security"],
+  CATALOGUE_MANAGER: ["catalogueV6", "products", "categories", "commandCenter", "security"],
+  CUSTOMER_SUCCESS_MANAGER: ["crmGrowthV6", "supportTickets", "sellers", "commandCenter", "security"],
+  MARKETING_MANAGER: ["crmGrowthV6", "commercialV5", "bi", "banners", "coupons", "commandCenter", "security"],
+  LOGISTICS_MANAGER: ["logisticsV6", "orders", "returns", "commandCenter", "security"],
+  WAREHOUSE_MANAGER: ["logisticsV6", "commandCenter", "security"],
+  PROCUREMENT_MANAGER: ["procurementV6", "commandCenter", "security"],
+  INTEGRATION_MANAGER: ["integrationsV6", "jobsIntegrations", "commandCenter", "security"],
+  FINANCE_ADMIN: ["financeSummary", "reconciliation", "teamApprovals", "payoutAccounts", "disputes", "supportTickets", "returns", "commandCenter", "security"],
+  FINANCE_OFFICER: ["financeSummary", "reconciliation", "teamApprovals", "payoutAccounts", "disputes", "supportTickets", "returns", "commandCenter", "security"],
+  SUPPORT_AGENT: ["supportTickets", "disputes", "complianceV6", "commandCenter", "security"],
+};
 
-const marketingTabs: { key: Tab; label: string; icon: typeof LayoutDashboard }[] = [
-  { key: "commercialV5", label: "Commercial & Growth V5", icon: TrendingUp },
-  { key: "bi", label: "Executive BI & Forecast", icon: BarChart3 },
-  { key: "banners", label: "Promo Banners", icon: Image },
-  { key: "coupons", label: "Coupons", icon: Tag },
-  { key: "security", label: "Account Security & MFA", icon: Shield },
-];
+const OPERATIONAL_ROLES = new Set<Role>([
+  "ADMIN",
+  "SUPER_ADMIN",
+  "FINANCE_ADMIN",
+  "FINANCE_OFFICER",
+  "MARKETING_MANAGER",
+  "DEVOPS_ENGINEER",
+  "SECURITY_OFFICER",
+  "COMPLIANCE_OFFICER",
+  "CATALOGUE_MANAGER",
+  "CUSTOMER_SUCCESS_MANAGER",
+  "LOGISTICS_MANAGER",
+  "WAREHOUSE_MANAGER",
+  "PROCUREMENT_MANAGER",
+  "INTEGRATION_MANAGER",
+  "SUPPORT_AGENT",
+]);
 
 export default function AdminPanel() {
   const { user } = useAuthStore();
-  const isFinanceOnly = user?.role === "FINANCE_ADMIN";
-  const isMarketingOnly = user?.role === "MARKETING_MANAGER";
   const isSuperAdmin = user?.role === "SUPER_ADMIN";
   const isFullAdmin = user?.role === "ADMIN" || isSuperAdmin;
-  const [tab, setTab] = useState<Tab>(
-    isFinanceOnly ? "financeSummary" : isMarketingOnly ? "commercialV5" : "overview"
-  );
+  const isStaff = Boolean(user && OPERATIONAL_ROLES.has(user.role));
+
+  const roleDefaultTab: Tab =
+    user?.role && ROLE_ALLOWED_TABS[user.role]?.[0]
+      ? ROLE_ALLOWED_TABS[user.role]![0]
+      : "overview";
+
+  const [tab, setTab] = useState<Tab>(roleDefaultTab);
   const [analyticsDays, setAnalyticsDays] = useState<number>(30);
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [statsError, setStatsError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+
+  const visibleTabs = !user
+    ? []
+    : isFullAdmin
+    ? allTabs.filter((t) => isSuperAdmin || (t.key !== "systemOps" && t.key !== "backupsExportsCost" && t.key !== "workforceV6"))
+    : allTabs.filter((t) => ROLE_ALLOWED_TABS[user.role]?.includes(t.key));
 
   function loadStats(days = analyticsDays) {
     if (!isFullAdmin) return Promise.resolve();
@@ -151,11 +238,8 @@ export default function AdminPanel() {
   }
 
   useEffect(() => {
-    if (isFinanceOnly && !financeTabs.some((t) => t.key === tab)) {
-      setTab("financeSummary");
-    }
-    if (isMarketingOnly && !marketingTabs.some((t) => t.key === tab)) {
-      setTab("commercialV5");
+    if (visibleTabs.length > 0 && !visibleTabs.some((t) => t.key === tab)) {
+      setTab(visibleTabs[0].key);
     }
     loadStats(analyticsDays);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -170,15 +254,17 @@ export default function AdminPanel() {
     }
   }
 
-  if (!user || (!isFullAdmin && !isFinanceOnly && !isMarketingOnly)) {
-    return <div className="max-w-3xl mx-auto px-4 py-16 text-center text-gray-400">Admin access only.</div>;
+  if (!user || !isStaff) {
+    return (
+      <div className="max-w-2xl mx-auto px-4 py-16 text-center space-y-2">
+        <p className="text-lg font-bold text-gray-800 dark:text-dark-text">Access Denied</p>
+        <p className="text-sm text-gray-500">
+          This workspace is restricted to authorized BharathMart operational staff roles.
+        </p>
+      </div>
+    );
   }
 
-  const visibleTabs = isFinanceOnly
-    ? financeTabs
-    : isMarketingOnly
-    ? marketingTabs
-    : tabs.filter((t) => isSuperAdmin || (t.key !== "systemOps" && t.key !== "backupsExportsCost"));
   const navItems = visibleTabs.map((t) => ({
     key: t.key,
     label: t.label,
@@ -208,55 +294,61 @@ export default function AdminPanel() {
       onSelect={(key) => setTab(key as Tab)}
       title={tab === "overview" || tab === "financeSummary" ? `Hi, ${user.name.split(" ")[0]} 👋` : activeLabel}
       subtitle={
-        isFinanceOnly
-          ? "Payout account verification & financial reconciliation"
-          : user.role === "SUPER_ADMIN"
-          ? "Super Admin Command Console — RBAC, platform config, escrow, moderation & audit logs"
-          : "Full control over BharathMart — users, listings, orders, trust & moderation"
+        user.role === "SUPER_ADMIN"
+          ? "Super Admin Command Console — RBAC, platform config, escrow, compliance, DevOps & audit logs"
+          : `Role-scoped operational workspace (${user.role})`
       }
       lastUpdated={lastUpdated}
       onRefresh={handleRefresh}
       refreshing={refreshing}
-      onNotificationsClick={() => setTab(isFinanceOnly ? "teamApprovals" : "commandCenter")}
+      onNotificationsClick={() => setTab("commandCenter")}
     >
-      {statsError && !isFinanceOnly && (
+      {statsError && isFullAdmin && (
         <div className="mb-4 card p-3 border-red-300 bg-red-50 text-red-700 text-xs flex items-center justify-between">
           <span>{statsError}</span>
           <button onClick={() => loadStats(analyticsDays)} className="underline font-semibold">Retry</button>
         </div>
       )}
-      {tab === "commandCenter" && !isFinanceOnly && !isMarketingOnly && <CommandCenterTab onNavigateTab={(k) => setTab(k as Tab)} />}
-      {tab === "overview" && !isFinanceOnly && !isMarketingOnly && <OverviewTab stats={stats} />}
-      {tab === "commercialV5" && (isFullAdmin || isMarketingOnly) && <CommercialMarketingV5Tab />}
-      {tab === "bi" && !isFinanceOnly && <BusinessIntelligenceTab />}
+
+      {tab === "commandCenter" && <CommandCenterTab onNavigateTab={(k) => setTab(k as Tab)} />}
+      {tab === "overview" && isFullAdmin && <OverviewTab stats={stats} />}
+      {tab === "devopsV6" && <DevOpsV6Panel />}
+      {tab === "securityRiskV6" && <SecurityRiskV6Panel />}
+      {tab === "complianceV6" && <ComplianceV6Panel />}
+      {tab === "catalogueV6" && <CatalogueV6Panel />}
+      {tab === "crmGrowthV6" && <CrmGrowthV6Panel />}
+      {tab === "logisticsV6" && <LogisticsWarehouseV6Panel />}
+      {tab === "procurementV6" && <B2BProcurementV6Panel />}
+      {tab === "integrationsV6" && <IntegrationsV6Panel />}
+      {tab === "workforceV6" && isSuperAdmin && <WorkforceRolesV6Panel />}
+      {tab === "commercialV5" && <CommercialMarketingV5Tab />}
+      {tab === "bi" && <BusinessIntelligenceTab />}
       {tab === "security" && <AccountSecurityTab />}
-      {tab === "analytics" && !isFinanceOnly && (
-        <AnalyticsTab stats={stats} days={analyticsDays} onDaysChange={setAnalyticsDays} />
-      )}
-      {tab === "workflows" && !isFinanceOnly && <WorkflowAutomationTab />}
-      {tab === "jobsIntegrations" && !isFinanceOnly && <JobsAndIntegrationsTab />}
+      {tab === "analytics" && isFullAdmin && <AnalyticsTab stats={stats} days={analyticsDays} onDaysChange={setAnalyticsDays} />}
+      {tab === "workflows" && isFullAdmin && <WorkflowAutomationTab />}
+      {tab === "jobsIntegrations" && <JobsAndIntegrationsTab />}
       {tab === "reconciliation" && <ReconciliationTab />}
       {tab === "teamApprovals" && <TeamAndApprovalsTab />}
       {tab === "backupsExportsCost" && isSuperAdmin && <BackupsExportsCostTab />}
-      {tab === "governance" && !isFinanceOnly && <GovernanceAndModerationTab />}
+      {tab === "governance" && isFullAdmin && <GovernanceAndModerationTab />}
       {tab === "systemOps" && isSuperAdmin && <SystemOpsTab />}
-      {tab === "aiAutoPilot" && !isFinanceOnly && <AIAutoPilotTab />}
-      {tab === "users" && !isFinanceOnly && <UsersTab />}
-      {tab === "sellers" && !isFinanceOnly && <SellersTab />}
-      {tab === "agents" && !isFinanceOnly && <AgentsTab />}
-      {tab === "products" && !isFinanceOnly && <ProductsTab />}
-      {tab === "orders" && !isFinanceOnly && <OrdersTab />}
-      {tab === "categories" && !isFinanceOnly && <CategoriesTab />}
-      {tab === "reviews" && !isFinanceOnly && <ReviewsTab />}
-      {tab === "reports" && !isFinanceOnly && <ReportsTab />}
+      {tab === "aiAutoPilot" && isFullAdmin && <AIAutoPilotTab />}
+      {tab === "users" && isFullAdmin && <UsersTab />}
+      {tab === "sellers" && <SellersTab />}
+      {tab === "agents" && isFullAdmin && <AgentsTab />}
+      {tab === "products" && <ProductsTab />}
+      {tab === "orders" && <OrdersTab />}
+      {tab === "categories" && <CategoriesTab />}
+      {tab === "reviews" && isFullAdmin && <ReviewsTab />}
+      {tab === "reports" && isFullAdmin && <ReportsTab />}
       {tab === "disputes" && <DisputesTab />}
-      {tab === "banners" && !isFinanceOnly && <PromoBannersTab />}
+      {tab === "banners" && <PromoBannersTab />}
       {tab === "payoutAccounts" && <PayoutAccountsTab />}
       {tab === "financeSummary" && <FinanceSummaryTab />}
-      {tab === "trustBadgeRequests" && !isFinanceOnly && <TrustBadgeRequestsTab />}
+      {tab === "trustBadgeRequests" && isFullAdmin && <TrustBadgeRequestsTab />}
       {tab === "supportTickets" && <SupportTicketsTab />}
-      {tab === "sellerCertifications" && !isFinanceOnly && <SellerCertificationsTab />}
-      {tab === "coupons" && !isFinanceOnly && <CouponsTab />}
+      {tab === "sellerCertifications" && isFullAdmin && <SellerCertificationsTab />}
+      {tab === "coupons" && <CouponsTab />}
       {tab === "returns" && <ReturnsRefundsTab />}
     </AdminLayout>
   );

@@ -38,7 +38,7 @@ const createTicketSchema = z.object({
 });
 
 function isStaffRole(role: string) {
-  return role === "ADMIN" || role === "FINANCE_ADMIN" || role === "SUPER_ADMIN";
+  return role === "ADMIN" || role === "FINANCE_ADMIN" || role === "FINANCE_OFFICER" || role === "SUPPORT_AGENT" || role === "CUSTOMER_SUCCESS_MANAGER" || role === "SUPER_ADMIN";
 }
 
 function filterTicketMessagesForViewer<T extends { messages: Array<{ isInternal?: boolean }> }>(
