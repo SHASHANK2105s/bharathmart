@@ -16,6 +16,8 @@ export default function SecurityRiskV6Panel() {
 
   const [incForm, setIncForm] = useState({ title: "", description: "", category: "ACCOUNT_TAKEOVER", severity: "HIGH" });
   const [fraudForm, setFraudForm] = useState({ targetType: "SELLER", targetId: "", riskType: "SUSPICIOUS_SELLER", severity: "MEDIUM", evidenceSummary: "" });
+  const [editingIncidentId, setEditingIncidentId] = useState<string | null>(null);
+  const [incUpdate, setIncUpdate] = useState({ evidenceUrlToAdd: "", escalatedToId: "", resolutionSummary: "", postIncidentReport: "", note: "" });
 
   async function loadAll() {
     setLoading(true);
@@ -66,6 +68,32 @@ export default function SecurityRiskV6Panel() {
     } catch (e: any) {
       setError(e?.response?.data?.error || "Incident transition failed.");
     }
+  }
+
+  async function saveIncidentDetails(e: FormEvent, id: string) {
+    e.preventDefault();
+    setError("");
+    setMsg("");
+    try {
+      await api.patch(`/v6/security-risk/incidents/${id}`, {
+        evidenceUrlToAdd: incUpdate.evidenceUrlToAdd.trim() || undefined,
+        escalatedToId: incUpdate.escalatedToId.trim() || undefined,
+        resolutionSummary: incUpdate.resolutionSummary.trim() || undefined,
+        postIncidentReport: incUpdate.postIncidentReport.trim() || undefined,
+        note: incUpdate.note.trim() || "Updated incident evidence/escalation/post-incident record",
+      });
+      setEditingIncidentId(null);
+      setIncUpdate({ evidenceUrlToAdd: "", escalatedToId: "", resolutionSummary: "", postIncidentReport: "", note: "" });
+      setMsg("Incident evidence & post-incident documentation saved.");
+      await loadAll();
+    } catch (e: any) {
+      setError(e?.response?.data?.error || "Failed to update incident details.");
+    }
+  }
+
+  function prefillFraudCase(targetType: string, targetId: string, riskType: string, severity: string, evidenceSummary: string) {
+    setFraudForm({ targetType, targetId, riskType, severity, evidenceSummary });
+    setSubTab("fraud");
   }
 
   async function createFraudCase(e: FormEvent) {
@@ -179,6 +207,72 @@ export default function SecurityRiskV6Panel() {
               ))}
             </div>
           </div>
+
+          <div className="grid md:grid-cols-2 gap-4">
+            <div className="card p-4 space-y-2">
+              <h3 className="font-semibold text-xs uppercase text-gray-500">Suspicious Payout Account Changes ({overview.suspiciousPayoutChanges?.length || 0})</h3>
+              {(overview.suspiciousPayoutChanges || []).length === 0 ? (
+                <p className="text-xs text-gray-400">No recent seller payout account changes.</p>
+              ) : (
+                overview.suspiciousPayoutChanges.slice(0, 6).map((p: any) => (
+                  <div key={p.id} className="flex items-center justify-between text-xs border-b pb-1.5 gap-2">
+                    <span className="truncate">{p.seller?.businessName || p.sellerId} · {p.bankName || "Bank"} ({p.ifscCode || "IFSC"})</span>
+                    <button
+                      type="button"
+                      onClick={() => prefillFraudCase("PAYOUT", p.id, "PAYOUT_CHANGE", "HIGH", `Review payout change for seller ${p.seller?.businessName || p.sellerId} (IFSC ${p.ifscCode || "N/A"})`)}
+                      className="tab-glass text-[10px] py-0.5 px-2 shrink-0"
+                    >
+                      Open Fraud Case
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="card p-4 space-y-2">
+              <h3 className="font-semibold text-xs uppercase text-gray-500">
+                Duplicate Accounts ({overview.duplicateAccountIndicators?.length || 0}) &amp; Abuse / Returns ({(overview.productAbuseReports?.length || 0) + (overview.pendingReturnsReview?.length || 0)})
+              </h3>
+              {(overview.duplicateAccountIndicators || []).slice(0, 3).map((d: any, i: number) => (
+                <div key={`dup-${i}`} className="flex items-center justify-between text-xs border-b pb-1.5 gap-2">
+                  <span className="truncate">Duplicate GST/Phone: {d.identifier || d.value || JSON.stringify(d)}</span>
+                  <button
+                    type="button"
+                    onClick={() => prefillFraudCase("BUYER", String(d.primaryUserId || d.identifier || "dup"), "DUPLICATE_ACCOUNT", "MEDIUM", `Duplicate account signal: ${JSON.stringify(d)}`)}
+                    className="tab-glass text-[10px] py-0.5 px-2 shrink-0"
+                  >
+                    Investigate
+                  </button>
+                </div>
+              ))}
+              {(overview.productAbuseReports || []).slice(0, 3).map((ab: any) => (
+                <div key={ab.id} className="flex items-center justify-between text-xs border-b pb-1.5 gap-2">
+                  <span className="truncate">Product Abuse: {ab.title || ab.productName || ab.id}</span>
+                  <button
+                    type="button"
+                    onClick={() => prefillFraudCase("PRODUCT", ab.id, "PRODUCT_ABUSE", "MEDIUM", `Product abuse signal on ${ab.title || ab.id}`)}
+                    className="tab-glass text-[10px] py-0.5 px-2 shrink-0"
+                  >
+                    Open Case
+                  </button>
+                </div>
+              ))}
+              {(overview.pendingReturnsReview || []).slice(0, 3).map((rt: any) => (
+                <div key={rt.id} className="flex items-center justify-between text-xs border-b pb-1.5 gap-2">
+                  <span className="truncate">Refund/Return Review: {rt.reason || rt.id}</span>
+                  <button
+                    type="button"
+                    onClick={() => prefillFraudCase("ORDER", rt.orderId || rt.id, "ABNORMAL_REFUND", "MEDIUM", `Return/refund review (${rt.status}): ${rt.reason || rt.id}`)}
+                    className="tab-glass text-[10px] py-0.5 px-2 shrink-0"
+                  >
+                    Review
+                  </button>
+                </div>
+              ))}
+              {(overview.duplicateAccountIndicators?.length || 0) + (overview.productAbuseReports?.length || 0) + (overview.pendingReturnsReview?.length || 0) === 0 && (
+                <p className="text-xs text-gray-400">No unreviewed duplicate account, product abuse, or abnormal refund indicators.</p>
+              )}
+            </div>
+          </div>
         </div>
       )}
 
@@ -214,9 +308,44 @@ export default function SecurityRiskV6Panel() {
                         {st}
                       </button>
                     ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingIncidentId(editingIncidentId === inc.id ? null : inc.id);
+                        setIncUpdate({
+                          evidenceUrlToAdd: "",
+                          escalatedToId: inc.escalatedToId || "",
+                          resolutionSummary: inc.resolutionSummary || "",
+                          postIncidentReport: inc.postIncidentReport || "",
+                          note: "",
+                        });
+                      }}
+                      className="tab-glass text-[11px] py-1 px-2"
+                    >
+                      Evidence &amp; Report
+                    </button>
                   </div>
                 </div>
                 <p className="text-xs text-gray-600">{inc.description}</p>
+                {(inc.resolutionSummary || inc.postIncidentReport || (Array.isArray(inc.evidenceUrls) && inc.evidenceUrls.length > 0)) && (
+                  <div className="text-[11px] text-gray-500 space-y-0.5 bg-gray-50 dark:bg-dark-surface p-2 rounded">
+                    {Array.isArray(inc.evidenceUrls) && inc.evidenceUrls.length > 0 && (
+                      <p>Evidence: {inc.evidenceUrls.join(", ")}</p>
+                    )}
+                    {inc.resolutionSummary && <p>Resolution: {inc.resolutionSummary}</p>}
+                    {inc.postIncidentReport && <p>Post-Incident Report: {inc.postIncidentReport}</p>}
+                  </div>
+                )}
+                {editingIncidentId === inc.id && (
+                  <form onSubmit={(e) => saveIncidentDetails(e, inc.id)} className="grid md:grid-cols-2 gap-2 pt-2 border-t text-xs">
+                    <input value={incUpdate.evidenceUrlToAdd} onChange={(e) => setIncUpdate({ ...incUpdate, evidenceUrlToAdd: e.target.value })} placeholder="Attach evidence URL…" className="input-glass" />
+                    <input value={incUpdate.escalatedToId} onChange={(e) => setIncUpdate({ ...incUpdate, escalatedToId: e.target.value })} placeholder="Escalate to User/Officer ID (optional)…" className="input-glass" />
+                    <input value={incUpdate.resolutionSummary} onChange={(e) => setIncUpdate({ ...incUpdate, resolutionSummary: e.target.value })} placeholder="Resolution summary…" className="input-glass md:col-span-2" />
+                    <textarea rows={2} value={incUpdate.postIncidentReport} onChange={(e) => setIncUpdate({ ...incUpdate, postIncidentReport: e.target.value })} placeholder="Post-incident report (root cause, timeline, remediation)…" className="input-glass md:col-span-2" />
+                    <input value={incUpdate.note} onChange={(e) => setIncUpdate({ ...incUpdate, note: e.target.value })} placeholder="Audit timeline note…" className="input-glass" />
+                    <button type="submit" className="btn-blue text-xs py-1.5 px-3">Save Incident Record</button>
+                  </form>
+                )}
               </div>
             ))
           )}

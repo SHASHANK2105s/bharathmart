@@ -5,7 +5,7 @@ import Footer from "./components/Footer";
 import CompareBar from "./components/CompareBar";
 import FloatingWhatsappButton from "./components/FloatingWhatsappButton";
 import LoginPromptModal from "./components/LoginPromptModal";
-import ConsentBanner from "./components/ConsentBanner";
+import CookieConsentBanner from "./components/CookieConsentBanner";
 import MobileBottomNav from "./components/MobileBottomNav";
 import MotionCursorAura from "./components/motion/MotionCursorAura";
 import RouteErrorBoundary from "./components/RouteErrorBoundary";
@@ -219,7 +219,7 @@ export default function App() {
       <CompareBar />
       <FloatingWhatsappButton />
       <LoginPromptModal />
-      <ConsentBanner />
+      <CookieConsentBanner />
       <MobileBottomNav />
     </div>
   </ErrorBoundary>

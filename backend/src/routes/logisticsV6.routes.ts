@@ -295,4 +295,40 @@ router.patch("/exceptions/:id", requirePermission("logistics.exceptions.manage")
   }
 });
 
+// Stock Reconciliation Discrepancy Resolution
+router.patch("/discrepancies/:id/resolve", requirePermission("warehouse.stock.manage"), async (req: AuthedRequest, res, next) => {
+  try {
+    const { status, resolutionNote } = z
+      .object({
+        status: z.enum(["RESOLVED", "IGNORED"]),
+        resolutionNote: z.string().trim().min(3).max(500),
+      })
+      .parse(req.body);
+
+    const existing = await prisma.inventoryDiscrepancy.findUnique({ where: { id: req.params.id } });
+    if (!existing) return res.status(404).json({ error: "Inventory discrepancy not found" });
+
+    const updated = await prisma.inventoryDiscrepancy.update({
+      where: { id: req.params.id },
+      data: {
+        status,
+        resolvedNote: resolutionNote,
+        resolvedAt: new Date(),
+      },
+    });
+    await auditLogger.log({
+      action: "ADMIN_ACTION",
+      severity: "INFO",
+      actorId: req.user!.id,
+      actorRole: req.user!.role,
+      resource: `InventoryDiscrepancy:${updated.id}`,
+      status: "SUCCESS",
+      details: { status, resolutionNote },
+    });
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
 export default router;

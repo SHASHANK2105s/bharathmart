@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Building2, Check, FileText, X } from "lucide-react";
+import { Building2, Check, Download, FileText, X } from "lucide-react";
 import { api } from "../../../api/client";
 import { V6EmptyState, V6PanelShell, V6StatusChip, toneForStatus } from "./V6Shared";
 
@@ -37,6 +37,20 @@ export default function B2BProcurementV6Panel() {
       await loadAll();
     } catch (e: any) {
       setError(e?.response?.data?.error || "Verification update failed.");
+    }
+  }
+
+  async function downloadPoPdf(poId: string, poNumber: string) {
+    try {
+      const res = await api.get(`/procurement/purchase-orders/${poId}/pdf`, { responseType: "blob" });
+      const url = window.URL.createObjectURL(new Blob([res.data], { type: "application/pdf" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `PO_${poNumber}.pdf`;
+      a.click();
+      window.URL.revokeObjectURL(url);
+    } catch (e: any) {
+      setError(e?.response?.data?.error || "Failed to download PO PDF.");
     }
   }
 
@@ -124,7 +138,12 @@ export default function B2BProcurementV6Panel() {
                 <p className="font-bold flex items-center gap-2"><FileText size={13} /> <span className="font-mono">{po.poNumber}</span> · {po.buyerProfile?.businessName} → {po.seller?.companyName} <V6StatusChip label={po.status} tone={toneForStatus(po.status)} /></p>
                 <p className="text-gray-500">Total: ₹{po.totalAmountInr.toLocaleString("en-IN")} (incl. GST) · Dept: {po.department?.name || "General"}</p>
               </div>
-              <span className="text-[11px] text-gray-400">{new Date(po.createdAt).toLocaleDateString("en-IN")}</span>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] text-gray-400">{new Date(po.createdAt).toLocaleDateString("en-IN")}</span>
+                <button type="button" onClick={() => downloadPoPdf(po.id, po.poNumber)} className="tab-glass text-[11px] inline-flex items-center gap-1">
+                  <Download size={11} /> PO PDF
+                </button>
+              </div>
             </div>
           ))}
         </div>
@@ -144,13 +163,36 @@ export default function B2BProcurementV6Panel() {
       )}
 
       {data && subTab === "quotations" && (
-        <div className="space-y-2.5">
-          {data.quotations.length === 0 ? <V6EmptyState message="No quotations to compare." /> : data.quotations.map((qt: any) => (
-            <div key={qt.id} className="card p-4 flex justify-between text-xs">
-              <span><strong>{qt.seller?.companyName}</strong> quoted ₹{qt.totalPrice?.toLocaleString("en-IN")} for {qt.inquiry?.product?.name || "RFQ"}</span>
-              <V6StatusChip label={qt.status} tone={toneForStatus(qt.status)} />
+        <div className="space-y-4">
+          <div className="space-y-2.5">
+            {data.quotations.length === 0 ? <V6EmptyState message="No quotations to compare." /> : data.quotations.map((qt: any) => (
+              <div key={qt.id} className="card p-4 flex justify-between text-xs">
+                <span><strong>{qt.seller?.companyName}</strong> quoted ₹{qt.totalPrice?.toLocaleString("en-IN")} for {qt.inquiry?.product?.name || "RFQ"}</span>
+                <V6StatusChip label={qt.status} tone={toneForStatus(qt.status)} />
+              </div>
+            ))}
+          </div>
+
+          <div className="grid md:grid-cols-2 gap-4">
+            <div className="card p-4 space-y-2">
+              <h3 className="font-semibold text-xs uppercase text-gray-500">Negotiated &amp; Volume Pricing Contracts ({data.contracts?.length || 0})</h3>
+              {(data.contracts || []).length === 0 ? <p className="text-xs text-gray-400">No active negotiated pricing contracts.</p> : data.contracts.map((ct: any) => (
+                <div key={ct.id} className="flex justify-between text-xs border-b pb-1">
+                  <span>{ct.buyerProfile?.businessName || "Company"} ↔ {ct.seller?.companyName || "Seller"} ({ct.product?.name || "Catalogue"})</span>
+                  <span className="font-mono">₹{ct.negotiatedPriceInr?.toLocaleString("en-IN") || ct.unitPriceInr?.toLocaleString("en-IN") || "-"}</span>
+                </div>
+              ))}
             </div>
-          ))}
+            <div className="card p-4 space-y-2">
+              <h3 className="font-semibold text-xs uppercase text-gray-500">Recurring Procurement Schedules ({data.recurringSchedules?.length || 0})</h3>
+              {(data.recurringSchedules || []).length === 0 ? <p className="text-xs text-gray-400">No recurring B2B schedules configured.</p> : data.recurringSchedules.map((rs: any) => (
+                <div key={rs.id} className="flex justify-between text-xs border-b pb-1">
+                  <span>{rs.title || rs.frequency} · {rs.buyerProfile?.businessName || "Company"}</span>
+                  <V6StatusChip label={rs.isActive ? "ACTIVE" : "PAUSED"} tone={rs.isActive ? "good" : "neutral"} />
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       )}
     </V6PanelShell>

@@ -15,6 +15,7 @@ import logisticsV6Routes from "../src/routes/logisticsV6.routes";
 import procurementAdminV6Routes from "../src/routes/procurementAdminV6.routes";
 import workforceV6Routes from "../src/routes/workforceV6.routes";
 import commandCenterRoutes from "../src/routes/commandCenter.routes";
+import privacyRoutes from "../src/routes/privacy.routes";
 import { errorHandler } from "../src/middleware/errorHandler";
 
 process.env.DATABASE_URL =
@@ -34,6 +35,7 @@ async function startTestApp() {
   app.use("/api/v6/procurement-admin", procurementAdminV6Routes);
   app.use("/api/v6/workforce", workforceV6Routes);
   app.use("/api/admin/v3/command-center", commandCenterRoutes);
+  app.use("/api/privacy", privacyRoutes);
   app.use(errorHandler);
 
   return new Promise<{ server: http.Server; baseUrl: string }>((resolve) => {
@@ -68,6 +70,7 @@ describe("BharathMart V6 — Specialized Panels RBAC, Workflows & Integration", 
   const createdCampaignIds: string[] = [];
   const createdWebhookIds: string[] = [];
   const createdRoleDefKeys: string[] = [];
+  const createdNoticeIds: string[] = [];
 
   const tokens: Record<string, string> = {};
   const userIds: Record<string, string> = {};
@@ -134,6 +137,9 @@ describe("BharathMart V6 — Specialized Panels RBAC, Workflows & Integration", 
     }
     if (createdRoleDefKeys.length) {
       await prisma.roleDefinition.deleteMany({ where: { roleKey: { in: createdRoleDefKeys } } }).catch(() => {});
+    }
+    if (createdNoticeIds.length) {
+      await prisma.regulatoryNotice.deleteMany({ where: { id: { in: createdNoticeIds } } }).catch(() => {});
     }
     if (createdUserIds.length) {
       await prisma.permissionChangeLog.deleteMany({ where: { targetId: { in: createdUserIds } } }).catch(() => {});
@@ -389,5 +395,84 @@ describe("BharathMart V6 — Specialized Panels RBAC, Workflows & Integration", 
     const cc = await reqJson(baseUrl, "/api/admin/v3/command-center", tokens.SECURITY_OFFICER);
     expect(cc.status).toBe(200);
     expect(cc.data.roleView).toBe("SECURITY_OFFICER");
+  });
+
+  it("Tests 21-25: Pass 2 enhancements (release compare, payout feed, notices PATCH, active policies, Buyer 360, discrepancy route)", async () => {
+    if (!dbReady) return;
+
+    // 21. DevOps release version comparison
+    const rA = await reqJson(baseUrl, "/api/v6/devops/releases", tokens.DEVOPS_ENGINEER, "POST", {
+      versionTag: `v6.cmp.a.${Date.now().toString(36)}`,
+      environment: "STAGING",
+      releaseNotes: "Release A",
+      buildVerified: true,
+      testVerified: true,
+    });
+    const rB = await reqJson(baseUrl, "/api/v6/devops/releases", tokens.DEVOPS_ENGINEER, "POST", {
+      versionTag: `v6.cmp.b.${Date.now().toString(36)}`,
+      environment: "STAGING",
+      releaseNotes: "Release B",
+      buildVerified: false,
+      testVerified: true,
+    });
+    expect(rA.status).toBe(201);
+    expect(rB.status).toBe(201);
+    createdReleaseIds.push(rA.data.id, rB.data.id);
+
+    const cmp = await reqJson(baseUrl, `/api/v6/devops/releases/compare?fromId=${rA.data.id}&toId=${rB.data.id}`, tokens.DEVOPS_ENGINEER);
+    expect(cmp.status).toBe(200);
+    expect(cmp.data.diff).toBeDefined();
+    expect(cmp.data.diff.verificationDelta).toEqual({ fromVerified: true, toVerified: false });
+
+    // 22. Security overview includes suspiciousPayoutChanges array
+    const secOv = await reqJson(baseUrl, "/api/v6/security-risk/overview", tokens.SECURITY_OFFICER);
+    expect(secOv.status).toBe(200);
+    expect(Array.isArray(secOv.data.suspiciousPayoutChanges)).toBe(true);
+
+    // 23. Compliance regulatory notice creation & status PATCH + overview sellerCertifications + public active policies
+    const notice = await reqJson(baseUrl, "/api/v6/compliance/notices", tokens.COMPLIANCE_OFFICER, "POST", {
+      authority: "CCPA",
+      subject: "E-Commerce Rules Disclosure Review",
+      category: "E_COMMERCE_RULES",
+    });
+    expect(notice.status).toBe(201);
+    createdNoticeIds.push(notice.data.id);
+
+    const noticePatched = await reqJson(baseUrl, `/api/v6/compliance/notices/${notice.data.id}`, tokens.COMPLIANCE_OFFICER, "PATCH", {
+      status: "RESPONDED",
+      responseSummary: "Submitted acknowledgement to CCPA.",
+    });
+    expect(noticePatched.status).toBe(200);
+    expect(noticePatched.data.status).toBe("RESPONDED");
+
+    const compOv = await reqJson(baseUrl, "/api/v6/compliance/overview", tokens.COMPLIANCE_OFFICER);
+    expect(compOv.status).toBe(200);
+    expect(Array.isArray(compOv.data.sellerCertifications)).toBe(true);
+
+    const pubPolicies = await fetch(`${baseUrl}/api/privacy/policies/active`).then(async (r) => ({ status: r.status, data: await r.json() }));
+    expect(pubPolicies.status).toBe(200);
+    expect(Array.isArray(pubPolicies.data)).toBe(true);
+
+    // 24. CRM Buyer 360 & programmeCounts
+    const crmOv = await reqJson(baseUrl, "/api/v6/crm-growth/overview", tokens.CUSTOMER_SUCCESS_MANAGER);
+    expect(crmOv.status).toBe(200);
+    expect(crmOv.data.programmeCounts).toBeDefined();
+
+    const buyer360 = await reqJson(baseUrl, `/api/v6/crm-growth/buyers/${userIds.BUYER}`, tokens.CUSTOMER_SUCCESS_MANAGER);
+    expect(buyer360.status).toBe(200);
+    expect(buyer360.data.buyer.id).toBe(userIds.BUYER);
+
+    // 25. Logistics discrepancy resolution RBAC + validation
+    const discDeny = await reqJson(baseUrl, "/api/v6/logistics/discrepancies/nonexistent/resolve", tokens.BUYER, "PATCH", {
+      status: "RESOLVED",
+      resolutionNote: "Unauthorized check",
+    });
+    expect(discDeny.status).toBe(403);
+
+    const discMissing = await reqJson(baseUrl, "/api/v6/logistics/discrepancies/nonexistent_id/resolve", tokens.WAREHOUSE_MANAGER, "PATCH", {
+      status: "RESOLVED",
+      resolutionNote: "Verified cycle count",
+    });
+    expect(discMissing.status).toBe(404);
   });
 });

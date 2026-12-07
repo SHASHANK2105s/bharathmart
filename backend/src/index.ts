@@ -185,7 +185,7 @@ app.use(
   express.static(path.join(__dirname, "..", "uploads")),
 );
 
-app.get("/", (_req, res) => res.json({ status: "ok", service: "TechnoMart API" }));
+app.get("/", (_req, res) => res.json({ status: "ok", service: "BharathMart API" }));
 app.use("/api/health", healthRoutes);
 
 app.use("/api/auth", authRoutes);

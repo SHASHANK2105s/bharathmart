@@ -211,12 +211,36 @@ const consentSchema = z.object({
 router.post("/consent", requireAuth, async (req: AuthedRequest, res, next) => {
   try {
     const data = consentSchema.parse(req.body);
+    const activePrivacy = await prisma.legalPolicyVersion.findFirst({
+      where: { policyType: "PRIVACY_POLICY", isActive: true },
+      orderBy: { effectiveFrom: "desc" },
+    });
     const record = await prisma.consentRecord.upsert({
       where: { userId: req.user!.id },
-      update: data,
-      create: { userId: req.user!.id, ...data },
+      update: {
+        ...data,
+        ...(activePrivacy ? { policyVersion: activePrivacy.version, policyVersionId: activePrivacy.id, privacyVersion: activePrivacy.version } : {}),
+      },
+      create: {
+        userId: req.user!.id,
+        ...data,
+        ...(activePrivacy ? { policyVersion: activePrivacy.version, policyVersionId: activePrivacy.id, privacyVersion: activePrivacy.version } : {}),
+      },
     });
     res.json(record);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Public active published legal policy versions for Terms.tsx / Privacy.tsx
+router.get("/policies/active", async (_req, res, next) => {
+  try {
+    const policies = await prisma.legalPolicyVersion.findMany({
+      where: { isActive: true },
+      orderBy: { effectiveFrom: "desc" },
+    });
+    res.json(policies);
   } catch (err) {
     next(err);
   }

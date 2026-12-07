@@ -237,6 +237,38 @@ router.get("/releases", requirePermission("devops.view"), async (req, res, next)
   }
 });
 
+router.get("/releases/compare", requirePermission("devops.view"), async (req, res, next) => {
+  try {
+    const fromId = typeof req.query.fromId === "string" ? req.query.fromId : "";
+    const toId = typeof req.query.toId === "string" ? req.query.toId : "";
+    if (!fromId || !toId) {
+      return res.status(400).json({ error: "Both fromId and toId release IDs are required." });
+    }
+    const [fromRel, toRel] = await Promise.all([
+      prisma.releaseRecord.findUnique({ where: { id: fromId }, include: { _count: { select: { events: true } } } }),
+      prisma.releaseRecord.findUnique({ where: { id: toId }, include: { _count: { select: { events: true } } } }),
+    ]);
+    if (!fromRel || !toRel) return res.status(404).json({ error: "One or both release records not found." });
+
+    res.json({
+      from: fromRel,
+      to: toRel,
+      diff: {
+        environmentChanged: fromRel.environment !== toRel.environment,
+        commitChanged: fromRel.gitCommitSha !== toRel.gitCommitSha,
+        migrationStatusChanged: fromRel.migrationStatus !== toRel.migrationStatus,
+        verificationDelta: {
+          fromVerified: fromRel.buildVerified && fromRel.testVerified,
+          toVerified: toRel.buildVerified && toRel.testVerified,
+        },
+        rollbackReady: toRel.rollbackReady,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.post("/releases", requireRole("DEVOPS_ENGINEER", "SUPER_ADMIN"), requirePermission("devops.release.create"), async (req: AuthedRequest, res, next) => {
   try {
     const body = z

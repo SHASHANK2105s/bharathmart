@@ -1,7 +1,9 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import AdminPanel from "../src/pages/AdminPanel";
+import CookieConsentBanner from "../src/components/CookieConsentBanner";
+import Terms from "../src/pages/Terms";
 import { api } from "../src/api/client";
 import { useAuthStore } from "../src/store/authStore";
 
@@ -81,5 +83,51 @@ describe("BharathMart V6 Specialized Panels UI & Role Routing", () => {
     });
     expect(screen.queryByText(/Workforce & Roles/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Finance & GST/i)).not.toBeInTheDocument();
+  });
+
+  it("renders Terms page with active published LegalPolicyVersion from /privacy/policies/active", async () => {
+    (api.get as any).mockImplementation((url: string) => {
+      if (url.includes("/privacy/policies/active")) {
+        return Promise.resolve({
+          data: [
+            {
+              id: "pol-1",
+              policyType: "TERMS_OF_SERVICE",
+              version: "2026.12-v6",
+              summary: "Updated B2B escrow & DPDP disclosures",
+              effectiveFrom: "2026-12-01T00:00:00.000Z",
+            },
+          ],
+        });
+      }
+      return Promise.resolve({ data: {} });
+    });
+
+    render(
+      <MemoryRouter>
+        <Terms />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Active Governance Version: 2026\.12-v6/i)).toBeInTheDocument();
+    });
+  });
+
+  it("renders CookieConsentBanner and syncs consent choice to POST /privacy/consent", async () => {
+    localStorage.clear();
+    (api.post as any).mockResolvedValue({ data: { recorded: true } });
+
+    render(<CookieConsentBanner />);
+
+    const acceptBtn = screen.getByRole("button", { name: /Accept All/i });
+    fireEvent.click(acceptBtn);
+
+    await waitFor(() => {
+      expect(api.post).toHaveBeenCalledWith(
+        "/privacy/consent",
+        expect.objectContaining({ analyticsCookies: true, marketingCookies: true })
+      );
+    });
   });
 });

@@ -8,8 +8,10 @@ export default function IntegrationsV6Panel() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
-  const [subTab, setSubTab] = useState<"providers" | "webhooks" | "incidents">("providers");
+  const [subTab, setSubTab] = useState<"providers" | "webhooks" | "incidents" | "changes">("providers");
   const [incForm, setIncForm] = useState({ serviceKey: "razorpay", title: "", severity: "HIGH", impactSummary: "" });
+  const [cfgForm, setCfgForm] = useState({ serviceKey: "razorpay", title: "", description: "", slaTargetPct: "", operationalOwner: "", recoveryInstructions: "" });
+  const [expandedKey, setExpandedKey] = useState<string | null>(null);
 
   async function loadAll() {
     setLoading(true);
@@ -70,6 +72,27 @@ export default function IntegrationsV6Panel() {
     await loadAll();
   }
 
+  async function submitConfigChange(e: FormEvent) {
+    e.preventDefault();
+    setError("");
+    setMsg("");
+    try {
+      await api.post("/v6/integrations/config-change-requests", {
+        serviceKey: cfgForm.serviceKey,
+        title: cfgForm.title,
+        description: cfgForm.description,
+        slaTargetPct: cfgForm.slaTargetPct ? Number(cfgForm.slaTargetPct) : undefined,
+        operationalOwner: cfgForm.operationalOwner.trim() || undefined,
+        recoveryInstructions: cfgForm.recoveryInstructions.trim() || undefined,
+      });
+      setCfgForm({ serviceKey: "razorpay", title: "", description: "", slaTargetPct: "", operationalOwner: "", recoveryInstructions: "" });
+      setMsg("Integration configuration change request submitted for approval.");
+      await loadAll();
+    } catch (e: any) {
+      setError(e?.response?.data?.error || "Failed to submit config change request.");
+    }
+  }
+
   return (
     <V6PanelShell
       title="Partner & Integration Management"
@@ -96,6 +119,7 @@ export default function IntegrationsV6Panel() {
           { k: "providers", label: `Providers (${data?.providers?.length || 0})` },
           { k: "webhooks", label: `Webhooks (${data?.webhooks?.length || 0})` },
           { k: "incidents", label: `Incidents (${data?.incidents?.length || 0})` },
+          { k: "changes", label: `Config Approvals (${data?.configApprovals?.length || 0})` },
         ].map((t) => (
           <button key={t.k} type="button" onClick={() => setSubTab(t.k as any)} className={subTab === t.k ? "tab-glass-active text-xs" : "tab-glass text-xs"}>
             {t.label}
@@ -128,7 +152,31 @@ export default function IntegrationsV6Panel() {
               <p className="text-[11px] bg-gray-50 dark:bg-dark-surface p-2 rounded text-gray-600 dark:text-dark-textMuted">
                 <strong>Recovery:</strong> {p.recoveryInstructions}
               </p>
-              <button type="button" onClick={() => probeOne(p.serviceKey)} className="tab-glass text-[11px]">Run Active Health Probe</button>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => probeOne(p.serviceKey)} className="tab-glass text-[11px]">Run Active Health Probe</button>
+                <button type="button" onClick={() => setExpandedKey(expandedKey === p.serviceKey ? null : p.serviceKey)} className="tab-glass text-[11px]">
+                  {expandedKey === p.serviceKey ? "Hide History" : "Status & Error History"}
+                </button>
+              </div>
+              {expandedKey === p.serviceKey && (
+                <div className="pt-2 border-t space-y-1.5 text-[11px]">
+                  <p className="font-semibold text-gray-500">Recent Health Checks ({p.recentChecks?.length || 0})</p>
+                  {(p.recentChecks || []).slice(0, 4).map((c: any, idx: number) => (
+                    <div key={idx} className="flex justify-between text-gray-500">
+                      <span>{c.status} · {c.latencyMs ?? "-"}ms</span>
+                      <span>{c.checkedAt ? new Date(c.checkedAt).toLocaleString("en-IN") : "-"}</span>
+                    </div>
+                  ))}
+                  {Array.isArray(p.errorHistory) && p.errorHistory.length > 0 && (
+                    <>
+                      <p className="font-semibold text-red-600 pt-1">Recent Error History</p>
+                      {p.errorHistory.slice(0, 3).map((eh: any, idx: number) => (
+                        <p key={idx} className="text-red-500 truncate">{typeof eh === "string" ? eh : eh.message || JSON.stringify(eh)}</p>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -168,6 +216,30 @@ export default function IntegrationsV6Panel() {
                 <p className="text-gray-600">{inc.impactSummary}</p>
               </div>
               {inc.status !== "RESOLVED" && <button type="button" onClick={() => resolveIncident(inc.id)} className="tab-glass text-xs">Resolve</button>}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {data && subTab === "changes" && (
+        <div className="space-y-4">
+          <form onSubmit={submitConfigChange} className="card p-4 grid md:grid-cols-4 gap-3 text-xs">
+            <select value={cfgForm.serviceKey} onChange={(e) => setCfgForm({ ...cfgForm, serviceKey: e.target.value })} className="input-glass">
+              {(data.providers || []).map((p: any) => <option key={p.serviceKey} value={p.serviceKey}>{p.providerName}</option>)}
+            </select>
+            <input required value={cfgForm.title} onChange={(e) => setCfgForm({ ...cfgForm, title: e.target.value })} placeholder="Change request title" className="input-glass" />
+            <input value={cfgForm.operationalOwner} onChange={(e) => setCfgForm({ ...cfgForm, operationalOwner: e.target.value })} placeholder="Operational owner (optional)" className="input-glass" />
+            <input type="number" step="0.1" value={cfgForm.slaTargetPct} onChange={(e) => setCfgForm({ ...cfgForm, slaTargetPct: e.target.value })} placeholder="SLA % target (optional)" className="input-glass" />
+            <input required value={cfgForm.description} onChange={(e) => setCfgForm({ ...cfgForm, description: e.target.value })} placeholder="Configuration change rationale & rollback impact…" className="input-glass md:col-span-3" />
+            <button type="submit" className="btn-blue text-xs py-2 px-4">Request Config Approval</button>
+          </form>
+          {(data.configApprovals || []).length === 0 ? <V6EmptyState message="No pending configuration change approvals." /> : data.configApprovals.map((c: any) => (
+            <div key={c.id} className="card p-4 flex flex-wrap justify-between gap-2 text-xs">
+              <div>
+                <p className="font-bold">{c.serviceKey} · {c.title}</p>
+                <p className="text-gray-500">{c.description}</p>
+              </div>
+              <V6StatusChip label={c.status} tone={toneForStatus(c.status)} />
             </div>
           ))}
         </div>

@@ -15,6 +15,10 @@ export default function WorkforceRolesV6Panel() {
   const [msg, setMsg] = useState("");
   const [subTab, setSubTab] = useState<"employees" | "roles" | "audit">("employees");
   const [q, setQ] = useState("");
+  const [editingUserId, setEditingUserId] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState({ role: "", department: "", title: "", approvalLimitInr: "" });
+  const [activityDrawer, setActivityDrawer] = useState<{ userId: string; name: string; items: any[] } | null>(null);
+  const [newRoleForm, setNewRoleForm] = useState({ roleKey: "", displayName: "", description: "", permissionsCsv: "" });
 
   const [onboardForm, setOnboardForm] = useState({
     name: "",
@@ -101,6 +105,59 @@ export default function WorkforceRolesV6Panel() {
     }
   }
 
+  async function saveEmployeeEdit(e: FormEvent, userId: string) {
+    e.preventDefault();
+    setError("");
+    setMsg("");
+    try {
+      await api.patch(`/v6/workforce/employees/${userId}`, {
+        role: editForm.role || undefined,
+        department: editForm.department || undefined,
+        title: editForm.title || undefined,
+        approvalLimitInr: editForm.approvalLimitInr ? Number(editForm.approvalLimitInr) : undefined,
+      });
+      setEditingUserId(null);
+      setMsg("Employee role, department, and approval limit updated.");
+      await loadAll();
+    } catch (e: any) {
+      setError(e?.response?.data?.error || "Failed to update employee profile.");
+    }
+  }
+
+  async function loadEmployeeActivity(userId: string, name: string) {
+    setError("");
+    try {
+      const res = await api.get(`/v6/workforce/employees/${userId}/activity`);
+      const items = Array.isArray(res.data) ? res.data : res.data?.auditLogs || res.data?.activities || [];
+      setActivityDrawer({ userId, name, items });
+    } catch (e: any) {
+      setError(e?.response?.data?.error || "Failed to load employee activity.");
+    }
+  }
+
+  async function createCustomRole(e: FormEvent) {
+    e.preventDefault();
+    setError("");
+    setMsg("");
+    try {
+      const permissions = newRoleForm.permissionsCsv
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      await api.post("/v6/workforce/roles", {
+        roleKey: newRoleForm.roleKey.trim().toUpperCase(),
+        displayName: newRoleForm.displayName.trim(),
+        description: newRoleForm.description.trim(),
+        permissions,
+      });
+      setNewRoleForm({ roleKey: "", displayName: "", description: "", permissionsCsv: "" });
+      setMsg("Custom role created.");
+      await loadAll();
+    } catch (e: any) {
+      setError(e?.response?.data?.error || "Failed to create custom role.");
+    }
+  }
+
   return (
     <V6PanelShell
       title="Centralized Role & Workforce Management"
@@ -161,20 +218,76 @@ export default function WorkforceRolesV6Panel() {
                     Dept: {emp?.department || "UNASSIGNED"} · Title: {emp?.title || u.role} · Limit: ₹{(emp?.approvalLimitInr ?? 0).toLocaleString("en-IN")} · Active Sessions: {row.activeSessionsCount}
                   </p>
                 </div>
-                {isSuperAdmin && u.id !== currentUser?.id && (
-                  <div className="flex gap-2">
-                    <button type="button" onClick={() => revokeSessions(u.id)} className="tab-glass text-[11px]"><Key size={11} className="inline mr-1" /> Revoke Sessions</button>
-                    <button type="button" onClick={() => toggleSuspend(u.id, suspended)} className="tab-glass text-[11px] text-red-600"><UserX size={11} className="inline mr-1" /> {suspended ? "Reactivate" : "Suspend"}</button>
-                  </div>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={() => loadEmployeeActivity(u.id, u.name)} className="tab-glass text-[11px]">Activity</button>
+                  {isSuperAdmin && u.id !== currentUser?.id && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingUserId(editingUserId === u.id ? null : u.id);
+                          setEditForm({
+                            role: u.role,
+                            department: emp?.department || "",
+                            title: emp?.title || "",
+                            approvalLimitInr: String(emp?.approvalLimitInr ?? 0),
+                          });
+                        }}
+                        className="tab-glass text-[11px]"
+                      >
+                        Edit
+                      </button>
+                      <button type="button" onClick={() => revokeSessions(u.id)} className="tab-glass text-[11px]"><Key size={11} className="inline mr-1" /> Revoke Sessions</button>
+                      <button type="button" onClick={() => toggleSuspend(u.id, suspended)} className="tab-glass text-[11px] text-red-600"><UserX size={11} className="inline mr-1" /> {suspended ? "Reactivate" : "Suspend"}</button>
+                    </>
+                  )}
+                </div>
+                {editingUserId === u.id && (
+                  <form onSubmit={(e) => saveEmployeeEdit(e, u.id)} className="w-full grid md:grid-cols-5 gap-2 pt-2 border-t text-xs">
+                    <select value={editForm.role} onChange={(e) => setEditForm({ ...editForm, role: e.target.value })} className="input-glass">
+                      {(employeesData?.roles || []).map((r: string) => <option key={r} value={r}>{r}</option>)}
+                    </select>
+                    <input value={editForm.department} onChange={(e) => setEditForm({ ...editForm, department: e.target.value })} placeholder="Department" className="input-glass" />
+                    <input value={editForm.title} onChange={(e) => setEditForm({ ...editForm, title: e.target.value })} placeholder="Title" className="input-glass" />
+                    <input type="number" value={editForm.approvalLimitInr} onChange={(e) => setEditForm({ ...editForm, approvalLimitInr: e.target.value })} placeholder="Approval Limit ₹" className="input-glass" />
+                    <button type="submit" className="btn-blue text-xs px-3">Save Changes</button>
+                  </form>
                 )}
               </div>
             );
           })}
+          {activityDrawer && (
+            <div className="card p-4 bg-blue-50/60 border-blue-200 space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <h4 className="font-bold">Employee Activity History — {activityDrawer.name}</h4>
+                <button type="button" onClick={() => setActivityDrawer(null)} className="tab-glass text-[11px]">Close</button>
+              </div>
+              {activityDrawer.items.length === 0 ? (
+                <p className="text-gray-500">No recent audit actions logged for this staff member.</p>
+              ) : (
+                activityDrawer.items.slice(0, 10).map((it: any, idx: number) => (
+                  <div key={it.id || idx} className="flex justify-between border-b pb-1">
+                    <span>{it.action || it.targetType}: {it.reason || it.summary || it.targetId}</span>
+                    <span className="text-[11px] text-gray-400">{it.createdAt ? new Date(it.createdAt).toLocaleString("en-IN") : "-"}</span>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
         </div>
       )}
 
       {subTab === "roles" && rolesData && (
         <div className="space-y-3">
+          {isSuperAdmin && (
+            <form onSubmit={createCustomRole} className="card p-4 grid md:grid-cols-4 gap-2.5 text-xs">
+              <input required value={newRoleForm.roleKey} onChange={(e) => setNewRoleForm({ ...newRoleForm, roleKey: e.target.value })} placeholder="ROLE_KEY (e.g. TAX_AUDITOR)" className="input-glass" />
+              <input required value={newRoleForm.displayName} onChange={(e) => setNewRoleForm({ ...newRoleForm, displayName: e.target.value })} placeholder="Display Name" className="input-glass" />
+              <input required value={newRoleForm.description} onChange={(e) => setNewRoleForm({ ...newRoleForm, description: e.target.value })} placeholder="Role scope & responsibility" className="input-glass" />
+              <button type="submit" className="btn-blue text-xs px-3">Create Custom Role</button>
+              <input value={newRoleForm.permissionsCsv} onChange={(e) => setNewRoleForm({ ...newRoleForm, permissionsCsv: e.target.value })} placeholder="Comma-separated permissions (optional)" className="input-glass md:col-span-4" />
+            </form>
+          )}
           {(rolesData.roles || []).map((r: any) => (
             <div key={r.id} className="card p-4 space-y-2 text-xs">
               <div className="flex items-center justify-between">

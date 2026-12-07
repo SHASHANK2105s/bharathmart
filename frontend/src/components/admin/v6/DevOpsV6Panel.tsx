@@ -27,6 +27,9 @@ export default function DevOpsV6Panel() {
   const [flagName, setFlagName] = useState("");
   const [flagReason, setFlagReason] = useState("");
   const [maintMsg, setMaintMsg] = useState("Scheduled maintenance window in progress.");
+  const [fromRelId, setFromRelId] = useState("");
+  const [toRelId, setToRelId] = useState("");
+  const [compareResult, setCompareResult] = useState<any>(null);
 
   async function load(probeSsl = false) {
     setLoading(true);
@@ -35,6 +38,10 @@ export default function DevOpsV6Panel() {
       const res = await api.get("/v6/devops/overview", { params: probeSsl ? { probeSsl: "1" } : undefined });
       setData(res.data);
       if (res.data?.maintenance?.message) setMaintMsg(res.data.maintenance.message);
+      if (Array.isArray(res.data?.releases) && res.data.releases.length >= 2) {
+        setFromRelId((prev) => prev || res.data.releases[1].id);
+        setToRelId((prev) => prev || res.data.releases[0].id);
+      }
     } catch (e: any) {
       setError(e?.response?.data?.error || "Failed to load DevOps & Deployment workspace.");
     } finally {
@@ -133,6 +140,17 @@ export default function DevOpsV6Panel() {
       await load(false);
     } catch (e: any) {
       setError(e?.response?.data?.error || "Failed to toggle maintenance mode.");
+    }
+  }
+
+  async function compareReleases() {
+    if (!fromRelId || !toRelId) return;
+    setError("");
+    try {
+      const res = await api.get("/v6/devops/releases/compare", { params: { fromId: fromRelId, toId: toRelId } });
+      setCompareResult(res.data);
+    } catch (e: any) {
+      setError(e?.response?.data?.error || "Failed to compare releases.");
     }
   }
 
@@ -283,6 +301,35 @@ export default function DevOpsV6Panel() {
             <input value={searchQ} onChange={(e) => setSearchQ(e.target.value)} placeholder="Search version or notes…" className="input-glass text-xs ml-auto w-60" />
           </div>
 
+          {(data?.releases || []).length >= 2 && (
+            <div className="card p-4 space-y-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-semibold">Version Comparison:</span>
+                <select value={fromRelId} onChange={(e) => setFromRelId(e.target.value)} className="input-glass text-xs">
+                  {data.releases.map((r: any) => (
+                    <option key={r.id} value={r.id}>{r.versionTag} ({r.environment})</option>
+                  ))}
+                </select>
+                <span className="text-gray-400">vs</span>
+                <select value={toRelId} onChange={(e) => setToRelId(e.target.value)} className="input-glass text-xs">
+                  {data.releases.map((r: any) => (
+                    <option key={r.id} value={r.id}>{r.versionTag} ({r.environment})</option>
+                  ))}
+                </select>
+                <button type="button" onClick={compareReleases} className="btn-blue text-xs py-1.5 px-3">Compare</button>
+              </div>
+              {compareResult?.diff && (
+                <div className="grid sm:grid-cols-5 gap-2 text-[11px] bg-gray-50 dark:bg-dark-surface p-3 rounded-lg">
+                  <div><span className="text-gray-400">Environment:</span> <strong>{compareResult.diff.environmentChanged ? `${compareResult.from?.environment} → ${compareResult.to?.environment}` : "Same"}</strong></div>
+                  <div><span className="text-gray-400">Commit Diff:</span> <strong>{compareResult.diff.commitChanged ? "Changed" : "Identical"}</strong></div>
+                  <div><span className="text-gray-400">Migrations:</span> <strong>{compareResult.diff.migrationStatusChanged ? "Changed" : "Aligned"}</strong></div>
+                  <div><span className="text-gray-400">Verified:</span> <strong>{compareResult.diff.verificationDelta?.fromVerified ? "Yes" : "No"} → {compareResult.diff.verificationDelta?.toVerified ? "Yes" : "No"}</strong></div>
+                  <div><span className="text-gray-400">Rollback Ready:</span> <strong>{compareResult.diff.rollbackReady ? "Yes" : "No"}</strong></div>
+                </div>
+              )}
+            </div>
+          )}
+
           {filteredReleases.length === 0 ? (
             <V6EmptyState message="No release records match this filter." />
           ) : (
@@ -315,7 +362,18 @@ export default function DevOpsV6Panel() {
                   <p className="text-xs text-gray-600 dark:text-dark-textMuted">{r.releaseNotes}</p>
                   <p className="text-[11px] text-gray-400">
                     Commit: {r.gitCommitSha || "N/A"} · Rollback Target: {r.previousVersionTag || "None"} · Created: {new Date(r.createdAt).toLocaleString("en-IN")}
+                    {r.deployedAt ? ` · Deployed: ${new Date(r.deployedAt).toLocaleString("en-IN")}` : ""}
                   </p>
+                  {Array.isArray(r.deploymentEvents) && r.deploymentEvents.length > 0 && (
+                    <div className="pt-1 border-t border-gray-100 dark:border-dark-border space-y-1">
+                      {r.deploymentEvents.slice(0, 3).map((ev: any) => (
+                        <div key={ev.id} className="text-[11px] flex items-center justify-between text-gray-500">
+                          <span>[{ev.action || ev.status}] {ev.note || "Deployment event recorded"}</span>
+                          <span>{new Date(ev.createdAt).toLocaleString("en-IN")}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

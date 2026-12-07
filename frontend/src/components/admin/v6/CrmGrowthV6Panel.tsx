@@ -13,6 +13,8 @@ export default function CrmGrowthV6Panel() {
 
   const [intForm, setIntForm] = useState({ entityType: "BUYER", entityId: "", channel: "PHONE", summary: "", lifecycleStage: "ACTIVE" });
   const [campForm, setCampForm] = useState({ name: "", campaignType: "SEASONAL_SALE", budgetLimitInr: "25000", channel: "EMAIL" });
+  const [buyer360, setBuyer360] = useState<any>(null);
+  const [seller360, setSeller360] = useState<any>(null);
 
   async function loadAll() {
     setLoading(true);
@@ -69,6 +71,28 @@ export default function CrmGrowthV6Panel() {
     await loadAll();
   }
 
+  async function openBuyer360(userId: string) {
+    setError("");
+    try {
+      const res = await api.get(`/v6/crm-growth/buyers/${userId}`);
+      setBuyer360(res.data);
+      setSeller360(null);
+    } catch (e: any) {
+      setError(e?.response?.data?.error || "Failed to load Buyer 360 profile.");
+    }
+  }
+
+  async function openSeller360(sellerId: string) {
+    setError("");
+    try {
+      const res = await api.get(`/v6/crm-growth/sellers/${sellerId}`);
+      setSeller360(res.data);
+      setBuyer360(null);
+    } catch (e: any) {
+      setError(e?.response?.data?.error || "Failed to load Seller 360 profile.");
+    }
+  }
+
   return (
     <V6PanelShell
       title="CRM & Marketplace Growth"
@@ -86,6 +110,38 @@ export default function CrmGrowthV6Panel() {
           <div className="card p-3"><p className="text-[11px] text-gray-500">Total Sellers</p><p className="text-xl font-bold">{data.sellerPagination?.total || 0}</p></div>
           <div className="card p-3"><p className="text-[11px] text-gray-500">Repeat Buyers (page)</p><p className="text-xl font-bold text-emerald-600">{data.retentionMetrics?.repeatBuyersInPage || 0}</p></div>
           <div className="card p-3"><p className="text-[11px] text-gray-500">Marketing Opt-Outs</p><p className="text-xl font-bold">{data.consentSummary?.unsubscribedUsersCount || 0}</p></div>
+        </div>
+      )}
+
+      {data?.programmeCounts && (
+        <div className="grid grid-cols-3 gap-3 text-xs">
+          <div className="card p-3"><p className="text-[11px] text-gray-500">Rewarded Referrals</p><p className="text-lg font-bold">{data.programmeCounts.rewardedReferrals}</p></div>
+          <div className="card p-3"><p className="text-[11px] text-gray-500">Loyalty Accounts</p><p className="text-lg font-bold">{data.programmeCounts.loyaltyAccounts}</p></div>
+          <div className="card p-3"><p className="text-[11px] text-gray-500">Active Back-in-Stock Alerts</p><p className="text-lg font-bold">{data.programmeCounts.activeBackInStockAlerts}</p></div>
+        </div>
+      )}
+
+      {buyer360 && (
+        <div className="card p-4 bg-blue-50/60 border-blue-200 space-y-2 text-xs">
+          <div className="flex items-center justify-between">
+            <h4 className="font-bold text-sm">Buyer 360° — {buyer360.buyer?.name} ({buyer360.buyer?.email})</h4>
+            <button type="button" onClick={() => setBuyer360(null)} className="tab-glass text-[11px]">Close</button>
+          </div>
+          <p className="text-gray-600">
+            Inquiries: {buyer360.inquiries?.length || 0} · CRM Interactions: {buyer360.interactions?.length || 0} · Notifications Configured: {buyer360.notificationPreferences?.length || 0}
+          </p>
+        </div>
+      )}
+
+      {seller360 && (
+        <div className="card p-4 bg-purple-50/60 border-purple-200 space-y-2 text-xs">
+          <div className="flex items-center justify-between">
+            <h4 className="font-bold text-sm">Seller 360° — {seller360.seller?.companyName}</h4>
+            <button type="button" onClick={() => setSeller360(null)} className="tab-glass text-[11px]">Close</button>
+          </div>
+          <p className="text-gray-600">
+            Status: {seller360.seller?.status} · Recent Orders: {seller360.recentOrders?.length || 0} · CRM Interactions: {seller360.interactions?.length || 0}
+          </p>
         </div>
       )}
 
@@ -120,9 +176,12 @@ export default function CrmGrowthV6Panel() {
                   Orders: {b.ordersCount} · Spend: ₹{b.totalSpendInr.toLocaleString("en-IN")} · Inquiries: {b.inquiriesCount} · Tickets: {b.supportTicketsCount}
                 </p>
               </div>
-              <button type="button" onClick={() => toggleOptIn(b.id, b.marketingOptIn)} className="tab-glass text-[11px]">
-                {b.marketingOptIn ? "Opted-In (Unsubscribe)" : "Unsubscribed (Re-enable)"}
-              </button>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => openBuyer360(b.id)} className="tab-glass text-[11px]">View 360°</button>
+                <button type="button" onClick={() => toggleOptIn(b.id, b.marketingOptIn)} className="tab-glass text-[11px]">
+                  {b.marketingOptIn ? "Opted-In (Unsubscribe)" : "Unsubscribed (Re-enable)"}
+                </button>
+              </div>
             </div>
           ))}
         </div>
@@ -142,7 +201,10 @@ export default function CrmGrowthV6Panel() {
                   {s.city || "-"}, {s.state || "-"} · Products: {s.productsCount} · Orders: {s.ordersCount} · Inquiries: {s.inquiriesCount} · Rating: {s.rating.toFixed(1)}
                 </p>
               </div>
-              <span className="text-[11px] font-mono text-gray-400">GST: {s.gstinStatus}</span>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-mono text-gray-400">GST: {s.gstinStatus}</span>
+                <button type="button" onClick={() => openSeller360(s.id)} className="tab-glass text-[11px]">View 360°</button>
+              </div>
             </div>
           ))}
         </div>
@@ -168,6 +230,15 @@ export default function CrmGrowthV6Panel() {
               <div key={c.id} className="card p-3 flex justify-between text-xs">
                 <span><strong>{c.name}</strong> ({c.campaignType}) · Budget: ₹{c.budgetLimitInr} · Attributed GMV: ₹{c.attributedGmvInr}</span>
                 <V6StatusChip label={c.status} tone={toneForStatus(c.status)} />
+              </div>
+            ))}
+          </div>
+          <div className="card p-4 space-y-2">
+            <h4 className="font-semibold text-xs uppercase text-gray-500">Coupons &amp; Promotional Codes ({data.coupons?.length || 0})</h4>
+            {(data.coupons || []).length === 0 ? <p className="text-xs text-gray-400">No coupons configured.</p> : data.coupons.map((cp: any) => (
+              <div key={cp.id} className="flex justify-between text-xs border-b pb-1">
+                <span><strong className="font-mono">{cp.code}</strong> · Used {cp.usedCount || 0}/{cp.maxUses || "∞"}</span>
+                <V6StatusChip label={cp.isActive ? "ACTIVE" : "INACTIVE"} tone={cp.isActive ? "good" : "neutral"} />
               </div>
             ))}
           </div>

@@ -36,6 +36,9 @@ router.get("/overview", requirePermission("crm.buyer.view", "marketing.analytics
       campaigns,
       coupons,
       unsubscribedCount,
+      referralsCount,
+      loyaltyCount,
+      stockAlertsCount,
     ] = await Promise.all([
       prisma.user.findMany({
         where: {
@@ -91,6 +94,9 @@ router.get("/overview", requirePermission("crm.buyer.view", "marketing.analytics
       prisma.marketingCampaign.findMany({ orderBy: { createdAt: "desc" }, take: 30 }),
       prisma.coupon.findMany({ orderBy: { createdAt: "desc" }, take: 30 }),
       prisma.user.count({ where: { marketingOptIn: false, deletedAt: null } }),
+      prisma.referral.count({ where: { rewarded: true } }),
+      prisma.loyaltyAccount.count(),
+      prisma.stockAlert.count({ where: { notifiedAt: null } }),
     ]);
 
     const inquiryCounts = buyers.length
@@ -171,6 +177,11 @@ router.get("/overview", requirePermission("crm.buyer.view", "marketing.analytics
       coupons,
       consentSummary: {
         unsubscribedUsersCount: unsubscribedCount,
+      },
+      programmeCounts: {
+        rewardedReferrals: referralsCount,
+        loyaltyAccounts: loyaltyCount,
+        activeBackInStockAlerts: stockAlertsCount,
       },
       retentionMetrics: {
         repeatBuyersInPage: buyerCrm.filter((b) => b.ordersCount >= 2).length,
@@ -316,6 +327,90 @@ router.patch("/preferences/:userId", requirePermission("crm.buyer.view", "market
     });
 
     res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Buyer 360 Detail (profile, purchase, enquiry, support, loyalty, notification prefs)
+router.get("/buyers/:userId", requirePermission("crm.buyer.view"), async (req, res, next) => {
+  try {
+    const buyer = await prisma.user.findUnique({
+      where: { id: req.params.userId },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phone: true,
+        accountType: true,
+        marketingOptIn: true,
+        preferredCity: true,
+        createdAt: true,
+        buyerProfile: true,
+        orders: {
+          select: { id: true, totalAmount: true, status: true, paymentMethod: true, createdAt: true },
+          orderBy: { createdAt: "desc" },
+          take: 25,
+        },
+        supportTickets: {
+          select: { id: true, subject: true, category: true, status: true, priority: true, createdAt: true },
+          orderBy: { createdAt: "desc" },
+          take: 20,
+        },
+        loyaltyAccount: true,
+        consentRecord: true,
+      },
+    });
+    if (!buyer) return res.status(404).json({ error: "Buyer not found" });
+
+    const [inquiries, interactions, prefs] = await Promise.all([
+      prisma.inquiry.findMany({
+        where: { buyerId: buyer.id },
+        include: { seller: { select: { companyName: true } }, product: { select: { name: true } } },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+      }),
+      prisma.crmInteractionLog.findMany({
+        where: { entityType: "BUYER", entityId: buyer.id },
+        orderBy: { createdAt: "desc" },
+        take: 25,
+      }),
+      prisma.notificationPreference.findMany({ where: { userId: buyer.id } }),
+    ]);
+
+    res.json({ buyer, inquiries, interactions, notificationPreferences: prefs });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Seller 360 Detail
+router.get("/sellers/:sellerId", requirePermission("crm.seller.view"), async (req, res, next) => {
+  try {
+    const seller = await prisma.sellerProfile.findUnique({
+      where: { id: req.params.sellerId },
+      include: {
+        user: { select: { id: true, name: true, email: true, phone: true, marketingOptIn: true } },
+        _count: { select: { products: true, orders: true, inquiries: true, reportsReceived: true } },
+      },
+    });
+    if (!seller) return res.status(404).json({ error: "Seller not found" });
+
+    const [interactions, recentOrders] = await Promise.all([
+      prisma.crmInteractionLog.findMany({
+        where: { entityType: "SELLER", entityId: seller.id },
+        orderBy: { createdAt: "desc" },
+        take: 25,
+      }),
+      prisma.order.findMany({
+        where: { sellerId: seller.id },
+        select: { id: true, totalAmount: true, status: true, createdAt: true },
+        orderBy: { createdAt: "desc" },
+        take: 15,
+      }),
+    ]);
+
+    res.json({ seller, interactions, recentOrders });
   } catch (err) {
     next(err);
   }

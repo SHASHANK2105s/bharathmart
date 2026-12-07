@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+import { api } from "../api/client";
 import { useSeo } from "../utils/useSeo";
 
 export default function Privacy() {
@@ -5,11 +7,32 @@ export default function Privacy() {
     title: "Privacy Policy & DPDP Act 2023 Compliance — BharathMart",
     description: "DPDP Act 2023 data access, erasure, consent management, and Consumer Protection E-Commerce Rules disclosures on BharathMart.",
   });
+  const [publishedPrivacy, setPublishedPrivacy] = useState<any>(null);
+
+  useEffect(() => {
+    api.get("/privacy/policies/active").then((res) => {
+      const list = Array.isArray(res.data) ? res.data : [];
+      const match = list.find((p: any) => p.policyType === "PRIVACY_POLICY");
+      if (match) setPublishedPrivacy(match);
+    }).catch(() => {});
+  }, []);
+
   return (
     <div className="max-w-3xl mx-auto px-4 py-12">
       <div className="card p-8">
         <h1 className="font-display font-bold text-2xl mb-2">Privacy Policy</h1>
-        <p className="text-xs text-gray-400 mb-6">Last updated: September 2026 · Policy version 2026-09-v1</p>
+        <p className="text-xs text-gray-400 mb-4">
+          {publishedPrivacy
+            ? `Published Version: ${publishedPrivacy.version} · Effective: ${new Date(publishedPrivacy.effectiveFrom).toLocaleDateString("en-IN")}`
+            : "Last updated: September 2026 · Policy version 2026-09-v1"}
+        </p>
+        {publishedPrivacy?.summary && (
+          <div className="mb-6 rounded-xl bg-blue-50/70 dark:bg-dark-surface border border-blue-200 dark:border-dark-border p-3 text-xs space-y-1">
+            <p className="font-semibold text-brand-blue">{publishedPrivacy.title}</p>
+            <p className="text-brand-text/80">{publishedPrivacy.summary}</p>
+            {publishedPrivacy.content && <p className="text-brand-text/75 whitespace-pre-line pt-1">{publishedPrivacy.content}</p>}
+          </div>
+        )}
 
         <div className="space-y-5 text-sm text-brand-text/80 leading-relaxed">
           <section>

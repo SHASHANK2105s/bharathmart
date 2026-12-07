@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Check, Layers, ShieldOff, Sparkles, Tag, X } from "lucide-react";
+import { Check, Download, Image, Layers, ShieldOff, Sparkles, Tag, X } from "lucide-react";
 import { api } from "../../../api/client";
 import { V6EmptyState, V6PanelShell, V6StatusChip, toneForStatus } from "./V6Shared";
 
@@ -8,10 +8,12 @@ export default function CatalogueV6Panel() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
-  const [subTab, setSubTab] = useState<"catalogue" | "attributes" | "duplicates" | "merchandising" | "history">("catalogue");
+  const [subTab, setSubTab] = useState<"catalogue" | "media" | "attributes" | "duplicates" | "merchandising" | "history">("catalogue");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkForm, setBulkForm] = useState({ brand: "", hsnCode: "", status: "", note: "Bulk PIM catalogue standardization" });
 
   const [attrForm, setAttrForm] = useState({ categoryId: "", key: "", label: "", dataType: "TEXT", unit: "", isRequired: false });
   const [merchForm, setMerchForm] = useState({ title: "", ruleType: "FEATURED_PRODUCT", productId: "", queryTerm: "", boostWeight: "2.0" });
@@ -96,6 +98,66 @@ export default function CatalogueV6Panel() {
     }
   }
 
+  function toggleSelected(id: string) {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }
+
+  async function submitBulkCorrect(e: FormEvent) {
+    e.preventDefault();
+    if (selectedIds.length === 0) return;
+    setError("");
+    setMsg("");
+    try {
+      const updates = selectedIds.map((productId) => ({
+        productId,
+        brand: bulkForm.brand.trim() || undefined,
+        hsnCode: bulkForm.hsnCode.trim() || undefined,
+        status: bulkForm.status || undefined,
+      }));
+      await api.post("/v6/catalogue/products/bulk-correct", {
+        updates,
+        note: bulkForm.note.trim() || "Bulk PIM catalogue correction",
+      });
+      setSelectedIds([]);
+      setBulkForm({ brand: "", hsnCode: "", status: "", note: "Bulk PIM catalogue standardization" });
+      setMsg(`Bulk corrected ${updates.length} products.`);
+      await loadAll();
+    } catch (e: any) {
+      setError(e?.response?.data?.error || "Bulk catalogue correction failed.");
+    }
+  }
+
+  async function moderateMedia(id: string, status: "APPROVED" | "REJECTED" | "FLAGGED") {
+    const moderationNote = prompt(`Note for ${status} media decision (optional):`) || undefined;
+    try {
+      await api.patch(`/v6/catalogue/media-moderation/${id}`, { status, moderationNote });
+      setMsg(`Media item marked ${status}.`);
+      await loadAll();
+    } catch (e: any) {
+      setError(e?.response?.data?.error || "Media moderation update failed.");
+    }
+  }
+
+  function exportCatalogueCsv() {
+    const rows = (data?.products || []).map((p: any) => [
+      p.id,
+      `"${String(p.name || "").replace(/"/g, '""')}"`,
+      `"${String(p.seller?.companyName || "").replace(/"/g, '""')}"`,
+      `"${String(p.category?.name || "").replace(/"/g, '""')}"`,
+      p.hsnCode || "",
+      p.status,
+      p.completeness?.score ?? 0,
+    ]);
+    const csv = ["ProductID,Name,SellerOwner,Category,HSN,Status,CompletenessPct", ...rows.map((r: any[]) => r.join(","))].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `BharathMart_Catalogue_Page${page}.csv`;
+    a.click();
+    window.URL.revokeObjectURL(url);
+  }
+
   return (
     <V6PanelShell
       title="Product Catalogue & Merchandising (PIM)"
@@ -104,6 +166,11 @@ export default function CatalogueV6Panel() {
       loading={loading}
       error={error}
       onRefresh={loadAll}
+      actions={
+        <button type="button" onClick={exportCatalogueCsv} className="tab-glass text-xs inline-flex items-center gap-1.5">
+          <Download size={13} /> Export Quality CSV
+        </button>
+      }
     >
       {msg && <div className="card p-3 bg-emerald-50 border-emerald-200 text-emerald-700 text-xs font-semibold">{msg}</div>}
 
@@ -119,6 +186,7 @@ export default function CatalogueV6Panel() {
       <div className="flex flex-wrap gap-2">
         {[
           { k: "catalogue", label: "Master Catalogue & Queue" },
+          { k: "media", label: `Media & Docs (${(data?.mediaQueue?.length || 0) + (data?.authDeclarations?.length || 0)})` },
           { k: "attributes", label: "Categories & Attributes" },
           { k: "duplicates", label: `Duplicates (${data?.crossSellerMatches?.length || 0})` },
           { k: "merchandising", label: `Merchandising (${data?.merchandisingRules?.length || 0})` },
@@ -144,21 +212,39 @@ export default function CatalogueV6Panel() {
             </form>
           </div>
 
+          {selectedIds.length > 0 && (
+            <form onSubmit={submitBulkCorrect} className="card p-3 bg-blue-50/70 border-blue-200 grid md:grid-cols-5 gap-2 text-xs items-center">
+              <span className="font-bold text-brand-blue">{selectedIds.length} selected for bulk correction</span>
+              <input value={bulkForm.brand} onChange={(e) => setBulkForm({ ...bulkForm, brand: e.target.value })} placeholder="Set brand (optional)" className="input-glass" />
+              <input value={bulkForm.hsnCode} onChange={(e) => setBulkForm({ ...bulkForm, hsnCode: e.target.value })} placeholder="Set HSN (optional)" className="input-glass" />
+              <select value={bulkForm.status} onChange={(e) => setBulkForm({ ...bulkForm, status: e.target.value })} className="input-glass">
+                <option value="">Keep status</option>
+                <option value="ACTIVE">ACTIVE</option>
+                <option value="PENDING">PENDING</option>
+                <option value="REJECTED">REJECTED</option>
+              </select>
+              <button type="submit" className="btn-blue text-xs py-1.5 px-3">Apply Bulk Correct</button>
+            </form>
+          )}
+
           {(data.products || []).length === 0 ? <V6EmptyState message="No products match this filter." /> : data.products.map((p: any) => (
             <div key={p.id} className="card p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div className="space-y-1 min-w-0">
-                <p className="font-bold text-sm flex items-center gap-2 flex-wrap">
-                  {p.name}
-                  <V6StatusChip label={p.status} tone={toneForStatus(p.status)} />
-                  {p.isFeatured && <V6StatusChip label="FEATURED" tone="info" />}
-                  {p.category?.isRestricted && <V6StatusChip label="RESTRICTED_CAT" tone="warn" />}
-                </p>
+              <div className="flex items-start gap-2.5 min-w-0">
+                <input type="checkbox" checked={selectedIds.includes(p.id)} onChange={() => toggleSelected(p.id)} className="mt-1" aria-label={`Select ${p.name}`} />
+                <div className="space-y-1 min-w-0">
+                  <p className="font-bold text-sm flex items-center gap-2 flex-wrap">
+                    {p.name}
+                    <V6StatusChip label={p.status} tone={toneForStatus(p.status)} />
+                    {p.isFeatured && <V6StatusChip label="FEATURED" tone="info" />}
+                    {p.category?.isRestricted && <V6StatusChip label="RESTRICTED_CAT" tone="warn" />}
+                  </p>
                 <p className="text-gray-500">
                   Seller Owner: <strong>{p.seller?.companyName}</strong> · Category: {p.category?.name} · HSN: {p.hsnCode || "Missing"} · Completeness: <strong>{p.completeness?.score}%</strong>
                 </p>
                 {p.completeness?.missing?.length > 0 && (
                   <p className="text-[11px] text-amber-700">Missing: {p.completeness.missing.join(", ")}</p>
                 )}
+                </div>
               </div>
               <div className="flex gap-2 shrink-0">
                 <button type="button" onClick={() => moderateProduct(p.id, "ACTIVE", !p.isFeatured)} className="tab-glass text-[11px]">
@@ -180,6 +266,49 @@ export default function CatalogueV6Panel() {
               <button type="button" disabled={page <= 1} onClick={() => setPage((x) => x - 1)} className="tab-glass text-xs disabled:opacity-40">Previous</button>
               <button type="button" disabled={page >= data.pagination.totalPages} onClick={() => setPage((x) => x + 1)} className="tab-glass text-xs disabled:opacity-40">Next</button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {data && subTab === "media" && (
+        <div className="space-y-4">
+          <div className="card p-4 space-y-2">
+            <h3 className="font-semibold text-xs uppercase text-gray-500 flex items-center gap-1.5"><Image size={13} /> Product Image &amp; Media Moderation Queue ({data.mediaQueue?.length || 0})</h3>
+            {(data.mediaQueue || []).length === 0 ? (
+              <V6EmptyState message="No media assets queued for moderation." />
+            ) : (
+              data.mediaQueue.map((m: any) => (
+                <div key={m.id} className="flex flex-wrap items-center justify-between gap-2 text-xs border-b pb-2">
+                  <div className="min-w-0">
+                    <p className="font-bold flex items-center gap-2">
+                      <span>{m.product?.name || m.assetType || "Product Media"}</span>
+                      <V6StatusChip label={m.status} tone={toneForStatus(m.status)} />
+                    </p>
+                    <p className="text-[11px] text-gray-500 truncate max-w-[420px]">{m.assetUrl || m.url || m.fileUrl || m.id}</p>
+                    {m.moderationNote && <p className="text-[11px] text-gray-400">Note: {m.moderationNote}</p>}
+                  </div>
+                  <div className="flex gap-1.5">
+                    <button type="button" onClick={() => moderateMedia(m.id, "APPROVED")} className="btn-blue text-[11px] py-1 px-2">Approve</button>
+                    <button type="button" onClick={() => moderateMedia(m.id, "FLAGGED")} className="tab-glass text-[11px] py-1 px-2">Flag</button>
+                    <button type="button" onClick={() => moderateMedia(m.id, "REJECTED")} className="tab-glass text-[11px] py-1 px-2 text-red-600">Reject</button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="card p-4 space-y-2">
+            <h3 className="font-semibold text-xs uppercase text-gray-500">Document &amp; Brand Authorization Declarations ({data.authDeclarations?.length || 0})</h3>
+            {(data.authDeclarations || []).length === 0 ? (
+              <V6EmptyState message="No brand authorization declarations queued." />
+            ) : (
+              data.authDeclarations.map((d: any) => (
+                <div key={d.id} className="flex items-center justify-between text-xs border-b pb-1.5">
+                  <span><strong>{d.brandName || d.title || d.id}</strong> · Seller: {d.seller?.companyName || d.sellerId}</span>
+                  <V6StatusChip label={d.status || "SUBMITTED"} tone={toneForStatus(d.status || "PENDING")} />
+                </div>
+              ))
+            )}
           </div>
         </div>
       )}

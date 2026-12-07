@@ -1082,7 +1082,7 @@ router.get("/purchase-orders/:id/pdf", requireAuth, async (req: AuthedRequest, r
     if (!po) return res.status(404).json({ error: "Purchase Order not found" });
 
     const ctx = await resolveProcurementContext(req.user!.id);
-    const isAdmin = req.user!.role === "ADMIN" || req.user!.role === "SUPER_ADMIN";
+    const isAdmin = req.user!.role === "ADMIN" || req.user!.role === "SUPER_ADMIN" || req.user!.role === "PROCUREMENT_MANAGER";
     const isBuyerOrg = ctx && ctx.buyerProfile.id === po.buyerProfileId;
     const isSeller = po.seller.userId === req.user!.id;
     if (!isAdmin && !isBuyerOrg && !isSeller) {

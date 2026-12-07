@@ -45,6 +45,7 @@ router.get("/overview", requirePermission("compliance.view"), async (_req, res, 
       dsrs,
       retentionRules,
       expiringAuthCerts,
+      sellerCertifications,
       unverifiedGstinSellers,
     ] = await Promise.all([
       prisma.legalPolicyVersion.findMany({ orderBy: [{ policyType: "asc" }, { createdAt: "desc" }] }),
@@ -61,6 +62,11 @@ router.get("/overview", requirePermission("compliance.view"), async (_req, res, 
           product: { select: { id: true, name: true } },
           seller: { select: { id: true, companyName: true } },
         },
+        take: 30,
+      }),
+      prisma.sellerCertification.findMany({
+        include: { seller: { select: { id: true, companyName: true } } },
+        orderBy: { createdAt: "desc" },
         take: 30,
       }),
       prisma.sellerProfile.count({ where: { gstinStatus: { not: "VERIFIED" }, status: "APPROVED" } }),
@@ -111,6 +117,7 @@ router.get("/overview", requirePermission("compliance.view"), async (_req, res, 
       dataSubjectRequests: dsrs,
       retentionRules,
       expiringAuthCerts,
+      sellerCertifications,
       unverifiedGstinSellers,
       checklist,
       caAndLegalAdvisory: {
@@ -287,6 +294,27 @@ router.post("/notices", requireRole("COMPLIANCE_OFFICER", "SUPER_ADMIN"), requir
       },
     });
     res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch("/notices/:id", requireRole("COMPLIANCE_OFFICER", "SUPER_ADMIN"), requirePermission("compliance.view"), async (req: AuthedRequest, res, next) => {
+  try {
+    const body = z
+      .object({
+        status: z.enum(["OPEN", "IN_REVIEW", "RESPONDED", "CLOSED"]),
+        responseSummary: z.string().trim().max(2000).optional(),
+      })
+      .parse(req.body);
+    const updated = await prisma.regulatoryNotice.update({
+      where: { id: req.params.id },
+      data: {
+        status: body.status,
+        ...(body.responseSummary !== undefined ? { responseSummary: body.responseSummary } : {}),
+      },
+    });
+    res.json(updated);
   } catch (err) {
     next(err);
   }

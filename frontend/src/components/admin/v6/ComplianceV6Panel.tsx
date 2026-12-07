@@ -8,10 +8,12 @@ export default function ComplianceV6Panel() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
-  const [subTab, setSubTab] = useState<"checklist" | "policies" | "grievances" | "tax" | "dsr">("checklist");
+  const [subTab, setSubTab] = useState<"checklist" | "policies" | "grievances" | "documents" | "tax" | "dsr">("checklist");
 
   const [policyForm, setPolicyForm] = useState({ policyType: "PRIVACY_POLICY", version: "", title: "", summary: "", content: "" });
   const [grvForm, setGrvForm] = useState({ complainantEmail: "", category: "CONSUMER_COMPLAINT", subject: "", description: "", priority: "MEDIUM" });
+  const [noticeForm, setNoticeForm] = useState({ authority: "CCPA", subject: "", category: "E_COMMERCE_RULES", dueDate: "", documentUrl: "" });
+  const [docForm, setDocForm] = useState({ title: "", docType: "AGREEMENT", fileUrl: "", version: "1.0", notes: "" });
 
   async function loadAll() {
     setLoading(true);
@@ -64,6 +66,69 @@ export default function ComplianceV6Panel() {
     await loadAll();
   }
 
+  async function assignGrievance(id: string) {
+    const assignedOfficerId = prompt("Enter Compliance Officer User ID to assign:");
+    if (!assignedOfficerId?.trim()) return;
+    try {
+      await api.patch(`/v6/compliance/grievances/${id}`, { assignedOfficerId: assignedOfficerId.trim(), status: "IN_PROGRESS" });
+      setMsg("Grievance assigned.");
+      await loadAll();
+    } catch (e: any) {
+      setError(e?.response?.data?.error || "Failed to assign grievance.");
+    }
+  }
+
+  async function createNotice(e: FormEvent) {
+    e.preventDefault();
+    setError("");
+    setMsg("");
+    try {
+      await api.post("/v6/compliance/notices", {
+        authority: noticeForm.authority,
+        subject: noticeForm.subject,
+        category: noticeForm.category,
+        dueDate: noticeForm.dueDate ? new Date(noticeForm.dueDate).toISOString() : undefined,
+        documentUrl: noticeForm.documentUrl.trim() || undefined,
+      });
+      setNoticeForm({ authority: "CCPA", subject: "", category: "E_COMMERCE_RULES", dueDate: "", documentUrl: "" });
+      setMsg("Regulatory notice recorded.");
+      await loadAll();
+    } catch (e: any) {
+      setError(e?.response?.data?.error || "Failed to record regulatory notice.");
+    }
+  }
+
+  async function updateNoticeStatus(id: string, status: string) {
+    const responseSummary = status === "RESPONDED" || status === "CLOSED" ? prompt("Response summary filed with authority:") || undefined : undefined;
+    try {
+      await api.patch(`/v6/compliance/notices/${id}`, { status, responseSummary });
+      setMsg(`Notice marked ${status}.`);
+      await loadAll();
+    } catch (e: any) {
+      setError(e?.response?.data?.error || "Failed to update regulatory notice.");
+    }
+  }
+
+  async function createLegalDoc(e: FormEvent) {
+    e.preventDefault();
+    setError("");
+    setMsg("");
+    try {
+      await api.post("/v6/compliance/documents", {
+        title: docForm.title,
+        docType: docForm.docType,
+        version: docForm.version,
+        fileUrl: docForm.fileUrl.trim() || undefined,
+        notes: docForm.notes.trim() || undefined,
+      });
+      setDocForm({ title: "", docType: "AGREEMENT", fileUrl: "", version: "1.0", notes: "" });
+      setMsg("Document added to Legal Repository.");
+      await loadAll();
+    } catch (e: any) {
+      setError(e?.response?.data?.error || "Failed to store legal document.");
+    }
+  }
+
   async function markTaxFiled(id: string) {
     const referenceNumber = prompt("Enter GSTN / Challan / ARN reference number:");
     if (!referenceNumber) return;
@@ -108,7 +173,8 @@ export default function ComplianceV6Panel() {
         {[
           { k: "checklist", label: "India Compliance & CA Review" },
           { k: "policies", label: `Policies & Consent (${data?.policies?.length || 0})` },
-          { k: "grievances", label: `Grievances & Notices (${data?.grievances?.length || 0})` },
+          { k: "grievances", label: `Grievances & Notices (${(data?.grievances?.length || 0) + (data?.notices?.length || 0)})` },
+          { k: "documents", label: `Legal Docs & Seller Expiry (${(data?.legalDocs?.length || 0) + (data?.expiringAuthCerts?.length || 0) + (data?.sellerCertifications?.length || 0)})` },
           { k: "tax", label: `GST & Tax Calendar (${data?.taxTasks?.length || 0})` },
           { k: "dsr", label: `DPDP Requests (${data?.dataSubjectRequests?.length || 0})` },
         ].map((t) => (
@@ -187,11 +253,88 @@ export default function ComplianceV6Panel() {
             <div key={g.id} className="card p-4 flex flex-wrap justify-between gap-2 text-xs">
               <div>
                 <p className="font-bold flex items-center gap-2"><span className="font-mono">{g.grievanceNumber}</span> {g.subject} <V6StatusChip label={g.status} tone={toneForStatus(g.status)} /></p>
-                <p className="text-gray-600">{g.complainantEmail} · SLA Due: {new Date(g.slaDueAt).toLocaleString("en-IN")}</p>
+                <p className="text-gray-600">{g.complainantEmail} · SLA Due: {new Date(g.slaDueAt).toLocaleString("en-IN")}{g.assignedOfficerId ? ` · Officer: ${g.assignedOfficerId}` : ""}</p>
               </div>
-              {g.status !== "RESOLVED" && <button type="button" onClick={() => resolveGrievance(g.id)} className="tab-glass text-xs">Resolve</button>}
+              {g.status !== "RESOLVED" && (
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => assignGrievance(g.id)} className="tab-glass text-xs">Assign</button>
+                  <button type="button" onClick={() => resolveGrievance(g.id)} className="tab-glass text-xs">Resolve</button>
+                </div>
+              )}
             </div>
           ))}
+
+          <div className="pt-2 border-t space-y-3">
+            <h3 className="font-semibold text-xs uppercase text-gray-500">Regulatory Notices ({data.notices?.length || 0})</h3>
+            <form onSubmit={createNotice} className="card p-4 grid md:grid-cols-3 gap-3 text-xs">
+              <select value={noticeForm.authority} onChange={(e) => setNoticeForm({ ...noticeForm, authority: e.target.value })} className="input-glass">
+                {["CCPA", "GSTN", "CERT_IN", "MEITY", "RBI", "OTHER"].map((a) => <option key={a} value={a}>{a}</option>)}
+              </select>
+              <input required value={noticeForm.category} onChange={(e) => setNoticeForm({ ...noticeForm, category: e.target.value })} placeholder="Notice category" className="input-glass" />
+              <input type="date" value={noticeForm.dueDate} onChange={(e) => setNoticeForm({ ...noticeForm, dueDate: e.target.value })} className="input-glass" />
+              <input required value={noticeForm.subject} onChange={(e) => setNoticeForm({ ...noticeForm, subject: e.target.value })} placeholder="Notice subject" className="input-glass md:col-span-2" />
+              <input value={noticeForm.documentUrl} onChange={(e) => setNoticeForm({ ...noticeForm, documentUrl: e.target.value })} placeholder="Document URL (optional)" className="input-glass" />
+              <button type="submit" className="btn-blue text-xs py-2 px-4 w-fit">Record Notice</button>
+            </form>
+            {(data.notices || []).map((n: any) => (
+              <div key={n.id} className="card p-4 flex flex-wrap justify-between gap-2 text-xs">
+                <div>
+                  <p className="font-bold flex items-center gap-2">{n.authority} · <span className="font-mono">{n.noticeNumber}</span> <V6StatusChip label={n.status} tone={toneForStatus(n.status)} /></p>
+                  <p className="text-gray-600">{n.subject} ({n.category}){n.responseSummary ? ` — ${n.responseSummary}` : ""}</p>
+                </div>
+                <div className="flex gap-1.5">
+                  {["IN_REVIEW", "RESPONDED", "CLOSED"].map((st) => (
+                    <button key={st} type="button" onClick={() => updateNoticeStatus(n.id, st)} className="tab-glass text-[11px] py-1 px-2">{st}</button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {data && subTab === "documents" && (
+        <div className="space-y-4">
+          <form onSubmit={createLegalDoc} className="card p-4 grid md:grid-cols-3 gap-3 text-xs">
+            <input required value={docForm.title} onChange={(e) => setDocForm({ ...docForm, title: e.target.value })} placeholder="Document title" className="input-glass" />
+            <select value={docForm.docType} onChange={(e) => setDocForm({ ...docForm, docType: e.target.value })} className="input-glass">
+              {["AGREEMENT", "POLICY", "STATUTORY_FILING", "DPO_RECORD", "TAX_CERTIFICATE", "SOP"].map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+            <input value={docForm.version} onChange={(e) => setDocForm({ ...docForm, version: e.target.value })} placeholder="Version" className="input-glass" />
+            <input value={docForm.fileUrl} onChange={(e) => setDocForm({ ...docForm, fileUrl: e.target.value })} placeholder="Secure document URL / reference…" className="input-glass md:col-span-2" />
+            <button type="submit" className="btn-blue text-xs py-2 px-4">Add Legal Doc</button>
+          </form>
+
+          <div className="card p-4 space-y-2">
+            <h3 className="font-semibold text-xs uppercase text-gray-500">Legal Document Repository ({data.legalDocs?.length || 0})</h3>
+            {(data.legalDocs || []).length === 0 ? <V6EmptyState message="No legal repository documents added." /> : data.legalDocs.map((doc: any) => (
+              <div key={doc.id} className="flex items-center justify-between text-xs border-b pb-1.5 gap-2">
+                <span><strong>{doc.title}</strong> ({doc.docType} v{doc.version})</span>
+                <span className="font-mono text-[11px] text-brand-blue truncate max-w-[260px]">{doc.fileUrl || "Stored in repository"}</span>
+              </div>
+            ))}
+          </div>
+
+          <div className="grid md:grid-cols-2 gap-4">
+            <div className="card p-4 space-y-2">
+              <h3 className="font-semibold text-xs uppercase text-gray-500">Expiring Brand Auth Certificates ({data.expiringAuthCerts?.length || 0})</h3>
+              {(data.expiringAuthCerts || []).length === 0 ? <p className="text-xs text-gray-400">No expiring authorization certificates.</p> : data.expiringAuthCerts.map((c: any) => (
+                <div key={c.id} className="flex justify-between text-xs border-b pb-1">
+                  <span>{c.brandName || c.seller?.businessName || c.id}</span>
+                  <span className="text-amber-700">{c.validUntil ? new Date(c.validUntil).toLocaleDateString("en-IN") : "Check expiry"}</span>
+                </div>
+              ))}
+            </div>
+            <div className="card p-4 space-y-2">
+              <h3 className="font-semibold text-xs uppercase text-gray-500">Seller GST / ISO / BIS Certifications ({data.sellerCertifications?.length || 0})</h3>
+              {(data.sellerCertifications || []).length === 0 ? <p className="text-xs text-gray-400">No seller compliance certifications expiring soon.</p> : data.sellerCertifications.map((sc: any) => (
+                <div key={sc.id} className="flex justify-between text-xs border-b pb-1">
+                  <span>{sc.seller?.businessName || sc.sellerId} · {sc.name || sc.certType || "Cert"}</span>
+                  <span className="text-gray-500">{sc.expiresAt ? new Date(sc.expiresAt).toLocaleDateString("en-IN") : sc.status}</span>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       )}
 

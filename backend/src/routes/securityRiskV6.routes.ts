@@ -35,6 +35,7 @@ router.get("/overview", requirePermission("security.view"), async (req, res, nex
       duplicateQualityIssues,
       productAbuseReports,
       abnormalRefunds,
+      recentPayoutChanges,
     ] = await Promise.all([
       prisma.loginHistory.findMany({
         where: { isSuspicious: true, createdAt: { gte: since } },
@@ -78,6 +79,11 @@ router.get("/overview", requirePermission("security.view"), async (req, res, nex
       prisma.dataQualityIssue.findMany({ where: { issueType: "DUPLICATE_CUSTOMER", status: "OPEN" }, take: 25 }),
       prisma.report.findMany({ where: { status: "OPEN" }, include: { product: { select: { id: true, name: true } }, seller: { select: { id: true, companyName: true } } }, take: 25 }),
       prisma.returnRequest.findMany({ where: { status: { in: ["REQUESTED", "APPROVED"] } }, orderBy: { requestedAt: "desc" }, take: 25 }),
+      prisma.sellerPayoutAccount.findMany({
+        include: { seller: { select: { id: true, companyName: true } } },
+        orderBy: { updatedAt: "desc" },
+        take: 20,
+      }),
     ]);
 
     const failedByDay = new Map<string, number>();
@@ -115,6 +121,7 @@ router.get("/overview", requirePermission("security.view"), async (req, res, nex
       duplicateAccountIndicators: duplicateQualityIssues,
       productAbuseReports,
       pendingReturnsReview: abnormalRefunds,
+      suspiciousPayoutChanges: recentPayoutChanges.map(({ accountNumberEnc: _a, panNumberEnc: _p, ...safe }) => safe),
       recentScans,
     });
   } catch (err) {
