@@ -6,7 +6,8 @@ import { notify } from "../lib/notify";
 import { escrowMilestoneEngine } from "../utils/escrowMilestoneEngine";
 import { createTransfer, isRouteEnabled } from "../utils/paymentAdapter";
 import { auditLogger } from "../services/auditLogger.service";
-import { fromPaise, percentOfPaise, roundInr, splitGstInclusivePaise, toPaise } from "../utils/money";
+import { fromPaise, percentOfPaise, roundInr, splitGstInclusivePaise, toPaise, allocateProRataPaise } from "../utils/money";
+import { getTaxPolicy, recordPayoutLedger } from "../services/ledger.service";
 
 const router = Router();
 
@@ -102,9 +103,11 @@ router.get("/finance-summary", ...requireFinanceAccess, async (_req, res, next) 
     const totalEscrowInVault = fromPaise(escrowList.reduce((acc, r) => acc + toPaise(r.escrowVaultBalance), 0));
     const totalEscrowReleased = fromPaise(escrowList.reduce((acc, r) => acc + toPaise(r.releasedAmount), 0));
 
+    const taxPolicy = await getTaxPolicy();
     const gmvPaise = toPaise(totals._sum.totalAmount || 0);
-    const { taxablePaise } = splitGstInclusivePaise(gmvPaise, 18);
-    const tcsSec52Paise = percentOfPaise(taxablePaise, 1);
+    const { taxablePaise } = splitGstInclusivePaise(gmvPaise, taxPolicy.defaultGstRatePct);
+    const tcsSec52Paise = percentOfPaise(taxablePaise, taxPolicy.tcsRatePct);
+    const tds194OPaise = percentOfPaise(taxablePaise, taxPolicy.tds194ORatePct);
 
     res.json({
       totalOrders: totals._count,
@@ -115,6 +118,8 @@ router.get("/finance-summary", ...requireFinanceAccess, async (_req, res, next) 
       totalEscrowInVault,
       totalEscrowReleased,
       tcsSec52Liability: fromPaise(tcsSec52Paise),
+      tds194OLiability: fromPaise(tds194OPaise),
+      taxPolicy,
       payoutAccountsByStatus,
       ordersMissingTransfer,
     });
@@ -192,32 +197,44 @@ router.get("/gst-report", ...requireFinanceAccess, async (req, res, next) => {
   try {
     const fromParam = typeof req.query.from === "string" ? new Date(req.query.from) : null;
     const toParam = typeof req.query.to === "string" ? new Date(req.query.to) : null;
+    const limit = Math.min(5000, Math.max(100, Number(req.query.limit) || 2000));
+    const whereOrders = {
+      status: { notIn: ["CANCELLED", "REFUNDED"] as any },
+      ...(fromParam && !Number.isNaN(fromParam.getTime()) ? { createdAt: { gte: fromParam } } : {}),
+      ...(toParam && !Number.isNaN(toParam.getTime()) ? { createdAt: { lte: toParam } } : {}),
+    };
 
-    const orders = await prisma.order.findMany({
-      where: {
-        status: { notIn: ["CANCELLED", "REFUNDED"] },
-        ...(fromParam && !Number.isNaN(fromParam.getTime()) ? { createdAt: { gte: fromParam } } : {}),
-        ...(toParam && !Number.isNaN(toParam.getTime()) ? { createdAt: { lte: toParam } } : {}),
-      },
-      select: {
-        id: true,
-        totalAmount: true,
-        createdAt: true,
-        address: { select: { state: true } },
-        seller: { select: { state: true } },
-        items: {
-          select: {
-            quantity: true,
-            price: true,
-            hsnCode: true,
-            gstRatePercent: true,
-            product: { select: { hsnCode: true, gstRatePercent: true, category: { select: { name: true } } } },
+    const [taxPolicy, totalMatchedOrders, orders, creditNotesAgg] = await Promise.all([
+      getTaxPolicy(),
+      prisma.order.count({ where: whereOrders }),
+      prisma.order.findMany({
+        where: whereOrders,
+        select: {
+          id: true,
+          totalAmount: true,
+          discountAmount: true,
+          createdAt: true,
+          address: { select: { state: true } },
+          seller: { select: { state: true } },
+          items: {
+            select: {
+              quantity: true,
+              price: true,
+              hsnCode: true,
+              gstRatePercent: true,
+              product: { select: { hsnCode: true, gstRatePercent: true, category: { select: { name: true } } } },
+            },
           },
         },
-      },
-      orderBy: { createdAt: "desc" },
-      take: 1000,
-    });
+        orderBy: { createdAt: "desc" },
+        take: limit,
+      }),
+      prisma.gstCreditDebitNote.aggregate({
+        where: { noteType: "CREDIT_NOTE", status: { not: "CANCELLED" } },
+        _sum: { totalAmountPaise: true, taxableAmountPaise: true, cgstPaise: true, sgstPaise: true, igstPaise: true, tcsReversalPaise: true },
+        _count: true,
+      }),
+    ]);
 
     let totalGrossPaise = 0;
     let totalTaxablePaise = 0;
@@ -262,7 +279,7 @@ router.get("/gst-report", ...requireFinanceAccess, async (req, res, next) => {
 
       if (order.items.length === 0) {
         const grossP = toPaise(order.totalAmount);
-        const { taxablePaise: taxP, gstPaise: gstP } = splitGstInclusivePaise(grossP, 18);
+        const { taxablePaise: taxP, gstPaise: gstP } = splitGstInclusivePaise(grossP, taxPolicy.defaultGstRatePct);
         totalGrossPaise += grossP;
         totalTaxablePaise += taxP;
         totalGstPaise += gstP;
@@ -282,9 +299,14 @@ router.get("/gst-report", ...requireFinanceAccess, async (req, res, next) => {
         continue;
       }
 
-      for (const item of order.items) {
-        const lineGrossP = toPaise(item.price) * item.quantity;
-        const ratePct = item.gstRatePercent ?? item.product?.gstRatePercent ?? 18;
+      const lineWeights = order.items.map((it) => toPaise(it.price) * it.quantity);
+      const orderDiscountPaise = toPaise(order.discountAmount || 0);
+      const discountShares = orderDiscountPaise > 0 ? allocateProRataPaise(orderDiscountPaise, lineWeights) : order.items.map(() => 0);
+
+      for (let i = 0; i < order.items.length; i++) {
+        const item = order.items[i];
+        const lineGrossP = Math.max(0, lineWeights[i] - discountShares[i]);
+        const ratePct = item.gstRatePercent ?? item.product?.gstRatePercent ?? taxPolicy.defaultGstRatePct;
         const { taxablePaise: lineTaxP, gstPaise: lineGstP } = splitGstInclusivePaise(lineGrossP, ratePct);
         const hsn = item.hsnCode || item.product?.hsnCode || "9983";
         const catName = item.product?.category?.name || "General Marketplace Goods";
@@ -322,7 +344,10 @@ router.get("/gst-report", ...requireFinanceAccess, async (req, res, next) => {
       }
     }
 
-    const tcsTotalPaise = percentOfPaise(totalTaxablePaise, 1);
+    const creditReversalTaxable = creditNotesAgg._sum.taxableAmountPaise || 0;
+    const netTaxablePaise = Math.max(0, totalTaxablePaise - creditReversalTaxable);
+    const tcsTotalPaise = percentOfPaise(netTaxablePaise, taxPolicy.tcsRatePct);
+    const tds194OTotalPaise = percentOfPaise(netTaxablePaise, taxPolicy.tds194ORatePct);
 
     const hsnBreakdown = Array.from(hsnMap.values())
       .sort((a, b) => b.salesPaise - a.salesPaise)
@@ -333,7 +358,7 @@ router.get("/gst-report", ...requireFinanceAccess, async (req, res, next) => {
         salesVolume: fromPaise(row.salesPaise),
         taxableValue: fromPaise(row.taxablePaise),
         gstAmount: fromPaise(row.gstPaise),
-        tcsSec52: fromPaise(percentOfPaise(row.taxablePaise, 1)),
+        tcsSec52: fromPaise(percentOfPaise(row.taxablePaise, taxPolicy.tcsRatePct)),
       }));
 
     const nowKey = `${new Date().getUTCFullYear()}-${String(new Date().getUTCMonth() + 1).padStart(2, "0")}`;
@@ -346,7 +371,8 @@ router.get("/gst-report", ...requireFinanceAccess, async (req, res, next) => {
         cgst: fromPaise(m.cgstPaise),
         sgst: fromPaise(m.sgstPaise),
         igst: fromPaise(m.igstPaise),
-        tcsSec52: fromPaise(percentOfPaise(m.taxablePaise, 1)),
+        tcsSec52: fromPaise(percentOfPaise(m.taxablePaise, taxPolicy.tcsRatePct)),
+        tds194O: fromPaise(percentOfPaise(m.taxablePaise, taxPolicy.tds194ORatePct)),
         orderCount: m.orderCount,
         returnStatus: m.monthKey < nowKey ? "READY_FOR_FILING" : "CURRENT_PERIOD",
       }));
@@ -354,12 +380,18 @@ router.get("/gst-report", ...requireFinanceAccess, async (req, res, next) => {
     res.json({
       summary: {
         totalGrossSales: fromPaise(totalGrossPaise),
-        taxableTurnover: fromPaise(totalTaxablePaise),
+        taxableTurnover: fromPaise(netTaxablePaise),
         totalGstCollected: fromPaise(totalGstPaise),
         cgstCollected: fromPaise(cgstTotalPaise),
         sgstCollected: fromPaise(sgstTotalPaise),
         igstCollected: fromPaise(igstTotalPaise),
         tcsSec52Liability: fromPaise(tcsTotalPaise),
+        tds194OLiability: fromPaise(tds194OTotalPaise),
+        creditNotesCount: creditNotesAgg._count,
+        creditNotesReversedInr: fromPaise(creditNotesAgg._sum.totalAmountPaise || 0),
+        totalMatchedOrders,
+        truncated: totalMatchedOrders > orders.length,
+        taxPolicy,
         financialYear: `${new Date().getUTCFullYear()}-${new Date().getUTCFullYear() + 1}`,
       },
       hsnBreakdown,
@@ -506,6 +538,14 @@ router.post("/payouts/:orderId/process", ...requireFinanceAccess, async (req: Au
       const fresh = await prisma.order.findUnique({ where: { id: orderId }, select: { razorpayTransferId: true } });
       return res.json({ success: true, orderId, utr: fresh?.razorpayTransferId || transferRef, status: "SETTLED", idempotent: true });
     }
+
+    await recordPayoutLedger({
+      orderId,
+      sellerId: order.sellerId,
+      payoutPaise: toPaise(payoutAmount),
+      transferRef,
+      actorId: req.user?.id,
+    }).catch(() => undefined);
 
     await auditLogger.log({
       action: "SELLER_PAYOUT_PROCESSED",

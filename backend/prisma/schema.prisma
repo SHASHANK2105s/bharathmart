@@ -189,6 +189,8 @@ enum ReturnRequestStatus {
   REJECTED
   PICKED_UP
   REFUNDED
+  REPLACED
+  EXCHANGED
 }
 
 // Lifecycle of a paid "boost" purchase that raises a product's search
@@ -619,6 +621,7 @@ model RefreshToken {
   createdAt   DateTime  @default(now())
 
   @@index([userId])
+  @@index([revokedAt, expiresAt])
 }
 
 // "Forgot password?" / "Can't access your account?" flow. Same shape as
@@ -818,6 +821,8 @@ model SellerPayoutAccount {
   rejectionReason    String?
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
+
+  @@index([updatedAt])
 }
 
 // Independent field/service agents (freelance sourcing agents, verification
@@ -969,6 +974,9 @@ model Product {
   @@index([categoryId, status])
   @@index([sellerId, status])
   @@index([status, createdAt])
+  @@index([views])
+  @@index([priceFixed])
+  @@index([priceMin])
 
   // --- Sponsored/promoted listings ---
   boosts ProductBoost[]
@@ -1137,6 +1145,7 @@ model CartItem {
   // this schema for a constraint the DB itself can't express.
   @@unique([cartId, productId, variantId, offerId])
   @@index([cartId])
+  @@index([productId])
 }
 
 model Inquiry {
@@ -1724,6 +1733,8 @@ model Order {
   @@index([sellerId])
   @@index([status])
   @@index([createdAt])
+  @@index([paymentStatus])
+  @@index([status, estimatedDeliveryAt])
   @@index([razorpayPaymentId])
   @@index([trackingNumber])
   @@index([quotationId])
@@ -1842,6 +1853,23 @@ model ReturnRequest {
   decidedAt   DateTime?
   pickedUpAt  DateTime?
   refundedAt  DateTime?
+
+  // --- V7 Advanced RMA, Exchange, Replacement, Logistics & Tax Credit ---
+  rmaNumber             String?  @unique
+  claimType             String   @default("RETURN") // RETURN, PARTIAL_RETURN, DAMAGED_ITEM, MISSING_ITEM, WRONG_ITEM, EXCHANGE, REPLACEMENT
+  resolutionType        String   @default("REFUND") // REFUND, REPLACEMENT, EXCHANGE
+  returnShippingPayer   String   @default("SELLER") // BUYER, SELLER, PLATFORM
+  returnShippingCostInr Float    @default(0)
+  pickupAwb             String?
+  pickupCourier         String?
+  pickupTrackingStatus  String?
+  inspectionStatus      String?  // PENDING, PASSED, FAILED, PARTIAL_PASS
+  inspectionNote        String?
+  evidenceUrls          String[] @default([])
+  replacementOrderId    String?
+  exchangeVariantId     String?
+  creditNoteId          String?
+  approvedById          String?
 
   @@index([orderId])
   @@index([orderItemId])
@@ -2495,6 +2523,16 @@ model SellerApiKey {
 
   webhookUrl    String?
   webhookSecret String?
+
+  // --- V7 API Key Governance, Quotas & Security ---
+  scopes            String[]  @default(["products:read", "products:write", "orders:read"])
+  rateLimitPerMin   Int       @default(60)
+  dailyQuota        Int       @default(10000)
+  expiresAt         DateTime?
+  ipAllowlist       String[]  @default([])
+  webhookSecretEnc  String?
+  approvalStatus    String    @default("APPROVED") // PENDING, APPROVED, SUSPENDED
+  environment       String    @default("PRODUCTION") // SANDBOX, PRODUCTION
 
   @@index([sellerId])
 }
@@ -3347,6 +3385,7 @@ model BackgroundJob {
   @@index([status, priority, runAt])
   @@index([jobType, status])
   @@index([lockedAt])
+  @@index([createdAt])
 }
 
 model OutboxEvent {
@@ -3660,6 +3699,13 @@ model BackupSnapshot {
   triggeredById      String?
   errorMessage       String?
   createdAt          DateTime  @default(now())
+
+  // --- V7 BCDR Offsite, Encryption & Row Verification ---
+  encrypted           Boolean   @default(false)
+  encryptionAlg       String?
+  offsiteTarget       String?
+  offsiteSyncedAt     DateTime?
+  rowVerificationJson Json?
 
   @@index([status, createdAt])
   @@index([retentionUntil])
@@ -4181,6 +4227,7 @@ model DataRetentionRule {
   retentionDays     Int
   action            String    @default("PURGE") // ANONYMIZE, PURGE, ARCHIVE
   isEnabled         Boolean   @default(true)
+  legalHoldUntil    DateTime?
   lastRunAt         DateTime?
   lastAffectedCount Int       @default(0)
   updatedById       String?
@@ -4349,6 +4396,8 @@ model RecoveryRunbook {
   severity     String    @default("HIGH")
   ownerRole    String    @default("DEVOPS_ENGINEER")
   stepsJson    Json
+  rtoMinutes   Int       @default(60)
+  rpoMinutes   Int       @default(15)
   lastTestedAt DateTime?
   updatedById  String?
   createdAt    DateTime  @default(now())
@@ -4701,4 +4750,314 @@ model IntegrationIncident {
   createdAt      DateTime  @default(now())
 
   @@index([serviceKey, status, createdAt])
+}
+
+// ============================================================================
+// BHARATHMART V7 — LAUNCH ASSURANCE, SRE, PRIVACY, SCALE & BCDR
+// ============================================================================
+
+model SloDefinition {
+  id             String   @id @default(cuid())
+  sloKey         String   @unique
+  name           String
+  serviceArea    String   // API, DATABASE, QUEUE, NOTIFICATIONS, PAYMENTS, SEARCH
+  sliType        String   // AVAILABILITY, LATENCY_P95, ERROR_RATE, QUEUE_LAG, PAYMENT_AVAILABILITY, NOTIFICATION_DELIVERY
+  targetPct      Float    @default(99.9)
+  targetMs       Int?
+  windowDays     Int      @default(30)
+  errorBudgetMin Int      @default(43)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model SloMeasurementSnapshot {
+  id                 String   @id @default(cuid())
+  sloId              String
+  sloKey             String
+  totalEvents        Int      @default(0)
+  goodEvents         Int      @default(0)
+  observedPct        Float    @default(100)
+  p50LatencyMs       Float    @default(0)
+  p95LatencyMs       Float    @default(0)
+  p99LatencyMs       Float    @default(0)
+  errorRatePct       Float    @default(0)
+  budgetRemainingPct Float    @default(100)
+  burnRate           Float    @default(0)
+  windowStart        DateTime
+  windowEnd          DateTime
+  createdAt          DateTime @default(now())
+
+  @@index([sloKey, createdAt])
+}
+
+model SyntheticCheckRun {
+  id           String   @id @default(cuid())
+  journeyKey   String
+  journeyName  String
+  status       String   // PASSED, DEGRADED, FAILED
+  latencyMs    Float    @default(0)
+  stepsJson    Json
+  errorMessage String?
+  isDryRun     Boolean  @default(true)
+  checkedAt    DateTime @default(now())
+
+  @@index([journeyKey, checkedAt])
+  @@index([status, checkedAt])
+}
+
+model SreIncident {
+  id                    String    @id @default(cuid())
+  incidentNumber        String    @unique
+  title                 String
+  severity              String    @default("SEV2") // SEV1, SEV2, SEV3, SEV4
+  status                String    @default("OPEN") // OPEN, ACKNOWLEDGED, MITIGATED, RESOLVED, POSTMORTEM_COMPLETE
+  sourceAlertKey        String?
+  serviceArea           String    @default("PLATFORM")
+  ownerId               String?
+  acknowledgedAt        DateTime?
+  resolvedAt            DateTime?
+  mttaSeconds           Int?
+  mttrSeconds           Int?
+  rootCauseSummary      String?
+  preventiveActionsJson Json?
+  timelineJson          Json?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([status, severity, createdAt])
+}
+
+model CapacitySnapshot {
+  id                  String   @id @default(cuid())
+  cpuLoadPct          Float    @default(0)
+  memoryUsedMb        Float    @default(0)
+  memoryTotalMb       Float    @default(0)
+  dbConnectionsActive Int      @default(0)
+  dbConnectionsMax    Int      @default(20)
+  dbSizeMb            Float    @default(0)
+  uploadsSizeMb       Float    @default(0)
+  redisMemoryMb       Float?
+  queueDepth          Int      @default(0)
+  requestsPerMin      Float    @default(0)
+  p95LatencyMs        Float    @default(0)
+  recommendation      String
+  createdAt           DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model DataInventoryAsset {
+  id                   String    @id @default(cuid())
+  assetKey             String    @unique
+  dataCategory         String
+  personalDataFields   String[]  @default([])
+  purpose              String
+  lawfulBasis          String
+  dataSource           String
+  storageLocation      String
+  processingService    String
+  thirdPartyProcessors String[]  @default([])
+  retentionDays        Int
+  taxLegalHoldRequired Boolean   @default(false)
+  accessRoles          String[]  @default([])
+  deletionProcedure    String
+  lastReviewedAt       DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+}
+
+model ConsentHistoryEntry {
+  id              String   @id @default(cuid())
+  userId          String
+  purpose         String   // ANALYTICS, MARKETING, PERSONALIZATION, ESSENTIAL, ALL
+  granted         Boolean
+  policyVersionId String?
+  policyVersion   String?
+  source          String   @default("WEB")
+  ipAddress       String?
+  createdAt       DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model DataHoldAndDeletionLog {
+  id              String   @id @default(cuid())
+  targetType      String
+  targetId        String?
+  ruleKey         String?
+  action          String   // LEGAL_HOLD_PLACED, LEGAL_HOLD_RELEASED, PURGE, ANONYMIZE, ARCHIVE, SKIPPED_TAX_HOLD
+  recordsAffected Int      @default(0)
+  reason          String
+  legalHoldActive Boolean  @default(false)
+  executedById    String?
+  createdAt       DateTime @default(now())
+
+  @@index([action, createdAt])
+}
+
+model DataBreachRecord {
+  id                     String    @id @default(cuid())
+  breachNumber           String    @unique
+  title                  String
+  severity               String    @default("HIGH")
+  status                 String    @default("DETECTED") // DETECTED, CONTAINED, ASSESSING, NOTIFIED_CERT_IN, NOTIFIED_DPB, CLOSED
+  affectedDataTypes      String[]  @default([])
+  estimatedAffectedUsers Int       @default(0)
+  affectedUserIds        String[]  @default([])
+  containmentSummary     String?
+  harmAssessment         String?
+  certInDueAt            DateTime
+  dpbDueAt               DateTime
+  certInNotifiedAt       DateTime?
+  dpbNotifiedAt          DateTime?
+  usersNotifiedAt        DateTime?
+  correctiveActions      String?
+  evidenceHash           String?
+  ownerId                String?
+  closedById             String?
+  closedAt               DateTime?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  @@index([status, severity, createdAt])
+}
+
+model WarrantyRegistration {
+  id             String   @id @default(cuid())
+  orderId        String
+  orderItemId    String   @unique
+  productId      String
+  buyerId        String
+  sellerId       String
+  serialNumber   String?
+  warrantyMonths Int      @default(12)
+  startsAt       DateTime @default(now())
+  expiresAt      DateTime
+  status         String   @default("ACTIVE") // ACTIVE, EXPIRED, VOID
+  createdAt      DateTime @default(now())
+
+  claims WarrantyClaim[]
+
+  @@index([buyerId, expiresAt])
+  @@index([sellerId])
+}
+
+model WarrantyClaim {
+  id                 String                @id @default(cuid())
+  claimNumber        String                @unique
+  registrationId     String?
+  registration       WarrantyRegistration? @relation(fields: [registrationId], references: [id], onDelete: SetNull)
+  orderId            String
+  orderItemId        String
+  buyerId            String
+  sellerId           String
+  claimType          String                // WARRANTY_REPAIR, WARRANTY_REPLACEMENT, DAMAGED_TRANSIT, MISSING_PARTS
+  status             String                @default("SUBMITTED") // SUBMITTED, UNDER_INSPECTION, APPROVED, REPAIR_IN_PROGRESS, REPLACED, RESOLVED, REJECTED
+  issueDescription   String
+  evidenceUrls       String[]              @default([])
+  sellerNote         String?
+  repairPartnerNote  String?
+  replacementOrderId String?
+  resolvedAt         DateTime?
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+
+  @@index([buyerId, status])
+  @@index([sellerId, status])
+  @@index([orderId])
+}
+
+model PartnerWebhookDelivery {
+  id              String    @id @default(cuid())
+  apiKeyId        String
+  sellerId        String
+  eventType       String
+  eventId         String    @unique
+  targetUrl       String
+  status          String    @default("PENDING") // PENDING, DELIVERED, FAILED, DEAD_LETTER
+  attemptCount    Int       @default(0)
+  httpStatus      Int?
+  latencyMs       Int?
+  responseSnippet String?
+  errorMessage    String?
+  deliveredAt     DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@index([apiKeyId, createdAt])
+  @@index([sellerId, status, createdAt])
+}
+
+model ApiKeyUsageLog {
+  id         String   @id @default(cuid())
+  apiKeyId   String
+  sellerId   String
+  method     String
+  path       String
+  statusCode Int
+  latencyMs  Int
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  @@index([apiKeyId, createdAt])
+  @@index([sellerId, createdAt])
+}
+
+model AccountingPeriod {
+  id                 String    @id @default(cuid())
+  periodKey          String    @unique // YYYY-MM or FY2026-Q3
+  periodType         String    @default("MONTHLY") // MONTHLY, QUARTERLY, ANNUAL
+  startsAt           DateTime
+  endsAt             DateTime
+  status             String    @default("OPEN") // OPEN, SOFT_CLOSED, LOCKED
+  closedById         String?
+  closedAt           DateTime?
+  closingSummaryJson Json?
+  createdAt          DateTime  @default(now())
+
+  @@index([status, startsAt])
+}
+
+model GstCreditDebitNote {
+  id                 String   @id @default(cuid())
+  noteNumber         String   @unique
+  noteType           String   // CREDIT_NOTE, DEBIT_NOTE
+  orderId            String
+  returnRequestId    String?
+  sellerId           String
+  buyerId            String
+  reason             String
+  taxableAmountPaise Int
+  cgstPaise          Int      @default(0)
+  sgstPaise          Int      @default(0)
+  igstPaise          Int      @default(0)
+  tcsReversalPaise   Int      @default(0)
+  totalAmountPaise   Int
+  placeOfSupplyState String?
+  sellerGstin        String?
+  buyerGstin         String?
+  status             String   @default("ISSUED") // ISSUED, REPORTED_GSTR1, CANCELLED
+  issuedById         String?
+  issuedAt           DateTime @default(now())
+  createdAt          DateTime @default(now())
+
+  @@index([orderId])
+  @@index([sellerId, issuedAt])
+  @@index([noteType, status])
+}
+
+model RecoveryDrillLog {
+  id             String   @id @default(cuid())
+  runbookId      String
+  drillType      String   // DB_RESTORE, PAYMENT_FAILOVER, COURIER_FAILOVER, REDIS_DEGRADATION, SECURITY_BREACH
+  environment    String   @default("ISOLATED_LOCAL")
+  status         String   // PASSED, FAILED, PARTIAL
+  achievedRtoMin Int?
+  achievedRpoMin Int?
+  notes          String
+  approvedById   String?
+  executedById   String?
+  executedAt     DateTime @default(now())
+
+  @@index([runbookId, executedAt])
 }

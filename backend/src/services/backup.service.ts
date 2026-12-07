@@ -9,6 +9,35 @@ import { raiseOperationalAlert } from "./observability.service";
 const execFileAsync = promisify(execFile);
 
 const BACKUP_DIR = path.join(__dirname, "../../backups");
+const UPLOADS_DIR = path.join(__dirname, "../../uploads");
+
+function getBackupCipherKey(): Buffer | null {
+  const raw = process.env.BACKUP_ENCRYPTION_KEY;
+  if (!raw || raw.trim().length < 16) return null;
+  return crypto.createHash("sha256").update(raw).digest();
+}
+
+function encryptBackupBuffer(plain: Buffer): { buffer: Buffer; encrypted: boolean; encryptionAlg: string | null } {
+  const key = getBackupCipherKey();
+  if (!key) return { buffer: plain, encrypted: false, encryptionAlg: null };
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+  const enc = Buffer.concat([cipher.update(plain), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return { buffer: Buffer.concat([iv, tag, enc]), encrypted: true, encryptionAlg: "aes-256-gcm" };
+}
+
+function decryptBackupBuffer(stored: Buffer, encrypted: boolean): Buffer {
+  if (!encrypted) return stored;
+  const key = getBackupCipherKey();
+  if (!key) throw new Error("BACKUP_ENCRYPTION_KEY required to decrypt encrypted backup snapshot");
+  const iv = stored.subarray(0, 12);
+  const tag = stored.subarray(12, 28);
+  const ciphertext = stored.subarray(28);
+  const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+}
 
 async function findPgBinary(binName: "pg_dump" | "psql"): Promise<string | null> {
   const ext = process.platform === "win32" ? ".exe" : "";
@@ -55,7 +84,7 @@ function parsePgUrl(dbUrl: string) {
 }
 
 export async function createDatabaseBackup(params: {
-  backupType?: "FULL_DB" | "CONFIG_SNAPSHOT" | "SCHEMA_ONLY";
+  backupType?: "FULL_DB" | "CONFIG_SNAPSHOT" | "SCHEMA_ONLY" | "UPLOADS_ARCHIVE";
   retentionDays?: number;
   triggeredById?: string;
 }) {
@@ -66,13 +95,52 @@ export async function createDatabaseBackup(params: {
 
   const ts = new Date().toISOString().replace(/[:.]/g, "-");
 
+  if (backupType === "UPLOADS_ARCHIVE") {
+    await fs.mkdir(UPLOADS_DIR, { recursive: true });
+    const entries = await fs.readdir(UPLOADS_DIR).catch(() => []);
+    const files: Array<{ name: string; sizeBytes: number; sha256: string }> = [];
+    for (const name of entries.slice(0, 2000)) {
+      const full = path.join(UPLOADS_DIR, name);
+      const st = await fs.stat(full).catch(() => null);
+      if (st && st.isFile()) {
+        const fBuf = await fs.readFile(full);
+        files.push({
+          name,
+          sizeBytes: st.size,
+          sha256: crypto.createHash("sha256").update(fBuf).digest("hex"),
+        });
+      }
+    }
+    const manifestJson = JSON.stringify({ capturedAt: new Date().toISOString(), totalFiles: files.length, files }, null, 2);
+    const encResult = encryptBackupBuffer(Buffer.from(manifestJson, "utf8"));
+    const filePath = path.join(BACKUP_DIR, `bharathmart_uploads_manifest_${ts}${encResult.encrypted ? ".enc" : ".json"}`);
+    await fs.writeFile(filePath, encResult.buffer);
+    const sha256 = crypto.createHash("sha256").update(encResult.buffer).digest("hex");
+
+    return prisma.backupSnapshot.create({
+      data: {
+        backupType,
+        filePath,
+        sizeBytes: encResult.buffer.length,
+        sha256,
+        encrypted: encResult.encrypted,
+        encryptionAlg: encResult.encryptionAlg,
+        offsiteTarget: process.env.BACKUP_OFFSITE_BUCKET || "LOCAL_ONLY_CONFIGURE_S3",
+        status: "COMPLETED",
+        retentionUntil,
+        triggeredById: params.triggeredById ?? null,
+      },
+    });
+  }
+
   if (backupType === "CONFIG_SNAPSHOT") {
-    const filePath = path.join(BACKUP_DIR, `bharathmart_config_${ts}.json`);
-    const [platformConfig, workflows, alertRules, quotas] = await Promise.all([
+    const [platformConfig, workflows, alertRules, quotas, slos, dataInventory] = await Promise.all([
       prisma.platformConfig.findMany(),
       prisma.workflowDefinition.findMany(),
       prisma.alertRule.findMany(),
       prisma.usageQuotaConfig.findMany(),
+      prisma.sloDefinition.findMany().catch(() => []),
+      prisma.dataInventoryAsset.findMany().catch(() => []),
     ]);
     const payload = JSON.stringify(
       {
@@ -81,13 +149,17 @@ export async function createDatabaseBackup(params: {
         workflows,
         alertRules,
         quotas,
+        slos,
+        dataInventory,
       },
       null,
       2,
     );
-    await fs.writeFile(filePath, payload, "utf8");
-    const sha256 = crypto.createHash("sha256").update(payload).digest("hex");
-    const sizeBytes = Buffer.byteLength(payload, "utf8");
+    const encResult = encryptBackupBuffer(Buffer.from(payload, "utf8"));
+    const filePath = path.join(BACKUP_DIR, `bharathmart_config_${ts}${encResult.encrypted ? ".enc" : ".json"}`);
+    await fs.writeFile(filePath, encResult.buffer);
+    const sha256 = crypto.createHash("sha256").update(encResult.buffer).digest("hex");
+    const sizeBytes = encResult.buffer.length;
 
     return prisma.backupSnapshot.create({
       data: {
@@ -95,6 +167,9 @@ export async function createDatabaseBackup(params: {
         filePath,
         sizeBytes,
         sha256,
+        encrypted: encResult.encrypted,
+        encryptionAlg: encResult.encryptionAlg,
+        offsiteTarget: process.env.BACKUP_OFFSITE_BUCKET || "LOCAL_ONLY_CONFIGURE_S3",
         status: "COMPLETED",
         retentionUntil,
         triggeredById: params.triggeredById ?? null,
@@ -158,16 +233,26 @@ export async function createDatabaseBackup(params: {
       timeout: 120_000,
     });
 
-    const buf = await fs.readFile(filePath);
-    const sha256 = crypto.createHash("sha256").update(buf).digest("hex");
-    await fs.writeFile(`${filePath}.sha256`, sha256, "utf8");
+    const rawBuf = await fs.readFile(filePath);
+    const encResult = encryptBackupBuffer(rawBuf);
+    let finalPath = filePath;
+    if (encResult.encrypted) {
+      finalPath = `${filePath}.enc`;
+      await fs.writeFile(finalPath, encResult.buffer);
+      await fs.unlink(filePath).catch(() => undefined);
+    }
+    const sha256 = crypto.createHash("sha256").update(encResult.buffer).digest("hex");
+    await fs.writeFile(`${finalPath}.sha256`, sha256, "utf8");
 
     return await prisma.backupSnapshot.create({
       data: {
         backupType,
-        filePath,
-        sizeBytes: buf.length,
+        filePath: finalPath,
+        sizeBytes: encResult.buffer.length,
         sha256,
+        encrypted: encResult.encrypted,
+        encryptionAlg: encResult.encryptionAlg,
+        offsiteTarget: process.env.BACKUP_OFFSITE_BUCKET || "LOCAL_ONLY_CONFIGURE_S3",
         status: "COMPLETED",
         retentionUntil,
         triggeredById: params.triggeredById ?? null,
@@ -233,8 +318,9 @@ export async function testBackupRestoration(snapshotId: string) {
     return updated;
   }
 
-  if (snap.backupType === "CONFIG_SNAPSHOT") {
-    const parsed = JSON.parse(buf.toString("utf8"));
+  if (snap.backupType === "CONFIG_SNAPSHOT" || snap.backupType === "UPLOADS_ARCHIVE") {
+    const plainBuf = decryptBackupBuffer(buf, snap.encrypted);
+    const parsed = JSON.parse(plainBuf.toString("utf8"));
     const ok = Boolean(parsed && parsed.capturedAt);
     return prisma.backupSnapshot.update({
       where: { id: snap.id },
@@ -242,7 +328,9 @@ export async function testBackupRestoration(snapshotId: string) {
         status: ok ? "VERIFIED" : "FAILED",
         restoreTestedAt: new Date(),
         restoreTestStatus: ok ? "PASSED" : "INVALID_JSON",
-        restoreTestDetails: ok ? `Config JSON parsed (${Object.keys(parsed).length} sections)` : "Invalid config payload",
+        restoreTestDetails: ok
+          ? `${snap.backupType} verified (${snap.encrypted ? "AES-256-GCM decrypted, " : ""}${Object.keys(parsed).length} sections)`
+          : "Invalid JSON snapshot payload",
       },
     });
   }
@@ -263,11 +351,20 @@ export async function testBackupRestoration(snapshotId: string) {
   const pg = parsePgUrl(dbUrl);
   const scratchDb = `bharathmart_restore_test_${Date.now()}`;
   const env = { ...process.env, PGPASSWORD: pg.password };
+  let sqlRestorePath = snap.filePath;
+  let tempDecryptedPath: string | null = null;
 
   try {
+    if (snap.encrypted) {
+      const plainSql = decryptBackupBuffer(buf, true);
+      tempDecryptedPath = `${snap.filePath}.tmp.sql`;
+      await fs.writeFile(tempDecryptedPath, plainSql);
+      sqlRestorePath = tempDecryptedPath;
+    }
+
     await execFileAsync(psql, ["-h", pg.host, "-p", pg.port, "-U", pg.user, "-d", "postgres", "-c", `CREATE DATABASE "${scratchDb}";`], { env });
     // Note: pgvector/pgcrypto extensions if referenced in dump
-    await execFileAsync(psql, ["-h", pg.host, "-p", pg.port, "-U", pg.user, "-d", scratchDb, "-v", "ON_ERROR_STOP=1", "-f", snap.filePath], {
+    await execFileAsync(psql, ["-h", pg.host, "-p", pg.port, "-U", pg.user, "-d", scratchDb, "-v", "ON_ERROR_STOP=1", "-f", sqlRestorePath], {
       env,
       timeout: 120_000,
     });
@@ -278,13 +375,41 @@ export async function testBackupRestoration(snapshotId: string) {
     );
     const tableCount = Number(stdout.trim()) || 0;
 
+    let rowVerification: Record<string, number> | undefined;
+    if (snap.backupType === "FULL_DB") {
+      const { stdout: countsOut } = await execFileAsync(
+        psql,
+        [
+          "-h",
+          pg.host,
+          "-p",
+          pg.port,
+          "-U",
+          pg.user,
+          "-d",
+          scratchDb,
+          "-t",
+          "-A",
+          "-c",
+          'SELECT json_build_object(\'users\', (SELECT count(*) FROM "User"), \'products\', (SELECT count(*) FROM "Product"), \'orders\', (SELECT count(*) FROM "Order"), \'ledger\', (SELECT count(*) FROM "FinancialLedgerEntry"));',
+        ],
+        { env },
+      ).catch(() => ({ stdout: "" }));
+      try {
+        rowVerification = countsOut ? JSON.parse(countsOut.trim()) : undefined;
+      } catch {
+        rowVerification = undefined;
+      }
+    }
+
     return await prisma.backupSnapshot.update({
       where: { id: snap.id },
       data: {
         status: "VERIFIED",
         restoreTestedAt: new Date(),
         restoreTestStatus: "PASSED",
-        restoreTestDetails: `SHA-256 verified and restored cleanly into temporary DB (${tableCount} tables verified).`,
+        restoreTestDetails: `SHA-256 verified and restored cleanly into isolated DB (${tableCount} tables verified).`,
+        ...(rowVerification ? { rowVerificationJson: rowVerification as any } : {}),
       },
     });
   } catch (err: any) {
@@ -306,6 +431,9 @@ export async function testBackupRestoration(snapshotId: string) {
       },
     });
   } finally {
+    if (tempDecryptedPath) {
+      await fs.unlink(tempDecryptedPath).catch(() => undefined);
+    }
     await execFileAsync(
       psql,
       ["-h", pg.host, "-p", pg.port, "-U", pg.user, "-d", "postgres", "-c", `DROP DATABASE IF EXISTS "${scratchDb}" WITH (FORCE);`],

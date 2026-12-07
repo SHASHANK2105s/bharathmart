@@ -51,7 +51,10 @@ router.get("/received", requireAuth, requireRole("SELLER"), async (req: AuthedRe
     if (!sellerProfile) return res.status(404).json({ error: "Seller profile not found" });
     const inquiries = await prisma.inquiry.findMany({
       where: { sellerId: sellerProfile.id },
-      include: { buyer: true, product: true },
+      include: {
+        buyer: { select: { id: true, name: true, email: true, phone: true, preferredCity: true } },
+        product: true,
+      },
       orderBy: { createdAt: "desc" },
     });
     res.json(inquiries);
@@ -239,7 +242,10 @@ router.get("/leads", requireAuth, requireRole("SELLER"), async (req: AuthedReque
     const [inquiries, sellerCategories, unlockedUsages, leadUsage] = await Promise.all([
       prisma.inquiry.findMany({
         where: { sellerId: sellerProfile.id },
-        include: { buyer: true, product: true },
+        include: {
+          buyer: { select: { id: true, name: true, email: true, phone: true, preferredCity: true } },
+          product: true,
+        },
         orderBy: { createdAt: "desc" },
       }),
       prisma.product.findMany({

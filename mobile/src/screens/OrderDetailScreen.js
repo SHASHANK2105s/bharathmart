@@ -339,11 +339,44 @@ export default function OrderDetailScreen({ route, navigation }) {
           </Text>
         </TouchableOpacity>
 
+        {currentOrder.status === 'DELIVERED' && (order.items || []).length > 0 && (
+          <TouchableOpacity
+            style={styles.disputeLinkBtn}
+            onPress={() => {
+              const firstItem = order.items[0];
+              Alert.alert(
+                'Request RMA Return',
+                `Submit return/claim for ${firstItem.product?.name || 'Order item'}?`,
+                [
+                  { text: 'Cancel', style: 'cancel' },
+                  {
+                    text: 'Submit Return',
+                    onPress: async () => {
+                      try {
+                        const rma = await api.requestReturn({
+                          orderItemId: firstItem.id,
+                          quantity: 1,
+                          reason: 'Return or defect claim requested via mobile app',
+                        });
+                        Alert.alert('RMA Created', `RMA ${rma?.rmaNumber || rma?.id || 'submitted'} recorded.`);
+                      } catch (err) {
+                        Alert.alert('Return Unavailable', err?.response?.data?.error || 'Could not submit return.');
+                      }
+                    },
+                  },
+                ]
+              );
+            }}
+          >
+            <Text style={styles.disputeLinkText}>↩️ Request RMA Return / Replacement</Text>
+          </TouchableOpacity>
+        )}
+
         <TouchableOpacity
           style={styles.disputeLinkBtn}
           onPress={() => navigation.navigate('DisputeDetail', { orderId: order.id })}
         >
-          <Text style={styles.disputeLinkText}>⚠️ Need Help or Return? Open Dispute Case</Text>
+          <Text style={styles.disputeLinkText}>⚠️ Need Help or Dispute? Open Case</Text>
         </TouchableOpacity>
       </View>
     </ScrollView>

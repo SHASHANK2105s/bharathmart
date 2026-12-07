@@ -8,19 +8,31 @@ export default function ComplianceV6Panel() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
-  const [subTab, setSubTab] = useState<"checklist" | "policies" | "grievances" | "documents" | "tax" | "dsr">("checklist");
+  const [subTab, setSubTab] = useState<"checklist" | "policies" | "grievances" | "documents" | "privacyV7" | "tax" | "dsr">("checklist");
 
   const [policyForm, setPolicyForm] = useState({ policyType: "PRIVACY_POLICY", version: "", title: "", summary: "", content: "" });
   const [grvForm, setGrvForm] = useState({ complainantEmail: "", category: "CONSUMER_COMPLAINT", subject: "", description: "", priority: "MEDIUM" });
   const [noticeForm, setNoticeForm] = useState({ authority: "CCPA", subject: "", category: "E_COMMERCE_RULES", dueDate: "", documentUrl: "" });
   const [docForm, setDocForm] = useState({ title: "", docType: "AGREEMENT", fileUrl: "", version: "1.0", notes: "" });
+  const [privacyExtras, setPrivacyExtras] = useState<{ inventory: any[]; retention: any; breaches: any[] }>({ inventory: [], retention: { rules: [], logs: [] }, breaches: [] });
+  const [breachForm, setBreachForm] = useState({ title: "", severity: "HIGH", affectedDataTypesCsv: "email, phone", estimatedAffectedUsers: "0", containmentSummary: "" });
 
   async function loadAll() {
     setLoading(true);
     setError("");
     try {
-      const res = await api.get("/v6/compliance/overview");
+      const [res, invRes, retRes, brRes] = await Promise.all([
+        api.get("/v6/compliance/overview"),
+        api.get("/v6/compliance/data-inventory").catch(() => ({ data: [] })),
+        api.get("/v6/compliance/retention-overview").catch(() => ({ data: { rules: [], logs: [] } })),
+        api.get("/v6/compliance/breaches").catch(() => ({ data: [] })),
+      ]);
       setData(res.data);
+      setPrivacyExtras({
+        inventory: invRes.data || [],
+        retention: retRes.data || { rules: [], logs: [] },
+        breaches: brRes.data || [],
+      });
     } catch (e: any) {
       setError(e?.response?.data?.error || "Failed to load Compliance workspace.");
     } finally {
@@ -153,6 +165,45 @@ export default function ComplianceV6Panel() {
     window.URL.revokeObjectURL(url);
   }
 
+  async function runRetentionSweep(dryRun: boolean) {
+    const res = await api.post("/v6/compliance/retention/run", { dryRun });
+    setMsg(`Retention sweep (${dryRun ? "dry-run" : "executed"}): ${res.data?.summary?.length || 0} rule(s) evaluated.`);
+    await loadAll();
+  }
+
+  async function toggleLegalHold(entityKey: string, hasHold: boolean) {
+    const reason = prompt(`Audit reason to ${hasHold ? "release" : "place"} legal hold on ${entityKey}:`);
+    if (!reason || reason.trim().length < 3) return;
+    const holdUntil = hasHold ? null : new Date(Date.now() + 90 * 24 * 3600 * 1000).toISOString();
+    await api.post(`/v6/compliance/retention/${entityKey}/legal-hold`, { holdUntil, reason: reason.trim() });
+    setMsg(`Legal hold updated for ${entityKey}.`);
+    await loadAll();
+  }
+
+  async function createBreach(e: FormEvent) {
+    e.preventDefault();
+    await api.post("/v6/compliance/breaches", {
+      title: breachForm.title,
+      severity: breachForm.severity,
+      affectedDataTypes: breachForm.affectedDataTypesCsv.split(",").map((s) => s.trim()).filter(Boolean),
+      estimatedAffectedUsers: Number(breachForm.estimatedAffectedUsers) || 0,
+      containmentSummary: breachForm.containmentSummary.trim() || undefined,
+    });
+    setBreachForm({ title: "", severity: "HIGH", affectedDataTypesCsv: "email, phone", estimatedAffectedUsers: "0", containmentSummary: "" });
+    setMsg("Data breach register entry opened with 6h CERT-In / 72h DPB SLA countdown.");
+    await loadAll();
+  }
+
+  async function updateBreachStatus(id: string, status: string) {
+    await api.patch(`/v6/compliance/breaches/${id}`, {
+      status,
+      ...(status === "NOTIFIED_CERT_IN" ? { markCertInNotified: true } : {}),
+      ...(status === "NOTIFIED_DPB" ? { markDpbNotified: true } : {}),
+    });
+    setMsg(`Breach record transitioned to ${status}.`);
+    await loadAll();
+  }
+
   return (
     <V6PanelShell
       title="Legal, Compliance & Governance"
@@ -175,6 +226,7 @@ export default function ComplianceV6Panel() {
           { k: "policies", label: `Policies & Consent (${data?.policies?.length || 0})` },
           { k: "grievances", label: `Grievances & Notices (${(data?.grievances?.length || 0) + (data?.notices?.length || 0)})` },
           { k: "documents", label: `Legal Docs & Seller Expiry (${(data?.legalDocs?.length || 0) + (data?.expiringAuthCerts?.length || 0) + (data?.sellerCertifications?.length || 0)})` },
+          { k: "privacyV7", label: `DPDP RoPA, Holds & Breaches (${privacyExtras.breaches.length})` },
           { k: "tax", label: `GST & Tax Calendar (${data?.taxTasks?.length || 0})` },
           { k: "dsr", label: `DPDP Requests (${data?.dataSubjectRequests?.length || 0})` },
         ].map((t) => (
@@ -334,6 +386,65 @@ export default function ComplianceV6Panel() {
                 </div>
               ))}
             </div>
+          </div>
+        </div>
+      )}
+
+      {data && subTab === "privacyV7" && (
+        <div className="space-y-4">
+          <div className="card p-4 space-y-2 text-xs">
+            <div className="flex flex-wrap justify-between items-center gap-2">
+              <h3 className="font-semibold uppercase text-gray-500">DPDP Data Inventory / RoPA ({privacyExtras.inventory.length})</h3>
+            </div>
+            {privacyExtras.inventory.map((a: any) => (
+              <div key={a.id} className="border-b pb-1.5 flex flex-wrap justify-between gap-2">
+                <span><strong>{a.dataCategory}</strong> ({a.retentionDays}d retention · {a.storageLocation})</span>
+                {a.taxLegalHoldRequired && <V6StatusChip label="STATUTORY_TAX_HOLD" tone="warn" />}
+              </div>
+            ))}
+          </div>
+
+          <div className="card p-4 space-y-2 text-xs">
+            <div className="flex flex-wrap justify-between items-center gap-2">
+              <h3 className="font-semibold uppercase text-gray-500">Retention Rules &amp; Legal Holds ({privacyExtras.retention.rules?.length || 0})</h3>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => runRetentionSweep(true)} className="tab-glass text-[11px]">Dry-Run Retention</button>
+                <button type="button" onClick={() => runRetentionSweep(false)} className="btn-blue text-[11px] py-1 px-2.5">Execute Retention</button>
+              </div>
+            </div>
+            {(privacyExtras.retention.rules || []).map((r: any) => {
+              const hasHold = Boolean(r.legalHoldUntil && new Date(r.legalHoldUntil) > new Date());
+              return (
+                <div key={r.id} className="flex flex-wrap justify-between items-center border-b pb-1.5 gap-2">
+                  <span><strong>{r.entityKey}</strong> ({r.retentionDays}d · {r.action}) · Last count: {r.lastAffectedCount}</span>
+                  <button type="button" onClick={() => toggleLegalHold(r.entityKey, hasHold)} className="tab-glass text-[11px]">
+                    {hasHold ? `Hold Until ${new Date(r.legalHoldUntil).toLocaleDateString("en-IN")} (Release)` : "Place 90d Legal Hold"}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="card p-4 space-y-3 text-xs">
+            <h3 className="font-semibold uppercase text-gray-500">DPDP Data Breach Register ({privacyExtras.breaches.length})</h3>
+            <form onSubmit={createBreach} className="grid md:grid-cols-4 gap-2">
+              <input required value={breachForm.title} onChange={(e) => setBreachForm({ ...breachForm, title: e.target.value })} placeholder="Breach title" className="input-glass" />
+              <select value={breachForm.severity} onChange={(e) => setBreachForm({ ...breachForm, severity: e.target.value })} className="input-glass">
+                {["LOW", "MEDIUM", "HIGH", "CRITICAL"].map((s) => <option key={s} value={s}>{s}</option>)}
+              </select>
+              <input value={breachForm.affectedDataTypesCsv} onChange={(e) => setBreachForm({ ...breachForm, affectedDataTypesCsv: e.target.value })} placeholder="Affected fields CSV" className="input-glass" />
+              <button type="submit" className="btn-blue text-xs px-3">Log Breach (6h CERT-In)</button>
+            </form>
+            {privacyExtras.breaches.map((b: any) => (
+              <div key={b.id} className="p-2.5 border rounded flex flex-wrap justify-between items-center gap-2">
+                <span><strong className="font-mono">{b.breachNumber}</strong> [{b.severity}] {b.title} · CERT-In Due: {new Date(b.certInDueAt).toLocaleString("en-IN")} <V6StatusChip label={b.status} tone={toneForStatus(b.status)} /></span>
+                <div className="flex gap-1.5">
+                  {b.status === "DETECTED" && <button type="button" onClick={() => updateBreachStatus(b.id, "CONTAINED")} className="tab-glass text-[10px]">Contained</button>}
+                  {b.status !== "CLOSED" && <button type="button" onClick={() => updateBreachStatus(b.id, "NOTIFIED_CERT_IN")} className="tab-glass text-[10px]">CERT-In Notified</button>}
+                  {b.status !== "CLOSED" && <button type="button" onClick={() => updateBreachStatus(b.id, "CLOSED")} className="btn-blue text-[10px] px-2 py-0.5">Approve Closure</button>}
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       )}

@@ -19,12 +19,17 @@ const statusFilters = ["ALL", "REQUESTED", "APPROVED", "PICKED_UP", "REFUNDED", 
 
 export default function ReturnsTab() {
   const [returns, setReturns] = useState<ReturnRequest[]>([]);
+  const [warrantyClaims, setWarrantyClaims] = useState<any[]>([]);
   const [filter, setFilter] = useState<(typeof statusFilters)[number]>("ALL");
   const [rejectDraftId, setRejectDraftId] = useState<string | null>(null);
   const [rejectNote, setRejectNote] = useState("");
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [actionErr, setActionErr] = useState("");
 
   function load() {
-    api.get("/returns/seller").then((res) => setReturns(res.data));
+    setActionErr("");
+    api.get("/returns/seller").then((res) => setReturns(res.data)).catch(() => {});
+    api.get("/returns/warranty/mine").then((res) => setWarrantyClaims(res.data?.claims || [])).catch(() => {});
   }
 
   useEffect(() => {
@@ -50,7 +55,35 @@ export default function ReturnsTab() {
   }
 
   async function refund(id: string) {
-    await api.patch(`/returns/${id}/refund`);
+    if (!confirm("Confirm processing this refund? This immediately initiates gateway/ledger refund execution.")) return;
+    setBusyId(id);
+    setActionErr("");
+    try {
+      await api.patch(`/returns/${id}/refund`);
+      load();
+    } catch (err: any) {
+      setActionErr(err?.response?.data?.error || "Failed to process refund.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function inspectReturn(id: string) {
+    const inspectionStatus = prompt("Inspection outcome (PASSED, FAILED, PARTIAL_PASS):", "PASSED");
+    if (!inspectionStatus) return;
+    const inspectionNote = prompt("Inspection notes (optional):") || undefined;
+    await api.patch(`/returns/${id}/inspect`, { inspectionStatus: inspectionStatus.trim().toUpperCase(), inspectionNote });
+    load();
+  }
+
+  async function replaceReturn(id: string) {
+    if (!confirm("Issue a 0-INR replacement/exchange order for this RMA?")) return;
+    await api.post(`/returns/${id}/replace`);
+    load();
+  }
+
+  async function updateWarrantyClaim(id: string, status: string) {
+    await api.patch(`/returns/warranty/claims/${id}`, { status });
     load();
   }
 
@@ -58,6 +91,7 @@ export default function ReturnsTab() {
 
   return (
     <div className="space-y-3">
+      {actionErr && <div className="card p-3 bg-red-50 border-red-200 text-red-700 text-xs">{actionErr}</div>}
       <div className="flex gap-2 flex-wrap">
         {statusFilters.map((s) => (
           <button
@@ -129,9 +163,15 @@ export default function ReturnsTab() {
             </div>
           )}
           {r.status === "PICKED_UP" && (
-            <div className="flex gap-2 mt-3">
-              <button onClick={() => refund(r.id)} className="btn-blue text-xs py-1.5 px-3">
-                Process refund
+            <div className="flex gap-2 mt-3 flex-wrap">
+              <button onClick={() => inspectReturn(r.id)} className="tab-glass text-xs py-1.5 px-3">
+                Record QC Inspection
+              </button>
+              <button onClick={() => replaceReturn(r.id)} className="tab-glass text-xs py-1.5 px-3">
+                Issue Replacement Order
+              </button>
+              <button disabled={busyId === r.id} onClick={() => refund(r.id)} className="btn-blue text-xs py-1.5 px-3 disabled:opacity-50">
+                {busyId === r.id ? "Refunding…" : "Process refund"}
               </button>
             </div>
           )}
@@ -139,6 +179,23 @@ export default function ReturnsTab() {
       ))}
       {returns.length === 0 && <p className="text-sm text-gray-400">No return requests yet.</p>}
       {returns.length > 0 && filtered.length === 0 && <p className="text-sm text-gray-400">No returns with this status.</p>}
+
+      {warrantyClaims.length > 0 && (
+        <div className="card p-4 space-y-2 text-xs">
+          <h4 className="font-bold">Warranty &amp; Transit Damage Claims ({warrantyClaims.length})</h4>
+          {warrantyClaims.map((w: any) => (
+            <div key={w.id} className="flex flex-wrap justify-between items-center border-b pb-1.5 gap-2">
+              <span><strong className="font-mono">{w.claimNumber}</strong> ({w.claimType}) — {w.issueDescription} [{w.status}]</span>
+              {w.status === "SUBMITTED" && (
+                <div className="flex gap-1.5">
+                  <button onClick={() => updateWarrantyClaim(w.id, "APPROVED")} className="btn-blue text-[11px] px-2 py-0.5">Approve</button>
+                  <button onClick={() => updateWarrantyClaim(w.id, "REJECTED")} className="tab-glass text-[11px] px-2 py-0.5 text-red-600">Reject</button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

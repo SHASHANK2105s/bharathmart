@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import PDFDocument from "pdfkit";
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
@@ -7,7 +8,7 @@ import {
   recordImmutableLedgerEntry,
   runFinancialReconciliation,
 } from "../services/ledger.service";
-import { fromPaise, toPaise } from "../utils/money";
+import { fromPaise, percentOfPaise, splitGstInclusivePaise, toPaise } from "../utils/money";
 import { auditLogger } from "../services/auditLogger.service";
 
 const router = Router();
@@ -288,6 +289,195 @@ router.get("/export", async (_req, res, next) => {
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", 'attachment; filename="BharathMart_Reconciliation_Report.csv"');
     res.send(header + body);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ============================================================================
+// V7 MODULE 5: ACCOUNTING PERIOD MANAGEMENT & GST CREDIT / DEBIT NOTES
+// ============================================================================
+
+router.get("/periods", async (_req, res, next) => {
+  try {
+    const periods = await prisma.accountingPeriod.findMany({ orderBy: { startsAt: "desc" }, take: 36 });
+    res.json(periods);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/periods", async (req, res, next) => {
+  try {
+    const body = z
+      .object({
+        periodKey: z.string().trim().min(4).max(20),
+        periodType: z.enum(["MONTHLY", "QUARTERLY", "ANNUAL"]).default("MONTHLY"),
+        startsAt: z.string().datetime(),
+        endsAt: z.string().datetime(),
+      })
+      .parse(req.body);
+
+    const period = await prisma.accountingPeriod.create({
+      data: {
+        periodKey: body.periodKey,
+        periodType: body.periodType,
+        startsAt: new Date(body.startsAt),
+        endsAt: new Date(body.endsAt),
+      },
+    });
+    res.status(201).json(period);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/periods/:id/close", async (req: AuthedRequest, res, next) => {
+  try {
+    const period = await prisma.accountingPeriod.findUnique({ where: { id: req.params.id } });
+    if (!period) return res.status(404).json({ error: "Accounting period not found" });
+    const lock = Boolean(req.body?.lock);
+    const nextStatus = lock ? "LOCKED" : "SOFT_CLOSED";
+
+    const [ledgerAgg, creditNotesAgg, orderCount] = await Promise.all([
+      prisma.financialLedgerEntry.groupBy({
+        by: ["entryType", "direction"],
+        where: { createdAt: { gte: period.startsAt, lte: period.endsAt } },
+        _sum: { amountPaise: true },
+      }),
+      prisma.gstCreditDebitNote.aggregate({
+        where: { issuedAt: { gte: period.startsAt, lte: period.endsAt } },
+        _sum: { totalAmountPaise: true },
+        _count: true,
+      }),
+      prisma.order.count({ where: { createdAt: { gte: period.startsAt, lte: period.endsAt }, status: { notIn: ["CANCELLED"] } } }),
+    ]);
+
+    const closingSummaryJson = {
+      closedAt: new Date().toISOString(),
+      orderCount,
+      creditDebitNotesCount: creditNotesAgg._count,
+      creditDebitNotesInr: fromPaise(creditNotesAgg._sum.totalAmountPaise || 0),
+      ledgerBreakdown: ledgerAgg.map((l) => ({
+        entryType: l.entryType,
+        direction: l.direction,
+        amountInr: fromPaise(l._sum.amountPaise || 0),
+      })),
+    };
+
+    const updated = await prisma.accountingPeriod.update({
+      where: { id: period.id },
+      data: {
+        status: nextStatus,
+        closedById: req.user!.id,
+        closedAt: new Date(),
+        closingSummaryJson: closingSummaryJson as any,
+      },
+    });
+
+    await auditLogger.log({
+      action: "CONFIG_CHANGED",
+      severity: "WARNING",
+      actorId: req.user!.id,
+      actorRole: req.user!.role,
+      resource: `AccountingPeriod:${period.periodKey}`,
+      status: "SUCCESS",
+      details: { status: nextStatus },
+    });
+
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/notes", async (_req, res, next) => {
+  try {
+    const notes = await prisma.gstCreditDebitNote.findMany({ orderBy: { issuedAt: "desc" }, take: 100 });
+    res.json(notes.map((n) => ({ ...n, totalInr: fromPaise(n.totalAmountPaise), taxableInr: fromPaise(n.taxableAmountPaise) })));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/notes", async (req: AuthedRequest, res, next) => {
+  try {
+    const body = z
+      .object({
+        noteType: z.enum(["CREDIT_NOTE", "DEBIT_NOTE"]),
+        orderId: z.string().min(1),
+        amountInr: z.number().positive(),
+        gstRatePercent: z.number().min(0).max(28).default(18),
+        reason: z.string().trim().min(5).max(500),
+      })
+      .parse(req.body);
+
+    const order = await prisma.order.findUnique({
+      where: { id: body.orderId },
+      include: { seller: { select: { state: true, gstNo: true } }, address: { select: { state: true } } },
+    });
+    if (!order) return res.status(404).json({ error: "Order not found" });
+
+    const totalPaise = toPaise(body.amountInr);
+    const { taxablePaise, gstPaise } = splitGstInclusivePaise(totalPaise, body.gstRatePercent);
+    const sameState =
+      Boolean(order.seller?.state && order.address?.state) &&
+      order.seller!.state!.trim().toLowerCase() === order.address!.state!.trim().toLowerCase();
+    const cgstPaise = sameState ? Math.round(gstPaise / 2) : 0;
+    const sgstPaise = sameState ? gstPaise - cgstPaise : 0;
+    const igstPaise = sameState ? 0 : gstPaise;
+    const tcsReversalPaise = body.noteType === "CREDIT_NOTE" ? percentOfPaise(taxablePaise, 0.5) : 0;
+
+    const note = await prisma.gstCreditDebitNote.create({
+      data: {
+        noteNumber: `${body.noteType === "CREDIT_NOTE" ? "CN" : "DN"}-${Date.now().toString(36).toUpperCase()}`,
+        noteType: body.noteType,
+        orderId: order.id,
+        sellerId: order.sellerId,
+        buyerId: order.buyerId,
+        reason: body.reason,
+        taxableAmountPaise: taxablePaise,
+        cgstPaise,
+        sgstPaise,
+        igstPaise,
+        tcsReversalPaise,
+        totalAmountPaise: totalPaise,
+        placeOfSupplyState: order.address?.state ?? null,
+        sellerGstin: order.seller?.gstNo ?? null,
+        issuedById: req.user!.id,
+      },
+    });
+    res.status(201).json(note);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/notes/:id/pdf", async (req, res, next) => {
+  try {
+    const note = await prisma.gstCreditDebitNote.findUnique({ where: { id: req.params.id } });
+    if (!note) return res.status(404).json({ error: "GST note not found" });
+
+    const doc = new PDFDocument({ margin: 40, size: "A4" });
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${note.noteNumber}.pdf"`);
+    doc.pipe(res);
+    doc.fontSize(16).text(`BharathMart — Tax ${note.noteType === "CREDIT_NOTE" ? "Credit" : "Debit"} Note`);
+    doc.moveDown(0.5);
+    doc.fontSize(10).text(`Note Number: ${note.noteNumber}`);
+    doc.text(`Issued At: ${note.issuedAt.toISOString()}`);
+    doc.text(`Order Reference: ${note.orderId}`);
+    doc.text(`Seller GSTIN: ${note.sellerGstin || "Unregistered / Pending"}`);
+    doc.text(`Place of Supply: ${note.placeOfSupplyState || "N/A"}`);
+    doc.text(`Reason: ${note.reason}`);
+    doc.moveDown(0.5);
+    doc.text(`Taxable Value: INR ${fromPaise(note.taxableAmountPaise).toFixed(2)}`);
+    doc.text(`CGST: INR ${fromPaise(note.cgstPaise).toFixed(2)}`);
+    doc.text(`SGST: INR ${fromPaise(note.sgstPaise).toFixed(2)}`);
+    doc.text(`IGST: INR ${fromPaise(note.igstPaise).toFixed(2)}`);
+    doc.text(`TCS Reversal (Sec 52): INR ${fromPaise(note.tcsReversalPaise).toFixed(2)}`);
+    doc.fontSize(12).text(`Total Note Value: INR ${fromPaise(note.totalAmountPaise).toFixed(2)}`);
+    doc.end();
   } catch (err) {
     next(err);
   }

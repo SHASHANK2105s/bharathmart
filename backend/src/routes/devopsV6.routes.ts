@@ -60,8 +60,6 @@ async function probeSslCertificate(hostname: string): Promise<{
 }
 
 async function seedDefaultRunbooksIfEmpty() {
-  const count = await prisma.recoveryRunbook.count();
-  if (count > 0) return;
   const defaults = [
     {
       slug: "production-rollback-procedure",
@@ -69,6 +67,8 @@ async function seedDefaultRunbooksIfEmpty() {
       category: "DEPLOYMENT",
       severity: "CRITICAL",
       ownerRole: "DEVOPS_ENGINEER",
+      rtoMinutes: 30,
+      rpoMinutes: 5,
       stepsJson: [
         "1. Enable Maintenance Mode if active checkout corruption is observed.",
         "2. Verify previousVersionTag is marked rollbackReady=true and schema has no destructive drops.",
@@ -83,6 +83,8 @@ async function seedDefaultRunbooksIfEmpty() {
       category: "DATABASE",
       severity: "CRITICAL",
       ownerRole: "DEVOPS_ENGINEER",
+      rtoMinutes: 60,
+      rpoMinutes: 15,
       stepsJson: [
         "1. Verify latest BackupSnapshot checksum and restoreTestStatus=PASSED.",
         "2. Never execute DROP TABLE or destructive Prisma reset on production.",
@@ -96,10 +98,54 @@ async function seedDefaultRunbooksIfEmpty() {
       category: "INTEGRATIONS",
       severity: "HIGH",
       ownerRole: "DEVOPS_ENGINEER",
+      rtoMinutes: 20,
+      rpoMinutes: 0,
       stepsJson: [
         "1. Confirm Node API remains operational (rate-limiter and search fall back to PostgreSQL/in-memory).",
-        "2. Inspect /api/devops/overview for ai-core, ai-search, ai-production, ai-recommendation latency.",
+        "2. Inspect /api/v6/devops/overview for ai-core, ai-search, ai-production, ai-recommendation latency.",
         "3. Restart degraded sidecar container on Railway and run integration health probe.",
+      ],
+    },
+    {
+      slug: "payment-provider-outage",
+      title: "Payment Gateway Outage Failover (Razorpay / Cashfree / UPI)",
+      category: "PAYMENTS",
+      severity: "CRITICAL",
+      ownerRole: "INTEGRATION_MANAGER",
+      rtoMinutes: 15,
+      rpoMinutes: 0,
+      stepsJson: [
+        "1. Confirm error spike in /api/v6/integrations/overview and pause degraded gateway checkout feature flag.",
+        "2. Enable fallback provider / Direct UPI / COD for eligible orders via approved config toggle.",
+        "3. Queue webhook reconciliation backfill once primary gateway recovers.",
+      ],
+    },
+    {
+      slug: "courier-and-comms-outage",
+      title: "Shiprocket Courier & Email/SMS Outage Playbook",
+      category: "INTEGRATIONS",
+      severity: "HIGH",
+      ownerRole: "LOGISTICS_MANAGER",
+      rtoMinutes: 45,
+      rpoMinutes: 5,
+      stepsJson: [
+        "1. Never issue synthetic AWB numbers; switch pending orders to manual courier dispatch queue.",
+        "2. Pause bulk promotional campaigns to preserve Outbox capacity for transactional alerts.",
+        "3. Replay DeadLetterJob notification deliveries once SMTP/SMS provider recovers.",
+      ],
+    },
+    {
+      slug: "data-breach-and-security-containment",
+      title: "DPDP Personal Data Breach & CERT-In 6-Hour Containment Runbook",
+      category: "SECURITY",
+      severity: "CRITICAL",
+      ownerRole: "SECURITY_OFFICER",
+      rtoMinutes: 15,
+      rpoMinutes: 0,
+      stepsJson: [
+        "1. Revoke compromised RefreshTokens and SellerApiKeys immediately.",
+        "2. Preserve immutable AuditLogs & SecurityIncident evidence hashes.",
+        "3. Open DataBreachRecord to track 6h CERT-In and 72h DPB statutory deadlines.",
       ],
     },
   ];
@@ -553,8 +599,62 @@ router.post("/maintenance", requireRole("DEVOPS_ENGINEER", "SUPER_ADMIN"), requi
 router.get("/runbooks", requirePermission("devops.view"), async (_req, res, next) => {
   try {
     await seedDefaultRunbooksIfEmpty();
-    const runbooks = await prisma.recoveryRunbook.findMany({ orderBy: { updatedAt: "desc" } });
-    res.json(runbooks);
+    const [runbooks, drills] = await Promise.all([
+      prisma.recoveryRunbook.findMany({ orderBy: { updatedAt: "desc" } }),
+      prisma.recoveryDrillLog.findMany({ orderBy: { executedAt: "desc" }, take: 30 }),
+    ]);
+    res.json(runbooks.map((r) => ({ ...r, drills: drills.filter((d) => d.runbookId === r.id) })));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/runbooks/:id/drill", requireRole("DEVOPS_ENGINEER", "SUPER_ADMIN"), requirePermission("devops.view"), async (req: AuthedRequest, res, next) => {
+  try {
+    const body = z
+      .object({
+        drillType: z.enum(["DB_RESTORE", "PAYMENT_FAILOVER", "COURIER_FAILOVER", "REDIS_DEGRADATION", "SECURITY_BREACH"]).default("DB_RESTORE"),
+        environment: z.enum(["ISOLATED_LOCAL", "STAGING"]).default("ISOLATED_LOCAL"),
+        status: z.enum(["PASSED", "FAILED", "PARTIAL"]),
+        achievedRtoMin: z.number().int().nonnegative().optional(),
+        achievedRpoMin: z.number().int().nonnegative().optional(),
+        notes: z.string().trim().min(5).max(1500),
+      })
+      .parse(req.body);
+
+    const runbook = await prisma.recoveryRunbook.findUnique({ where: { id: req.params.id } });
+    if (!runbook) return res.status(404).json({ error: "Recovery runbook not found" });
+
+    const [drill] = await prisma.$transaction([
+      prisma.recoveryDrillLog.create({
+        data: {
+          runbookId: runbook.id,
+          drillType: body.drillType,
+          environment: body.environment,
+          status: body.status,
+          achievedRtoMin: body.achievedRtoMin ?? null,
+          achievedRpoMin: body.achievedRpoMin ?? null,
+          notes: body.notes,
+          executedById: req.user!.id,
+        },
+      }),
+      prisma.recoveryRunbook.update({
+        where: { id: runbook.id },
+        data: { lastTestedAt: new Date(), updatedById: req.user!.id },
+      }),
+    ]);
+
+    await auditLogger.log({
+      action: "ADMIN_ACTION",
+      severity: body.status === "PASSED" ? "INFO" : "WARNING",
+      actorId: req.user!.id,
+      actorRole: req.user!.role,
+      resource: `RecoveryDrill:${runbook.slug}`,
+      status: body.status === "PASSED" ? "SUCCESS" : "FAILURE",
+      details: body,
+    });
+
+    res.status(201).json(drill);
   } catch (err) {
     next(err);
   }

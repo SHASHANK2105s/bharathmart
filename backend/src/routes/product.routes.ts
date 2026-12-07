@@ -474,6 +474,13 @@ export const productSchema = z.object({
   variants: z.array(variantSchema).optional(),
 });
 
+// Partial update schema without `.default([])` on `images` so omitted images preserve existing media.
+export const productUpdateSchema = productSchema
+  .extend({
+    images: z.array(z.string().refine((v) => isSafeMediaOrUploadUrl(v), "Invalid image URL")).optional(),
+  })
+  .partial();
+
 // A product's pricing shape always follows its seller's store-wide
 // accountType — a B2B store can't have a fixed-price/cart listing and vice
 // versa. This strips whichever half of the payload doesn't apply instead of
@@ -624,7 +631,7 @@ router.post("/", requireAuth, requireRole("SELLER"), requireVerifiedSeller, asyn
 
 router.put("/:id", requireAuth, requireRole("SELLER"), requireVerifiedSeller, async (req: AuthedRequest, res, next) => {
   try {
-    const data = productSchema.partial().parse(req.body);
+    const data = productUpdateSchema.parse(req.body);
     const sellerProfile = await prisma.sellerProfile.findUnique({ where: { userId: req.user!.id } });
     const product = await prisma.product.findUnique({ where: { id: req.params.id } });
     if (!product || product.sellerId !== sellerProfile?.id) {

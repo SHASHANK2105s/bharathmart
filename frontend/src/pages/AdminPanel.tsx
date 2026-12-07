@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import {
   LayoutDashboard,
   Users,
@@ -39,46 +39,46 @@ import { api } from "../api/client";
 import { useAuthStore } from "../store/authStore";
 import { AdminStats, Role } from "../types";
 import AdminLayout from "../components/admin/AdminLayout";
-import OverviewTab from "../components/admin/OverviewTab";
-import AnalyticsTab from "../components/admin/AnalyticsTab";
-import UsersTab from "../components/admin/UsersTab";
-import SellersTab from "../components/admin/SellersTab";
-import AgentsTab from "../components/admin/AgentsTab";
-import ProductsTab from "../components/admin/ProductsTab";
-import OrdersTab from "../components/admin/OrdersTab";
-import CategoriesTab from "../components/admin/CategoriesTab";
-import ReviewsTab from "../components/admin/ReviewsTab";
-import ReportsTab from "../components/admin/ReportsTab";
-import DisputesTab from "../components/admin/DisputesTab";
-import PromoBannersTab from "../components/admin/PromoBannersTab";
-import PayoutAccountsTab from "../components/admin/PayoutAccountsTab";
-import FinanceSummaryTab from "../components/admin/FinanceSummaryTab";
-import TrustBadgeRequestsTab from "../components/admin/TrustBadgeRequestsTab";
-import SupportTicketsTab from "../components/admin/SupportTicketsTab";
-import SellerCertificationsTab from "../components/admin/SellerCertificationsTab";
-import AIAutoPilotTab from "../components/admin/AIAutoPilotTab";
-import CouponsTab from "../components/admin/CouponsTab";
-import ReturnsRefundsTab from "../components/admin/ReturnsRefundsTab";
-import SystemOpsTab from "../components/admin/SystemOpsTab";
-import GovernanceAndModerationTab from "../components/admin/GovernanceAndModerationTab";
-import CommandCenterTab from "../components/admin/CommandCenterTab";
-import WorkflowAutomationTab from "../components/admin/WorkflowAutomationTab";
-import JobsAndIntegrationsTab from "../components/admin/JobsAndIntegrationsTab";
-import ReconciliationTab from "../components/admin/ReconciliationTab";
-import TeamAndApprovalsTab from "../components/admin/TeamAndApprovalsTab";
-import BusinessIntelligenceTab from "../components/admin/BusinessIntelligenceTab";
-import BackupsExportsCostTab from "../components/admin/BackupsExportsCostTab";
-import CommercialMarketingV5Tab from "../components/admin/CommercialMarketingV5Tab";
-import AccountSecurityTab from "../components/buyer/AccountSecurityTab";
-import DevOpsV6Panel from "../components/admin/v6/DevOpsV6Panel";
-import SecurityRiskV6Panel from "../components/admin/v6/SecurityRiskV6Panel";
-import ComplianceV6Panel from "../components/admin/v6/ComplianceV6Panel";
-import CatalogueV6Panel from "../components/admin/v6/CatalogueV6Panel";
-import CrmGrowthV6Panel from "../components/admin/v6/CrmGrowthV6Panel";
-import LogisticsWarehouseV6Panel from "../components/admin/v6/LogisticsWarehouseV6Panel";
-import B2BProcurementV6Panel from "../components/admin/v6/B2BProcurementV6Panel";
-import IntegrationsV6Panel from "../components/admin/v6/IntegrationsV6Panel";
-import WorkforceRolesV6Panel from "../components/admin/v6/WorkforceRolesV6Panel";
+const OverviewTab = lazy(() => import("../components/admin/OverviewTab"));
+const AnalyticsTab = lazy(() => import("../components/admin/AnalyticsTab"));
+const UsersTab = lazy(() => import("../components/admin/UsersTab"));
+const SellersTab = lazy(() => import("../components/admin/SellersTab"));
+const AgentsTab = lazy(() => import("../components/admin/AgentsTab"));
+const ProductsTab = lazy(() => import("../components/admin/ProductsTab"));
+const OrdersTab = lazy(() => import("../components/admin/OrdersTab"));
+const CategoriesTab = lazy(() => import("../components/admin/CategoriesTab"));
+const ReviewsTab = lazy(() => import("../components/admin/ReviewsTab"));
+const ReportsTab = lazy(() => import("../components/admin/ReportsTab"));
+const DisputesTab = lazy(() => import("../components/admin/DisputesTab"));
+const PromoBannersTab = lazy(() => import("../components/admin/PromoBannersTab"));
+const PayoutAccountsTab = lazy(() => import("../components/admin/PayoutAccountsTab"));
+const FinanceSummaryTab = lazy(() => import("../components/admin/FinanceSummaryTab"));
+const TrustBadgeRequestsTab = lazy(() => import("../components/admin/TrustBadgeRequestsTab"));
+const SupportTicketsTab = lazy(() => import("../components/admin/SupportTicketsTab"));
+const SellerCertificationsTab = lazy(() => import("../components/admin/SellerCertificationsTab"));
+const AIAutoPilotTab = lazy(() => import("../components/admin/AIAutoPilotTab"));
+const CouponsTab = lazy(() => import("../components/admin/CouponsTab"));
+const ReturnsRefundsTab = lazy(() => import("../components/admin/ReturnsRefundsTab"));
+const SystemOpsTab = lazy(() => import("../components/admin/SystemOpsTab"));
+const GovernanceAndModerationTab = lazy(() => import("../components/admin/GovernanceAndModerationTab"));
+const CommandCenterTab = lazy(() => import("../components/admin/CommandCenterTab"));
+const WorkflowAutomationTab = lazy(() => import("../components/admin/WorkflowAutomationTab"));
+const JobsAndIntegrationsTab = lazy(() => import("../components/admin/JobsAndIntegrationsTab"));
+const ReconciliationTab = lazy(() => import("../components/admin/ReconciliationTab"));
+const TeamAndApprovalsTab = lazy(() => import("../components/admin/TeamAndApprovalsTab"));
+const BusinessIntelligenceTab = lazy(() => import("../components/admin/BusinessIntelligenceTab"));
+const BackupsExportsCostTab = lazy(() => import("../components/admin/BackupsExportsCostTab"));
+const CommercialMarketingV5Tab = lazy(() => import("../components/admin/CommercialMarketingV5Tab"));
+const AccountSecurityTab = lazy(() => import("../components/buyer/AccountSecurityTab"));
+const DevOpsV6Panel = lazy(() => import("../components/admin/v6/DevOpsV6Panel"));
+const SecurityRiskV6Panel = lazy(() => import("../components/admin/v6/SecurityRiskV6Panel"));
+const ComplianceV6Panel = lazy(() => import("../components/admin/v6/ComplianceV6Panel"));
+const CatalogueV6Panel = lazy(() => import("../components/admin/v6/CatalogueV6Panel"));
+const CrmGrowthV6Panel = lazy(() => import("../components/admin/v6/CrmGrowthV6Panel"));
+const LogisticsWarehouseV6Panel = lazy(() => import("../components/admin/v6/LogisticsWarehouseV6Panel"));
+const B2BProcurementV6Panel = lazy(() => import("../components/admin/v6/B2BProcurementV6Panel"));
+const IntegrationsV6Panel = lazy(() => import("../components/admin/v6/IntegrationsV6Panel"));
+const WorkforceRolesV6Panel = lazy(() => import("../components/admin/v6/WorkforceRolesV6Panel"));
 
 type Tab =
   | "commandCenter"
@@ -310,6 +310,7 @@ export default function AdminPanel() {
         </div>
       )}
 
+      <Suspense fallback={<div className="p-6 text-xs text-gray-400">Loading workspace…</div>}>
       {tab === "commandCenter" && <CommandCenterTab onNavigateTab={(k) => setTab(k as Tab)} />}
       {tab === "overview" && isFullAdmin && <OverviewTab stats={stats} />}
       {tab === "devopsV6" && <DevOpsV6Panel />}
@@ -350,6 +351,7 @@ export default function AdminPanel() {
       {tab === "sellerCertifications" && isFullAdmin && <SellerCertificationsTab />}
       {tab === "coupons" && <CouponsTab />}
       {tab === "returns" && <ReturnsRefundsTab />}
+      </Suspense>
     </AdminLayout>
   );
 }

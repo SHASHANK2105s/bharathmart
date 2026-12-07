@@ -45,6 +45,13 @@ router.post("/", async (req: AuthedRequest, res, next) => {
       return res.status(403).json({ error: "You can only request a sample against your own inquiry" });
     }
 
+    if (data.shippingAddressId) {
+      const addr = await prisma.address.findUnique({ where: { id: data.shippingAddressId } });
+      if (!addr || addr.userId !== req.user!.id) {
+        return res.status(403).json({ error: "Shipping address does not belong to your account" });
+      }
+    }
+
     const sample = await prisma.sampleRequest.create({
       data: {
         inquiryId: inquiry.id,

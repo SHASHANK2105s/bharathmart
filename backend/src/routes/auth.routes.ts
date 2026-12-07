@@ -16,6 +16,7 @@ import { authLimiter, otpVerifyLimiter, identifyLimiter } from "../middleware/ra
 import { requireAuth, AuthedRequest } from "../middleware/auth";
 import { auditLogger } from "../services/auditLogger.service";
 import { recordSecurityEvent } from "../services/securityQuality.service";
+import { isSafeMediaOrUploadUrl } from "../utils/urlValidator";
 
 const router = Router();
 
@@ -254,7 +255,7 @@ const registerSchema = z.object({
   // that role continues to require it below.
   phone: zPhoneOptional,
   password: zNewPassword,
-  role: z.enum(["BUYER", "SELLER", "AGENT", "CLIENT", "ENGINEER", "SUPPLIER", "DISTRIBUTOR"]).default("BUYER"),
+  role: z.enum(["BUYER", "SELLER", "AGENT"]).default("BUYER"),
   // "I agree to receive product updates and special offers via
   // WhatsApp/SMS" checkbox — unchecked (false) by default.
   marketingOptIn: z.boolean().default(false),
@@ -572,11 +573,24 @@ router.post("/google", authLimiter, async (req, res, next) => {
       }
     }
 
-    if (user.isBanned) {
+    if (user.isBanned || user.deletedAt) {
       return res.status(403).json({ error: "This account has been suspended. Contact support." });
     }
 
-    const { accessToken, refreshToken } = await issueTokens(user.id, user.role);
+    const googleMfa = await prisma.userMfaConfig.findUnique({ where: { userId: user.id } });
+    if (googleMfa?.isEnabled) {
+      return res.json({
+        mfaRequired: true,
+        mfaToken: signMfaChallengeToken(user.id, "GOOGLE"),
+        method: "TOTP",
+        message: "Enter your 6-digit authenticator code or recovery code to complete sign-in.",
+      });
+    }
+
+    const { accessToken, refreshToken } = await issueTokens(user.id, user.role, {
+      ip: req.ip,
+      userAgent: String(req.headers["user-agent"] || ""),
+    });
     res.json({
       token: accessToken,
       refreshToken,
@@ -643,11 +657,24 @@ router.post("/facebook", authLimiter, async (req, res, next) => {
       }
     }
 
-    if (user.isBanned) {
+    if (user.isBanned || user.deletedAt) {
       return res.status(403).json({ error: "This account has been suspended. Contact support." });
     }
 
-    const { accessToken, refreshToken } = await issueTokens(user.id, user.role);
+    const fbMfa = await prisma.userMfaConfig.findUnique({ where: { userId: user.id } });
+    if (fbMfa?.isEnabled) {
+      return res.json({
+        mfaRequired: true,
+        mfaToken: signMfaChallengeToken(user.id, "FACEBOOK"),
+        method: "TOTP",
+        message: "Enter your 6-digit authenticator code or recovery code to complete sign-in.",
+      });
+    }
+
+    const { accessToken, refreshToken } = await issueTokens(user.id, user.role, {
+      ip: req.ip,
+      userAgent: String(req.headers["user-agent"] || ""),
+    });
     res.json({
       token: accessToken,
       refreshToken,
@@ -958,7 +985,7 @@ const otpVerifySchema = z.object({
     .transform((v) => v.replace(/\D/g, "").slice(0, 6))
     .refine((v) => v.length === 6, "Enter the 6-digit code"),
   name: z.string().min(2).max(100).optional(),
-  role: z.enum(["BUYER", "SELLER", "AGENT", "CLIENT", "ENGINEER", "SUPPLIER", "DISTRIBUTOR"]).default("BUYER"),
+  role: z.enum(["BUYER", "SELLER", "AGENT"]).default("BUYER"),
   accountType: z.enum(["B2B", "B2C"]).default("B2C"),
   marketingOptIn: z.boolean().default(false),
   agreedToTerms: z.boolean().default(false),
@@ -1083,9 +1110,22 @@ router.post("/otp/verify", otpVerifyLimiter, async (req, res, next) => {
         }
       }
     }
-    if (user.isBanned) return res.status(403).json({ error: "This account has been suspended. Contact support." });
+    if (user.isBanned || user.deletedAt) return res.status(403).json({ error: "This account has been suspended. Contact support." });
 
-    const { accessToken, refreshToken } = await issueTokens(user.id, user.role);
+    const otpMfa = await prisma.userMfaConfig.findUnique({ where: { userId: user.id } });
+    if (otpMfa?.isEnabled) {
+      return res.json({
+        mfaRequired: true,
+        mfaToken: signMfaChallengeToken(user.id, "OTP"),
+        method: "TOTP",
+        message: "Enter your 6-digit authenticator code or recovery code to complete sign-in.",
+      });
+    }
+
+    const { accessToken, refreshToken } = await issueTokens(user.id, user.role, {
+      ip: req.ip,
+      userAgent: String(req.headers["user-agent"] || ""),
+    });
     res.json({
       token: accessToken,
       refreshToken,
@@ -1253,7 +1293,12 @@ router.get("/me", requireAuth, async (req: AuthedRequest, res, next) => {
 const updateMeSchema = z.object({
   name: z.string().trim().min(2).max(100).optional(),
   preferredCity: z.string().trim().min(1).max(100).nullable().optional(),
-  avatarUrl: z.string().trim().nullable().optional(),
+  avatarUrl: z
+    .string()
+    .trim()
+    .refine((v) => !v || isSafeMediaOrUploadUrl(v), "Invalid or unsafe avatar URL")
+    .nullable()
+    .optional(),
 });
 
 router.patch("/me", requireAuth, async (req: AuthedRequest, res, next) => {

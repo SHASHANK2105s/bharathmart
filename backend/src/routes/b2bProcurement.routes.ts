@@ -486,7 +486,10 @@ router.post("/requisitions", requireAuth, requireRole("BUYER"), async (req: Auth
     let addressText = data.deliveryAddressSnapshot || ctx.buyerProfile.registeredAddress || "Company Registered Address";
     if (data.shippingAddressId) {
       const addr = await prisma.address.findUnique({ where: { id: data.shippingAddressId } });
-      if (addr) addressText = `${addr.line1}, ${addr.city}, ${addr.state} - ${addr.pincode}`;
+      if (!addr || addr.userId !== req.user!.id) {
+        return res.status(403).json({ error: "Shipping address does not belong to your account" });
+      }
+      addressText = `${addr.line1}, ${addr.city}, ${addr.state} - ${addr.pincode}`;
     }
 
     const products = await prisma.product.findMany({

@@ -1,8 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
-import { requireApiKey, ApiKeyRequest } from "../middleware/apiKeyAuth";
-import { productSchema, shapeForAccountType, syncVariants } from "./product.routes";
+import { requireApiKey, requireApiScope, ApiKeyRequest } from "../middleware/apiKeyAuth";
+import { productSchema, productUpdateSchema, shapeForAccountType, syncVariants } from "./product.routes";
 import { checkBackInStock, checkLowStock, clearLowStockFlagIfRestocked } from "../utils/stockAlerts";
 import { mediaFiltration } from "../utils/mediaFiltration";
 import { evaluatePriceRealism } from "../utils/priceRealismModel";
@@ -17,6 +17,37 @@ import { evaluatePriceRealism } from "../utils/priceRealismModel";
 // someone else's warehouse software).
 const router = Router();
 
+// Public machine-readable OpenAPI 3.0 & Error Code Catalogue (no auth required)
+router.get("/openapi.json", (_req, res) => {
+  res.json({
+    openapi: "3.0.3",
+    info: {
+      title: "BharathMart Partner & Seller API",
+      version: "1.1.0",
+      description: "Scoped, rate-limited Partner API for catalog, stock sync, order fulfillment, returns, and signed webhooks.",
+    },
+    servers: [{ url: "/api/v1/seller", description: "Seller Partner API v1" }],
+    paths: {
+      "/products": { get: { summary: "List seller catalog (scope: products:read)" }, post: { summary: "Create product (scope: products:write)" } },
+      "/products/{id}": { get: { summary: "Get product details" }, put: { summary: "Update product without wiping omitted images" }, delete: { summary: "Delete product" } },
+      "/products/{id}/stock": { patch: { summary: "Fast stock sync (scope: products:write)" } },
+      "/orders": { get: { summary: "List seller orders (scope: orders:read)" } },
+      "/orders/{id}/ship": { patch: { summary: "Submit carrier & tracking AWB (scope: orders:ship)" } },
+      "/returns": { get: { summary: "List seller RMA return requests (scope: returns:read)" } },
+    },
+    errorCodes: [
+      "API_KEY_EXPIRED",
+      "API_KEY_RATE_LIMIT_EXCEEDED",
+      "API_KEY_DAILY_QUOTA_EXCEEDED",
+      "INSUFFICIENT_API_SCOPE",
+      "IP_NOT_ALLOWLISTED",
+      "SELLER_NOT_VERIFIED",
+      "UNREALISTIC_PRICE_REJECTED",
+      "DUPLICATE_MEDIA_COPY_BLOCKED",
+    ],
+  });
+});
+
 router.use(requireApiKey);
 
 async function loadOwnProduct(req: ApiKeyRequest, id: string) {
@@ -30,7 +61,7 @@ const paginationSchema = z.object({
   pageSize: z.coerce.number().int().positive().max(100).default(25),
 });
 
-router.get("/products", async (req: ApiKeyRequest, res, next) => {
+router.get("/products", requireApiScope("products:read"), async (req: ApiKeyRequest, res, next) => {
   try {
     const { page, pageSize } = paginationSchema.parse(req.query);
     const [products, total] = await Promise.all([
@@ -49,7 +80,7 @@ router.get("/products", async (req: ApiKeyRequest, res, next) => {
   }
 });
 
-router.get("/products/:id", async (req: ApiKeyRequest, res, next) => {
+router.get("/products/:id", requireApiScope("products:read"), async (req: ApiKeyRequest, res, next) => {
   try {
     const product = await loadOwnProduct(req, req.params.id);
     if (!product) return res.status(404).json({ error: "Product not found" });
@@ -65,7 +96,7 @@ router.get("/products/:id", async (req: ApiKeyRequest, res, next) => {
 // than reimplemented, so a listing created via the API is indistinguishable
 // from one created through the UI (including entering the same PENDING
 // moderation queue — the API is not a moderation bypass).
-router.post("/products", async (req: ApiKeyRequest, res, next) => {
+router.post("/products", requireApiScope("products:write"), async (req: ApiKeyRequest, res, next) => {
   try {
     const data = productSchema.parse(req.body);
     const sellerProfile = await prisma.sellerProfile.findUnique({ where: { id: req.sellerId } });
@@ -140,9 +171,9 @@ router.post("/products", async (req: ApiKeyRequest, res, next) => {
   }
 });
 
-router.put("/products/:id", async (req: ApiKeyRequest, res, next) => {
+router.put("/products/:id", requireApiScope("products:write"), async (req: ApiKeyRequest, res, next) => {
   try {
-    const data = productSchema.partial().parse(req.body);
+    const data = productUpdateSchema.parse(req.body);
     const product = await loadOwnProduct(req, req.params.id);
     if (!product) return res.status(404).json({ error: "Product not found" });
 
@@ -219,7 +250,7 @@ router.put("/products/:id", async (req: ApiKeyRequest, res, next) => {
   }
 });
 
-router.delete("/products/:id", async (req: ApiKeyRequest, res, next) => {
+router.delete("/products/:id", requireApiScope("products:write"), async (req: ApiKeyRequest, res, next) => {
   try {
     const product = await loadOwnProduct(req, req.params.id);
     if (!product) return res.status(404).json({ error: "Product not found" });
@@ -253,7 +284,7 @@ const stockSchema = z.object({
   variantId: z.string().optional(),
 });
 
-router.patch("/products/:id/stock", async (req: ApiKeyRequest, res, next) => {
+router.patch("/products/:id/stock", requireApiScope("products:write"), async (req: ApiKeyRequest, res, next) => {
   try {
     const { stock, variantId } = stockSchema.parse(req.body);
     if (stock === undefined) return res.status(400).json({ error: "'stock' is required" });
@@ -284,6 +315,94 @@ router.patch("/products/:id/stock", async (req: ApiKeyRequest, res, next) => {
     }
 
     res.json({ ok: true, productId: product.id, variantId: variantId ?? null, stock });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/orders", requireApiScope("orders:read"), async (req: ApiKeyRequest, res, next) => {
+  try {
+    const { page, pageSize } = paginationSchema.parse(req.query);
+    const [orders, total] = await Promise.all([
+      prisma.order.findMany({
+        where: { sellerId: req.sellerId },
+        select: {
+          id: true,
+          status: true,
+          paymentMethod: true,
+          paymentStatus: true,
+          totalAmount: true,
+          trackingNumber: true,
+          carrier: true,
+          createdAt: true,
+          items: { select: { id: true, productId: true, variantId: true, quantity: true, price: true } },
+        },
+        orderBy: { createdAt: "desc" },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      prisma.order.count({ where: { sellerId: req.sellerId } }),
+    ]);
+    res.json({ orders, page, pageSize, total });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch("/orders/:id/ship", requireApiScope("orders:ship"), async (req: ApiKeyRequest, res, next) => {
+  try {
+    const body = z
+      .object({
+        carrier: z.string().trim().min(2).max(100),
+        trackingNumber: z.string().trim().min(3).max(120),
+      })
+      .parse(req.body);
+
+    const order = await prisma.order.findUnique({ where: { id: req.params.id } });
+    if (!order || order.sellerId !== req.sellerId) return res.status(404).json({ error: "Order not found" });
+    if (order.status === "CANCELLED" || order.status === "REFUNDED") {
+      return res.status(400).json({ error: `Cannot ship order in ${order.status} status` });
+    }
+
+    const updated = await prisma.order.update({
+      where: { id: order.id },
+      data: {
+        status: "SHIPPED",
+        carrier: body.carrier,
+        trackingNumber: body.trackingNumber,
+        shippedAt: new Date(),
+      },
+      select: { id: true, status: true, carrier: true, trackingNumber: true, shippedAt: true },
+    });
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/returns", requireApiScope("returns:read"), async (req: ApiKeyRequest, res, next) => {
+  try {
+    const { page, pageSize } = paginationSchema.parse(req.query);
+    const returns = await prisma.returnRequest.findMany({
+      where: { order: { sellerId: req.sellerId } },
+      select: {
+        id: true,
+        rmaNumber: true,
+        orderId: true,
+        orderItemId: true,
+        quantity: true,
+        claimType: true,
+        resolutionType: true,
+        status: true,
+        inspectionStatus: true,
+        refundAmount: true,
+        requestedAt: true,
+      },
+      orderBy: { requestedAt: "desc" },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    });
+    res.json({ returns, page, pageSize });
   } catch (err) {
     next(err);
   }

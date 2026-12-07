@@ -308,6 +308,12 @@ router.patch(
   async (req: AuthedRequest, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
+      if (req.user!.role === "AGENT") {
+        const ap = await prisma.agentProfile.findUnique({ where: { userId: req.user!.id }, select: { status: true } });
+        if (!ap || ap.status !== "APPROVED") {
+          return res.status(403).json({ error: "Agent approval required before modifying service tickets" });
+        }
+      }
       const data = updateTicketSchema.parse(req.body);
 
       const updateData: any = { status: data.status };
@@ -507,6 +513,12 @@ router.patch(
   async (req: AuthedRequest, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
+      if (req.user!.role === "AGENT") {
+        const ap = await prisma.agentProfile.findUnique({ where: { userId: req.user!.id }, select: { status: true } });
+        if (!ap || ap.status !== "APPROVED") {
+          return res.status(403).json({ error: "Agent approval required before modifying FAT checklists" });
+        }
+      }
       const data = fatChecklistUpdateSchema.parse(req.body);
 
       const item = await prisma.fatChecklistItem.update({

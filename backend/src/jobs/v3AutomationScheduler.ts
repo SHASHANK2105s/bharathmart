@@ -3,7 +3,10 @@ import { withCronLease } from "../services/cronLock.service";
 import { dispatchPendingOutboxEvents } from "../services/outbox.service";
 import { expireStaleStockReservations } from "../services/stockReservation.service";
 import { checkOverdueSupportTickets } from "../services/supportAi.service";
-import { evaluateSelfMonitoringRules } from "../services/observability.service";
+import { collectCapacitySnapshot, evaluateAndSnapshotSlos, evaluateSelfMonitoringRules, runSyntheticJourneys } from "../services/observability.service";
+import { runAllIntegrationProbes } from "../services/integrationHealth.service";
+import { createDatabaseBackup, enforceBackupRetention } from "../services/backup.service";
+import { runDataRetentionSweep } from "../services/privacyLifecycle.service";
 import { registerAllV3JobHandlers } from "../services/jobHandlers";
 import { startDurableJobWorker, stopDurableJobWorker } from "../services/jobQueue.service";
 import { scanAndNotifyAbandonedCarts } from "../utils/growthAlerts";
@@ -30,10 +33,29 @@ export function startV3OperationsRuntime() {
     }),
   );
 
+  // Every 15 minutes: scheduled integration probes, SLO snapshots, non-financial synthetics & capacity tracking
+  tasks.push(
+    cron.schedule("*/15 * * * *", () => {
+      withCronLease("v7_integration_probes", 10 * 60_000, () => runAllIntegrationProbes()).catch(() => undefined);
+      withCronLease("v7_slo_snapshot", 10 * 60_000, () => evaluateAndSnapshotSlos()).catch(() => undefined);
+      withCronLease("v7_synthetic_journeys", 10 * 60_000, () => runSyntheticJourneys()).catch(() => undefined);
+      withCronLease("v7_capacity_capture", 10 * 60_000, () => collectCapacitySnapshot()).catch(() => undefined);
+    }),
+  );
+
   // Every hour: abandoned cart recovery reminder scan (respects opt-outs & 72h cooldown)
   tasks.push(
     cron.schedule("0 * * * *", () => {
       withCronLease("v5_abandoned_cart_scan", 50 * 60_000, () => scanAndNotifyAbandonedCarts(24)).catch(() => undefined);
+    }),
+  );
+
+  // Daily at 02:00 UTC: scheduled config snapshot, backup retention enforcement & DPDP data retention sweep
+  tasks.push(
+    cron.schedule("0 2 * * *", () => {
+      withCronLease("v7_daily_config_backup", 50 * 60_000, () => createDatabaseBackup({ backupType: "CONFIG_SNAPSHOT", retentionDays: 30 })).catch(() => undefined);
+      withCronLease("v7_daily_backup_prune", 50 * 60_000, () => enforceBackupRetention()).catch(() => undefined);
+      withCronLease("v7_daily_retention_sweep", 50 * 60_000, () => runDataRetentionSweep({ dryRun: false })).catch(() => undefined);
     }),
   );
 }

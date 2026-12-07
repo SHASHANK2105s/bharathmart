@@ -8,23 +8,72 @@ export default function ReconciliationTab() {
   const [records, setRecords] = useState<any[]>([]);
   const [ledger, setLedger] = useState<any[]>([]);
   const [webhooks, setWebhooks] = useState<any[]>([]);
-  const [view, setView] = useState<"records" | "ledger" | "webhooks">("records");
+  const [view, setView] = useState<"records" | "ledger" | "webhooks" | "periods" | "notes">("records");
+  const [periods, setPeriods] = useState<any[]>([]);
+  const [notes, setNotes] = useState<any[]>([]);
+  const [periodForm, setPeriodForm] = useState({ periodKey: "2026-12", periodType: "MONTHLY" });
+  const [noteForm, setNoteForm] = useState({ noteType: "CREDIT_NOTE", orderId: "", amountInr: "", reason: "" });
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [resolutionNote, setResolutionNote] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function load() {
-    const [sRes, rRes, lRes, wRes] = await Promise.all([
+    const [sRes, rRes, lRes, wRes, pRes, nRes] = await Promise.all([
       api.get("/admin/v3/reconciliation/summary"),
       api.get("/admin/v3/reconciliation/records", { params: { status: statusFilter } }),
       api.get("/admin/v3/reconciliation/ledger"),
       api.get("/admin/v3/reconciliation/webhooks"),
+      api.get("/admin/v3/reconciliation/periods").catch(() => ({ data: [] })),
+      api.get("/admin/v3/reconciliation/notes").catch(() => ({ data: [] })),
     ]);
     setSummary(sRes.data);
     setRecords(rRes.data);
     setLedger(lRes.data);
     setWebhooks(wRes.data);
+    setPeriods(pRes.data || []);
+    setNotes(nRes.data || []);
+  }
+
+  async function createPeriod(e: React.FormEvent) {
+    e.preventDefault();
+    const [y, m] = periodForm.periodKey.split("-").map(Number);
+    const start = y && m ? new Date(Date.UTC(y, m - 1, 1)) : new Date(Date.UTC(2026, 11, 1));
+    const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0, 23, 59, 59));
+    await api.post("/admin/v3/reconciliation/periods", {
+      periodKey: periodForm.periodKey,
+      periodType: periodForm.periodType,
+      startsAt: start.toISOString(),
+      endsAt: end.toISOString(),
+    });
+    await load();
+  }
+
+  async function closePeriod(id: string, lock: boolean) {
+    await api.post(`/admin/v3/reconciliation/periods/${id}/close`, { lock });
+    await load();
+  }
+
+  async function createNote(e: React.FormEvent) {
+    e.preventDefault();
+    await api.post("/admin/v3/reconciliation/notes", {
+      noteType: noteForm.noteType,
+      orderId: noteForm.orderId,
+      amountInr: Number(noteForm.amountInr),
+      reason: noteForm.reason,
+    });
+    setNoteForm({ noteType: "CREDIT_NOTE", orderId: "", amountInr: "", reason: "" });
+    await load();
+  }
+
+  async function downloadNotePdf(id: string, noteNumber: string) {
+    const res = await api.get(`/admin/v3/reconciliation/notes/${id}/pdf`, { responseType: "blob" });
+    const url = window.URL.createObjectURL(new Blob([res.data], { type: "application/pdf" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${noteNumber}.pdf`;
+    a.click();
+    window.URL.revokeObjectURL(url);
   }
 
   useEffect(() => {
@@ -96,6 +145,8 @@ export default function ReconciliationTab() {
         <div className="flex gap-2">
           <button onClick={() => setView("records")} className={view === "records" ? "tab-glass-active" : "tab-glass"}>Reconciliation Records</button>
           <button onClick={() => setView("ledger")} className={view === "ledger" ? "tab-glass-active" : "tab-glass"}>Immutable Ledger</button>
+          <button onClick={() => setView("periods")} className={view === "periods" ? "tab-glass-active" : "tab-glass"}>Accounting Periods ({periods.length})</button>
+          <button onClick={() => setView("notes")} className={view === "notes" ? "tab-glass-active" : "tab-glass"}>Credit &amp; Debit Notes ({notes.length})</button>
           <button onClick={() => setView("webhooks")} className={view === "webhooks" ? "tab-glass-active" : "tab-glass"}>Webhook Audit Log</button>
         </div>
         {view === "records" && (
@@ -161,6 +212,54 @@ export default function ReconciliationTab() {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {view === "periods" && (
+        <div className="space-y-3">
+          <form onSubmit={createPeriod} className="card p-4 flex flex-wrap gap-2 text-xs items-center">
+            <input required value={periodForm.periodKey} onChange={(e) => setPeriodForm({ ...periodForm, periodKey: e.target.value })} placeholder="YYYY-MM (e.g. 2026-12)" className="input-glass w-40" />
+            <select value={periodForm.periodType} onChange={(e) => setPeriodForm({ ...periodForm, periodType: e.target.value })} className="input-glass">
+              <option value="MONTHLY">MONTHLY</option>
+              <option value="QUARTERLY">QUARTERLY</option>
+              <option value="ANNUAL">ANNUAL</option>
+            </select>
+            <button type="submit" className="btn-blue text-xs px-3 py-1.5">Open Financial Period</button>
+          </form>
+          {periods.map((p) => (
+            <div key={p.id} className="card p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span><strong>{p.periodKey}</strong> ({p.periodType}) · {new Date(p.startsAt).toLocaleDateString()} – {new Date(p.endsAt).toLocaleDateString()}</span>
+              <div className="flex items-center gap-2">
+                <StatusBadge label={p.status} className={p.status === "LOCKED" ? "bg-red-100 text-red-700" : "bg-blue-100 text-blue-700"} />
+                {p.status === "OPEN" && <TextAction variant="outline" onClick={() => closePeriod(p.id, false)}>Soft Close</TextAction>}
+                {p.status !== "LOCKED" && <TextAction variant="outline" onClick={() => closePeriod(p.id, true)}>Close &amp; Lock Period</TextAction>}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {view === "notes" && (
+        <div className="space-y-3">
+          <form onSubmit={createNote} className="card p-4 grid md:grid-cols-5 gap-2 text-xs">
+            <select value={noteForm.noteType} onChange={(e) => setNoteForm({ ...noteForm, noteType: e.target.value })} className="input-glass">
+              <option value="CREDIT_NOTE">CREDIT_NOTE</option>
+              <option value="DEBIT_NOTE">DEBIT_NOTE</option>
+            </select>
+            <input required value={noteForm.orderId} onChange={(e) => setNoteForm({ ...noteForm, orderId: e.target.value })} placeholder="Order ID" className="input-glass" />
+            <input required type="number" step="0.01" value={noteForm.amountInr} onChange={(e) => setNoteForm({ ...noteForm, amountInr: e.target.value })} placeholder="Amount ₹" className="input-glass" />
+            <input required value={noteForm.reason} onChange={(e) => setNoteForm({ ...noteForm, reason: e.target.value })} placeholder="Tax adjustment reason" className="input-glass" />
+            <button type="submit" className="btn-blue text-xs px-3">Issue GST Note</button>
+          </form>
+          {notes.map((n) => (
+            <div key={n.id} className="card p-3 flex flex-wrap justify-between items-center gap-2 text-xs">
+              <span><strong className="font-mono">{n.noteNumber}</strong> ({n.noteType}) · Order #{n.orderId.slice(-8)} · ₹{n.totalInr} — {n.reason}</span>
+              <div className="flex items-center gap-2">
+                <StatusBadge label={n.status} className="bg-green-100 text-green-700" />
+                <TextAction variant="outline" onClick={() => downloadNotePdf(n.id, n.noteNumber)}>PDF</TextAction>
+              </div>
+            </div>
+          ))}
         </div>
       )}
 

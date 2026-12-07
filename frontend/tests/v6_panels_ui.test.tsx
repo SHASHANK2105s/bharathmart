@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import AdminPanel from "../src/pages/AdminPanel";
 import CookieConsentBanner from "../src/components/CookieConsentBanner";
 import Terms from "../src/pages/Terms";
+import ApiKeysTab from "../src/components/seller/ApiKeysTab";
 import { api } from "../src/api/client";
 import { useAuthStore } from "../src/store/authStore";
 
@@ -128,6 +129,25 @@ describe("BharathMart V6 Specialized Panels UI & Role Routing", () => {
         "/privacy/consent",
         expect.objectContaining({ analyticsCookies: true, marketingCookies: true })
       );
+    });
+  });
+
+  it("renders Seller Developer Portal ApiKeysTab with scoped permissions & OpenAPI contract", async () => {
+    (api.get as any).mockImplementation((url: string) => {
+      if (url.includes("/seller/api-keys/usage")) {
+        return Promise.resolve({ data: { callsLast24h: 12, errorCallsLast24h: 0, webhookDeliveries: [] } });
+      }
+      if (url.includes("/seller/api-keys")) {
+        return Promise.resolve({ data: [] });
+      }
+      return Promise.resolve({ data: {} });
+    });
+
+    render(<ApiKeysTab />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/\/api\/v1\/seller\/openapi\.json/i)).toBeInTheDocument();
+      expect(screen.getByText(/products:read/i)).toBeInTheDocument();
     });
   });
 });

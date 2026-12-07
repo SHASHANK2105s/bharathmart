@@ -185,6 +185,44 @@ router.get("/metrics", requireAuth, requireRole("ADMIN"), async (_req: Request, 
 });
 
 /**
+ * GET /api/health/status
+ * Public non-sensitive status page summary (never exposes secrets or internal IPs)
+ */
+router.get("/status", async (_req: Request, res: Response) => {
+  let dbHealthy = false;
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    dbHealthy = true;
+  } catch {
+    dbHealthy = false;
+  }
+
+  const [latestSynthetics, activeMaintenance] = await Promise.all([
+    prisma.syntheticCheckRun
+      .findMany({
+        orderBy: { checkedAt: "desc" },
+        take: 4,
+        select: { journeyKey: true, journeyName: true, status: true, latencyMs: true, checkedAt: true },
+      })
+      .catch(() => []),
+    Promise.resolve(maintenanceState.getStatus()),
+  ]);
+
+  return res.status(dbHealthy ? 200 : 503).json({
+    platform: "BharathMart",
+    overallStatus: activeMaintenance.maintenanceActive ? "MAINTENANCE" : dbHealthy ? "OPERATIONAL" : "DEGRADED",
+    maintenanceActive: activeMaintenance.maintenanceActive,
+    components: {
+      api: "OPERATIONAL",
+      database: dbHealthy ? "OPERATIONAL" : "DEGRADED",
+      cache: redis ? (redis.status === "ready" ? "OPERATIONAL" : "DEGRADED") : "OPTIONAL_UNCONFIGURED",
+    },
+    syntheticJourneys: latestSynthetics,
+    checkedAt: new Date().toISOString(),
+  });
+});
+
+/**
  * GET /api/health
  * Standard root health check
  */

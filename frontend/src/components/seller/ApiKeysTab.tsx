@@ -1,14 +1,17 @@
 import { FormEvent, useEffect, useState } from "react";
-import { KeyRound, Copy, Check, Trash2, Webhook } from "lucide-react";
+import { KeyRound, Copy, Check, Trash2, Webhook, RefreshCw } from "lucide-react";
 import { api } from "../../api/client";
 import { SellerApiKey } from "../../types";
 
-// Seller dashboard's API key + webhook management (Phase 8). See
-// docs/seller-api.md (repo root) for the actual API reference this
-// dashboard issues credentials for.
+const SCOPE_OPTIONS = ["products:read", "products:write", "orders:read", "orders:ship", "returns:read", "webhooks:manage"];
+
 export default function ApiKeysTab() {
-  const [keys, setKeys] = useState<SellerApiKey[]>([]);
+  const [keys, setKeys] = useState<any[]>([]);
   const [newKeyName, setNewKeyName] = useState("");
+  const [environment, setEnvironment] = useState<"PRODUCTION" | "SANDBOX">("PRODUCTION");
+  const [selectedScopes, setSelectedScopes] = useState<string[]>(["products:read", "products:write", "orders:read"]);
+  const [rateLimitPerMin, setRateLimitPerMin] = useState("60");
+  const [usage, setUsage] = useState<any>(null);
   const [creating, setCreating] = useState(false);
   // The raw key/secret are held ONLY in local state, shown once, never
   // persisted anywhere — refreshing the page loses them permanently, same
@@ -22,9 +25,14 @@ export default function ApiKeysTab() {
 
   function load() {
     setErrorMsg("");
-    api
-      .get<SellerApiKey[]>("/seller/api-keys")
-      .then((res) => setKeys(res.data))
+    Promise.all([
+      api.get<SellerApiKey[]>("/seller/api-keys"),
+      api.get("/seller/api-keys/usage").catch(() => ({ data: null })),
+    ])
+      .then(([kRes, uRes]) => {
+        setKeys(kRes.data || []);
+        setUsage(uRes.data || null);
+      })
       .catch((err: any) => setErrorMsg(err?.response?.data?.error || "Failed to load API keys."));
   }
 
@@ -35,7 +43,13 @@ export default function ApiKeysTab() {
     setCreating(true);
     setErrorMsg("");
     try {
-      const res = await api.post("/seller/api-keys", { name: newKeyName });
+      const res = await api.post("/seller/api-keys", {
+        name: newKeyName,
+        environment,
+        scopes: selectedScopes,
+        rateLimitPerMin: Number(rateLimitPerMin) || 60,
+        expiresInDays: 365,
+      });
       setRevealedKey({ name: res.data.name, apiKey: res.data.apiKey });
       setNewKeyName("");
       load();
@@ -43,6 +57,29 @@ export default function ApiKeysTab() {
       setErrorMsg(err?.response?.data?.error || "Failed to create API key.");
     } finally {
       setCreating(false);
+    }
+  }
+
+  async function rotateKey(id: string) {
+    if (!confirm("Rotate this API key? The old key will be revoked immediately.")) return;
+    setErrorMsg("");
+    try {
+      const res = await api.post(`/seller/api-keys/${id}/rotate`);
+      setRevealedKey({ name: res.data.name, apiKey: res.data.apiKey });
+      load();
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.error || "Failed to rotate API key.");
+    }
+  }
+
+  async function rotateWebhookSecret(id: string) {
+    if (!confirm("Rotate webhook signing secret?")) return;
+    try {
+      const res = await api.post(`/seller/api-keys/${id}/rotate-webhook-secret`);
+      if (res.data.webhookSecret) setRevealedWebhookSecret(res.data.webhookSecret);
+      load();
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.error || "Failed to rotate webhook secret.");
     }
   }
 
@@ -83,21 +120,43 @@ export default function ApiKeysTab() {
           <KeyRound size={14} className="text-brand-blue" /> API Keys
         </p>
         <p className="text-xs text-gray-500 mb-3">
-          For your own systems (ERP, warehouse software) to sync your catalog and inventory without the dashboard. See{" "}
-          <code className="bg-white/60 px-1 rounded">docs/seller-api.md</code> for the full reference.
+          Scoped, rate-limited Partner API for ERP &amp; warehouse catalog/order/return sync. OpenAPI 3.0 Spec: <code className="bg-white/60 px-1 rounded">/api/v1/seller/openapi.json</code>.
         </p>
 
-        <form onSubmit={createKey} className="flex gap-2 mb-3">
-          <input
-            required
-            placeholder="Key name (e.g. 'Warehouse sync')"
-            value={newKeyName}
-            onChange={(e) => setNewKeyName(e.target.value)}
-            className="input-glass text-sm flex-1"
-          />
-          <button type="submit" disabled={creating} className="btn-primary text-sm disabled:opacity-50">
-            {creating ? "Creating…" : "Create key"}
-          </button>
+        <form onSubmit={createKey} className="space-y-2 mb-4">
+          <div className="flex flex-wrap gap-2">
+            <input
+              required
+              placeholder="Key name (e.g. 'Warehouse sync')"
+              value={newKeyName}
+              onChange={(e) => setNewKeyName(e.target.value)}
+              className="input-glass text-sm flex-1 min-w-[200px]"
+            />
+            <select value={environment} onChange={(e) => setEnvironment(e.target.value as any)} className="input-glass text-xs">
+              <option value="PRODUCTION">PRODUCTION</option>
+              <option value="SANDBOX">SANDBOX</option>
+            </select>
+            <input type="number" min={10} max={600} value={rateLimitPerMin} onChange={(e) => setRateLimitPerMin(e.target.value)} placeholder="Req/min" className="input-glass text-xs w-24" />
+            <button type="submit" disabled={creating} className="btn-primary text-sm disabled:opacity-50">
+              {creating ? "Creating…" : "Create key"}
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2 text-[11px]">
+            {SCOPE_OPTIONS.map((sc) => (
+              <label key={sc} className="inline-flex items-center gap-1 bg-white/50 px-2 py-0.5 rounded border">
+                <input
+                  type="checkbox"
+                  checked={selectedScopes.includes(sc)}
+                  onChange={() =>
+                    setSelectedScopes((prev) =>
+                      prev.includes(sc) ? prev.filter((x) => x !== sc) : [...prev, sc],
+                    )
+                  }
+                />
+                {sc}
+              </label>
+            ))}
+          </div>
         </form>
 
         {revealedKey && (
@@ -135,13 +194,23 @@ export default function ApiKeysTab() {
                     {k.name} {k.revokedAt && <span className="text-xs text-brand-red font-normal">(revoked)</span>}
                   </p>
                   <p className="text-xs text-gray-400">
-                    bm_live_{k.keyPrefix}… · {k.lastUsedAt ? `last used ${new Date(k.lastUsedAt).toLocaleDateString()}` : "never used"}
+                    {k.environment === "SANDBOX" ? "bm_test_" : "bm_live_"}{k.keyPrefix}… · {k.rateLimitPerMin || 60} rpm · Scopes: {(k.scopes || []).join(", ")} · {k.lastUsedAt ? `last used ${new Date(k.lastUsedAt).toLocaleDateString()}` : "never used"}
                   </p>
                 </div>
                 {!k.revokedAt && (
-                  <button onClick={() => revoke(k.id)} className="icon-btn-glass text-gray-400 hover:text-brand-red shrink-0" title="Revoke">
-                    <Trash2 size={14} />
-                  </button>
+                  <div className="flex gap-1.5 shrink-0">
+                    <button onClick={() => rotateKey(k.id)} className="icon-btn-glass text-brand-blue" title="Rotate Key">
+                      <RefreshCw size={13} />
+                    </button>
+                    {k.webhookUrl && (
+                      <button onClick={() => rotateWebhookSecret(k.id)} className="text-[11px] px-2 py-0.5 rounded border text-gray-600" title="Rotate Webhook Secret">
+                        Rotate WH Secret
+                      </button>
+                    )}
+                    <button onClick={() => revoke(k.id)} className="icon-btn-glass text-gray-400 hover:text-brand-red" title="Revoke">
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -177,6 +246,25 @@ export default function ApiKeysTab() {
           {keys.length === 0 && <p className="text-xs text-gray-400">No API keys yet.</p>}
         </div>
       </div>
+
+      {usage && (
+        <div className="card p-4 space-y-2 text-xs">
+          <div className="flex justify-between items-center">
+            <h4 className="font-semibold">Partner API Usage &amp; Webhook Deliveries (24h)</h4>
+            <span>Calls: <strong>{usage.callsLast24h}</strong> · Errors: <strong className="text-red-600">{usage.errorCallsLast24h}</strong></span>
+          </div>
+          {(usage.webhookDeliveries || []).length === 0 ? (
+            <p className="text-gray-400">No partner webhook deliveries logged yet.</p>
+          ) : (
+            usage.webhookDeliveries.slice(0, 8).map((d: any) => (
+              <div key={d.id} className="flex justify-between border-b pb-1">
+                <span>{d.eventType} → {d.targetUrl}</span>
+                <span>{d.status} ({d.httpStatus || "-"})</span>
+              </div>
+            ))
+          )}
+        </div>
+      )}
     </div>
   );
 }

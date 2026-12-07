@@ -6,6 +6,7 @@ import { prisma } from "../lib/prisma";
 import { AuthedRequest, requireAuth, requireRole } from "../middleware/auth";
 import { auditLogger } from "../services/auditLogger.service";
 import { requirePermission } from "../utils/rbac";
+import { ensureDefaultRetentionRules, runDataRetentionSweep, seedDefaultDataInventory } from "../services/privacyLifecycle.service";
 
 const router = Router();
 router.use(requireAuth, requireRole("COMPLIANCE_OFFICER", "SUPPORT_AGENT", "ADMIN", "SUPER_ADMIN"));
@@ -186,6 +187,196 @@ router.post("/policies", requireRole("COMPLIANCE_OFFICER", "SUPER_ADMIN"), requi
   }
 });
 
+// V7 Module 2: DPDP Data Inventory (RoPA), Retention Legal Holds & Breach Register
+router.get("/data-inventory", requirePermission("compliance.view"), async (_req, res, next) => {
+  try {
+    await seedDefaultDataInventory();
+    const assets = await prisma.dataInventoryAsset.findMany({ orderBy: { assetKey: "asc" } });
+    res.json(assets);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/data-inventory", requireRole("COMPLIANCE_OFFICER", "SUPER_ADMIN"), requirePermission("compliance.policy.publish"), async (req, res, next) => {
+  try {
+    const body = z
+      .object({
+        assetKey: z.string().trim().min(3).max(80),
+        dataCategory: z.string().trim().min(3).max(160),
+        personalDataFields: z.array(z.string().trim()).min(1),
+        purpose: z.string().trim().min(5).max(500),
+        lawfulBasis: z.string().trim().min(3).max(200),
+        dataSource: z.string().trim().min(2).max(200),
+        storageLocation: z.string().trim().min(2).max(200),
+        processingService: z.string().trim().min(2).max(200),
+        thirdPartyProcessors: z.array(z.string().trim()).default([]),
+        retentionDays: z.number().int().min(1).max(3650),
+        taxLegalHoldRequired: z.boolean().default(false),
+        accessRoles: z.array(z.string().trim()).default([]),
+        deletionProcedure: z.string().trim().min(5).max(500),
+      })
+      .parse(req.body);
+
+    const created = await prisma.dataInventoryAsset.upsert({
+      where: { assetKey: body.assetKey },
+      update: { ...body, lastReviewedAt: new Date() },
+      create: { ...body, lastReviewedAt: new Date() },
+    });
+    res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/retention-overview", requirePermission("compliance.view"), async (_req, res, next) => {
+  try {
+    await ensureDefaultRetentionRules();
+    const [rules, logs] = await Promise.all([
+      prisma.dataRetentionRule.findMany({ orderBy: { entityKey: "asc" } }),
+      prisma.dataHoldAndDeletionLog.findMany({ orderBy: { createdAt: "desc" }, take: 50 }),
+    ]);
+    res.json({ rules, logs });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/retention/:entityKey/legal-hold", requireRole("COMPLIANCE_OFFICER", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
+  try {
+    const body = z
+      .object({
+        holdUntil: z.string().datetime().nullable(),
+        reason: z.string().trim().min(3).max(500),
+      })
+      .parse(req.body);
+
+    const updated = await prisma.dataRetentionRule.update({
+      where: { entityKey: req.params.entityKey },
+      data: { legalHoldUntil: body.holdUntil ? new Date(body.holdUntil) : null, updatedById: req.user!.id },
+    });
+    await prisma.dataHoldAndDeletionLog.create({
+      data: {
+        targetType: req.params.entityKey,
+        ruleKey: req.params.entityKey,
+        action: body.holdUntil ? "LEGAL_HOLD_PLACED" : "LEGAL_HOLD_RELEASED",
+        recordsAffected: 0,
+        reason: body.reason,
+        legalHoldActive: Boolean(body.holdUntil),
+        executedById: req.user!.id,
+      },
+    });
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/retention/run", requireRole("COMPLIANCE_OFFICER", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
+  try {
+    const result = await runDataRetentionSweep({
+      dryRun: Boolean(req.body?.dryRun),
+      actorId: req.user!.id,
+      actorRole: req.user!.role,
+    });
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/breaches", requirePermission("compliance.view"), async (_req, res, next) => {
+  try {
+    const breaches = await prisma.dataBreachRecord.findMany({ orderBy: { createdAt: "desc" }, take: 50 });
+    res.json(breaches);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/breaches", requireRole("COMPLIANCE_OFFICER", "SECURITY_OFFICER", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
+  try {
+    const body = z
+      .object({
+        title: z.string().trim().min(3).max(200),
+        severity: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]).default("HIGH"),
+        affectedDataTypes: z.array(z.string().trim()).min(1),
+        estimatedAffectedUsers: z.number().int().nonnegative().default(0),
+        affectedUserIds: z.array(z.string()).default([]),
+        containmentSummary: z.string().trim().max(2000).optional(),
+        harmAssessment: z.string().trim().max(2000).optional(),
+      })
+      .parse(req.body);
+
+    const now = Date.now();
+    const breach = await prisma.dataBreachRecord.create({
+      data: {
+        breachNumber: makeCode("BRCH"),
+        title: body.title,
+        severity: body.severity,
+        affectedDataTypes: body.affectedDataTypes,
+        estimatedAffectedUsers: body.estimatedAffectedUsers,
+        affectedUserIds: body.affectedUserIds,
+        containmentSummary: body.containmentSummary ?? null,
+        harmAssessment: body.harmAssessment ?? null,
+        // Indian CERT-In 6-hour cyber incident reporting + DPDP 72-hour Data Protection Board notification window
+        certInDueAt: new Date(now + 6 * 3600 * 1000),
+        dpbDueAt: new Date(now + 72 * 3600 * 1000),
+        ownerId: req.user!.id,
+      },
+    });
+    await auditLogger.log({
+      action: "SECURITY_ALERT",
+      severity: "CRITICAL",
+      actorId: req.user!.id,
+      actorRole: req.user!.role,
+      resource: `DataBreachRecord:${breach.breachNumber}`,
+      status: "SUCCESS",
+      details: { title: breach.title, estimatedAffectedUsers: breach.estimatedAffectedUsers },
+    });
+    res.status(201).json(breach);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch("/breaches/:id", requireRole("COMPLIANCE_OFFICER", "SECURITY_OFFICER", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
+  try {
+    const body = z
+      .object({
+        status: z.enum(["DETECTED", "CONTAINED", "ASSESSING", "NOTIFIED_CERT_IN", "NOTIFIED_DPB", "CLOSED"]).optional(),
+        containmentSummary: z.string().trim().max(2000).optional(),
+        harmAssessment: z.string().trim().max(2000).optional(),
+        correctiveActions: z.string().trim().max(2000).optional(),
+        markCertInNotified: z.boolean().optional(),
+        markDpbNotified: z.boolean().optional(),
+        markUsersNotified: z.boolean().optional(),
+      })
+      .parse(req.body);
+
+    if (body.status === "CLOSED" && req.user!.role !== "SUPER_ADMIN" && req.user!.role !== "COMPLIANCE_OFFICER") {
+      return res.status(403).json({ error: "Only Compliance Officer or Super Admin can approve breach closure." });
+    }
+
+    const updated = await prisma.dataBreachRecord.update({
+      where: { id: req.params.id },
+      data: {
+        ...(body.status ? { status: body.status } : {}),
+        ...(body.containmentSummary !== undefined ? { containmentSummary: body.containmentSummary } : {}),
+        ...(body.harmAssessment !== undefined ? { harmAssessment: body.harmAssessment } : {}),
+        ...(body.correctiveActions !== undefined ? { correctiveActions: body.correctiveActions } : {}),
+        ...(body.markCertInNotified ? { certInNotifiedAt: new Date() } : {}),
+        ...(body.markDpbNotified ? { dpbNotifiedAt: new Date() } : {}),
+        ...(body.markUsersNotified ? { usersNotifiedAt: new Date() } : {}),
+        ...(body.status === "CLOSED" ? { closedById: req.user!.id, closedAt: new Date() } : {}),
+      },
+    });
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get("/consents", requirePermission("compliance.view"), async (_req, res, next) => {
   try {
     const consents = await prisma.consentRecord.findMany({
@@ -228,6 +419,196 @@ router.post("/grievances", requirePermission("compliance.grievance.manage"), asy
       },
     });
     res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// V7 Module 2: DPDP Data Inventory (RoPA), Retention Legal Holds & Breach Register
+router.get("/data-inventory", requirePermission("compliance.view"), async (_req, res, next) => {
+  try {
+    await seedDefaultDataInventory();
+    const assets = await prisma.dataInventoryAsset.findMany({ orderBy: { assetKey: "asc" } });
+    res.json(assets);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/data-inventory", requireRole("COMPLIANCE_OFFICER", "SUPER_ADMIN"), requirePermission("compliance.policy.publish"), async (req, res, next) => {
+  try {
+    const body = z
+      .object({
+        assetKey: z.string().trim().min(3).max(80),
+        dataCategory: z.string().trim().min(3).max(160),
+        personalDataFields: z.array(z.string().trim()).min(1),
+        purpose: z.string().trim().min(5).max(500),
+        lawfulBasis: z.string().trim().min(3).max(200),
+        dataSource: z.string().trim().min(2).max(200),
+        storageLocation: z.string().trim().min(2).max(200),
+        processingService: z.string().trim().min(2).max(200),
+        thirdPartyProcessors: z.array(z.string().trim()).default([]),
+        retentionDays: z.number().int().min(1).max(3650),
+        taxLegalHoldRequired: z.boolean().default(false),
+        accessRoles: z.array(z.string().trim()).default([]),
+        deletionProcedure: z.string().trim().min(5).max(500),
+      })
+      .parse(req.body);
+
+    const created = await prisma.dataInventoryAsset.upsert({
+      where: { assetKey: body.assetKey },
+      update: { ...body, lastReviewedAt: new Date() },
+      create: { ...body, lastReviewedAt: new Date() },
+    });
+    res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/retention-overview", requirePermission("compliance.view"), async (_req, res, next) => {
+  try {
+    await ensureDefaultRetentionRules();
+    const [rules, logs] = await Promise.all([
+      prisma.dataRetentionRule.findMany({ orderBy: { entityKey: "asc" } }),
+      prisma.dataHoldAndDeletionLog.findMany({ orderBy: { createdAt: "desc" }, take: 50 }),
+    ]);
+    res.json({ rules, logs });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/retention/:entityKey/legal-hold", requireRole("COMPLIANCE_OFFICER", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
+  try {
+    const body = z
+      .object({
+        holdUntil: z.string().datetime().nullable(),
+        reason: z.string().trim().min(3).max(500),
+      })
+      .parse(req.body);
+
+    const updated = await prisma.dataRetentionRule.update({
+      where: { entityKey: req.params.entityKey },
+      data: { legalHoldUntil: body.holdUntil ? new Date(body.holdUntil) : null, updatedById: req.user!.id },
+    });
+    await prisma.dataHoldAndDeletionLog.create({
+      data: {
+        targetType: req.params.entityKey,
+        ruleKey: req.params.entityKey,
+        action: body.holdUntil ? "LEGAL_HOLD_PLACED" : "LEGAL_HOLD_RELEASED",
+        recordsAffected: 0,
+        reason: body.reason,
+        legalHoldActive: Boolean(body.holdUntil),
+        executedById: req.user!.id,
+      },
+    });
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/retention/run", requireRole("COMPLIANCE_OFFICER", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
+  try {
+    const result = await runDataRetentionSweep({
+      dryRun: Boolean(req.body?.dryRun),
+      actorId: req.user!.id,
+      actorRole: req.user!.role,
+    });
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/breaches", requirePermission("compliance.view"), async (_req, res, next) => {
+  try {
+    const breaches = await prisma.dataBreachRecord.findMany({ orderBy: { createdAt: "desc" }, take: 50 });
+    res.json(breaches);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/breaches", requireRole("COMPLIANCE_OFFICER", "SECURITY_OFFICER", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
+  try {
+    const body = z
+      .object({
+        title: z.string().trim().min(3).max(200),
+        severity: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]).default("HIGH"),
+        affectedDataTypes: z.array(z.string().trim()).min(1),
+        estimatedAffectedUsers: z.number().int().nonnegative().default(0),
+        affectedUserIds: z.array(z.string()).default([]),
+        containmentSummary: z.string().trim().max(2000).optional(),
+        harmAssessment: z.string().trim().max(2000).optional(),
+      })
+      .parse(req.body);
+
+    const now = Date.now();
+    const breach = await prisma.dataBreachRecord.create({
+      data: {
+        breachNumber: makeCode("BRCH"),
+        title: body.title,
+        severity: body.severity,
+        affectedDataTypes: body.affectedDataTypes,
+        estimatedAffectedUsers: body.estimatedAffectedUsers,
+        affectedUserIds: body.affectedUserIds,
+        containmentSummary: body.containmentSummary ?? null,
+        harmAssessment: body.harmAssessment ?? null,
+        // Indian CERT-In 6-hour cyber incident reporting + DPDP 72-hour Data Protection Board notification window
+        certInDueAt: new Date(now + 6 * 3600 * 1000),
+        dpbDueAt: new Date(now + 72 * 3600 * 1000),
+        ownerId: req.user!.id,
+      },
+    });
+    await auditLogger.log({
+      action: "SECURITY_ALERT",
+      severity: "CRITICAL",
+      actorId: req.user!.id,
+      actorRole: req.user!.role,
+      resource: `DataBreachRecord:${breach.breachNumber}`,
+      status: "SUCCESS",
+      details: { title: breach.title, estimatedAffectedUsers: breach.estimatedAffectedUsers },
+    });
+    res.status(201).json(breach);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch("/breaches/:id", requireRole("COMPLIANCE_OFFICER", "SECURITY_OFFICER", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
+  try {
+    const body = z
+      .object({
+        status: z.enum(["DETECTED", "CONTAINED", "ASSESSING", "NOTIFIED_CERT_IN", "NOTIFIED_DPB", "CLOSED"]).optional(),
+        containmentSummary: z.string().trim().max(2000).optional(),
+        harmAssessment: z.string().trim().max(2000).optional(),
+        correctiveActions: z.string().trim().max(2000).optional(),
+        markCertInNotified: z.boolean().optional(),
+        markDpbNotified: z.boolean().optional(),
+        markUsersNotified: z.boolean().optional(),
+      })
+      .parse(req.body);
+
+    if (body.status === "CLOSED" && req.user!.role !== "SUPER_ADMIN" && req.user!.role !== "COMPLIANCE_OFFICER") {
+      return res.status(403).json({ error: "Only Compliance Officer or Super Admin can approve breach closure." });
+    }
+
+    const updated = await prisma.dataBreachRecord.update({
+      where: { id: req.params.id },
+      data: {
+        ...(body.status ? { status: body.status } : {}),
+        ...(body.containmentSummary !== undefined ? { containmentSummary: body.containmentSummary } : {}),
+        ...(body.harmAssessment !== undefined ? { harmAssessment: body.harmAssessment } : {}),
+        ...(body.correctiveActions !== undefined ? { correctiveActions: body.correctiveActions } : {}),
+        ...(body.markCertInNotified ? { certInNotifiedAt: new Date() } : {}),
+        ...(body.markDpbNotified ? { dpbNotifiedAt: new Date() } : {}),
+        ...(body.markUsersNotified ? { usersNotifiedAt: new Date() } : {}),
+        ...(body.status === "CLOSED" ? { closedById: req.user!.id, closedAt: new Date() } : {}),
+      },
+    });
+    res.json(updated);
   } catch (err) {
     next(err);
   }
@@ -294,6 +675,196 @@ router.post("/notices", requireRole("COMPLIANCE_OFFICER", "SUPER_ADMIN"), requir
       },
     });
     res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// V7 Module 2: DPDP Data Inventory (RoPA), Retention Legal Holds & Breach Register
+router.get("/data-inventory", requirePermission("compliance.view"), async (_req, res, next) => {
+  try {
+    await seedDefaultDataInventory();
+    const assets = await prisma.dataInventoryAsset.findMany({ orderBy: { assetKey: "asc" } });
+    res.json(assets);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/data-inventory", requireRole("COMPLIANCE_OFFICER", "SUPER_ADMIN"), requirePermission("compliance.policy.publish"), async (req, res, next) => {
+  try {
+    const body = z
+      .object({
+        assetKey: z.string().trim().min(3).max(80),
+        dataCategory: z.string().trim().min(3).max(160),
+        personalDataFields: z.array(z.string().trim()).min(1),
+        purpose: z.string().trim().min(5).max(500),
+        lawfulBasis: z.string().trim().min(3).max(200),
+        dataSource: z.string().trim().min(2).max(200),
+        storageLocation: z.string().trim().min(2).max(200),
+        processingService: z.string().trim().min(2).max(200),
+        thirdPartyProcessors: z.array(z.string().trim()).default([]),
+        retentionDays: z.number().int().min(1).max(3650),
+        taxLegalHoldRequired: z.boolean().default(false),
+        accessRoles: z.array(z.string().trim()).default([]),
+        deletionProcedure: z.string().trim().min(5).max(500),
+      })
+      .parse(req.body);
+
+    const created = await prisma.dataInventoryAsset.upsert({
+      where: { assetKey: body.assetKey },
+      update: { ...body, lastReviewedAt: new Date() },
+      create: { ...body, lastReviewedAt: new Date() },
+    });
+    res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/retention-overview", requirePermission("compliance.view"), async (_req, res, next) => {
+  try {
+    await ensureDefaultRetentionRules();
+    const [rules, logs] = await Promise.all([
+      prisma.dataRetentionRule.findMany({ orderBy: { entityKey: "asc" } }),
+      prisma.dataHoldAndDeletionLog.findMany({ orderBy: { createdAt: "desc" }, take: 50 }),
+    ]);
+    res.json({ rules, logs });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/retention/:entityKey/legal-hold", requireRole("COMPLIANCE_OFFICER", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
+  try {
+    const body = z
+      .object({
+        holdUntil: z.string().datetime().nullable(),
+        reason: z.string().trim().min(3).max(500),
+      })
+      .parse(req.body);
+
+    const updated = await prisma.dataRetentionRule.update({
+      where: { entityKey: req.params.entityKey },
+      data: { legalHoldUntil: body.holdUntil ? new Date(body.holdUntil) : null, updatedById: req.user!.id },
+    });
+    await prisma.dataHoldAndDeletionLog.create({
+      data: {
+        targetType: req.params.entityKey,
+        ruleKey: req.params.entityKey,
+        action: body.holdUntil ? "LEGAL_HOLD_PLACED" : "LEGAL_HOLD_RELEASED",
+        recordsAffected: 0,
+        reason: body.reason,
+        legalHoldActive: Boolean(body.holdUntil),
+        executedById: req.user!.id,
+      },
+    });
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/retention/run", requireRole("COMPLIANCE_OFFICER", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
+  try {
+    const result = await runDataRetentionSweep({
+      dryRun: Boolean(req.body?.dryRun),
+      actorId: req.user!.id,
+      actorRole: req.user!.role,
+    });
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/breaches", requirePermission("compliance.view"), async (_req, res, next) => {
+  try {
+    const breaches = await prisma.dataBreachRecord.findMany({ orderBy: { createdAt: "desc" }, take: 50 });
+    res.json(breaches);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/breaches", requireRole("COMPLIANCE_OFFICER", "SECURITY_OFFICER", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
+  try {
+    const body = z
+      .object({
+        title: z.string().trim().min(3).max(200),
+        severity: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]).default("HIGH"),
+        affectedDataTypes: z.array(z.string().trim()).min(1),
+        estimatedAffectedUsers: z.number().int().nonnegative().default(0),
+        affectedUserIds: z.array(z.string()).default([]),
+        containmentSummary: z.string().trim().max(2000).optional(),
+        harmAssessment: z.string().trim().max(2000).optional(),
+      })
+      .parse(req.body);
+
+    const now = Date.now();
+    const breach = await prisma.dataBreachRecord.create({
+      data: {
+        breachNumber: makeCode("BRCH"),
+        title: body.title,
+        severity: body.severity,
+        affectedDataTypes: body.affectedDataTypes,
+        estimatedAffectedUsers: body.estimatedAffectedUsers,
+        affectedUserIds: body.affectedUserIds,
+        containmentSummary: body.containmentSummary ?? null,
+        harmAssessment: body.harmAssessment ?? null,
+        // Indian CERT-In 6-hour cyber incident reporting + DPDP 72-hour Data Protection Board notification window
+        certInDueAt: new Date(now + 6 * 3600 * 1000),
+        dpbDueAt: new Date(now + 72 * 3600 * 1000),
+        ownerId: req.user!.id,
+      },
+    });
+    await auditLogger.log({
+      action: "SECURITY_ALERT",
+      severity: "CRITICAL",
+      actorId: req.user!.id,
+      actorRole: req.user!.role,
+      resource: `DataBreachRecord:${breach.breachNumber}`,
+      status: "SUCCESS",
+      details: { title: breach.title, estimatedAffectedUsers: breach.estimatedAffectedUsers },
+    });
+    res.status(201).json(breach);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch("/breaches/:id", requireRole("COMPLIANCE_OFFICER", "SECURITY_OFFICER", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
+  try {
+    const body = z
+      .object({
+        status: z.enum(["DETECTED", "CONTAINED", "ASSESSING", "NOTIFIED_CERT_IN", "NOTIFIED_DPB", "CLOSED"]).optional(),
+        containmentSummary: z.string().trim().max(2000).optional(),
+        harmAssessment: z.string().trim().max(2000).optional(),
+        correctiveActions: z.string().trim().max(2000).optional(),
+        markCertInNotified: z.boolean().optional(),
+        markDpbNotified: z.boolean().optional(),
+        markUsersNotified: z.boolean().optional(),
+      })
+      .parse(req.body);
+
+    if (body.status === "CLOSED" && req.user!.role !== "SUPER_ADMIN" && req.user!.role !== "COMPLIANCE_OFFICER") {
+      return res.status(403).json({ error: "Only Compliance Officer or Super Admin can approve breach closure." });
+    }
+
+    const updated = await prisma.dataBreachRecord.update({
+      where: { id: req.params.id },
+      data: {
+        ...(body.status ? { status: body.status } : {}),
+        ...(body.containmentSummary !== undefined ? { containmentSummary: body.containmentSummary } : {}),
+        ...(body.harmAssessment !== undefined ? { harmAssessment: body.harmAssessment } : {}),
+        ...(body.correctiveActions !== undefined ? { correctiveActions: body.correctiveActions } : {}),
+        ...(body.markCertInNotified ? { certInNotifiedAt: new Date() } : {}),
+        ...(body.markDpbNotified ? { dpbNotifiedAt: new Date() } : {}),
+        ...(body.markUsersNotified ? { usersNotifiedAt: new Date() } : {}),
+        ...(body.status === "CLOSED" ? { closedById: req.user!.id, closedAt: new Date() } : {}),
+      },
+    });
+    res.json(updated);
   } catch (err) {
     next(err);
   }
@@ -398,6 +969,196 @@ router.post("/dsr", requirePermission("compliance.dsr.manage"), async (req: Auth
       },
     });
     res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// V7 Module 2: DPDP Data Inventory (RoPA), Retention Legal Holds & Breach Register
+router.get("/data-inventory", requirePermission("compliance.view"), async (_req, res, next) => {
+  try {
+    await seedDefaultDataInventory();
+    const assets = await prisma.dataInventoryAsset.findMany({ orderBy: { assetKey: "asc" } });
+    res.json(assets);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/data-inventory", requireRole("COMPLIANCE_OFFICER", "SUPER_ADMIN"), requirePermission("compliance.policy.publish"), async (req, res, next) => {
+  try {
+    const body = z
+      .object({
+        assetKey: z.string().trim().min(3).max(80),
+        dataCategory: z.string().trim().min(3).max(160),
+        personalDataFields: z.array(z.string().trim()).min(1),
+        purpose: z.string().trim().min(5).max(500),
+        lawfulBasis: z.string().trim().min(3).max(200),
+        dataSource: z.string().trim().min(2).max(200),
+        storageLocation: z.string().trim().min(2).max(200),
+        processingService: z.string().trim().min(2).max(200),
+        thirdPartyProcessors: z.array(z.string().trim()).default([]),
+        retentionDays: z.number().int().min(1).max(3650),
+        taxLegalHoldRequired: z.boolean().default(false),
+        accessRoles: z.array(z.string().trim()).default([]),
+        deletionProcedure: z.string().trim().min(5).max(500),
+      })
+      .parse(req.body);
+
+    const created = await prisma.dataInventoryAsset.upsert({
+      where: { assetKey: body.assetKey },
+      update: { ...body, lastReviewedAt: new Date() },
+      create: { ...body, lastReviewedAt: new Date() },
+    });
+    res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/retention-overview", requirePermission("compliance.view"), async (_req, res, next) => {
+  try {
+    await ensureDefaultRetentionRules();
+    const [rules, logs] = await Promise.all([
+      prisma.dataRetentionRule.findMany({ orderBy: { entityKey: "asc" } }),
+      prisma.dataHoldAndDeletionLog.findMany({ orderBy: { createdAt: "desc" }, take: 50 }),
+    ]);
+    res.json({ rules, logs });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/retention/:entityKey/legal-hold", requireRole("COMPLIANCE_OFFICER", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
+  try {
+    const body = z
+      .object({
+        holdUntil: z.string().datetime().nullable(),
+        reason: z.string().trim().min(3).max(500),
+      })
+      .parse(req.body);
+
+    const updated = await prisma.dataRetentionRule.update({
+      where: { entityKey: req.params.entityKey },
+      data: { legalHoldUntil: body.holdUntil ? new Date(body.holdUntil) : null, updatedById: req.user!.id },
+    });
+    await prisma.dataHoldAndDeletionLog.create({
+      data: {
+        targetType: req.params.entityKey,
+        ruleKey: req.params.entityKey,
+        action: body.holdUntil ? "LEGAL_HOLD_PLACED" : "LEGAL_HOLD_RELEASED",
+        recordsAffected: 0,
+        reason: body.reason,
+        legalHoldActive: Boolean(body.holdUntil),
+        executedById: req.user!.id,
+      },
+    });
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/retention/run", requireRole("COMPLIANCE_OFFICER", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
+  try {
+    const result = await runDataRetentionSweep({
+      dryRun: Boolean(req.body?.dryRun),
+      actorId: req.user!.id,
+      actorRole: req.user!.role,
+    });
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/breaches", requirePermission("compliance.view"), async (_req, res, next) => {
+  try {
+    const breaches = await prisma.dataBreachRecord.findMany({ orderBy: { createdAt: "desc" }, take: 50 });
+    res.json(breaches);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/breaches", requireRole("COMPLIANCE_OFFICER", "SECURITY_OFFICER", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
+  try {
+    const body = z
+      .object({
+        title: z.string().trim().min(3).max(200),
+        severity: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]).default("HIGH"),
+        affectedDataTypes: z.array(z.string().trim()).min(1),
+        estimatedAffectedUsers: z.number().int().nonnegative().default(0),
+        affectedUserIds: z.array(z.string()).default([]),
+        containmentSummary: z.string().trim().max(2000).optional(),
+        harmAssessment: z.string().trim().max(2000).optional(),
+      })
+      .parse(req.body);
+
+    const now = Date.now();
+    const breach = await prisma.dataBreachRecord.create({
+      data: {
+        breachNumber: makeCode("BRCH"),
+        title: body.title,
+        severity: body.severity,
+        affectedDataTypes: body.affectedDataTypes,
+        estimatedAffectedUsers: body.estimatedAffectedUsers,
+        affectedUserIds: body.affectedUserIds,
+        containmentSummary: body.containmentSummary ?? null,
+        harmAssessment: body.harmAssessment ?? null,
+        // Indian CERT-In 6-hour cyber incident reporting + DPDP 72-hour Data Protection Board notification window
+        certInDueAt: new Date(now + 6 * 3600 * 1000),
+        dpbDueAt: new Date(now + 72 * 3600 * 1000),
+        ownerId: req.user!.id,
+      },
+    });
+    await auditLogger.log({
+      action: "SECURITY_ALERT",
+      severity: "CRITICAL",
+      actorId: req.user!.id,
+      actorRole: req.user!.role,
+      resource: `DataBreachRecord:${breach.breachNumber}`,
+      status: "SUCCESS",
+      details: { title: breach.title, estimatedAffectedUsers: breach.estimatedAffectedUsers },
+    });
+    res.status(201).json(breach);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch("/breaches/:id", requireRole("COMPLIANCE_OFFICER", "SECURITY_OFFICER", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
+  try {
+    const body = z
+      .object({
+        status: z.enum(["DETECTED", "CONTAINED", "ASSESSING", "NOTIFIED_CERT_IN", "NOTIFIED_DPB", "CLOSED"]).optional(),
+        containmentSummary: z.string().trim().max(2000).optional(),
+        harmAssessment: z.string().trim().max(2000).optional(),
+        correctiveActions: z.string().trim().max(2000).optional(),
+        markCertInNotified: z.boolean().optional(),
+        markDpbNotified: z.boolean().optional(),
+        markUsersNotified: z.boolean().optional(),
+      })
+      .parse(req.body);
+
+    if (body.status === "CLOSED" && req.user!.role !== "SUPER_ADMIN" && req.user!.role !== "COMPLIANCE_OFFICER") {
+      return res.status(403).json({ error: "Only Compliance Officer or Super Admin can approve breach closure." });
+    }
+
+    const updated = await prisma.dataBreachRecord.update({
+      where: { id: req.params.id },
+      data: {
+        ...(body.status ? { status: body.status } : {}),
+        ...(body.containmentSummary !== undefined ? { containmentSummary: body.containmentSummary } : {}),
+        ...(body.harmAssessment !== undefined ? { harmAssessment: body.harmAssessment } : {}),
+        ...(body.correctiveActions !== undefined ? { correctiveActions: body.correctiveActions } : {}),
+        ...(body.markCertInNotified ? { certInNotifiedAt: new Date() } : {}),
+        ...(body.markDpbNotified ? { dpbNotifiedAt: new Date() } : {}),
+        ...(body.markUsersNotified ? { usersNotifiedAt: new Date() } : {}),
+        ...(body.status === "CLOSED" ? { closedById: req.user!.id, closedAt: new Date() } : {}),
+      },
+    });
+    res.json(updated);
   } catch (err) {
     next(err);
   }

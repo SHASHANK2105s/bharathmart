@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Check, Truck, PackageCheck, X, Clock, RotateCcw, MapPinned, Gift, BellRing, Trash2, Camera, Loader2, User as UserIcon, ShieldCheck, Ban } from "lucide-react";
 import { api } from "../api/client";
@@ -10,18 +10,18 @@ import AddressBook from "../components/AddressBook";
 import QuotationsCompare from "../components/buyer/QuotationsCompare";
 import NotificationPreferences from "../components/NotificationPreferences";
 import DisputeThread from "../components/DisputeThread";
-import LoyaltyTab from "../components/LoyaltyTab";
-import MembershipTab from "../components/MembershipTab";
-import SubscriptionsTab from "../components/SubscriptionsTab";
-import SupportTab from "../components/SupportTab";
-import PrivacyDataTab from "../components/PrivacyDataTab";
-import SavedPaymentMethods from "../components/SavedPaymentMethods";
 import EscrowMilestoneTracker from "../components/EscrowMilestoneTracker";
-import BuyerBusinessProfileTab from "../components/buyer/BuyerBusinessProfileTab";
-import BuyerAssistantTab from "../components/buyer/BuyerAssistantTab";
-import B2BProcurementTab from "../components/buyer/B2BProcurementTab";
-import AccountSecurityTab from "../components/buyer/AccountSecurityTab";
 import { openInvoicePdf } from "../utils/invoice";
+const LoyaltyTab = lazy(() => import("../components/LoyaltyTab"));
+const MembershipTab = lazy(() => import("../components/MembershipTab"));
+const SubscriptionsTab = lazy(() => import("../components/SubscriptionsTab"));
+const SupportTab = lazy(() => import("../components/SupportTab"));
+const PrivacyDataTab = lazy(() => import("../components/PrivacyDataTab"));
+const SavedPaymentMethods = lazy(() => import("../components/SavedPaymentMethods"));
+const BuyerBusinessProfileTab = lazy(() => import("../components/buyer/BuyerBusinessProfileTab"));
+const BuyerAssistantTab = lazy(() => import("../components/buyer/BuyerAssistantTab"));
+const B2BProcurementTab = lazy(() => import("../components/buyer/B2BProcurementTab"));
+const AccountSecurityTab = lazy(() => import("../components/buyer/AccountSecurityTab"));
 
 const inquiryStatusColors: Record<string, string> = {
   NEW: "bg-brand-yellow/25 text-brand-text border-brand-yellow/30",
@@ -215,8 +215,10 @@ export default function BuyerDashboard() {
   const [savedSearches, setSavedSearches] = useState<SavedSearch[]>([]);
   const [returnFormItemId, setReturnFormItemId] = useState<string | null>(null);
   const [returnReasonCategory, setReturnReasonCategory] = useState("Defective or damaged item");
+  const [returnClaimType, setReturnClaimType] = useState<"RETURN" | "PARTIAL_RETURN" | "DAMAGED_ITEM" | "MISSING_ITEM" | "WRONG_ITEM" | "EXCHANGE" | "REPLACEMENT">("RETURN");
   const [returnReason, setReturnReason] = useState("");
   const [returnQty, setReturnQty] = useState(1);
+  const [returnError, setReturnError] = useState("");
   const [cancellingOrderId, setCancellingOrderId] = useState<string | null>(null);
   const [utrOrderId, setUtrOrderId] = useState<string | null>(null);
   const [utrInput, setUtrInput] = useState("");
@@ -226,6 +228,9 @@ export default function BuyerDashboard() {
 
   useEffect(() => {
     if (urlTab === "business" || urlTab === "requirements") setTab("requirements");
+    else if (urlTab && ["orders", "assistant", "procurement", "businessProfile", "inquiries", "addresses", "savedSearches", "notifications", "loyalty", "membership", "subscriptions", "payments", "support", "security", "privacy"].includes(urlTab)) {
+      setTab(urlTab as BuyerTab);
+    }
   }, [urlTab]);
 
   function loadOrders() {
@@ -316,12 +321,17 @@ export default function BuyerDashboard() {
   }
 
   async function requestReturn(item: OrderItem) {
+    setReturnError("");
     const fullReason = returnReason.trim() ? `${returnReasonCategory}: ${returnReason.trim()}` : returnReasonCategory;
-    await api.post(`/returns`, { orderItemId: item.id, quantity: returnQty, reason: fullReason });
-    setReturnFormItemId(null);
-    setReturnReason("");
-    setReturnQty(1);
-    loadOrders();
+    try {
+      await api.post(`/returns`, { orderItemId: item.id, quantity: returnQty, reason: fullReason, claimType: returnClaimType });
+      setReturnFormItemId(null);
+      setReturnReason("");
+      setReturnQty(1);
+      loadOrders();
+    } catch (err: any) {
+      setReturnError(err?.response?.data?.error || "Could not submit return/RMA request.");
+    }
   }
 
   async function cancelOrder(orderId: string) {
@@ -348,14 +358,10 @@ export default function BuyerDashboard() {
   }
 
   function buyAgain(order: Order) {
-    // Note: re-adds each item's base product only — if the original line
-    // had a variant (see item.variantLabel), the order API doesn't return
-    // enough of the variant object here to reconstruct it, so "Buy Again"
-    // re-adds without a pre-selected size/color and the buyer can pick
-    // again on the product page. Doesn't affect fresh adds via
-    // ProductDetail's variant selector, which pass the full variant.
     for (const item of order.items) {
-      if (item.product) addToCart(item.product, item.quantity);
+      if (item.product) {
+        addToCart(item.product, item.quantity, (item as any).variant, (item as any).offer);
+      }
     }
     navigate("/cart");
   }
@@ -498,17 +504,19 @@ export default function BuyerDashboard() {
         </button>
       </div>
 
-      {tab === "procurement" && <B2BProcurementTab />}
-      {tab === "security" && <AccountSecurityTab />}
-      {tab === "assistant" && <BuyerAssistantTab />}
-      {tab === "payments" && <SavedPaymentMethods />}
-      {tab === "support" && <SupportTab />}
-      {tab === "privacy" && <PrivacyDataTab />}
-      {tab === "notifications" && <NotificationPreferences />}
-      {tab === "loyalty" && <LoyaltyTab />}
-      {tab === "membership" && <MembershipTab />}
-      {tab === "subscriptions" && <SubscriptionsTab />}
-      {tab === "businessProfile" && <BuyerBusinessProfileTab />}
+      <Suspense fallback={<div className="p-6 text-xs text-gray-400">Loading section…</div>}>
+        {tab === "procurement" && <B2BProcurementTab />}
+        {tab === "security" && <AccountSecurityTab />}
+        {tab === "assistant" && <BuyerAssistantTab />}
+        {tab === "payments" && <SavedPaymentMethods />}
+        {tab === "support" && <SupportTab />}
+        {tab === "privacy" && <PrivacyDataTab />}
+        {tab === "notifications" && <NotificationPreferences />}
+        {tab === "loyalty" && <LoyaltyTab />}
+        {tab === "membership" && <MembershipTab />}
+        {tab === "subscriptions" && <SubscriptionsTab />}
+        {tab === "businessProfile" && <BuyerBusinessProfileTab />}
+      </Suspense>
 
       {tab === "orders" && (
         <div className="space-y-4">
@@ -568,6 +576,7 @@ export default function BuyerDashboard() {
                     </div>
                     {returnFormItemId === item.id && (
                       <div className="w-full flex flex-wrap gap-2 items-center mt-1">
+                        {returnError && <p className="w-full text-xs text-brand-red font-medium">{returnError}</p>}
                         <input
                           type="number"
                           min={1}
@@ -576,6 +585,19 @@ export default function BuyerDashboard() {
                           onChange={(e) => setReturnQty(Math.max(1, Math.min(returnableQty(item), Number(e.target.value) || 1)))}
                           className="input-glass w-16 text-sm"
                         />
+                        <select
+                          value={returnClaimType}
+                          onChange={(e) => setReturnClaimType(e.target.value as any)}
+                          className="input-glass text-xs"
+                        >
+                          <option value="RETURN">Full Return (Refund)</option>
+                          <option value="PARTIAL_RETURN">Partial Return</option>
+                          <option value="DAMAGED_ITEM">Damaged Item Claim</option>
+                          <option value="MISSING_ITEM">Missing Item Claim</option>
+                          <option value="WRONG_ITEM">Wrong Item Claim</option>
+                          <option value="REPLACEMENT">Replacement Order</option>
+                          <option value="EXCHANGE">Exchange Variant</option>
+                        </select>
                         <select
                           value={returnReasonCategory}
                           onChange={(e) => setReturnReasonCategory(e.target.value)}

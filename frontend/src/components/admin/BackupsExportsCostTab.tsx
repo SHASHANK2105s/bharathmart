@@ -33,10 +33,20 @@ export default function BackupsExportsCostTab() {
     load();
   }, []);
 
-  async function runBackup(backupType: "FULL_DB" | "CONFIG_SNAPSHOT") {
+  async function runBackup(backupType: "FULL_DB" | "CONFIG_SNAPSHOT" | "UPLOADS_ARCHIVE") {
     setBusy(true);
     try {
       await api.post("/admin/v3/backups", { backupType, retentionDays: 14 });
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function pruneBackups() {
+    setBusy(true);
+    try {
+      await api.post("/admin/v3/backups/prune");
       await load();
     } finally {
       setBusy(false);
@@ -96,15 +106,19 @@ export default function BackupsExportsCostTab() {
         <div className="space-y-4">
           <div className="flex flex-wrap justify-between items-center gap-2">
             <h3 className="font-semibold text-sm flex items-center gap-2"><DatabaseBackup size={16} /> Disaster Recovery &amp; Restore Verification</h3>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Pill variant="outline" disabled={busy} onClick={() => runBackup("CONFIG_SNAPSHOT")}>Backup Config</Pill>
+              <Pill variant="outline" disabled={busy} onClick={() => runBackup("UPLOADS_ARCHIVE")}>Backup Uploads Manifest</Pill>
               <Pill variant="primary" disabled={busy} onClick={() => runBackup("FULL_DB")}>Backup Full Database</Pill>
+              <Pill variant="outline" disabled={busy} onClick={pruneBackups}>Prune Expired</Pill>
             </div>
           </div>
           {backups.map((b) => (
             <div key={b.id} className="card p-3 flex flex-wrap justify-between items-center gap-2 text-xs">
               <div>
                 <span className="font-mono font-semibold">{b.backupType}</span> · {(b.sizeBytes / 1024).toFixed(1)} KB · SHA-256: <span className="font-mono">{b.sha256?.slice(0, 12)}...</span>
+                {b.encrypted && <span className="ml-2 text-emerald-600 font-semibold">AES-256-GCM</span>}
+                {b.offsiteTarget && <span className="ml-2 text-gray-400">Offsite: {b.offsiteTarget}</span>}
                 {b.restoreTestDetails && <p className="text-gray-500 mt-0.5">{b.restoreTestDetails}</p>}
               </div>
               <div className="flex items-center gap-2">
@@ -120,7 +134,7 @@ export default function BackupsExportsCostTab() {
         <div className="space-y-4">
           <div className="card p-4 flex flex-wrap gap-2 items-center">
             <select value={exportEntity} onChange={(e) => setExportEntity(e.target.value)} className="input-glass text-xs">
-              {["PRODUCTS", "SELLERS", "BUYERS", "ORDERS", "PAYMENTS", "SETTLEMENTS", "RFQS", "QUOTATIONS", "INVENTORY", "REVIEWS", "SUPPORT_TICKETS", "ANALYTICS"].map((t) => (
+              {["PRODUCTS", "SELLERS", "BUYERS", "ORDERS", "PAYMENTS", "SETTLEMENTS", "RFQS", "QUOTATIONS", "INVENTORY", "REVIEWS", "SUPPORT_TICKETS", "ANALYTICS", "FINANCIAL_LEDGER", "CREDIT_NOTES", "RETURNS", "DISPUTES"].map((t) => (
                 <option key={t} value={t}>{t}</option>
               ))}
             </select>

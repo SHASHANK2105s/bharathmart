@@ -4,6 +4,7 @@ import crypto from "crypto";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { requireAuth, AuthedRequest } from "../middleware/auth";
+import { seedDefaultDataInventory } from "../services/privacyLifecycle.service";
 
 const router = Router();
 
@@ -48,6 +49,13 @@ router.get("/my-data", requireAuth, async (req: AuthedRequest, res, next) => {
       pushTokens,
       savedPaymentMethods,
       consentRecord,
+      consentHistory,
+      buyerProfile,
+      supportTickets,
+      notifications,
+      loginHistories,
+      stockAlerts,
+      sampleRequests,
     ] = await Promise.all([
       prisma.user.findUnique({
         where: { id: userId },
@@ -84,14 +92,37 @@ router.get("/my-data", requireAuth, async (req: AuthedRequest, res, next) => {
         select: { id: true, methodType: true, cardLast4: true, cardNetwork: true, upiVpa: true, createdAt: true },
       }),
       prisma.consentRecord.findUnique({ where: { userId } }),
+      prisma.consentHistoryEntry.findMany({ where: { userId }, orderBy: { createdAt: "desc" }, take: 50 }),
+      prisma.buyerProfile.findUnique({ where: { userId } }).catch(() => null),
+      prisma.supportTicket.findMany({ where: { userId }, select: { id: true, subject: true, category: true, status: true, createdAt: true } }),
+      prisma.notification.findMany({ where: { userId }, select: { id: true, message: true, type: true, createdAt: true }, take: 100 }),
+      prisma.loginHistory.findMany({ where: { userId }, select: { ipAddress: true, userAgent: true, success: true, createdAt: true }, take: 50 }),
+      prisma.stockAlert.findMany({ where: { userId } }),
+      prisma.sampleRequest.findMany({ where: { buyerId: userId } }),
     ]);
 
     if (!user) return res.status(404).json({ error: "User not found" });
 
-    res.setHeader("Content-Disposition", `attachment; filename="technomart-data-export-${userId}.json"`);
+    // Record automated DPDP Right-to-Access fulfilment entry
+    await prisma.dataSubjectRequest
+      .create({
+        data: {
+          requestNumber: `DSR-${Date.now().toString(36).toUpperCase()}`,
+          userId,
+          requestType: "ACCESS",
+          status: "COMPLETED",
+          slaDueAt: new Date(Date.now() + 7 * 24 * 3600 * 1000),
+          completedAt: new Date(),
+          notes: "Self-service DPDP personal data export generated.",
+        },
+      })
+      .catch(() => undefined);
+
+    res.setHeader("Content-Disposition", `attachment; filename="bharathmart-data-export-${userId}.json"`);
     res.json({
       exportedAt: new Date().toISOString(),
       account: user,
+      buyerProfile,
       sellerProfile,
       addresses,
       orders,
@@ -112,6 +143,12 @@ router.get("/my-data", requireAuth, async (req: AuthedRequest, res, next) => {
       pushTokenDevices: pushTokens,
       savedPaymentMethodTokens: savedPaymentMethods,
       cookieConsent: consentRecord,
+      consentHistory,
+      supportTickets,
+      notifications,
+      loginHistories,
+      stockAlerts,
+      sampleRequests,
     });
   } catch (err) {
     next(err);
@@ -159,7 +196,7 @@ router.post("/delete-account", requireAuth, async (req: AuthedRequest, res, next
         where: { id: userId },
         data: {
           name: "Deleted User",
-          email: `deleted-${anonymizedSuffix}@technomart.deleted`,
+          email: `deleted-${anonymizedSuffix}@bharathmart.deleted`,
           phone: null,
           passwordHash: unusablePasswordHash,
           marketingOptIn: false,
@@ -167,22 +204,46 @@ router.post("/delete-account", requireAuth, async (req: AuthedRequest, res, next
           deletedAt: new Date(),
         },
       }),
-      // Address rows can't be hard-deleted the same way User can't be —
-      // Order.addressId FKs to them with the same RESTRICT default, so a
-      // past order's shipping address needs to keep existing. Scrub the
-      // identifying content instead, same pattern as the User row above.
       prisma.address.updateMany({
         where: { userId },
         data: { label: null, line1: "[deleted]", line2: null, phone: "0000000000" },
       }),
-      // Everything below this line CAN be hard-deleted outright: these are
-      // pure auth/device state with no other table referencing them, so
-      // there's no historical-integrity reason to keep them around once
-      // the account is gone.
+      prisma.inquiry.updateMany({
+        where: { buyerId: userId },
+        data: { name: "Deleted User", phone: "0000000000" },
+      }),
+      prisma.buyerProfile.updateMany({
+        where: { userId },
+        data: { businessName: "Deleted Account", gstNo: null, registeredAddress: null },
+      }),
       prisma.refreshToken.deleteMany({ where: { userId } }),
       prisma.passwordResetToken.deleteMany({ where: { userId } }),
       prisma.pushToken.deleteMany({ where: { userId } }),
       prisma.notificationPreference.deleteMany({ where: { userId } }),
+      prisma.loginHistory.deleteMany({ where: { userId } }),
+      prisma.searchHistory.deleteMany({ where: { userId } }),
+      prisma.dataHoldAndDeletionLog.create({
+        data: {
+          targetType: "USER_ACCOUNT",
+          targetId: userId,
+          action: "ANONYMIZE",
+          recordsAffected: 1,
+          reason: "DPDP Right to Erasure fulfilled; statutory invoices & financial ledger preserved under GST retention policy.",
+          legalHoldActive: true,
+          executedById: userId,
+        },
+      }),
+      prisma.dataSubjectRequest.create({
+        data: {
+          requestNumber: `DSR-${Date.now().toString(36).toUpperCase()}`,
+          userId,
+          requestType: "ERASURE",
+          status: "COMPLETED",
+          slaDueAt: new Date(Date.now() + 7 * 24 * 3600 * 1000),
+          completedAt: new Date(),
+          notes: "Self-service account anonymization completed; tax records preserved.",
+        },
+      }),
     ]);
 
     res.json({ message: "Your account has been deleted. You can create a new account with the same email at any time." });
@@ -227,7 +288,93 @@ router.post("/consent", requireAuth, async (req: AuthedRequest, res, next) => {
         ...(activePrivacy ? { policyVersion: activePrivacy.version, policyVersionId: activePrivacy.id, privacyVersion: activePrivacy.version } : {}),
       },
     });
+    await prisma.consentHistoryEntry
+      .createMany({
+        data: [
+          {
+            userId: req.user!.id,
+            purpose: "ANALYTICS",
+            granted: data.analyticsCookies,
+            policyVersionId: activePrivacy?.id ?? null,
+            policyVersion: activePrivacy?.version ?? null,
+            source: "WEB",
+            ipAddress: req.ip || null,
+          },
+          {
+            userId: req.user!.id,
+            purpose: "MARKETING",
+            granted: data.marketingCookies,
+            policyVersionId: activePrivacy?.id ?? null,
+            policyVersion: activePrivacy?.version ?? null,
+            source: "WEB",
+            ipAddress: req.ip || null,
+          },
+        ],
+      })
+      .catch(() => undefined);
     res.json(record);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/consent/history", requireAuth, async (req: AuthedRequest, res, next) => {
+  try {
+    const history = await prisma.consentHistoryEntry.findMany({
+      where: { userId: req.user!.id },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    });
+    res.json(history);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Self-service DPDP Data Principal Requests (Access, Correction, Erasure, Withdrawal, Grievance, Nominee)
+router.get("/dsr/mine", requireAuth, async (req: AuthedRequest, res, next) => {
+  try {
+    const list = await prisma.dataSubjectRequest.findMany({
+      where: { userId: req.user!.id },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    });
+    res.json(list);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/dsr", requireAuth, async (req: AuthedRequest, res, next) => {
+  try {
+    const body = z
+      .object({
+        requestType: z.enum(["ACCESS", "CORRECTION", "ERASURE", "WITHDRAWAL", "GRIEVANCE", "NOMINEE"]),
+        notes: z.string().trim().min(3).max(1000),
+      })
+      .parse(req.body);
+
+    const created = await prisma.dataSubjectRequest.create({
+      data: {
+        requestNumber: `DSR-${Date.now().toString(36).toUpperCase()}`,
+        userId: req.user!.id,
+        requestType: body.requestType,
+        status: "PENDING",
+        slaDueAt: new Date(Date.now() + 7 * 24 * 3600 * 1000),
+        notes: body.notes,
+      },
+    });
+    res.status(201).json(created);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/data-inventory", async (_req, res, next) => {
+  try {
+    await seedDefaultDataInventory();
+    const assets = await prisma.dataInventoryAsset.findMany({ orderBy: { assetKey: "asc" } });
+    res.json(assets);
   } catch (err) {
     next(err);
   }

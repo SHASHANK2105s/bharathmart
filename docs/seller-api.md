@@ -18,24 +18,14 @@ bearer token:
 Authorization: Bearer bm_live_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 ```
 
-Get a key from **Seller Dashboard → API Keys → Create key**. The full
-key is shown to you exactly once, at creation — BharathMart never stores
-it in a retrievable form, only a hash, the same way it never stores your
-account password in plain text. If you lose it, revoke it and create a
-new one.
+Get a key from **Seller Dashboard → API Keys → Create key** (verified sellers only). Keys support granular scopes (`products:read`, `products:write`, `orders:read`, `orders:ship`, `returns:read`, `webhooks:manage`), `SANDBOX` (`bm_test_`) or `PRODUCTION` (`bm_live_`) environments, configurable expiry (`expiresInDays`), optional IP allowlists, and key rotation.
 
-A revoked key stops working immediately. There's no automatic expiry —
-keys are valid until you revoke them.
+## Rate limits & Quotas
 
-## Rate limits
+**Per-key configurable rate limit (default 60 requests per minute) and daily quota (default 10,000 requests/day).** Exceeding either returns HTTP `429` (`API_KEY_RATE_LIMIT_EXCEEDED` or `API_KEY_DAILY_QUOTA_EXCEEDED`) with `X-RateLimit-Limit` and `X-RateLimit-Remaining` headers.
 
-**60 requests per minute per API key.** This is generous for a real
-catalog sync (bulk product updates, a full inventory refresh), but it is
-a real ceiling — a `429` response means you've hit it; back off and
-retry after the window resets (see the `RateLimit-*` response headers).
-
-The limit is per key, not per IP — if you run multiple integrations,
-give each its own key so they don't share one limit.
+OpenAPI 3.0 specification: `GET /api/v1/seller/openapi.json`.
+Additional V7 endpoints: `GET /api/v1/seller/orders`, `PATCH /api/v1/seller/orders/:id/ship`, `GET /api/v1/seller/returns`.
 
 ## Base URL
 
@@ -181,22 +171,10 @@ function isValidSignature(rawBody, signatureHeader, webhookSecret) {
 Reject anything that doesn't match — treat a mismatched signature as if
 the request never happened.
 
-### What NOT to assume about webhook delivery
+### Webhook Delivery Guarantees & Retries
 
-Being upfront about the current limits, since your system will build
-around them:
-
-- **No retries.** If your endpoint is down or times out (5 second
-  timeout on our side), that delivery is simply lost — BharathMart does
-  not queue and retry it later. If reliability matters to you, poll
-  `GET /products/:id` (or a future orders-list endpoint) periodically as
-  a backstop rather than trusting webhooks as your only source of truth.
-- **No delivery log or replay.** There's currently no way to see past
-  deliveries or ask BharathMart to resend one.
-- **At-most-once, not guaranteed-once.** A delivery that times out on
-  our side but actually reached your endpoint (a slow response) won't be
-  retried — you may occasionally get zero deliveries for an event, never
-  more than one.
+- **Durable Retries:** Webhooks are enqueued onto `BackgroundJob` (`WEBHOOK_DELIVERY`) and retried up to **5 attempts** with exponential backoff and SSRF validation (`isSafeRemoteUrlAsync`, `redirect: "error"`).
+- **Delivery History & Secret Rotation:** Inspect 24h usage metrics & webhook delivery logs via `GET /api/seller/api-keys/usage` or Seller Dashboard → API Keys, and rotate signing secrets anytime via `POST /api/seller/api-keys/:id/rotate-webhook-secret`.
 
 ## Errors
 

@@ -22,13 +22,34 @@ export default function PrivacyDataTab() {
   const [deletePassword, setDeletePassword] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [dsrList, setDsrList] = useState<any[]>([]);
+  const [consentHistory, setConsentHistory] = useState<any[]>([]);
+  const [dsrType, setDsrType] = useState("CORRECTION");
+  const [dsrNotes, setDsrNotes] = useState("");
+  const [dsrMsg, setDsrMsg] = useState("");
 
   useEffect(() => {
-    api
-      .get("/privacy/consent")
-      .then((res) => setConsent({ analyticsCookies: !!res.data.analyticsCookies, marketingCookies: !!res.data.marketingCookies }))
+    Promise.all([
+      api.get("/privacy/consent"),
+      api.get("/privacy/dsr/mine").catch(() => ({ data: [] })),
+      api.get("/privacy/consent/history").catch(() => ({ data: [] })),
+    ])
+      .then(([cRes, dRes, hRes]) => {
+        setConsent({ analyticsCookies: !!cRes.data.analyticsCookies, marketingCookies: !!cRes.data.marketingCookies });
+        setDsrList(dRes.data || []);
+        setConsentHistory(hRes.data || []);
+      })
       .finally(() => setConsentLoading(false));
   }, []);
+
+  async function submitDsr(e: React.FormEvent) {
+    e.preventDefault();
+    if (!dsrNotes.trim()) return;
+    const res = await api.post("/privacy/dsr", { requestType: dsrType, notes: dsrNotes.trim() });
+    setDsrList((prev) => [res.data, ...prev]);
+    setDsrNotes("");
+    setDsrMsg(`Submitted ${res.data.requestNumber}`);
+  }
 
   async function updateConsent(next: { analyticsCookies: boolean; marketingCookies: boolean }) {
     setConsent(next);
@@ -128,6 +149,40 @@ export default function PrivacyDataTab() {
         <button onClick={downloadMyData} disabled={exporting} className="btn-secondary text-xs py-2 px-4">
           {exporting ? "Preparing…" : "Download my data"}
         </button>
+      </div>
+
+      <div className="card p-5 space-y-3">
+        <h3 className="font-semibold text-sm">DPDP Formal Rights Requests &amp; Consent History</h3>
+        {dsrMsg && <p className="text-xs text-emerald-600 font-semibold">{dsrMsg}</p>}
+        <form onSubmit={submitDsr} className="grid sm:grid-cols-4 gap-2 text-xs">
+          <select value={dsrType} onChange={(e) => setDsrType(e.target.value)} className="input-glass">
+            <option value="CORRECTION">Data Correction</option>
+            <option value="ACCESS">Formal Access Report</option>
+            <option value="WITHDRAWAL">Consent Withdrawal</option>
+            <option value="GRIEVANCE">Privacy Grievance</option>
+            <option value="NOMINEE">DPDP Nominee Registration</option>
+          </select>
+          <input required value={dsrNotes} onChange={(e) => setDsrNotes(e.target.value)} placeholder="Describe correction, grievance, or nominee request…" className="input-glass sm:col-span-2" />
+          <button type="submit" className="btn-blue text-xs px-3 py-1.5">Submit DPDP Request</button>
+        </form>
+        {dsrList.length > 0 && (
+          <div className="space-y-1 text-xs">
+            {dsrList.slice(0, 5).map((d: any) => (
+              <div key={d.id} className="flex justify-between border-b pb-1">
+                <span><strong className="font-mono">{d.requestNumber}</strong> ({d.requestType}) — {d.notes}</span>
+                <span className="font-semibold text-brand-blue">{d.status}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        {consentHistory.length > 0 && (
+          <div className="pt-2 text-[11px] text-gray-500 space-y-0.5">
+            <p className="font-semibold uppercase">Recent Consent Audit Trail ({consentHistory.length})</p>
+            {consentHistory.slice(0, 4).map((h: any) => (
+              <p key={h.id}>{h.purpose}: {h.granted ? "GRANTED" : "WITHDRAWN"} · Policy {h.policyVersion || "default"} · {new Date(h.createdAt).toLocaleString("en-IN")}</p>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="card p-5 border border-brand-red/30">

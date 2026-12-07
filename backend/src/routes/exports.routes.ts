@@ -26,6 +26,10 @@ const EXPORT_ENTITIES = [
   "REVIEWS",
   "SUPPORT_TICKETS",
   "ANALYTICS",
+  "FINANCIAL_LEDGER",
+  "CREDIT_NOTES",
+  "RETURNS",
+  "DISPUTES",
 ] as const;
 
 const createExportSchema = z.object({
@@ -121,6 +125,36 @@ async function fetchScopedRows(entityType: string, user: { id: string; role: str
       return prisma.order.findMany({
         where: admin ? undefined : { sellerId },
         select: { id: true, status: true, totalAmount: true, createdAt: true },
+        take: 2000,
+      });
+    case "FINANCIAL_LEDGER":
+      if (!admin && !sellerId) throw new Error("Forbidden");
+      return prisma.financialLedgerEntry.findMany({
+        where: admin ? undefined : { sellerId },
+        select: { id: true, orderId: true, entryType: true, direction: true, amountPaise: true, description: true, createdAt: true },
+        orderBy: { createdAt: "desc" },
+        take: 5000,
+      });
+    case "CREDIT_NOTES":
+      if (!admin && !sellerId) throw new Error("Forbidden");
+      return prisma.gstCreditDebitNote.findMany({
+        where: admin ? undefined : { sellerId },
+        select: { noteNumber: true, noteType: true, orderId: true, taxableAmountPaise: true, cgstPaise: true, sgstPaise: true, igstPaise: true, totalAmountPaise: true, status: true, issuedAt: true },
+        orderBy: { issuedAt: "desc" },
+        take: 3000,
+      });
+    case "RETURNS":
+      return prisma.returnRequest.findMany({
+        where: admin ? undefined : sellerId ? { order: { sellerId } } : { buyerId: user.id },
+        select: { id: true, rmaNumber: true, orderId: true, claimType: true, resolutionType: true, status: true, quantity: true, refundAmount: true, requestedAt: true },
+        orderBy: { requestedAt: "desc" },
+        take: 3000,
+      });
+    case "DISPUTES":
+      return prisma.disputeCase.findMany({
+        where: admin ? undefined : sellerId ? { sellerId } : { buyerId: user.id },
+        select: { id: true, orderId: true, status: true, resolution: true, refundAmount: true, createdAt: true, resolvedAt: true },
+        orderBy: { createdAt: "desc" },
         take: 2000,
       });
     default:

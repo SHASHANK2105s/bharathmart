@@ -10,23 +10,33 @@ import { raiseOperationalAlert } from "../services/observability.service";
 const router = Router();
 router.use(requireAuth, requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"));
 
+let dirSizeCache: { value: number; expiresAt: number } | null = null;
+
 async function getDirSizeMb(dirPath: string): Promise<number> {
-  try {
-    const entries = await fs.readdir(dirPath, { withFileTypes: true });
-    let bytes = 0;
-    for (const e of entries) {
-      const full = path.join(dirPath, e.name);
-      if (e.isDirectory()) {
-        bytes += (await getDirSizeMb(full)) * 1024 * 1024;
-      } else {
-        const st = await fs.stat(full).catch(() => null);
-        if (st) bytes += st.size;
-      }
-    }
-    return Number((bytes / (1024 * 1024)).toFixed(2));
-  } catch {
-    return 0;
+  if (dirSizeCache && dirSizeCache.expiresAt > Date.now()) {
+    return dirSizeCache.value;
   }
+  async function walk(p: string): Promise<number> {
+    try {
+      const entries = await fs.readdir(p, { withFileTypes: true });
+      let bytes = 0;
+      for (const e of entries) {
+        const full = path.join(p, e.name);
+        if (e.isDirectory()) {
+          bytes += await walk(full);
+        } else {
+          const st = await fs.stat(full).catch(() => null);
+          if (st) bytes += st.size;
+        }
+      }
+      return bytes;
+    } catch {
+      return 0;
+    }
+  }
+  const mb = Number(((await walk(dirPath)) / (1024 * 1024)).toFixed(2));
+  dirSizeCache = { value: mb, expiresAt: Date.now() + 60_000 };
+  return mb;
 }
 
 async function ensureDefaultQuotas() {

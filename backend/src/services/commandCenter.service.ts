@@ -18,7 +18,13 @@ const ROLE_ALERT_CATEGORIES: Record<string, string[]> = {
   SUPPORT_AGENT: ["DISPUTE", "SUPPORT_SLA", "REFUND", "ORDER"],
 };
 
-export async function syncLiveExceptionsToCommandCenter() {
+let lastSyncAt = 0;
+
+export async function syncLiveExceptionsToCommandCenter(force = false) {
+  if (!force && Date.now() - lastSyncAt < 30_000) {
+    return;
+  }
+  lastSyncAt = Date.now();
   const now = new Date();
   const oneDayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
   const in3Days = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);

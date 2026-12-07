@@ -13,6 +13,7 @@ import {
 } from "../utils/totp";
 import { hashRefreshToken } from "../utils/jwt";
 import { auditLogger } from "../services/auditLogger.service";
+import { ensureDefaultRetentionRules, runDataRetentionSweep } from "../services/privacyLifecycle.service";
 
 const router = Router();
 
@@ -239,17 +240,8 @@ const DEFAULT_RETENTION_RULES = [
 
 router.get("/retention-rules", requireAuth, requireRole("ADMIN"), async (_req, res, next) => {
   try {
-    let rules = await prisma.dataRetentionRule.findMany({ orderBy: { entityKey: "asc" } });
-    if (rules.length === 0) {
-      for (const r of DEFAULT_RETENTION_RULES) {
-        await prisma.dataRetentionRule.upsert({
-          where: { entityKey: r.entityKey },
-          update: {},
-          create: r,
-        });
-      }
-      rules = await prisma.dataRetentionRule.findMany({ orderBy: { entityKey: "asc" } });
-    }
+    await ensureDefaultRetentionRules();
+    const rules = await prisma.dataRetentionRule.findMany({ orderBy: { entityKey: "asc" } });
     res.json(rules);
   } catch (err) {
     next(err);
@@ -278,61 +270,12 @@ router.put("/retention-rules/:entityKey", requireAuth, requireRole("ADMIN"), asy
 router.post("/retention-rules/run", requireAuth, requireRole("SUPER_ADMIN", "ADMIN"), async (req: AuthedRequest, res, next) => {
   try {
     const dryRun = Boolean(req.body?.dryRun);
-    const rules = await prisma.dataRetentionRule.findMany({ where: { isEnabled: true } });
-    const summary: Array<{ entityKey: string; cutoffDate: string; count: number; executed: boolean }> = [];
-
-    for (const rule of rules) {
-      const cutoff = new Date(Date.now() - rule.retentionDays * 24 * 3600 * 1000);
-      let count = 0;
-
-      if (rule.entityKey === "EXPIRED_REFRESH_TOKENS") {
-        const where = { OR: [{ expiresAt: { lt: cutoff } }, { revokedAt: { lt: cutoff } }] };
-        if (dryRun) count = await prisma.refreshToken.count({ where });
-        else count = (await prisma.refreshToken.deleteMany({ where })).count;
-      } else if (rule.entityKey === "LOGIN_HISTORY") {
-        const where = { createdAt: { lt: cutoff } };
-        if (dryRun) count = await prisma.loginHistory.count({ where });
-        else count = (await prisma.loginHistory.deleteMany({ where })).count;
-      } else if (rule.entityKey === "SEARCH_HISTORY") {
-        const where = { createdAt: { lt: cutoff } };
-        if (dryRun) count = await prisma.searchHistory.count({ where });
-        else count = (await prisma.searchHistory.deleteMany({ where })).count;
-      } else if (rule.entityKey === "NOTIFICATION_READ") {
-        const where = { readAt: { not: null }, createdAt: { lt: cutoff } };
-        if (dryRun) count = await prisma.notification.count({ where });
-        else count = (await prisma.notification.deleteMany({ where })).count;
-      } else if (rule.entityKey === "SECURITY_EVENTS") {
-        const where = { status: { in: ["DISMISSED", "ACTIONED"] }, createdAt: { lt: cutoff } };
-        if (dryRun) count = await prisma.securityEventLog.count({ where });
-        else count = (await prisma.securityEventLog.deleteMany({ where })).count;
-      }
-
-      if (!dryRun) {
-        await prisma.dataRetentionRule.update({
-          where: { id: rule.id },
-          data: { lastRunAt: new Date(), lastAffectedCount: count },
-        });
-      }
-
-      summary.push({
-        entityKey: rule.entityKey,
-        cutoffDate: cutoff.toISOString(),
-        count,
-        executed: !dryRun,
-      });
-    }
-
-    await auditLogger.log({
-      action: "CONFIG_CHANGED",
-      severity: "INFO",
+    const result = await runDataRetentionSweep({
+      dryRun,
       actorId: req.user!.id,
       actorRole: req.user!.role,
-      resource: "DataRetentionRule",
-      status: "SUCCESS",
-      details: { dryRun, summary },
     });
-
-    res.json({ dryRun, summary });
+    res.json(result);
   } catch (err) {
     next(err);
   }

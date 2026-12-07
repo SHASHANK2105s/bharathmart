@@ -298,9 +298,10 @@ export default function FinanceSummaryTab() {
       {actionError && (
         <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-300 text-xs">{actionError}</div>
       )}
-      {payouts.length === 0 ? (
+      {activeSection === "payouts" && payouts.length === 0 && (
         <p className="text-xs text-gray-400 py-4 text-center">No seller payouts matching current orders.</p>
-      ) : (
+      )}
+      {actionSuccess && (
         <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-xs text-emerald-300 flex items-center justify-between">
           <span className="flex items-center gap-2">
             <CheckCircle2 size={16} /> {actionSuccess}

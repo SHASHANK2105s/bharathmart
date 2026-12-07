@@ -1123,6 +1123,19 @@ router.post("/:id/submit-upi-utr", requireAuth, requireRole("BUYER"), async (req
         })
       : [anchorOrder];
 
+    for (const order of siblingOrders) {
+      if (
+        (order.status !== "PLACED" && order.status !== "CONFIRMED") ||
+        order.paymentStatus.includes("paid") ||
+        order.paymentStatus.includes("refund") ||
+        order.paymentStatus === "upi_verified"
+      ) {
+        return res.status(400).json({
+          error: `Order #${order.id.slice(-8)} cannot accept UTR in status ${order.status} / ${order.paymentStatus}`,
+        });
+      }
+    }
+
     const updatedOrders = [];
     for (const order of siblingOrders) {
       const updated = await prisma.order.update({
@@ -1131,7 +1144,12 @@ router.post("/:id/submit-upi-utr", requireAuth, requireRole("BUYER"), async (req
           paymentStatus: "upi_pending_verification",
           razorpayPaymentId: `upi_${upiUtr}`,
         },
-        include: { buyer: true, seller: true, items: true, address: true },
+        include: {
+          buyer: { select: { id: true, name: true, email: true, phone: true } },
+          seller: true,
+          items: true,
+          address: true,
+        },
       });
       notify({
         userId: order.seller.userId,
@@ -1979,8 +1997,13 @@ router.get("/seller/me", requireAuth, requireRole("SELLER"), async (req: AuthedR
 
     const orders = await prisma.order.findMany({
       where: { sellerId: sellerProfile.id },
-      include: { items: { include: { product: true, returnRequests: true } }, buyer: true, address: true },
+      include: {
+        items: { include: { product: true, returnRequests: true } },
+        buyer: { select: { id: true, name: true, email: true, phone: true, preferredCity: true } },
+        address: true,
+      },
       orderBy: { createdAt: "desc" },
+      take: Math.min(200, Math.max(1, Number(req.query.limit) || 100)),
     });
     res.json(orders);
   } catch (err) {
@@ -2084,6 +2107,9 @@ router.patch("/:id/status", requireAuth, requireRole("SELLER"), async (req: Auth
       });
 
       if (status === "CANCELLED") {
+        await tx.stockReservation
+          .updateMany({ where: { orderId: order.id, status: "ACTIVE" }, data: { status: "RELEASED" } })
+          .catch(() => undefined);
         for (const item of order.items) {
           if (item.offerId) {
             await tx.productOffer.update({

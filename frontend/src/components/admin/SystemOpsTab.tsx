@@ -38,12 +38,14 @@ export default function SystemOpsTab() {
   const [messageInput, setMessageInput] = useState("Scheduled BharathMart platform maintenance in progress.");
   const [estimatedEndInput, setEstimatedEndInput] = useState("");
   const [queueMetrics, setQueueMetrics] = useState<QueueMetrics | null>(null);
+  const [sreData, setSreData] = useState<any>(null);
+  const [launchData, setLaunchData] = useState<any>(null);
   const [busy, setBusy] = useState(false);
 
   async function loadAll() {
     setBusy(true);
     try {
-      const [logsRes, maintRes, qRes] = await Promise.allSettled([
+      const [logsRes, maintRes, qRes, sreRes, launchRes] = await Promise.allSettled([
         api.get("/admin/audit-logs", {
           params: {
             severity: severity || undefined,
@@ -53,6 +55,8 @@ export default function SystemOpsTab() {
         }),
         api.get("/admin/system/maintenance"),
         api.get("/admin/queue-metrics"),
+        api.get("/admin/v3/sre/overview"),
+        api.get("/admin/v3/launch-assurance"),
       ]);
       if (logsRes.status === "fulfilled") {
         setLogs(logsRes.value.data.logs || []);
@@ -66,6 +70,12 @@ export default function SystemOpsTab() {
       }
       if (qRes.status === "fulfilled") {
         setQueueMetrics(qRes.value.data || null);
+      }
+      if (sreRes.status === "fulfilled") {
+        setSreData(sreRes.value.data || null);
+      }
+      if (launchRes.status === "fulfilled") {
+        setLaunchData(launchRes.value.data || null);
       }
     } finally {
       setBusy(false);
@@ -92,6 +102,22 @@ export default function SystemOpsTab() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function runSreAction(endpoint: string) {
+    setBusy(true);
+    try {
+      await api.post(endpoint);
+      await loadAll();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function ackOrResolveSre(id: string, status: "ACKNOWLEDGED" | "RESOLVED") {
+    const note = status === "RESOLVED" ? prompt("Root cause & resolution summary:") || "Verified resolved" : "Acknowledged by SRE";
+    await api.patch(`/admin/v3/sre/incidents/${id}`, { status, ...(status === "RESOLVED" ? { rootCauseSummary: note } : { note }) });
+    await loadAll();
   }
 
   return (
@@ -261,6 +287,97 @@ export default function SystemOpsTab() {
           )}
         </div>
       </div>
+
+      {/* V7 Module 1: SRE SLOs, Synthetic Journeys, Capacity & Incidents */}
+      {sreData && (
+        <div className="card p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-semibold text-sm flex items-center gap-2"><Activity size={16} className="text-brand-blue" /> SRE, SLO Error Budgets &amp; Synthetics</h3>
+              <p className="text-[11px] text-gray-500">
+                P50: {sreData.http?.window5m?.p50LatencyMs ?? 0}ms · P95: {sreData.http?.window5m?.p95LatencyMs ?? 0}ms · P99: {sreData.http?.window5m?.p99LatencyMs ?? 0}ms · RPM: {sreData.http?.window5m?.requestsPerMin ?? 0} · MTTA: {sreData.metrics?.avgMttaSec ?? "-"}s · MTTR: {sreData.metrics?.avgMttrSec ?? "-"}s
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={busy} onClick={() => runSreAction("/admin/v3/sre/slos/evaluate")} className="tab-glass text-xs">Evaluate SLOs</button>
+              <button type="button" disabled={busy} onClick={() => runSreAction("/admin/v3/sre/synthetics/run")} className="tab-glass text-xs">Run Non-Financial Synthetics</button>
+              <button type="button" disabled={busy} onClick={() => runSreAction("/admin/v3/sre/capacity/capture")} className="tab-glass text-xs">Capture Capacity</button>
+            </div>
+          </div>
+
+          <div className="grid sm:grid-cols-3 gap-2.5 text-xs">
+            {(sreData.slos || []).map((s: any) => {
+              const latest = (sreData.latestSnapshots || []).find((snap: any) => snap.sloKey === s.sloKey);
+              return (
+                <div key={s.id} className="p-3 rounded-xl border border-gray-100 dark:border-dark-border">
+                  <p className="font-bold">{s.name}</p>
+                  <p className="text-[11px] text-gray-500">Target: {s.targetPct}% {s.targetMs ? `(<= ${s.targetMs}ms)` : ""}</p>
+                  {latest && (
+                    <p className="text-[11px] text-emerald-600 font-semibold mt-1">
+                      Observed: {latest.observedPct}% · Budget Remaining: {latest.budgetRemainingPct}%
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {(sreData.syntheticRuns || []).length > 0 && (
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+              {sreData.syntheticRuns.slice(0, 4).map((run: any) => (
+                <div key={run.id} className="p-2.5 rounded-lg bg-gray-50 dark:bg-dark-surface flex justify-between items-center">
+                  <span className="truncate">{run.journeyName}</span>
+                  <span className={`font-bold text-[10px] px-1.5 py-0.5 rounded ${run.status === "PASSED" ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-700"}`}>{run.status} ({run.latencyMs}ms)</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {(sreData.capacitySnapshots || []).length > 0 && (
+            <div className="p-3 rounded-xl bg-blue-50/60 border border-blue-200 text-xs">
+              <strong>Latest Capacity Check:</strong> DB Conns {sreData.capacitySnapshots[0].dbConnectionsActive}/{sreData.capacitySnapshots[0].dbConnectionsMax} · DB Size {sreData.capacitySnapshots[0].dbSizeMb} MB · Queue {sreData.capacitySnapshots[0].queueDepth} — {sreData.capacitySnapshots[0].recommendation}
+            </div>
+          )}
+
+          {(sreData.incidents || []).length > 0 && (
+            <div className="space-y-1.5 text-xs">
+              <h4 className="font-semibold text-[11px] uppercase text-gray-500">SRE Incidents ({sreData.incidents.length})</h4>
+              {sreData.incidents.slice(0, 6).map((inc: any) => (
+                <div key={inc.id} className="p-2.5 rounded border flex flex-wrap justify-between items-center gap-2">
+                  <span><strong className="font-mono">{inc.incidentNumber}</strong> [{inc.severity}] {inc.title} · <em>{inc.status}</em></span>
+                  <div className="flex gap-1.5">
+                    {inc.status === "OPEN" && <button type="button" onClick={() => ackOrResolveSre(inc.id, "ACKNOWLEDGED")} className="tab-glass text-[10px]">Acknowledge</button>}
+                    {inc.status !== "RESOLVED" && inc.status !== "POSTMORTEM_COMPLETE" && <button type="button" onClick={() => ackOrResolveSre(inc.id, "RESOLVED")} className="btn-blue text-[10px] px-2 py-0.5">Resolve + RCA</button>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* V7 Module 10: Final Commercial Launch Assurance Checklist */}
+      {launchData && (
+        <div className="card p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-semibold text-sm">Launch Assurance Checklist</h3>
+            <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800">{launchData.classification}</span>
+          </div>
+          <div className="grid md:grid-cols-2 gap-2 text-xs">
+            {(launchData.checks || []).map((c: any) => (
+              <div key={c.key} className="p-2.5 rounded border flex items-center justify-between gap-2">
+                <div>
+                  <p className="font-semibold">{c.label}</p>
+                  <p className="text-[11px] text-gray-500">{c.detail}</p>
+                </div>
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded shrink-0 ${c.stage === "DEV_AND_STAGING_VERIFIED" || c.stage === "PRODUCTION_CONFIGURED" ? "bg-emerald-100 text-emerald-700" : c.stage === "PENDING_RUN" ? "bg-amber-100 text-amber-800" : "bg-red-100 text-red-700"}`}>
+                  {c.stage}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

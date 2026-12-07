@@ -40,15 +40,20 @@ export async function requireAuth(req: AuthedRequest, res: Response, next: NextF
 // open to guests but change behavior when the caller happens to be logged
 // in — e.g. product.routes.ts's /deals gating early access to PRIME
 // members (Phase 5) while still letting anyone browse public deals.
-export function optionalAuth(req: AuthedRequest, _res: Response, next: NextFunction) {
+export async function optionalAuth(req: AuthedRequest, _res: Response, next: NextFunction) {
   const header = req.headers.authorization;
   if (header?.startsWith("Bearer ")) {
     try {
       const payload = verifyAccessToken(header.slice(7));
-      req.user = { id: payload.sub, role: payload.role };
+      const user = await prisma.user.findUnique({
+        where: { id: payload.sub },
+        select: { isBanned: true, deletedAt: true },
+      });
+      if (user && !user.isBanned && !user.deletedAt) {
+        req.user = { id: payload.sub, role: payload.role };
+      }
     } catch {
-      // fall through as a guest — an expired/invalid token on an
-      // otherwise-public route shouldn't 401, just downgrade to anonymous
+      // fall through as guest on invalid/expired token
     }
   }
   next();

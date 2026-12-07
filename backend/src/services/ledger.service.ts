@@ -4,6 +4,20 @@ import { prisma } from "../lib/prisma";
 import { fromPaise, percentOfPaise, toPaise } from "../utils/money";
 import { raiseOperationalAlert } from "./observability.service";
 
+export async function getTaxPolicy(): Promise<{
+  tcsRatePct: number;
+  tds194ORatePct: number;
+  defaultGstRatePct: number;
+}> {
+  const cfg = await prisma.platformConfig.findUnique({ where: { id: "default" } }).catch(() => null);
+  const flags = (cfg?.featureFlags && typeof cfg.featureFlags === "object" ? cfg.featureFlags : {}) as Record<string, any>;
+  return {
+    tcsRatePct: typeof flags.taxTcsRatePct === "number" ? flags.taxTcsRatePct : 0.5,
+    tds194ORatePct: typeof flags.taxTds194ORatePct === "number" ? flags.taxTds194ORatePct : 0.1,
+    defaultGstRatePct: typeof flags.taxDefaultGstRatePct === "number" ? flags.taxDefaultGstRatePct : 18,
+  };
+}
+
 export async function recordImmutableLedgerEntry(
   txOrPrisma: Prisma.TransactionClient | typeof prisma,
   input: {
@@ -31,6 +45,7 @@ export async function recordImmutableLedgerEntry(
     isReversal?: boolean;
     parentEntryId?: string;
     actorId?: string;
+    effectiveDate?: Date;
     metadata?: Record<string, unknown>;
   },
 ) {
@@ -38,6 +53,19 @@ export async function recordImmutableLedgerEntry(
     throw new Error(`Invalid integer paise amount: ${input.amountPaise}`);
   }
   if (input.amountPaise === 0) return null;
+
+  const entryTime = input.effectiveDate || new Date();
+  if ((txOrPrisma as any).accountingPeriod?.findFirst) {
+    const lockedPeriod = await (txOrPrisma as any).accountingPeriod
+      .findFirst({
+        where: { status: "LOCKED", startsAt: { lte: entryTime }, endsAt: { gte: entryTime } },
+        select: { periodKey: true },
+      })
+      .catch(() => null);
+    if (lockedPeriod) {
+      throw new Error(`Accounting period ${lockedPeriod.periodKey} is LOCKED; create an adjustment in an OPEN period instead.`);
+    }
+  }
 
   try {
     return await txOrPrisma.financialLedgerEntry.create({
@@ -164,6 +192,73 @@ export async function recordOrderCaptureLedger(order: {
       description: `Net seller payable for Order #${order.id.slice(-8)}`,
     });
   }
+}
+
+export async function recordRefundLedger(params: {
+  orderId: string;
+  buyerId: string;
+  sellerId: string;
+  refundPaise: number;
+  tcsReversalPaise: number;
+  idempotencyRef: string;
+  actorId?: string;
+  description: string;
+}) {
+  const groupId = `grp_refund_${params.idempotencyRef}`;
+  await recordImmutableLedgerEntry(prisma, {
+    entryGroupId: groupId,
+    orderId: params.orderId,
+    buyerId: params.buyerId,
+    sellerId: params.sellerId,
+    entryType: "REFUND",
+    direction: "DEBIT",
+    amountPaise: params.refundPaise,
+    idempotencyKey: `ledger_refund_${params.idempotencyRef}`,
+    referenceType: "Refund",
+    referenceId: params.idempotencyRef,
+    isReversal: true,
+    actorId: params.actorId,
+    description: params.description,
+  });
+
+  if (params.tcsReversalPaise > 0) {
+    await recordImmutableLedgerEntry(prisma, {
+      entryGroupId: groupId,
+      orderId: params.orderId,
+      sellerId: params.sellerId,
+      entryType: "TCS_WITHHOLDING",
+      direction: "CREDIT",
+      amountPaise: params.tcsReversalPaise,
+      idempotencyKey: `ledger_tcs_rev_${params.idempotencyRef}`,
+      referenceType: "Refund",
+      referenceId: params.idempotencyRef,
+      isReversal: true,
+      actorId: params.actorId,
+      description: `TCS reversal for ${params.description}`,
+    });
+  }
+}
+
+export async function recordPayoutLedger(params: {
+  orderId: string;
+  sellerId: string;
+  payoutPaise: number;
+  transferRef: string;
+  actorId?: string;
+}) {
+  await recordImmutableLedgerEntry(prisma, {
+    entryGroupId: `grp_payout_${params.orderId}`,
+    orderId: params.orderId,
+    sellerId: params.sellerId,
+    entryType: "SELLER_PAYOUT",
+    direction: "DEBIT",
+    amountPaise: params.payoutPaise,
+    idempotencyKey: `ledger_payout_${params.orderId}`,
+    referenceType: "Settlement",
+    referenceId: params.transferRef,
+    actorId: params.actorId,
+    description: `Seller settlement disbursed for Order #${params.orderId.slice(-8)} (UTR: ${params.transferRef})`,
+  });
 }
 
 export async function recordWebhookEventLog(params: {

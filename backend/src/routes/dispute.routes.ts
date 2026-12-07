@@ -4,6 +4,9 @@ import { prisma } from "../lib/prisma";
 import { AuthedRequest, requireAuth, requireRole } from "../middleware/auth";
 import { notify } from "../lib/notify";
 import { executeOrderRefund } from "../utils/refundHelper";
+import { isSafeMediaOrUploadUrl } from "../utils/urlValidator";
+import { recordRefundLedger } from "../services/ledger.service";
+import { toPaise } from "../utils/money";
 
 // Formal dispute resolution / buyer protection (gap-analysis item #5).
 // See DisputeCase's schema comment for how this differs from
@@ -97,7 +100,7 @@ router.post("/", async (req: AuthedRequest, res, next) => {
 // --- Evidence ---
 
 const evidenceSchema = z.object({
-  url: z.string().url(),
+  url: z.string().refine((v) => isSafeMediaOrUploadUrl(v), "Invalid or unsafe evidence URL"),
   kind: z.enum(["image", "video"]),
   note: z.string().max(500).optional(),
 });
@@ -225,16 +228,34 @@ router.patch("/:id/resolve", requireRole("ADMIN", "FINANCE_ADMIN"), async (req: 
 
     const { resolution, resolutionNote, refundAmount: requestedAmount } = resolveSchema.parse(req.body);
 
+    const claimed = await prisma.disputeCase.updateMany({
+      where: { id: dispute.id, status: { not: "RESOLVED" } },
+      data: { status: "RESOLVED", resolution, resolutionNote, resolvedAt: new Date() },
+    });
+    if (claimed.count === 0) {
+      return res.status(409).json({ error: "Dispute already resolved concurrently" });
+    }
+
     let refundAmount: number | undefined;
     let paymentStatus: string | undefined;
     if (resolution === "REFUND_BUYER") {
-      refundAmount = requestedAmount ?? dispute.order.totalAmount;
+      const prevRefunds = await prisma.returnRequest.aggregate({
+        where: { orderId: dispute.orderId, status: "REFUNDED" },
+        _sum: { refundAmount: true },
+      });
+      const remainingRefundable = Math.max(0, dispute.order.totalAmount - (prevRefunds._sum.refundAmount ?? 0));
+      refundAmount = requestedAmount ?? remainingRefundable;
+      if (refundAmount > remainingRefundable + 0.01) {
+        await prisma.disputeCase.update({ where: { id: dispute.id }, data: { status: "UNDER_REVIEW", resolvedAt: null } });
+        return res.status(400).json({ error: `Requested refund ₹${refundAmount} exceeds remaining refundable balance ₹${remainingRefundable}` });
+      }
       const refundRes = await executeOrderRefund({
         orderId: dispute.orderId,
         refundAmount,
         note: `Dispute #${dispute.id.slice(-8)} resolution refund`,
       });
       if (!refundRes.ok) {
+        await prisma.disputeCase.update({ where: { id: dispute.id }, data: { status: "UNDER_REVIEW", resolvedAt: null } });
         await prisma.order.update({
           where: { id: dispute.orderId },
           data: { paymentStatus: refundRes.paymentStatus },
@@ -245,6 +266,16 @@ router.patch("/:id/resolve", requireRole("ADMIN", "FINANCE_ADMIN"), async (req: 
         });
       }
       paymentStatus = refundRes.paymentStatus;
+      await recordRefundLedger({
+        orderId: dispute.orderId,
+        buyerId: dispute.buyerId,
+        sellerId: dispute.sellerId,
+        refundPaise: toPaise(refundAmount),
+        tcsReversalPaise: 0,
+        idempotencyRef: `disp_${dispute.id}`,
+        actorId: req.user!.id,
+        description: `Dispute #${dispute.id.slice(-8)} refund`,
+      }).catch(() => undefined);
     }
 
     const [updated] = await prisma.$transaction([
