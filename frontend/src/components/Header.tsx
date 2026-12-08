@@ -678,6 +678,38 @@ export default function Header() {
           </div>
         </div>
 
+        {/* Hybrid Marketplace Intent Strip: Amazon Retail + IndiaMART B2B */}
+        <div className="border-t border-white/10 bg-slate-900/95 px-3 sm:px-6 lg:px-8 py-1.5">
+          <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 overflow-x-auto no-scrollbar text-[11px] font-semibold">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <Link
+                to="/products?mode=B2C"
+                className="px-2.5 py-1 rounded-full bg-blue-600/20 text-blue-300 border border-blue-500/30 hover:bg-blue-600/30 transition whitespace-nowrap"
+              >
+                Shop Products (B2C)
+              </Link>
+              <Link
+                to="/products?mode=B2B"
+                className="px-2.5 py-1 rounded-full bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-600/30 transition whitespace-nowrap"
+              >
+                Buy in Bulk (B2B)
+              </Link>
+              <Link
+                to="/suppliers"
+                className="px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 transition whitespace-nowrap"
+              >
+                Find Suppliers
+              </Link>
+            </div>
+            <Link
+              to="/post-requirement"
+              className="hidden sm:inline-flex items-center gap-1 text-slate-300 hover:text-emerald-400 transition whitespace-nowrap shrink-0"
+            >
+              Post RFQ &amp; Compare Quotes <ArrowRight size={12} />
+            </Link>
+          </div>
+        </div>
+
         {/* Mobile Full-Width Search Strip (< sm screens) */}
         <div className="sm:hidden px-3 pb-2.5 pt-0">
           <form onSubmit={handleSearch} className="relative w-full">

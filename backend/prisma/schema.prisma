@@ -991,6 +991,17 @@ model Product {
   isFeatured Boolean @default(false)
   merchandisingBoost Float @default(0)
 
+  // --- Hybrid Amazon + IndiaMART Catalogue & Regional Pricing Extensions ---
+  sku               String?
+  manufacturer      String?
+  countryOfOrigin   String?
+  unitOfMeasurement String?  @default("pcs")
+  packagingDetails  String?
+  warrantyMonths    Int?
+  leadTimeDays      Int?
+  isReturnEligible  Boolean  @default(true)
+  locationPrices    Json?
+
   priceHistory      ProductPriceHistory[]
   inventoryBalances InventoryBalance[]
   stockMovements    StockMovement[]

@@ -28,6 +28,8 @@ export interface OfferEvaluationCandidate {
   shippingFee: number;
   warranty?: string | null;
   isListingCreator: boolean;
+  returnRatePct?: number;
+  fulfillmentRatePct?: number;
 }
 
 export interface BuyBoxScoreResult {
@@ -119,7 +121,7 @@ export function scoreOffer(
     reasons.push("GST Verified business credentials (+3 pts)");
   }
 
-  // 5. Condition modifier
+  // 5. Condition & Seller Return/Fulfilment Reliability modifiers
   let conditionModifier = 0;
   if (candidate.condition === "REFURBISHED") {
     conditionModifier = -12;
@@ -129,7 +131,30 @@ export function scoreOffer(
     reasons.push("Open box condition penalty (-18 pts)");
   }
 
-  const finalScore = Math.max(1, Math.min(100, priceScore + stockScore + speedScore + trustScore + conditionModifier));
+  let reliabilityModifier = 0;
+  if (typeof candidate.returnRatePct === "number") {
+    if (candidate.returnRatePct >= 15) {
+      reliabilityModifier -= 10;
+      reasons.push(`High return rate penalty (${candidate.returnRatePct.toFixed(1)}%)`);
+    } else if (candidate.returnRatePct >= 8) {
+      reliabilityModifier -= 5;
+      reasons.push(`Moderate return rate (${candidate.returnRatePct.toFixed(1)}%)`);
+    } else if (candidate.returnRatePct <= 2) {
+      reliabilityModifier += 3;
+      reasons.push("Low return rate reliability (+3 pts)");
+    }
+  }
+  if (typeof candidate.fulfillmentRatePct === "number") {
+    if (candidate.fulfillmentRatePct < 80) {
+      reliabilityModifier -= 8;
+      reasons.push(`Low fulfillment rate (${candidate.fulfillmentRatePct.toFixed(0)}%)`);
+    } else if (candidate.fulfillmentRatePct >= 95) {
+      reliabilityModifier += 3;
+      reasons.push("High fulfillment reliability (+3 pts)");
+    }
+  }
+
+  const finalScore = Math.max(1, Math.min(100, priceScore + stockScore + speedScore + trustScore + conditionModifier + reliabilityModifier));
   return { score: finalScore, reasons };
 }
 
@@ -197,6 +222,39 @@ export async function resolveProductBuyBox(productId: string): Promise<BuyBoxRes
   }
 
   if (candidates.length === 0) return null;
+
+  // Enrich candidates with real seller order fulfillment & return history from Prisma
+  const candidateSellerIds = Array.from(new Set(candidates.map((c) => c.sellerId)));
+  const [sellerOrders, sellerReturns] = await Promise.all([
+    prisma.order.findMany({
+      where: { sellerId: { in: candidateSellerIds } },
+      select: { sellerId: true, status: true },
+    }),
+    prisma.returnRequest.findMany({
+      where: { order: { sellerId: { in: candidateSellerIds } } },
+      select: { order: { select: { sellerId: true } } },
+    }),
+  ]);
+  const sellerStats = new Map<string, { delivered: number; cancelled: number; returns: number }>();
+  for (const o of sellerOrders) {
+    const s = sellerStats.get(o.sellerId) || { delivered: 0, cancelled: 0, returns: 0 };
+    if (o.status === "DELIVERED") s.delivered += 1;
+    if (o.status === "CANCELLED") s.cancelled += 1;
+    sellerStats.set(o.sellerId, s);
+  }
+  for (const r of sellerReturns) {
+    const sid = r.order.sellerId;
+    const s = sellerStats.get(sid) || { delivered: 0, cancelled: 0, returns: 0 };
+    s.returns += 1;
+    sellerStats.set(sid, s);
+  }
+  for (const cand of candidates) {
+    const s = sellerStats.get(cand.sellerId);
+    if (s && s.delivered + s.cancelled >= 3) {
+      cand.fulfillmentRatePct = (s.delivered / (s.delivered + s.cancelled)) * 100;
+      cand.returnRatePct = s.delivered > 0 ? (s.returns / s.delivered) * 100 : 0;
+    }
+  }
 
   // Determine lowest landed cost for relative comparison
   const minLandedCost = Math.min(...candidates.map((c) => c.price + (c.shippingFee || 0)));

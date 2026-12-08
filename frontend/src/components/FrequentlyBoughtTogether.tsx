@@ -16,27 +16,28 @@ export default function FrequentlyBoughtTogether({ currentProduct }: FrequentlyB
   const addToCart = useCartStore((state) => state.add);
 
   useEffect(() => {
-    // Fetch 2 complementary products from the same category or related items
+    // Fetch 2 complementary products from the same category
     if (!currentProduct.categoryId) return;
     api
-      .get<{ products: Product[] }>(`/products?categoryId=${currentProduct.categoryId}&limit=6`)
+      .get<Product[] | { products?: Product[]; items?: Product[] }>(`/products?category=${currentProduct.category?.slug || ""}&limit=6`)
       .then((res) => {
-        const others = (res.data.products || []).filter((p) => p.id !== currentProduct.id).slice(0, 2);
+        const list = Array.isArray(res.data)
+          ? res.data
+          : res.data?.items || res.data?.products || [];
+        const others = list.filter((p) => p.id !== currentProduct.id).slice(0, 2);
         setBundleItems(others);
         setSelectedIds([currentProduct.id, ...others.map((p) => p.id)]);
       })
       .catch(() => undefined);
-  }, [currentProduct.id, currentProduct.categoryId]);
+  }, [currentProduct.id, currentProduct.categoryId, currentProduct.category?.slug]);
 
   if (bundleItems.length === 0) return null;
 
   const allItems = [currentProduct, ...bundleItems];
   const activeItems = allItems.filter((item) => selectedIds.includes(item.id));
 
-  // Compute total price and combo discount (5% bundle discount)
-  const baseTotal = activeItems.reduce((acc, item) => acc + effectivePrice(item), 0);
-  const bundleDiscount = activeItems.length > 1 ? Math.round(baseTotal * 0.06) : 0;
-  const finalTotal = baseTotal - bundleDiscount;
+  // Accurate itemized total matching checkout
+  const finalTotal = activeItems.reduce((acc, item) => acc + effectivePrice(item), 0);
 
   function toggleItem(id: string) {
     if (id === currentProduct.id) return; // Main product cannot be deselected
@@ -56,8 +57,8 @@ export default function FrequentlyBoughtTogether({ currentProduct }: FrequentlyB
       <div className="flex items-center gap-2 mb-4">
         <Sparkles size={18} className="text-amber-500" />
         <h3 className="font-bold text-lg text-gray-900">Frequently Bought Together</h3>
-        <span className="text-xs bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded-full">
-          Save 6% Combo
+        <span className="text-xs bg-blue-100 text-blue-800 font-bold px-2 py-0.5 rounded-full">
+          Verified Match
         </span>
       </div>
 
@@ -103,17 +104,10 @@ export default function FrequentlyBoughtTogether({ currentProduct }: FrequentlyB
               <span className="text-2xl font-extrabold text-gray-900">
                 ₹{finalTotal.toLocaleString("en-IN")}
               </span>
-              {bundleDiscount > 0 && (
-                <span className="text-sm text-gray-400 line-through">
-                  ₹{baseTotal.toLocaleString("en-IN")}
-                </span>
-              )}
             </div>
-            {bundleDiscount > 0 && (
-              <p className="text-xs font-semibold text-emerald-600">
-                You save ₹{bundleDiscount.toLocaleString("en-IN")} with this combo
-              </p>
-            )}
+            <p className="text-xs text-slate-600 font-medium mt-0.5">
+              Itemized total for {activeItems.length} item{activeItems.length > 1 ? "s" : ""}
+            </p>
           </div>
 
           <button

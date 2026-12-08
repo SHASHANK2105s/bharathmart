@@ -50,6 +50,14 @@ export default function ProductManager({ onProductBoost }: { onProductBoost?: (p
     hsnCode: "",
     gstRatePercent: "18",
     brand: "",
+    sku: "",
+    manufacturer: "",
+    countryOfOrigin: "India",
+    unitOfMeasurement: "pcs",
+    packagingDetails: "",
+    warrantyMonths: "",
+    leadTimeDays: "",
+    isReturnEligible: true,
     isDeal: false,
     dealExpiresAt: "",
   });
@@ -79,6 +87,14 @@ export default function ProductManager({ onProductBoost }: { onProductBoost?: (p
       hsnCode: "",
       gstRatePercent: "18",
       brand: "",
+      sku: "",
+      manufacturer: "",
+      countryOfOrigin: "India",
+      unitOfMeasurement: "pcs",
+      packagingDetails: "",
+      warrantyMonths: "",
+      leadTimeDays: "",
+      isReturnEligible: true,
       isDeal: false,
       dealExpiresAt: "",
     });
@@ -285,6 +301,14 @@ export default function ProductManager({ onProductBoost }: { onProductBoost?: (p
       hsnCode: p.hsnCode ?? "",
       gstRatePercent: p.gstRatePercent != null ? String(p.gstRatePercent) : "18",
       brand: p.brand ?? "",
+      sku: p.sku ?? "",
+      manufacturer: p.manufacturer ?? "",
+      countryOfOrigin: p.countryOfOrigin ?? "India",
+      unitOfMeasurement: p.unitOfMeasurement ?? "pcs",
+      packagingDetails: p.packagingDetails ?? "",
+      warrantyMonths: p.warrantyMonths != null ? String(p.warrantyMonths) : "",
+      leadTimeDays: p.leadTimeDays != null ? String(p.leadTimeDays) : "",
+      isReturnEligible: p.isReturnEligible ?? true,
       isDeal: p.isDeal ?? false,
       dealExpiresAt: p.dealExpiresAt ? p.dealExpiresAt.slice(0, 16) : "",
     });
@@ -370,6 +394,14 @@ export default function ProductManager({ onProductBoost }: { onProductBoost?: (p
         hsnCode: form.hsnCode.trim() || undefined,
         gstRatePercent: form.gstRatePercent ? Number(form.gstRatePercent) : undefined,
         brand: form.brand.trim() || undefined,
+        sku: form.sku.trim() || undefined,
+        manufacturer: form.manufacturer.trim() || undefined,
+        countryOfOrigin: form.countryOfOrigin.trim() || undefined,
+        unitOfMeasurement: form.unitOfMeasurement.trim() || undefined,
+        packagingDetails: form.packagingDetails.trim() || undefined,
+        warrantyMonths: form.warrantyMonths ? Number(form.warrantyMonths) : undefined,
+        leadTimeDays: form.leadTimeDays ? Number(form.leadTimeDays) : undefined,
+        isReturnEligible: form.isReturnEligible,
         variants: buildVariantsPayload(),
       };
 
@@ -477,6 +509,76 @@ export default function ProductManager({ onProductBoost }: { onProductBoost?: (p
                 placeholder="e.g. 84223000"
                 value={form.hsnCode}
                 onChange={(e) => setForm({ ...form, hsnCode: e.target.value })}
+                className="input-glass w-full"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">SKU</label>
+              <input
+                placeholder="e.g. BM-VFFS-01"
+                value={form.sku}
+                onChange={(e) => setForm({ ...form, sku: e.target.value })}
+                className="input-glass w-full"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">Manufacturer</label>
+              <input
+                placeholder="Manufacturer name"
+                value={form.manufacturer}
+                onChange={(e) => setForm({ ...form, manufacturer: e.target.value })}
+                className="input-glass w-full"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">Country of Origin</label>
+              <input
+                placeholder="India"
+                value={form.countryOfOrigin}
+                onChange={(e) => setForm({ ...form, countryOfOrigin: e.target.value })}
+                className="input-glass w-full"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">UOM (Unit)</label>
+              <input
+                placeholder="pcs / set / kg"
+                value={form.unitOfMeasurement}
+                onChange={(e) => setForm({ ...form, unitOfMeasurement: e.target.value })}
+                className="input-glass w-full"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">Warranty (Months)</label>
+              <input
+                type="number"
+                min={0}
+                placeholder="12"
+                value={form.warrantyMonths}
+                onChange={(e) => setForm({ ...form, warrantyMonths: e.target.value })}
+                className="input-glass w-full"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">Lead Time (Days)</label>
+              <input
+                type="number"
+                min={0}
+                placeholder="3"
+                value={form.leadTimeDays}
+                onChange={(e) => setForm({ ...form, leadTimeDays: e.target.value })}
+                className="input-glass w-full"
+              />
+            </div>
+            <div className="col-span-2">
+              <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">Packaging Details</label>
+              <input
+                placeholder="e.g. Corrugated box / wooden crate export pack"
+                value={form.packagingDetails}
+                onChange={(e) => setForm({ ...form, packagingDetails: e.target.value })}
                 className="input-glass w-full"
               />
             </div>

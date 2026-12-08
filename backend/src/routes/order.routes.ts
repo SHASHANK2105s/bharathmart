@@ -24,7 +24,7 @@ import {
 } from "../services/stockReservation.service";
 import { recordOrderCaptureLedger, recordWebhookEventLog } from "../services/ledger.service";
 import { writeOutboxEvent } from "../services/outbox.service";
-import { validateMoq } from "../utils/b2bPricing";
+import { validateMoq, resolveEffectiveUnitPrice } from "../utils/b2bPricing";
 
 const router = Router();
 
@@ -132,6 +132,8 @@ interface CheckoutProduct {
   priceMin: number | null;
   priceMax: number | null;
   priceFixed: number | null;
+  priceSlabs?: Prisma.JsonValue | null;
+  locationPrices?: Prisma.JsonValue | null;
   stock: number | null;
   hsnCode: string | null;
   gstRatePercent: number | null;
@@ -147,6 +149,7 @@ interface CheckoutProduct {
 interface ResolvedItem {
   productId: string;
   quantity: number;
+  unitPrice: number;
   product: CheckoutProduct;
   variant?: CheckoutVariant;
     offer?: {
@@ -389,6 +392,11 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
       });
     }
 
+    const buyerProfile = await prisma.buyerProfile.findUnique({
+      where: { userId: req.user!.id },
+      select: { id: true },
+    });
+
     const resolvedItems: ResolvedItem[] = [];
     for (const item of items) {
       const product = products.find((p: CheckoutProduct) => p.id === item.productId)!;
@@ -397,9 +405,28 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
         return res.status(400).json({ error: `The selected option for "${product.name}" is no longer available — please choose again.` });
       }
       const offer = item.offerId ? offerById.get(item.offerId) : undefined;
+      const { unitPrice } = await resolveEffectiveUnitPrice({
+        prisma,
+        product: {
+          id: product.id,
+          sellerId: offer ? offer.sellerId : product.sellerId,
+          priceFixed: product.priceFixed,
+          priceMin: product.priceMin,
+          priceMax: product.priceMax,
+          priceSlabs: product.priceSlabs,
+          locationPrices: product.locationPrices,
+        },
+        variantPriceFixed: variant?.priceFixed ?? null,
+        offerPrice: offer?.price ?? null,
+        buyerProfileId: buyerProfile?.id ?? null,
+        deliveryState: address.state,
+        deliveryCity: address.city,
+        quantity: item.quantity,
+      });
       resolvedItems.push({
         productId: item.productId,
         quantity: item.quantity,
+        unitPrice: unitPrice > 0 ? unitPrice : priceOf(product, variant ?? undefined, offer),
         product,
         variant: variant ?? undefined,
         offer: offer as any,
@@ -425,7 +452,7 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
     }
 
     const subtotalPaise = resolvedItems.reduce(
-      (sum, line) => sum + toPaise(priceOf(line.product, line.variant, line.offer)) * line.quantity,
+      (sum, line) => sum + toPaise(line.unitPrice) * line.quantity,
       0
     );
     const subtotal = fromPaise(subtotalPaise);
@@ -463,7 +490,7 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
         return res.status(400).json({ error: "This coupon does not apply to any items in your cart." });
       }
       const eligiblePaise = matchingLines.reduce(
-        (sum, line) => sum + toPaise(priceOf(line.product, line.variant, line.offer)) * line.quantity,
+        (sum, line) => sum + toPaise(line.unitPrice) * line.quantity,
         0
       );
       if (coupon.minOrderAmount != null && eligiblePaise < toPaise(coupon.minOrderAmount)) {
@@ -505,7 +532,7 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
     const groupsBySeller = new Map<string, SellerGroup>();
     for (const line of resolvedItems) {
       const sellerId = line.offer ? line.offer.sellerId : line.product.sellerId;
-      const lineTotal = priceOf(line.product, line.variant, line.offer) * line.quantity;
+      const lineTotal = line.unitPrice * line.quantity;
       const existing = groupsBySeller.get(sellerId);
       if (existing) {
         existing.items.push(line);
@@ -741,7 +768,7 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
                 create: group.items.map((line) => ({
                   productId: line.productId,
                   quantity: line.quantity,
-                  price: priceOf(line.product, line.variant, line.offer),
+                  price: line.unitPrice,
                   hsnCode: line.product.hsnCode,
                   gstRatePercent: line.product.gstRatePercent,
                   variantId: line.variant?.id,

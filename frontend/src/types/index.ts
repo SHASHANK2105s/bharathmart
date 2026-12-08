@@ -213,6 +213,15 @@ export interface Product {
   heightCm?: number | null;
   hsnCode?: string | null;
   gstRatePercent?: number | null;
+  sku?: string | null;
+  manufacturer?: string | null;
+  countryOfOrigin?: string | null;
+  unitOfMeasurement?: string | null;
+  packagingDetails?: string | null;
+  warrantyMonths?: number | null;
+  leadTimeDays?: number | null;
+  isReturnEligible?: boolean;
+  locationPrices?: Record<string, number> | null;
   // Amazon-parity Phase 3: search & discovery.
   brand?: string | null;
   isDeal?: boolean;

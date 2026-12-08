@@ -556,6 +556,59 @@ export default function ProductDetail() {
               </div>
             </div>
           )}
+          {(product.sku ||
+            product.manufacturer ||
+            product.countryOfOrigin ||
+            product.unitOfMeasurement ||
+            product.packagingDetails ||
+            product.warrantyMonths != null ||
+            product.leadTimeDays != null) && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 my-3 text-xs">
+              {product.sku && (
+                <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5">
+                  <span className="text-[10px] uppercase text-slate-400 block">SKU</span>
+                  <span className="font-semibold text-slate-800 dark:text-white">{product.sku}</span>
+                </div>
+              )}
+              {product.manufacturer && (
+                <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5">
+                  <span className="text-[10px] uppercase text-slate-400 block">Manufacturer</span>
+                  <span className="font-semibold text-slate-800 dark:text-white">{product.manufacturer}</span>
+                </div>
+              )}
+              {product.countryOfOrigin && (
+                <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5">
+                  <span className="text-[10px] uppercase text-slate-400 block">Country of Origin</span>
+                  <span className="font-semibold text-slate-800 dark:text-white">{product.countryOfOrigin}</span>
+                </div>
+              )}
+              {product.unitOfMeasurement && (
+                <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5">
+                  <span className="text-[10px] uppercase text-slate-400 block">Unit (UOM)</span>
+                  <span className="font-semibold text-slate-800 dark:text-white">{product.unitOfMeasurement}</span>
+                </div>
+              )}
+              {product.warrantyMonths != null && (
+                <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5">
+                  <span className="text-[10px] uppercase text-slate-400 block">Warranty</span>
+                  <span className="font-semibold text-slate-800 dark:text-white">{product.warrantyMonths} Months</span>
+                </div>
+              )}
+              {product.leadTimeDays != null && (
+                <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5">
+                  <span className="text-[10px] uppercase text-slate-400 block">Lead Time</span>
+                  <span className="font-semibold text-slate-800 dark:text-white">{product.leadTimeDays} Days</span>
+                </div>
+              )}
+              {product.packagingDetails && (
+                <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 col-span-2 sm:col-span-3">
+                  <span className="text-[10px] uppercase text-slate-400 block">Packaging Details</span>
+                  <span className="font-semibold text-slate-800 dark:text-white">{product.packagingDetails}</span>
+                </div>
+              )}
+            </div>
+          )}
+
           {!b2c && product.moq && <p className="text-sm text-gray-500 dark:text-dark-textMuted mb-1">{t("product.min_order_qty", { count: product.moq })}</p>}
           {b2c && (
             <p className={`text-sm mb-4 font-medium ${outOfStock ? "text-brand-red" : "text-gray-500 dark:text-dark-textMuted"}`}>

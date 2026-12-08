@@ -11,6 +11,7 @@ import { evaluatePriceRealism } from "../utils/priceRealismModel";
 import { cacheGet, cacheSet, cacheInvalidate } from "../lib/redis";
 import { isSafeMediaOrUploadUrl } from "../utils/urlValidator";
 import { notifyWishlistersOnPriceDrop } from "../utils/growthAlerts";
+import { parseLocationPrices, parsePriceSlabs, resolveEffectiveUnitPrice } from "../utils/b2bPricing";
 
 const router = Router();
 const DEFAULT_CATALOG_CACHE_KEY = "products:default:catalog";
@@ -387,6 +388,71 @@ router.get("/:id/delivery-options", async (req, res, next) => {
   }
 });
 
+// Transparent unified pricing preview across Contract, Offer, Variant, Location, and Volume Slabs.
+// Scopes contract pricing strictly to the authenticated buyer's own BuyerProfile (zero cross-account leaks).
+router.get("/:id/pricing-preview", optionalAuth, async (req: AuthedRequest, res, next) => {
+  try {
+    const product = await prisma.product.findUnique({
+      where: { id: req.params.id },
+      include: { variants: true, offers: { where: { isActive: true } } },
+    });
+    if (!product) return res.status(404).json({ error: "Product not found" });
+
+    const quantity = Math.max(1, Math.min(100000, Number(req.query.quantity || product.moq || 1) || 1));
+    const deliveryState = typeof req.query.state === "string" ? req.query.state.trim() : undefined;
+    const deliveryCity = typeof req.query.city === "string" ? req.query.city.trim() : undefined;
+    const variantId = typeof req.query.variantId === "string" ? req.query.variantId : undefined;
+    const offerId = typeof req.query.offerId === "string" ? req.query.offerId : undefined;
+
+    const variant = variantId ? product.variants.find((v) => v.id === variantId) : undefined;
+    const offer = offerId ? product.offers.find((o) => o.id === offerId) : undefined;
+
+    const buyerProfile = req.user
+      ? await prisma.buyerProfile.findUnique({ where: { userId: req.user.id }, select: { id: true } })
+      : null;
+
+    const resolved = await resolveEffectiveUnitPrice({
+      prisma,
+      product: {
+        id: product.id,
+        sellerId: offer?.sellerId || product.sellerId,
+        priceFixed: product.priceFixed,
+        priceMin: product.priceMin,
+        priceMax: product.priceMax,
+        priceSlabs: product.priceSlabs,
+        locationPrices: product.locationPrices,
+      },
+      variantPriceFixed: variant?.priceFixed ?? null,
+      offerPrice: offer?.price ?? null,
+      buyerProfileId: buyerProfile?.id ?? null,
+      deliveryState,
+      deliveryCity,
+      quantity,
+    });
+
+    const slabs = parsePriceSlabs(product.priceSlabs);
+    const locationPrices = parseLocationPrices(product.locationPrices);
+    const catalogBase = product.priceFixed ?? product.priceMin ?? product.priceMax ?? 0;
+
+    res.json({
+      productId: product.id,
+      quantity,
+      unitPrice: resolved.unitPrice,
+      pricingSource: resolved.pricingSource,
+      lineTotal: Math.round(resolved.unitPrice * quantity * 100) / 100,
+      catalogBasePrice: catalogBase,
+      unitOfMeasurement: product.unitOfMeasurement || "pcs",
+      moq: product.moq || 1,
+      slabs,
+      locationPrices,
+      deliveryState: deliveryState || null,
+      deliveryCity: deliveryCity || null,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get("/:id/price-history", async (req, res, next) => {
   try {
     const history = await prisma.productPriceHistory.findMany({
@@ -459,6 +525,15 @@ export const productSchema = z.object({
   // 18 at the DB level if omitted entirely.
   hsnCode: z.string().trim().max(10).optional(),
   gstRatePercent: z.number().min(0).max(28).optional(),
+  sku: z.string().trim().max(80).optional().nullable(),
+  manufacturer: z.string().trim().max(120).optional().nullable(),
+  countryOfOrigin: z.string().trim().max(80).optional().nullable(),
+  unitOfMeasurement: z.string().trim().max(32).optional().nullable(),
+  packagingDetails: z.string().trim().max(300).optional().nullable(),
+  warrantyMonths: z.coerce.number().int().min(0).max(240).optional().nullable(),
+  leadTimeDays: z.coerce.number().int().min(0).max(365).optional().nullable(),
+  isReturnEligible: z.boolean().optional(),
+  locationPrices: z.record(z.coerce.number().positive()).optional(),
   // Amazon-parity Phase 3: search & discovery. `brand` applies to both
   // B2B and B2C listings (see shapeForAccountType — it's never stripped).
   // `isDeal`/`dealExpiresAt` are B2C-only (deals are a fixed-price/cart

@@ -98,7 +98,7 @@ export default function MenuScreen({ navigation }) {
           <Text style={styles.simpleRowText}>Customer Service & Inquiries</Text>
           <Text style={styles.arrow}>›</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.simpleRow} onPress={() => Alert.alert('Language', 'TechnoMart is currently set to English (IN).')}>
+        <TouchableOpacity style={styles.simpleRow} onPress={() => Alert.alert('Language', 'BharathMart is currently set to English (IN).')}>
           <Text style={styles.simpleRowText}>Language: English (IN)</Text>
           <Text style={styles.arrow}>›</Text>
         </TouchableOpacity>

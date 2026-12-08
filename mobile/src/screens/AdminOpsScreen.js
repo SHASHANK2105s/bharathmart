@@ -5,14 +5,21 @@ import { useTheme } from '../context/ThemeContext';
 import { api, rawRequest } from '../api/client';
 import { enqueueOfflineAction, flushOfflineQueue } from '../lib/offlineQueue';
 
+const ALLOWED_ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN', 'FINANCE_ADMIN', 'DEVOPS_ENGINEER', 'SECURITY_OFFICER', 'COMPLIANCE_OFFICER'];
+
 export default function AdminOpsScreen() {
-  const { token } = useAuth();
+  const { user, token } = useAuth();
   const { theme } = useTheme();
   const [snapshot, setSnapshot] = useState(null);
   const [approvals, setApprovals] = useState([]);
   const [loading, setLoading] = useState(true);
+  const isAuthorizedAdmin = ALLOWED_ADMIN_ROLES.includes(user?.role);
 
   async function load() {
+    if (!isAuthorizedAdmin) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       await flushOfflineQueue(rawRequest, token);
@@ -70,6 +77,17 @@ export default function AdminOpsScreen() {
     btn: { flex: 1, backgroundColor: '#1A3FA0', paddingVertical: 8, borderRadius: 8, alignItems: 'center' },
     btnText: { color: '#fff', fontWeight: '700', fontSize: 12 },
   });
+
+  if (!isAuthorizedAdmin) {
+    return (
+      <View style={[styles.container, { justifyContent: 'center', alignItems: 'center', padding: 24 }]}>
+        <Text style={styles.heading}>Access Restricted</Text>
+        <Text style={[styles.sub, { textAlign: 'center' }]}>
+          Admin mobile operations are restricted to authorized ADMIN or Operations staff accounts.
+        </Text>
+      </View>
+    );
+  }
 
   if (loading && !snapshot) {
     return (

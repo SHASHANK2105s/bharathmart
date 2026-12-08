@@ -23,6 +23,7 @@ import {
   createRefund,
 } from "../src/utils/paymentAdapter";
 import { getPaymentProvider } from "../src/modules/payments/paymentProviderFactory";
+import { scoreOffer } from "../src/utils/buyBoxEngine";
 
 process.env.DATABASE_URL =
   process.env.DATABASE_URL ||
@@ -389,5 +390,68 @@ describe("BharathMart Final Production Readiness & Journeys A-E", () => {
     });
     expect([200, 201]).toContain(convertRes.status);
     expect(convertRes.data.order?.id).toBeTruthy();
+  });
+
+  it("enforces hybrid catalogue attributes, location pricing, contract isolation, and reliability-weighted Buy Box", async () => {
+    const putProd = await reqJson(baseUrl, `/api/products/${productId}`, sellerToken, "PUT", {
+      sku: `BM-FLG-${runId}`,
+      manufacturer: "Bharath Precision Works",
+      countryOfOrigin: "India",
+      unitOfMeasurement: "set",
+      packagingDetails: "Corrugated heavy-duty export carton",
+      warrantyMonths: 18,
+      leadTimeDays: 3,
+      locationPrices: { Maharashtra: 1320, "Tamil Nadu": 1250 },
+    });
+    expect(putProd.status).toBe(200);
+    expect(putProd.data.sku).toBe(`BM-FLG-${runId}`);
+    expect(putProd.data.manufacturer).toBe("Bharath Precision Works");
+
+    const mhPreview = await reqJson(baseUrl, `/api/products/${productId}/pricing-preview?quantity=1&state=Maharashtra`);
+    expect(mhPreview.status).toBe(200);
+    expect(mhPreview.data.pricingSource).toBe("LOCATION");
+    expect(mhPreview.data.unitPrice).toBe(1320);
+
+    const kaPreview = await reqJson(baseUrl, `/api/products/${productId}/pricing-preview?quantity=1&state=Karnataka`);
+    expect(kaPreview.status).toBe(200);
+    expect(kaPreview.data.unitPrice).toBe(1500);
+
+    const bp = await prisma.buyerProfile.create({
+      data: { userId: buyerId, businessName: `Buyer Corp ${runId}` },
+    });
+    await prisma.negotiatedContractPrice.create({
+      data: {
+        buyerProfileId: bp.id,
+        sellerId: sellerProfileId,
+        productId,
+        minQty: 1,
+        unitPriceInr: 1110,
+      },
+    });
+    try {
+      const myPrice = await reqJson(baseUrl, `/api/products/${productId}/pricing-preview?quantity=1&state=Maharashtra`, buyerToken);
+      expect(myPrice.status).toBe(200);
+      expect(myPrice.data.pricingSource).toBe("CONTRACT");
+      expect(myPrice.data.unitPrice).toBe(1110);
+
+      const guestPrice = await reqJson(baseUrl, `/api/products/${productId}/pricing-preview?quantity=1&state=Maharashtra`);
+      expect(guestPrice.status).toBe(200);
+      expect(guestPrice.data.unitPrice).toBe(1320);
+    } finally {
+      await prisma.negotiatedContractPrice.deleteMany({ where: { buyerProfileId: bp.id } });
+      await prisma.buyerProfile.delete({ where: { id: bp.id } });
+    }
+
+    const reliable = scoreOffer({
+      id: "rel", sellerId: "s1", sellerName: "Reliable Co", sellerRating: 4.8, isVerifiedSeller: true,
+      trustBadgeTier: "TRUSTSEAL", price: 1050, stock: 25, condition: "NEW", deliverySpeed: "EXPRESS",
+      shippingFee: 0, isListingCreator: false, returnRatePct: 1.2, fulfillmentRatePct: 98,
+    }, 1000);
+    const highReturn = scoreOffer({
+      id: "unrel", sellerId: "s2", sellerName: "HighReturn Co", sellerRating: 4.1, isVerifiedSeller: true,
+      trustBadgeTier: "NONE", price: 1000, stock: 25, condition: "NEW", deliverySpeed: "EXPRESS",
+      shippingFee: 0, isListingCreator: false, returnRatePct: 18.0, fulfillmentRatePct: 74,
+    }, 1000);
+    expect(reliable.score).toBeGreaterThan(highReturn.score);
   });
 });
