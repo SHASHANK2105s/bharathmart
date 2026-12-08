@@ -1,6 +1,7 @@
 import os from "os";
 import { prisma } from "../lib/prisma";
 import { logger } from "../lib/logger";
+import { isSafeRemoteUrlAsync } from "../utils/urlValidator";
 
 export interface HttpTelemetryPoint {
   method: string;
@@ -219,7 +220,7 @@ export async function raiseOperationalAlert(input: {
       }
     }
 
-    return await prisma.opsAlert.create({
+    const created = await prisma.opsAlert.create({
       data: {
         alertKey: input.alertKey,
         category: input.category,
@@ -237,8 +238,67 @@ export async function raiseOperationalAlert(input: {
         },
       },
     });
+    void dispatchExternalAlert(created);
+    return created;
   } catch {
     return null;
+  }
+}
+
+export function getExternalAlertWebhookStatus() {
+  const url = process.env.ALERT_WEBHOOK_URL?.trim();
+  return {
+    configured: Boolean(url),
+    provider: url ? "webhook" : "none",
+  };
+}
+
+export async function dispatchExternalAlert(alert: {
+  id: string;
+  alertKey?: string | null;
+  category: string;
+  severity: string;
+  title: string;
+  description: string;
+  drillDownPath?: string | null;
+}): Promise<boolean> {
+  const webhookUrl = process.env.ALERT_WEBHOOK_URL?.trim();
+  if (!webhookUrl) return false;
+
+  try {
+    const check = await isSafeRemoteUrlAsync(webhookUrl, { allowHttp: process.env.NODE_ENV !== "production" });
+    if (!check.safe || !check.sanitizedUrl) {
+      logger.warn("ALERT_WEBHOOK_URL blocked by SSRF policy", { reason: check.reason });
+      return false;
+    }
+
+    const payload = {
+      source: "BharathMart-Operations",
+      text: `[${alert.severity}] ${alert.title} — ${alert.description}`,
+      alertId: alert.id,
+      alertKey: alert.alertKey,
+      category: alert.category,
+      severity: alert.severity,
+      title: alert.title,
+      description: alert.description,
+      drillDownPath: alert.drillDownPath,
+      timestamp: new Date().toISOString(),
+    };
+
+    const resp = await fetch(check.sanitizedUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!resp.ok) {
+      logger.warn("External alert webhook returned non-2xx", { status: resp.status, alertId: alert.id });
+      return false;
+    }
+    return true;
+  } catch (err: any) {
+    logger.warn("External alert webhook dispatch failed", { alertId: alert.id, error: err?.message });
+    return false;
   }
 }
 

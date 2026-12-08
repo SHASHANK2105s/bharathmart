@@ -440,8 +440,22 @@ export async function loadDocumentBuffer(
     return { buffer, filename: path.basename(docInput), mimetype };
   }
 
-  // If local uploads URL (e.g. http://localhost:4000/uploads/xxx.pdf or /uploads/xxx.pdf)
-  if (typeof docInput === "string" && (docInput.includes("/uploads/") || docInput.startsWith("http"))) {
+  // If local uploads URL (e.g. /api/uploads/private/xxx.pdf, http://localhost:4000/uploads/xxx.pdf, or /uploads/xxx.pdf)
+  if (
+    typeof docInput === "string" &&
+    (docInput.includes("/uploads/") || docInput.includes("/api/uploads/private/") || docInput.startsWith("http"))
+  ) {
+    const privateMatch = docInput.match(/\/api\/uploads\/private\/([^?#]+)/);
+    if (privateMatch) {
+      const localPrivatePath = path.join(__dirname, "..", "..", "uploads", "private", path.basename(privateMatch[1]));
+      if (fs.existsSync(localPrivatePath)) {
+        const buffer = fs.readFileSync(localPrivatePath);
+        const ext = path.extname(localPrivatePath).toLowerCase();
+        const mimetype = ext === ".pdf" ? "application/pdf" : ext === ".png" ? "image/png" : "image/jpeg";
+        return { buffer, filename: path.basename(privateMatch[1]), mimetype };
+      }
+    }
+
     const match = docInput.match(/\/uploads\/([^?#]+)/);
     if (match) {
       const localFilePath = path.join(__dirname, "..", "..", "uploads", match[1]);

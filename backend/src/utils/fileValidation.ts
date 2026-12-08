@@ -34,7 +34,9 @@ let fileTypeFromBufferPromise: Promise<FileTypeFromBuffer> | undefined;
 
 function getFileTypeFromBuffer(): Promise<FileTypeFromBuffer> {
   if (!fileTypeFromBufferPromise) {
-    fileTypeFromBufferPromise = dynamicImport("file-type").then((mod) => mod.fileTypeFromBuffer);
+    fileTypeFromBufferPromise = dynamicImport("file-type")
+      .catch(() => import("file-type"))
+      .then((mod) => mod.fileTypeFromBuffer);
   }
   return fileTypeFromBufferPromise;
 }

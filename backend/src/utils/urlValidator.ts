@@ -210,7 +210,7 @@ export function isSafeMediaOrUploadUrl(rawUrl: string): boolean {
   if (!rawUrl || typeof rawUrl !== "string") return false;
   const trimmed = rawUrl.trim();
   if (!trimmed || trimmed.length > 2048) return false;
-  if (trimmed.startsWith("/uploads/")) {
+  if (trimmed.startsWith("/uploads/") || trimmed.startsWith("/api/uploads/private/")) {
     return !trimmed.includes("..") && !/[\r\n\0]/.test(trimmed);
   }
   return isSafeRemoteUrl(trimmed, { allowHttp: true }).safe;

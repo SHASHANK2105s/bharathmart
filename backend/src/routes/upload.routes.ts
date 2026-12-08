@@ -1,9 +1,33 @@
+import path from "path";
 import { Router } from "express";
 import multer from "multer";
-import { requireAuth, requireRole } from "../middleware/auth";
+import { AuthedRequest, optionalAuth, requireAuth, requireRole } from "../middleware/auth";
 import { scanUploads } from "../middleware/malwareScan";
-import { saveFile } from "../utils/storageAdapter";
+import { prisma } from "../lib/prisma";
+import {
+  createSignedPrivateDownloadToken,
+  getPrivateStorageDownloadTarget,
+  saveFile,
+  verifyPrivateDownloadToken,
+} from "../utils/storageAdapter";
 import { verifyUploadedFile, InvalidFileTypeError } from "../utils/fileValidation";
+
+const PRIVATE_DOC_STAFF_ROLES = new Set([
+  "ADMIN",
+  "SUPER_ADMIN",
+  "COMPLIANCE_OFFICER",
+  "SECURITY_OFFICER",
+  "OPERATIONS_MANAGER",
+  "SUPPORT_AGENT",
+]);
+
+function isScannerDisabledInProduction(): boolean {
+  return (
+    process.env.NODE_ENV === "production" &&
+    (process.env.AV_SCAN_MODE || "enforce").toLowerCase() === "disabled" &&
+    process.env.ALLOW_UNSCANNED_KYC_IN_PROD !== "true"
+  );
+}
 
 const router = Router();
 
@@ -106,18 +130,31 @@ router.post(
 );
 
 // GST certificate / KYC document scan — sellers only, feeds SellerProfile.verificationDocUrl.
+// Stored in isolated private storage rather than public /uploads.
 router.post(
   "/verification-doc",
   requireAuth,
   requireRole("SELLER"),
   upload.single("verificationDoc"),
-  scanUploads,
+  async (req, res, next) => {
+    if (isScannerDisabledInProduction()) {
+      return res.status(503).json({
+        error: "Malware scanning (AV_SCAN_MODE=enforce) is required for KYC document uploads in production",
+      });
+    }
+    return scanUploads(req, res, next);
+  },
   async (req, res, next) => {
     try {
       if (!req.file) return res.status(400).json({ error: "No file provided (field name: verificationDoc)" });
       const ext = await verifyUploadedFile(req.file.buffer, "imageOrPdf");
-      const stored = await saveFile(req.file, ext);
-      res.status(201).json(stored);
+      const stored = await saveFile(req.file, ext, { isPrivate: true });
+      const filename = path.basename(stored.url.split("?")[0]);
+      const signed = createSignedPrivateDownloadToken(filename, 300);
+      res.status(201).json({
+        ...stored,
+        signedUrl: `${stored.url}?token=${signed.token}&exp=${signed.exp}`,
+      });
     } catch (err) {
       if (err instanceof InvalidFileTypeError) return res.status(400).json({ error: err.message });
       next(err);
@@ -127,10 +164,8 @@ router.post(
 
 // Dispute evidence (Phase 3 — dispute resolution): either party (buyer or
 // seller, unlike review-media which is buyer-only) attaches a photo/video
-// to an open DisputeCase. Reuses the same multer instance/size ceiling as
-// review media rather than a third near-identical one — a "the box
-// arrived crushed" photo and a review unboxing clip have the same shape
-// of file.
+// to an open DisputeCase. Stored in private storage so customer evidence
+// cannot be enumerated anonymously.
 router.post(
   "/dispute-evidence",
   requireAuth,
@@ -141,7 +176,7 @@ router.post(
     try {
       if (!req.file) return res.status(400).json({ error: "No file provided (field name: disputeEvidence)" });
       const ext = await verifyUploadedFile(req.file.buffer, "imageOrVideo");
-      const stored = await saveFile(req.file, ext);
+      const stored = await saveFile(req.file, ext, { isPrivate: true });
       const isVideo = ["mp4", "webm", "mov", "m4v"].includes(ext);
       res.status(201).json({ ...stored, kind: isVideo ? "video" : "image" });
     } catch (err) {
@@ -161,13 +196,67 @@ router.post(
     try {
       if (!req.file) return res.status(400).json({ error: "No file provided (field name: file)" });
       const ext = await verifyUploadedFile(req.file.buffer, "imageOrPdf");
-      const stored = await saveFile(req.file, ext);
-      res.status(201).json(stored);
+      const stored = await saveFile(req.file, ext, { isPrivate: true });
+      const filename = path.basename(stored.url.split("?")[0]);
+      const signed = createSignedPrivateDownloadToken(filename, 300);
+      res.status(201).json({
+        ...stored,
+        signedUrl: `${stored.url}?token=${signed.token}&exp=${signed.exp}`,
+      });
     } catch (err) {
       if (err instanceof InvalidFileTypeError) return res.status(400).json({ error: err.message });
       next(err);
     }
   }
 );
+
+// Authenticated or short-lived HMAC-signed download for private KYC, dispute, and RFQ uploads.
+router.get("/private/:filename", optionalAuth, async (req: AuthedRequest, res, next) => {
+  try {
+    const filename = String(req.params.filename || "");
+    const token = typeof req.query.token === "string" ? req.query.token : undefined;
+    const exp = typeof req.query.exp === "string" ? req.query.exp : undefined;
+    const hasValidToken = verifyPrivateDownloadToken(filename, token, exp);
+
+    if (!hasValidToken) {
+      if (!req.user) {
+        return res.status(401).json({ error: "Authentication or valid signed token required for private document access" });
+      }
+      if (!PRIVATE_DOC_STAFF_ROLES.has(req.user.role)) {
+        const cleanBase = path.basename(filename);
+        const [ownedSeller, ownedEvidence] = await Promise.all([
+          prisma.sellerProfile.findFirst({
+            where: { userId: req.user.id, verificationDocUrl: { contains: cleanBase } },
+            select: { id: true },
+          }),
+          prisma.disputeEvidence.findFirst({
+            where: { uploadedByUserId: req.user.id, url: { contains: cleanBase } },
+            select: { id: true },
+          }),
+        ]);
+        if (!ownedSeller && !ownedEvidence) {
+          return res.status(403).json({ error: "You are not authorized to access this private document" });
+        }
+      }
+    }
+
+    const target = getPrivateStorageDownloadTarget(filename);
+    if (!target) {
+      return res.status(404).json({ error: "Private document not found" });
+    }
+
+    res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("Content-Disposition", `attachment; filename="${path.basename(filename)}"`);
+
+    if (target.mode === "s3_redirect") {
+      return res.redirect(302, target.signedUrl);
+    }
+    return res.sendFile(target.filePath);
+  } catch (err) {
+    next(err);
+  }
+});
 
 export default router;

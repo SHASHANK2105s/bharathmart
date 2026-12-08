@@ -177,6 +177,9 @@ app.use(
   // that even a file that slips past upload validation can't execute as
   // same-origin script (see Finding 5's remediation notes in upload.routes.ts).
   (req, res, next) => {
+    if (req.path === "/private" || req.path.startsWith("/private/")) {
+      return res.status(403).json({ error: "Direct access to private uploads is prohibited" });
+    }
     res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Content-Disposition", "attachment");
