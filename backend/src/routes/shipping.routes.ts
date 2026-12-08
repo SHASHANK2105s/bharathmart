@@ -3,7 +3,7 @@ import crypto from "crypto";
 import PDFDocument from "pdfkit";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
-import { requireAuth, AuthedRequest } from "../middleware/auth";
+import { requireAuth, requireRole, AuthedRequest } from "../middleware/auth";
 import { shiprocketService } from "../services/shiprocket.service";
 import { notify } from "../lib/notify";
 import { sendEmail } from "../utils/emailAdapter";
@@ -561,7 +561,11 @@ router.post("/webhook/shiprocket", async (req: Request, res: Response, next: Nex
  * GET /api/shipping/pickup-locations
  * List all pickup warehouses configured in Shiprocket
  */
-router.get("/pickup-locations", requireAuth, async (req: AuthedRequest, res: Response) => {
+router.get(
+  "/pickup-locations",
+  requireAuth,
+  requireRole("SELLER", "ADMIN", "SUPER_ADMIN", "LOGISTICS_MANAGER", "WAREHOUSE_MANAGER"),
+  async (req: AuthedRequest, res: Response) => {
   try {
     if (!process.env.SHIPROCKET_EMAIL || !process.env.SHIPROCKET_PASSWORD) {
       if (process.env.NODE_ENV === "production") {

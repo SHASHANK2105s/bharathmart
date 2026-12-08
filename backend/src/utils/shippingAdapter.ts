@@ -122,7 +122,7 @@ async function getShiprocketToken(): Promise<string> {
       "SHIPPING_PROVIDER=shiprocket but SHIPROCKET_EMAIL/SHIPROCKET_PASSWORD are not set — add them to .env (a free Shiprocket account with test mode enabled works for sandbox use)."
     );
   }
-  const res = await axios.post(`${SHIPROCKET_BASE}/auth/login`, { email, password });
+  const res = await axios.post(`${SHIPROCKET_BASE}/auth/login`, { email, password }, { timeout: 10000 });
   cachedToken = { token: res.data.token, fetchedAt: Date.now() };
   return cachedToken.token;
 }
@@ -169,7 +169,7 @@ async function createShiprocketShipment(input: ShipmentInput): Promise<CreatedSh
       height: Math.max(5, ...input.items.map((i) => i.heightCm || 10)),
       weight: Math.max(0.5, input.items.reduce((sum, i) => sum + (i.weightKg || 0.5) * i.quantity, 0)),
     },
-    { headers: { Authorization: `Bearer ${token}` } }
+    { headers: { Authorization: `Bearer ${token}` }, timeout: 12000 }
   );
   return {
     provider: "shiprocket",
@@ -183,6 +183,7 @@ async function getShiprocketTimeline(trackingId: string): Promise<TrackingEvent[
   const token = await getShiprocketToken();
   const res = await axios.get(`${SHIPROCKET_BASE}/courier/track/shipment/${trackingId}`, {
     headers: { Authorization: `Bearer ${token}` },
+    timeout: 10000,
   });
   const activities: { date: string; status: string; activity: string }[] =
     res.data?.tracking_data?.shipment_track_activities || [];

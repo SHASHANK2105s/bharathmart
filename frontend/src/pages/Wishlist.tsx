@@ -13,7 +13,10 @@ export default function Wishlist() {
   const [items, setItems] = useState<WishlistItem[] | null>(null);
 
   useEffect(() => {
-    api.get("/wishlist").then((res) => setItems(res.data));
+    api
+      .get("/wishlist")
+      .then((res) => setItems(res.data))
+      .catch(() => setItems([]));
   }, []);
 
   return (

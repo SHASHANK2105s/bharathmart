@@ -618,7 +618,15 @@ export default function Header() {
                   </div>
                 )}
                 <Link
-                  to={user.role === "SELLER" ? "/dashboard/seller" : "/dashboard/buyer"}
+                  to={
+                    user.role === "SELLER"
+                      ? "/dashboard/seller"
+                      : user.role === "AGENT"
+                      ? "/dashboard/service"
+                      : user.role !== "BUYER"
+                      ? "/admin"
+                      : "/dashboard/buyer"
+                  }
                   className="hidden md:inline-block px-3 py-1.5 rounded-xl bg-white/10 text-xs font-semibold text-slate-200 hover:bg-white/20 transition"
                 >
                   Dashboard
@@ -999,11 +1007,19 @@ export default function Header() {
             ) : (
               <div className="pt-3 border-t border-white/10 flex items-center justify-between">
                 <Link
-                  to={user.role === "SELLER" ? "/dashboard/seller" : "/dashboard/buyer"}
+                  to={
+                    user.role === "SELLER"
+                      ? "/dashboard/seller"
+                      : user.role === "AGENT"
+                      ? "/dashboard/service"
+                      : user.role !== "BUYER"
+                      ? "/admin"
+                      : "/dashboard/buyer"
+                  }
                   onClick={() => setMobileMenuOpen(false)}
                   className="text-emerald-400 font-bold"
                 >
-                  Go to {user.role === "SELLER" ? "Seller Hub" : "Buyer Dashboard"} ➔
+                  Go to {user.role === "SELLER" ? "Seller Hub" : user.role === "AGENT" ? "Service Panel" : user.role !== "BUYER" ? "Admin Console" : "Buyer Dashboard"} ➔
                 </Link>
                 <button
                   onClick={() => {

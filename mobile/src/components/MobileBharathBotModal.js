@@ -165,7 +165,7 @@ export default function MobileBharathBotModal({
     } else if (action.type === 'WHATSAPP') {
       if (product?.seller?.whatsappNumber) {
         const text = encodeURIComponent(
-          `Hi ${product.seller.companyName}, I have doubts about "${product.name}" on TechnoMart: https://technomart.up.railway.app/products/${product.id}`
+          `Hi ${product.seller.companyName}, I have doubts about "${product.name}" on BharathMart: https://bharathmart.in/products/${product.id}`
         );
         Linking.openURL(`https://wa.me/${product.seller.whatsappNumber}?text=${text}`);
       }

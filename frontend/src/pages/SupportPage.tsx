@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { LifeBuoy, Send, X } from "lucide-react";
 import { api } from "../api/client";
 import { useAuthStore } from "../store/authStore";
@@ -125,9 +126,9 @@ export default function SupportPage() {
         <LifeBuoy size={32} className="mx-auto text-brand-blue mb-3" />
         <h1 className="font-display font-bold text-xl mb-2">Support</h1>
         <p className="text-sm text-gray-500 mb-4">Log in to open or view a support ticket.</p>
-        <a href="/login" className="btn-primary text-sm">
+        <Link to="/login" className="btn-primary text-sm">
           Log in
-        </a>
+        </Link>
       </div>
     );
   }

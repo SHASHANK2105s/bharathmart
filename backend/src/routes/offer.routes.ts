@@ -72,13 +72,16 @@ router.post(
   "/products/:id/offers",
   requireAuth,
   requireRole("SELLER"),
+  requireVerifiedSeller,
   async (req: AuthedRequest, res, next) => {
     try {
       const product = await prisma.product.findUnique({
         where: { id: req.params.id },
         include: { category: true },
       });
-      if (!product) return res.status(404).json({ error: "Product not found" });
+      if (!product || product.status !== "ACTIVE") {
+        return res.status(404).json({ error: "Active catalog product not found" });
+      }
 
       const sellerProfile = await prisma.sellerProfile.findUnique({
         where: { userId: req.user!.id },

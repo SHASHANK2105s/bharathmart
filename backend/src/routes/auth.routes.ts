@@ -426,7 +426,7 @@ router.post("/login", authLimiter, async (req, res, next) => {
         .catch(() => undefined);
       return res.status(401).json({ error: "Invalid credentials" });
     }
-    if (user.isBanned) return res.status(403).json({ error: "This account has been suspended. Contact support." });
+    if (user.isBanned || user.deletedAt) return res.status(403).json({ error: "This account has been suspended or deactivated. Contact support." });
 
     const valid = await bcrypt.compare(data.password, user.passwordHash);
     if (!valid) {
@@ -1167,12 +1167,12 @@ router.post("/refresh", authLimiter, async (req, res, next) => {
 
     const user = await prisma.user.findUnique({ where: { id: record.userId } });
     if (!user) return res.status(401).json({ error: "Invalid refresh token" });
-    if (user.isBanned) {
+    if (user.isBanned || user.deletedAt) {
       await prisma.refreshToken.updateMany({
         where: { userId: user.id, revokedAt: null },
         data: { revokedAt: new Date() },
       });
-      return res.status(403).json({ error: "This account has been suspended. Contact support." });
+      return res.status(403).json({ error: "This account has been suspended or deactivated. Contact support." });
     }
 
     // Rotate: revoke the used token and issue a brand new pair. This limits

@@ -209,6 +209,10 @@ router.post("/transfers", requireAuth, requireRole("SELLER"), async (req: Authed
     if (!product) return res.status(404).json({ error: "Product not found for seller" });
 
     const variantId = data.variantId ?? null;
+    if (variantId) {
+      const variant = await prisma.productVariant.findFirst({ where: { id: variantId, productId: product.id } });
+      if (!variant) return res.status(404).json({ error: "Product variant does not belong to this product" });
+    }
     const referenceCode = `TRF-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`;
 
     const transfer = await prisma.$transaction(async (tx) => {
@@ -294,6 +298,10 @@ router.post("/adjustments", requireAuth, requireRole("SELLER"), async (req: Auth
       prisma.product.findFirst({ where: { id: data.productId, sellerId: seller.id } }),
     ]);
     if (!wh || !prod) return res.status(404).json({ error: "Warehouse or product not found" });
+    if (data.variantId) {
+      const variant = await prisma.productVariant.findFirst({ where: { id: data.variantId, productId: prod.id } });
+      if (!variant) return res.status(404).json({ error: "Product variant does not belong to this product" });
+    }
 
     // Large negative shrinkage or large write-ons (>= 50 units) require Admin approval
     const needsAdminApproval = Math.abs(data.deltaQty) >= 50;
@@ -469,6 +477,10 @@ router.post("/batches", requireAuth, requireRole("SELLER"), async (req: AuthedRe
       prisma.product.findFirst({ where: { id: data.productId, sellerId: seller.id } }),
     ]);
     if (!wh || !prod) return res.status(404).json({ error: "Warehouse or product not found" });
+    if (data.variantId) {
+      const variant = await prisma.productVariant.findFirst({ where: { id: data.variantId, productId: prod.id } });
+      if (!variant) return res.status(404).json({ error: "Product variant does not belong to this product" });
+    }
 
     const created = await prisma.$transaction(async (tx) => {
       const batch = await tx.inventoryBatch.create({
@@ -612,9 +624,14 @@ router.post("/supplier-pos/:id/grn", requireAuth, requireRole("SELLER"), async (
 
     const grn = await prisma.$transaction(async (tx) => {
       for (const line of receivedItems) {
-        await upsertInventoryBalance(tx, po.warehouseId, line.productId, null, line.receivedQty);
         const prod = await tx.product.findUnique({ where: { id: line.productId } });
-        if (prod && prod.stock != null) {
+        if (!prod || prod.sellerId !== seller.id) {
+          const err = new Error(`Product ${line.productId} does not belong to your seller account`) as Error & { status?: number };
+          err.status = 403;
+          throw err;
+        }
+        await upsertInventoryBalance(tx, po.warehouseId, line.productId, null, line.receivedQty);
+        if (prod.stock != null) {
           await tx.product.update({ where: { id: prod.id }, data: { stock: { increment: line.receivedQty } } });
         }
         await tx.inventoryBatch.create({

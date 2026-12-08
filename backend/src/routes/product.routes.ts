@@ -344,7 +344,7 @@ router.get("/mine", requireAuth, requireRole("SELLER"), async (req: AuthedReques
   }
 });
 
-router.get("/:id", async (req, res, next) => {
+router.get("/:id", optionalAuth, async (req: AuthedRequest, res, next) => {
   try {
     const product = await prisma.product.findUnique({
       where: { id: req.params.id },
@@ -356,6 +356,13 @@ router.get("/:id", async (req, res, next) => {
       include: { category: { include: { parent: true } }, seller: true, variants: true },
     });
     if (!product) return res.status(404).json({ error: "Product not found" });
+    if (product.status !== "ACTIVE") {
+      const isStaff = ["ADMIN", "SUPER_ADMIN", "CATALOGUE_MANAGER"].includes(req.user?.role || "");
+      const isOwner = Boolean(req.user?.id && product.seller.userId === req.user.id);
+      if (!isStaff && !isOwner) {
+        return res.status(404).json({ error: "Product not found" });
+      }
+    }
     prisma.product.update({ where: { id: product.id }, data: { views: { increment: 1 } } }).catch(() => undefined);
     res.json({ ...product, seller: withGatedWhatsapp(product.seller) });
   } catch (err) {
@@ -598,9 +605,7 @@ export async function syncVariants(
     await tx.productVariant.deleteMany({ where: { id: { in: toDelete } } });
   }
 
-  // Exactly one variant should be the default (pre-selected on the product
-  // page). If the seller didn't mark one, fall back to the first row so
-  // the frontend always has something to pre-select.
+  const existingIds = new Set(existing.map((e) => e.id));
   const hasExplicitDefault = variants.some((v) => v.isDefault);
 
   for (const [index, v] of variants.entries()) {
@@ -615,7 +620,12 @@ export async function syncVariants(
       isDefault,
     };
     if (v.id) {
-      await tx.productVariant.update({ where: { id: v.id }, data });
+      if (!existingIds.has(v.id)) {
+        const err = new Error("Variant does not belong to this product") as Error & { status?: number };
+        err.status = 403;
+        throw err;
+      }
+      await tx.productVariant.updateMany({ where: { id: v.id, productId }, data });
     } else {
       await tx.productVariant.create({ data: { ...data, productId } });
     }

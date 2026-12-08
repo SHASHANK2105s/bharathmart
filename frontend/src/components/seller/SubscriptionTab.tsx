@@ -175,7 +175,7 @@ export default function SubscriptionTab() {
         })}
       </div>
 
-      <div className="card overflow-hidden">
+      <div className="card overflow-x-auto">
         <table className="w-full text-sm border-collapse">
           <thead>
             <tr>

@@ -92,6 +92,19 @@ router.post("/upi/session", requireAuth, requireRole("BUYER", "SELLER", "AGENT",
         return res.status(400).json({ error: check.error || "Valid UPI ID required for collect" });
       }
     }
+    const isAdmin = ["ADMIN", "SUPER_ADMIN", "FINANCE_ADMIN", "FINANCE_OFFICER"].includes(req.user!.role);
+    if (!isAdmin) {
+      const ownedPayment = await prisma.payment.findFirst({
+        where: {
+          userId: req.user!.id,
+          rawResponse: { path: ["paymentSessionId"], equals: paymentSessionId },
+        },
+        select: { id: true },
+      });
+      if (!ownedPayment) {
+        return res.status(403).json({ error: "Payment session does not belong to your account" });
+      }
+    }
     const provider = getPaymentProvider();
     if (!(provider instanceof CashfreePaymentProvider)) {
       return res.status(400).json({ error: "Cashfree PG is not active (set PAYMENT_PROVIDER=cashfree)" });
@@ -156,6 +169,13 @@ router.post("/create-order", requireAuth, requireRole("BUYER", "SELLER", "AGENT"
     if (!order) {
       return res.status(404).json({ error: "Order not found" });
     }
+    if (order.status === "CANCELLED" || order.paymentStatus.includes("paid")) {
+      return res.status(400).json({ error: "Order is already paid or cancelled" });
+    }
+    const canonicalAmount = Number(order.totalAmount ?? 0);
+    if (canonicalAmount <= 0) {
+      return res.status(400).json({ error: "Order does not require online gateway payment" });
+    }
 
     const buyer = await prisma.user.findUnique({
       where: { id: req.user!.id },
@@ -165,7 +185,7 @@ router.post("/create-order", requireAuth, requireRole("BUYER", "SELLER", "AGENT"
     const provider = getPaymentProvider();
     const result = await provider.createPayment({
       orderId: order.id,
-      amount: Number(order.totalAmount || amount),
+      amount: canonicalAmount,
       currency: "INR",
       customer: {
         id: req.user!.id,

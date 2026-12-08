@@ -1,4 +1,5 @@
 import React, { FormEvent, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Gift, LayoutDashboard, Inbox, ShoppingBag, Undo2, Rocket, Package, CreditCard, Star, Building2, Landmark, BellRing, KeyRound, Phone, Check, Factory, FlaskConical, Sparkles, Calculator, Boxes, Store, Receipt, ClipboardList } from "lucide-react";
 import { api } from "../api/client";
 import { useAuthStore } from "../store/authStore";
@@ -33,7 +34,6 @@ import BulkUploadPanel from "../components/seller/BulkUploadPanel";
 import AIAutoFillProduct, { AutoFilledFields } from "../components/seller/AIAutoFillProduct";
 import AITrustBadgeAuto from "../components/seller/AITrustBadgeAuto";
 import AICatalogQualityAuto from "../components/seller/AICatalogQualityAuto";
-import ProductManager from "../components/seller/ProductManager";
 import { openInvoicePdf } from "../utils/invoice";
 
 type Tab = "tasks" | "analytics" | "leads" | "orders" | "returns" | "samples" | "products" | "listingIq" | "pricing" | "inventory" | "warehouseOps" | "boost" | "brandStore" | "financials" | "subscription" | "reviews" | "profile" | "facility" | "payoutAccount" | "notifications" | "security" | "apiKeys";
@@ -94,7 +94,20 @@ const orderNextSteps: Record<string, { status: "CONFIRMED" | "SHIPPED" | "OUT_FO
 
 export default function SellerDashboard() {
   const { user } = useAuthStore();
-  const [tab, setTab] = useState<Tab>("analytics");
+  const [searchParams] = useSearchParams();
+  const initialTabParam = searchParams.get("tab") as Tab | null;
+  const VALID_TABS: Tab[] = [
+    "tasks", "analytics", "leads", "orders", "returns", "samples", "products", "listingIq", "pricing",
+    "inventory", "warehouseOps", "boost", "brandStore", "financials", "subscription", "reviews",
+    "profile", "facility", "payoutAccount", "notifications", "security", "apiKeys",
+  ];
+  const [tab, setTab] = useState<Tab>(
+    initialTabParam && VALID_TABS.includes(initialTabParam) ? initialTabParam : "analytics",
+  );
+  useEffect(() => {
+    const param = searchParams.get("tab") as Tab | null;
+    if (param && VALID_TABS.includes(param)) setTab(param);
+  }, [searchParams]);
   // Preselects a product in the Boost tab when set via each product row's
   // "Boost" button in the Products tab below — cleared once actually
   // switched away from, so a bare click on the Boost nav button starts blank.
@@ -292,11 +305,14 @@ export default function SellerDashboard() {
   const [catalogUploading, setCatalogUploading] = useState(false);
 
   function refreshLeads() {
-    return api.get("/inquiries/leads").then((res) => {
-      setInquiryLeads(res.data.inquiries);
-      setBuyRequirementLeads(res.data.buyRequirements);
-      setLeadUsage(res.data.leadUsage);
-    });
+    return api
+      .get("/inquiries/leads")
+      .then((res) => {
+        setInquiryLeads(Array.isArray(res.data?.inquiries) ? res.data.inquiries : []);
+        setBuyRequirementLeads(Array.isArray(res.data?.buyRequirements) ? res.data.buyRequirements : []);
+        setLeadUsage(res.data?.leadUsage ?? null);
+      })
+      .catch(() => undefined);
   }
 
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -350,8 +366,8 @@ export default function SellerDashboard() {
     try {
       await Promise.all([
         refreshLeads(),
-        api.get("/products/mine").then((res) => setProducts(res.data)),
-        api.get("/orders/seller/me").then((res) => setOrders(res.data)),
+        api.get("/products/mine").then((res) => setProducts(Array.isArray(res.data) ? res.data : [])).catch(() => undefined),
+        api.get("/orders/seller/me").then((res) => setOrders(Array.isArray(res.data) ? res.data : [])).catch(() => undefined),
         loadSellerProfileSummary(),
       ]);
       setLastUpdated(new Date());
@@ -363,9 +379,9 @@ export default function SellerDashboard() {
   useEffect(() => {
     if (user?.role !== "SELLER") return;
     refreshLeads();
-    api.get("/products/mine").then((res) => setProducts(res.data));
-    api.get("/categories").then((res) => setCategories(res.data));
-    api.get("/orders/seller/me").then((res) => setOrders(res.data));
+    api.get("/products/mine").then((res) => setProducts(Array.isArray(res.data) ? res.data : [])).catch(() => undefined);
+    api.get("/categories").then((res) => setCategories(Array.isArray(res.data) ? res.data : [])).catch(() => undefined);
+    api.get("/orders/seller/me").then((res) => setOrders(Array.isArray(res.data) ? res.data : [])).catch(() => undefined);
     loadSellerProfileSummary();
     setLastUpdated(new Date());
   }, [user]);
@@ -790,14 +806,14 @@ export default function SellerDashboard() {
   const navItems = [
     { key: "tasks", label: "Today's Tasks", icon: ClipboardList },
     { key: "analytics", label: t("dashboard.seller.analytics"), icon: LayoutDashboard },
-    { key: "leads", label: t("dashboard.seller.leads_inbox"), icon: Inbox, badge: inquiryLeads.length + buyRequirementLeads.length },
-    { key: "orders", label: t("dashboard.seller.orders"), icon: ShoppingBag, badge: orders.length },
+    { key: "leads", label: t("dashboard.seller.leads_inbox"), icon: Inbox, badge: (inquiryLeads?.length || 0) + (buyRequirementLeads?.length || 0) },
+    { key: "orders", label: t("dashboard.seller.orders"), icon: ShoppingBag, badge: orders?.length || 0 },
     { key: "returns", label: t("dashboard.seller.returns", "Returns"), icon: Undo2 },
     { key: "samples", label: "Sample Requests", icon: FlaskConical },
     { key: "boost", label: "Ads & Boosts", icon: Rocket },
     { key: "brandStore", label: "Brand Storefront", icon: Store },
     { key: "financials", label: "Financials & GST", icon: Receipt },
-    { key: "products", label: t("dashboard.seller.product_manager"), icon: Package, badge: products.length },
+    { key: "products", label: t("dashboard.seller.product_manager"), icon: Package, badge: products?.length || 0 },
     { key: "listingIq", label: "Listing IQ", icon: Sparkles },
     { key: "pricing", label: "Pricing & Margin", icon: Calculator },
     { key: "inventory", label: "Inventory Hub", icon: Boxes },

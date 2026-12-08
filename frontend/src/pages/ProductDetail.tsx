@@ -60,6 +60,7 @@ import StockNotifyButton from "../components/StockNotifyButton";
 import SubscribeAndSaveOption from "../components/SubscribeAndSaveOption";
 import PincodeEstimator from "../components/PincodeEstimator";
 import ProductStructuredData from "../components/ProductStructuredData";
+import { useSeo } from "../utils/useSeo";
 import { TECHNOPAC_PRODUCTS } from "../data/technopacData";
 import { useSelectedCity } from "../components/LocationSelector";
 
@@ -83,6 +84,15 @@ export default function ProductDetail() {
   const { user } = useAuthStore();
   const { t } = useTranslation();
   const reviewSummary = useReviewSummary(product?.id);
+
+  useSeo({
+    title: product ? product.name : "Product Details",
+    description: product?.description
+      ? product.description.slice(0, 155)
+      : "Explore wholesale B2B & retail B2C machinery and industrial supplies on BharathMart.",
+    canonical: product ? `/products/${product.id}` : id ? `/products/${id}` : undefined,
+    ogType: "product",
+  });
   // Hover-zoom: track cursor position within the main image and scale the
   // <img> around that point via CSS transform. Simpler than a lightbox
   // given the existing thumbnail-strip structure, and standard for
@@ -666,22 +676,24 @@ export default function ProductDetail() {
           {!b2c && product.priceSlabs && product.priceSlabs.length > 0 && (
             <div className="mb-4">
               <h3 className="font-semibold text-sm mb-2">{t("product.bulk_pricing")}</h3>
-              <table className="w-full text-sm rounded-xl overflow-hidden bg-white/60 backdrop-blur-sm border border-white/50 ring-1 ring-white/30">
-                <thead>
-                  <tr className="text-left text-xs text-gray-500 dark:text-dark-textMuted">
-                    <th className="px-3 py-1.5">{t("product.quantity")}</th>
-                    <th className="px-3 py-1.5">{t("product.price_per_unit")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {product.priceSlabs.map((slab, i) => (
-                    <tr key={i} className="odd:bg-white/40">
-                      <td className="px-3 py-2">{slab.minQty}+ units</td>
-                      <td className="px-3 py-2 font-medium">₹{slab.price}</td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm rounded-xl overflow-hidden bg-white/60 backdrop-blur-sm border border-white/50 ring-1 ring-white/30">
+                  <thead>
+                    <tr className="text-left text-xs text-gray-500 dark:text-dark-textMuted">
+                      <th className="px-3 py-1.5">{t("product.quantity")}</th>
+                      <th className="px-3 py-1.5">{t("product.price_per_unit")}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {product.priceSlabs.map((slab, i) => (
+                      <tr key={i} className="odd:bg-white/40">
+                        <td className="px-3 py-2">{slab.minQty}+ units</td>
+                        <td className="px-3 py-2 font-medium">₹{slab.price}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 
@@ -690,16 +702,18 @@ export default function ProductDetail() {
           {product.specs && Object.keys(product.specs).length > 0 && (
             <div className="mb-6">
               <h3 className="font-semibold text-sm mb-2">{t("product.specifications")}</h3>
-              <table className="w-full text-sm rounded-xl overflow-hidden bg-white/60 backdrop-blur-sm border border-white/50 ring-1 ring-white/30">
-                <tbody>
-                  {Object.entries(product.specs).map(([k, v]) => (
-                    <tr key={k} className="odd:bg-white/40">
-                      <td className="px-3 py-2 font-medium capitalize w-1/3">{k}</td>
-                      <td className="px-3 py-2">{String(v)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm rounded-xl overflow-hidden bg-white/60 backdrop-blur-sm border border-white/50 ring-1 ring-white/30">
+                  <tbody>
+                    {Object.entries(product.specs).map(([k, v]) => (
+                      <tr key={k} className="odd:bg-white/40">
+                        <td className="px-3 py-2 font-medium capitalize w-1/3">{k}</td>
+                        <td className="px-3 py-2">{String(v)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 

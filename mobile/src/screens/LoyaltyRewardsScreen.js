@@ -7,8 +7,8 @@ import {
   StyleSheet,
   ActivityIndicator,
   Alert,
+  Share,
 } from 'react-native';
-import * as Sharing from 'expo-sharing';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -45,16 +45,12 @@ export default function LoyaltyRewardsScreen({ navigation }) {
   const refCode = referral?.referralCode || 'PENDING-CODE';
 
   async function handleShare() {
-    const shareMessage = `Join BharathMart with my invite code ${refCode} and earn 100 bonus loyalty points when you complete your first order!`;
+    const shareMessage = `Join BharathMart with my invite code ${refCode} and earn 100 bonus loyalty points when you complete your first order! https://bharathmart.in/app`;
     try {
-      const canShare = await Sharing.isAvailableAsync();
-      if (canShare) {
-        await Sharing.shareAsync('https://bharathmart.up.railway.app/app', {
-          dialogTitle: 'Share BharathMart Referral Code',
-        });
-      } else {
-        Alert.alert('Referral Code Copied', `Your code: ${refCode}\n\n${shareMessage}`);
-      }
+      await Share.share({
+        message: shareMessage,
+        title: 'Share BharathMart Referral Code',
+      });
     } catch {
       Alert.alert('Your Referral Code', `Code: ${refCode}`);
     }

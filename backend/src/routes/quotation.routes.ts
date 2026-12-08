@@ -548,14 +548,14 @@ router.post("/:id/convert-to-order", requireRole("BUYER", "CLIENT", "ADMIN"), as
     }
 
     const hasMultiItems = quotation.items && quotation.items.length > 0;
-    const itemsSummary = hasMultiItems
-      ? computeQuotationSummary({
-          unitPrice: quotation.unitPrice,
-          moq: quotation.moq,
-          taxRatePercent: quotation.taxRatePercent ?? 18,
-          shippingCost: quotation.shippingCost ?? 0,
-          discountAmount: quotation.discountAmount ?? 0,
-          items: quotation.items.map((it) => ({
+    const itemsSummary = computeQuotationSummary({
+      unitPrice: quotation.unitPrice,
+      moq: quotation.moq,
+      taxRatePercent: quotation.taxRatePercent ?? 18,
+      shippingCost: quotation.shippingCost ?? 0,
+      discountAmount: quotation.discountAmount ?? 0,
+      items: hasMultiItems
+        ? quotation.items.map((it) => ({
             productId: it.productId || undefined,
             itemName: it.itemName,
             sku: it.sku || undefined,
@@ -563,13 +563,11 @@ router.post("/:id/convert-to-order", requireRole("BUYER", "CLIENT", "ADMIN"), as
             unitPrice: it.unitPrice,
             taxRatePercent: it.taxRatePercent,
             discountAmount: it.discountAmount,
-          })),
-        })
-      : null;
+          }))
+        : undefined,
+    });
 
-    const totalPaise = itemsSummary
-      ? toPaise(itemsSummary.grandTotal)
-      : multiplyPaise(quotation.unitPrice, qty) + toPaise(quotation.shippingCost ?? 0);
+    const totalPaise = toPaise(itemsSummary.grandTotal);
     const totalAmount = fromPaise(totalPaise);
     const defaultCommPct = Number(process.env.PLATFORM_COMMISSION_PERCENT || 5);
     const commPct = quotation.seller.commissionPercent ?? defaultCommPct;

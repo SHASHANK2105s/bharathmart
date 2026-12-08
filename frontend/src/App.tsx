@@ -35,7 +35,6 @@ const Signup = lazy(() => import("./pages/Signup"));
 const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
 const ResetPassword = lazy(() => import("./pages/ResetPassword"));
 const AccountHelp = lazy(() => import("./pages/AccountHelp"));
-const AgentDashboard = lazy(() => import("./pages/AgentDashboard"));
 const Wishlist = lazy(() => import("./pages/Wishlist"));
 const Cart = lazy(() => import("./pages/Cart"));
 const Checkout = lazy(() => import("./pages/Checkout"));
@@ -101,6 +100,7 @@ export default function App() {
         <Suspense fallback={<div className="py-24 text-center text-sm text-gray-400">Loading…</div>}>
           <Routes>
             <Route path="/admin" element={<AdminPanel />} />
+            <Route path="/admin/*" element={<AdminPanel />} />
           </Routes>
         </Suspense>
       </RouteErrorBoundary>
@@ -108,7 +108,7 @@ export default function App() {
   }
 
   return (
-    <ErrorBoundary fallbackTitle="TechnoMart Core Framework Incident">
+    <ErrorBoundary fallbackTitle="BharathMart Core Framework Incident">
       <div className="min-h-screen flex flex-col relative overflow-x-hidden w-full min-w-full">
       {/* Sitewide High-Contrast Multi-Spectrum Ambient Atmospheric Canvas */}
       <MotionCursorAura />

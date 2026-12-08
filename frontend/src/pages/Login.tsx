@@ -25,6 +25,24 @@ import BharathMartLogo from "../components/BharathMartLogo";
 
 export type PortalType = "client" | "service" | "supplier" | "distributor" | "admin";
 
+const ADMIN_CONSOLE_ROLES = new Set([
+  "ADMIN",
+  "SUPER_ADMIN",
+  "FINANCE_ADMIN",
+  "FINANCE_OFFICER",
+  "MARKETING_MANAGER",
+  "DEVOPS_ENGINEER",
+  "SECURITY_OFFICER",
+  "COMPLIANCE_OFFICER",
+  "CATALOGUE_MANAGER",
+  "CUSTOMER_SUCCESS_MANAGER",
+  "LOGISTICS_MANAGER",
+  "WAREHOUSE_MANAGER",
+  "PROCUREMENT_MANAGER",
+  "INTEGRATION_MANAGER",
+  "SUPPORT_AGENT",
+]);
+
 interface PortalConfig {
   id: PortalType;
   title: string;
@@ -149,7 +167,7 @@ export default function Login() {
       login(res.data.user, res.data.token, res.data.refreshToken);
 
       // Route according to chosen portal or user's intrinsic target dashboard
-      if (res.data.user.role === "ADMIN" || res.data.user.role === "FINANCE_ADMIN" || res.data.user.role === "SUPER_ADMIN" || res.data.user.role === "MARKETING_MANAGER") {
+      if (ADMIN_CONSOLE_ROLES.has(res.data.user.role)) {
         navigate("/admin");
       } else {
         redirectUser(portal.destination);
@@ -172,7 +190,7 @@ export default function Login() {
     try {
       const res = await api.post("/auth/mfa/challenge", { mfaToken, code: mfaCode.trim() });
       login(res.data.user, res.data.token, res.data.refreshToken);
-      if (res.data.user.role === "ADMIN" || res.data.user.role === "FINANCE_ADMIN" || res.data.user.role === "SUPER_ADMIN" || res.data.user.role === "MARKETING_MANAGER") {
+      if (ADMIN_CONSOLE_ROLES.has(res.data.user.role)) {
         navigate("/admin");
       } else {
         redirectUser(portal.destination);
@@ -225,7 +243,11 @@ export default function Login() {
         code: cleanCode,
       });
       login(res.data.user, res.data.token, res.data.refreshToken);
-      redirectUser(portal.destination);
+      if (ADMIN_CONSOLE_ROLES.has(res.data.user.role)) {
+        navigate("/admin");
+      } else {
+        redirectUser(portal.destination);
+      }
     } catch (err: any) {
       setError(err?.response?.data?.error || "Invalid or expired verification code.");
     } finally {

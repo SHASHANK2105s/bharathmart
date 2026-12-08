@@ -13,6 +13,7 @@
 import PDFDocument from "pdfkit";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
+import { splitGstInclusivePaise, toPaise, fromPaise } from "./money";
 
 // Standard 15-character GSTIN format: 2-digit state code, 10-char PAN,
 // 1-digit entity code, "Z" literal, 1 checksum character.
@@ -77,42 +78,55 @@ export interface InvoiceBreakup {
 // subtotal — the standard way to distribute an order-level discount across
 // per-item tax lines when the discount isn't itself itemized.
 export function computeInvoiceBreakup(order: InvoiceOrder): InvoiceBreakup {
-  const interState = !!(order.address && order.seller.state && order.address.state !== order.seller.state);
-  const discountAmount = order.discountAmount ?? 0;
-  const preDiscountSubtotal = order.items.reduce((sum, i) => sum + i.price * i.quantity, 0);
+  const buyerState = (order.address?.state || "").trim().toLowerCase();
+  const sellerState = (order.seller.state || "").trim().toLowerCase();
+  const interState = Boolean(buyerState && sellerState && buyerState !== sellerState);
+  const discountPaise = toPaise(order.discountAmount ?? 0);
+  const preDiscountSubtotalPaise = order.items.reduce((sum, i) => sum + toPaise(i.price) * i.quantity, 0);
 
-  const lines: InvoiceLineBreakup[] = order.items.map((item) => {
-    const lineGross = item.price * item.quantity;
-    const lineDiscountShare = preDiscountSubtotal > 0 ? (lineGross / preDiscountSubtotal) * discountAmount : 0;
-    const taxableValue = Math.max(lineGross - lineDiscountShare, 0);
+  let remainingDiscount = discountPaise;
+  const lines: InvoiceLineBreakup[] = order.items.map((item, idx) => {
+    const lineGrossPaise = toPaise(item.price) * item.quantity;
+    const isLast = idx === order.items.length - 1;
+    const lineDiscountPaise =
+      preDiscountSubtotalPaise <= 0
+        ? 0
+        : isLast
+        ? Math.min(remainingDiscount, lineGrossPaise)
+        : Math.min(lineGrossPaise, Math.round((lineGrossPaise / preDiscountSubtotalPaise) * discountPaise));
+    remainingDiscount = Math.max(0, remainingDiscount - lineDiscountPaise);
+
+    // OrderItem.price is GST-inclusive; back-extract taxable base + GST components without double-taxing.
+    const netInclusivePaise = Math.max(0, lineGrossPaise - lineDiscountPaise);
     const gstRate = item.gstRatePercent ?? 18;
-    const gstAmount = (taxableValue * gstRate) / 100;
-    const cgst = interState ? 0 : gstAmount / 2;
-    const sgst = interState ? 0 : gstAmount / 2;
-    const igst = interState ? gstAmount : 0;
+    const { taxablePaise, gstPaise } = splitGstInclusivePaise(netInclusivePaise, gstRate);
+    const cgstPaise = interState ? 0 : Math.round(gstPaise / 2);
+    const sgstPaise = interState ? 0 : gstPaise - cgstPaise;
+    const igstPaise = interState ? gstPaise : 0;
+
     return {
       name: item.variantLabel ? `${item.product.name} (${item.variantLabel})` : item.product.name,
       hsnCode: item.hsnCode || "—",
       quantity: item.quantity,
       unitPrice: item.price,
-      taxableValue: round2(taxableValue),
+      taxableValue: fromPaise(taxablePaise),
       gstRate,
-      cgst: round2(cgst),
-      sgst: round2(sgst),
-      igst: round2(igst),
-      lineTotal: round2(taxableValue + gstAmount),
+      cgst: fromPaise(cgstPaise),
+      sgst: fromPaise(sgstPaise),
+      igst: fromPaise(igstPaise),
+      lineTotal: fromPaise(netInclusivePaise),
     };
   });
 
   return {
     interState,
     lines,
-    taxableTotal: round2(lines.reduce((s, l) => s + l.taxableValue, 0)),
-    cgstTotal: round2(lines.reduce((s, l) => s + l.cgst, 0)),
-    sgstTotal: round2(lines.reduce((s, l) => s + l.sgst, 0)),
-    igstTotal: round2(lines.reduce((s, l) => s + l.igst, 0)),
-    discountAmount: round2(discountAmount),
-    grandTotal: round2(lines.reduce((s, l) => s + l.lineTotal, 0)),
+    taxableTotal: fromPaise(lines.reduce((s, l) => s + toPaise(l.taxableValue), 0)),
+    cgstTotal: fromPaise(lines.reduce((s, l) => s + toPaise(l.cgst), 0)),
+    sgstTotal: fromPaise(lines.reduce((s, l) => s + toPaise(l.sgst), 0)),
+    igstTotal: fromPaise(lines.reduce((s, l) => s + toPaise(l.igst), 0)),
+    discountAmount: fromPaise(discountPaise),
+    grandTotal: fromPaise(lines.reduce((s, l) => s + toPaise(l.lineTotal), 0)),
   };
 }
 

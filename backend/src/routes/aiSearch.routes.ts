@@ -309,8 +309,17 @@ router.post("/events", requireAuth, async (req: AuthedRequest, res, next) => {
 
 router.post("/reindex", requireAuth, requireRole("ADMIN"), async (_req, res, next) => {
   try {
-    const result = await aiSearch<any>("/reindex", {});
-    res.json(result);
+    try {
+      const result = await aiSearch<any>("/reindex", {});
+      res.json(result);
+    } catch (err: any) {
+      res.status(503).json({
+        ok: false,
+        status: "ai_search_offline",
+        error: "AI Search microservice is temporarily unavailable",
+        ...(process.env.NODE_ENV !== "production" ? { details: err?.message } : {}),
+      });
+    }
   } catch (err) {
     next(err);
   }

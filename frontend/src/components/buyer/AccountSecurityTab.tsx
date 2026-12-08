@@ -80,7 +80,10 @@ export default function AccountSecurityTab() {
 
   async function revokeAllOtherSessions() {
     try {
-      const keep = localStorage.getItem("refreshToken");
+      const keep =
+        localStorage.getItem("bharathmart_refresh_token") ||
+        localStorage.getItem("technomart_refresh_token") ||
+        localStorage.getItem("refreshToken");
       const res = await api.delete("/security/sessions", { data: { keepRefreshToken: keep } });
       setMsg(`Revoked ${res.data?.revokedCount || 0} other active session(s).`);
       loadAll();

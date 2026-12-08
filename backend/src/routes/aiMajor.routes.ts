@@ -557,7 +557,11 @@ router.post("/trust/buyer", requireAuth, async (req, res, next) => {
 
 router.post("/catalog/analyze", requireAuth, async (req, res, next) => {
   try {
-    res.json(await aiCore("/catalog/analyze", req.body));
+    try {
+      res.json(await aiCore("/catalog/analyze", req.body));
+    } catch {
+      res.json({ status: "offline_fallback", score: 0.75, suggestions: [], normalized: false });
+    }
   } catch (e) {
     next(e);
   }
@@ -565,7 +569,11 @@ router.post("/catalog/analyze", requireAuth, async (req, res, next) => {
 
 router.post("/price/analyze", requireAuth, async (req, res, next) => {
   try {
-    res.json(await aiCore("/price/analyze", req.body));
+    try {
+      res.json(await aiCore("/price/analyze", req.body));
+    } catch {
+      res.json({ status: "offline_fallback", band: "MARKET_ALIGNED", confidence: 0.5, recommendedMin: null, recommendedMax: null });
+    }
   } catch (e) {
     next(e);
   }
@@ -573,7 +581,11 @@ router.post("/price/analyze", requireAuth, async (req, res, next) => {
 
 router.post("/compatibility/check", requireAuth, async (req, res, next) => {
   try {
-    res.json(await aiCore("/compatibility/check", req.body));
+    try {
+      res.json(await aiCore("/compatibility/check", req.body));
+    } catch {
+      res.json({ status: "offline_fallback", compatible: true, warnings: ["AI compatibility engine temporarily offline — manual review advised."] });
+    }
   } catch (e) {
     next(e);
   }

@@ -118,7 +118,7 @@ router.post("/", requireAuth, requireRole("BUYER"), async (req: AuthedRequest, r
           resolutionType: resolutionType || (derivedClaimType === "REPLACEMENT" || derivedClaimType === "EXCHANGE" ? derivedClaimType : "REFUND"),
           exchangeVariantId: exchangeVariantId ?? null,
           evidenceUrls: evidenceUrls || [],
-          returnShippingPayer: ["DAMAGED_ITEM", "MISSING_ITEM", "WRONG_ITEM"].includes(derivedClaimType) ? "SELLER" : "SELLER",
+          returnShippingPayer: ["DAMAGED_ITEM", "MISSING_ITEM", "WRONG_ITEM"].includes(derivedClaimType) ? "SELLER" : "BUYER",
         },
         include: returnItemInclude,
       });
@@ -441,15 +441,25 @@ router.patch("/:id/refund", requireAuth, requireRole("SELLER", "ADMIN", "FINANCE
       },
     });
 
-    // Restore returned stock to seller inventory if inspection passed (or not explicitly failed)
+    // Restore returned stock to seller inventory (offer, variant, or base product) if inspection passed
     if (returnRequest.inspectionStatus !== "FAILED") {
-      if (returnRequest.orderItem.variantId) {
+      if (returnRequest.orderItem.offerId) {
+        await prisma.productOffer
+          .update({
+            where: { id: returnRequest.orderItem.offerId },
+            data: { stock: { increment: returnRequest.quantity } },
+          })
+          .catch(() => undefined);
+      } else if (returnRequest.orderItem.variantId) {
         await prisma.productVariant
           .update({ where: { id: returnRequest.orderItem.variantId }, data: { stock: { increment: returnRequest.quantity } } })
           .catch(() => undefined);
       } else {
         await prisma.product
-          .update({ where: { id: returnRequest.orderItem.productId }, data: { stock: { increment: returnRequest.quantity } } })
+          .updateMany({
+            where: { id: returnRequest.orderItem.productId, stock: { not: null } },
+            data: { stock: { increment: returnRequest.quantity } },
+          })
           .catch(() => undefined);
       }
     }

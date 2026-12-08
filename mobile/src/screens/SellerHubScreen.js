@@ -392,7 +392,7 @@ export default function SellerHubScreen({ navigation }) {
                       <View style={{ marginTop: 8 }}>
                         <Text style={styles.infoLabel}>Delivery Destination:</Text>
                         <Text style={styles.addressLine}>
-                          {ord.address.street}, {ord.address.city}, {ord.address.state} - {ord.address.pincode}
+                          {ord.address.line1 || ord.address.street}, {ord.address.city}, {ord.address.state} - {ord.address.pincode}
                         </Text>
                       </View>
                     )}

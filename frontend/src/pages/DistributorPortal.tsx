@@ -107,7 +107,7 @@ export default function DistributorPortal() {
 
           <div className="flex flex-wrap items-center gap-3 shrink-0">
             <button
-              onClick={() => setRegisteredDeal(true)}
+              onClick={() => setRegisteredDeal((prev) => !prev)}
               className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs uppercase tracking-wider transition shadow-lg flex items-center gap-1.5"
             >
               <span>Register New Export Project</span>
@@ -115,6 +115,29 @@ export default function DistributorPortal() {
             </button>
           </div>
         </div>
+
+        {registeredDeal && (
+          <div className="bg-purple-950/60 border border-purple-500/40 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-xs text-purple-100">
+              Export project registration requests are processed through BharathMart B2B Quote Desk. Submit container specs &amp; destination port on the RFQ desk or dismiss.
+            </p>
+            <div className="flex items-center gap-2 shrink-0">
+              <a
+                href="/post-requirement"
+                className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold"
+              >
+                Open RFQ Form
+              </a>
+              <button
+                type="button"
+                onClick={() => setRegisteredDeal(false)}
+                className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs text-slate-200"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Global Performance Metrics */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

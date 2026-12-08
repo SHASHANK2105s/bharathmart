@@ -353,11 +353,12 @@ export default function OrderDetailScreen({ route, navigation }) {
                     text: 'Submit Return',
                     onPress: async () => {
                       try {
-                        const rma = await api.requestReturn({
-                          orderItemId: firstItem.id,
-                          quantity: 1,
-                          reason: 'Return or defect claim requested via mobile app',
-                        });
+                        const rma = await api.requestReturn(
+                          token,
+                          firstItem.id,
+                          1,
+                          'Return or defect claim requested via mobile app',
+                        );
                         Alert.alert('RMA Created', `RMA ${rma?.rmaNumber || rma?.id || 'submitted'} recorded.`);
                       } catch (err) {
                         Alert.alert('Return Unavailable', err?.response?.data?.error || 'Could not submit return.');

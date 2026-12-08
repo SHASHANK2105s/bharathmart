@@ -1130,7 +1130,10 @@ router.post("/:id/verify-payment", requireAuth, requireRole("BUYER"), async (req
 router.post("/:id/submit-upi-utr", requireAuth, requireRole("BUYER"), async (req: AuthedRequest, res, next) => {
   try {
     const schema = z.object({
-      upiUtr: z.string().trim().min(6, "UPI reference / UTR number is required").max(35),
+      upiUtr: z
+        .string()
+        .trim()
+        .regex(/^[a-zA-Z0-9_-]{8,35}$/, "UPI reference / UTR must be 8-35 alphanumeric characters"),
     });
     const { upiUtr } = schema.parse(req.body);
 
@@ -1143,6 +1146,19 @@ router.post("/:id/submit-upi-utr", requireAuth, requireRole("BUYER"), async (req
     }
 
     const checkoutGroupId = anchorOrder.checkoutGroupId;
+    const duplicateUtrOrder = await prisma.order.findFirst({
+      where: {
+        razorpayPaymentId: `upi_${upiUtr}`,
+        status: { not: "CANCELLED" },
+        ...(checkoutGroupId ? { checkoutGroupId: { not: checkoutGroupId } } : { id: { not: anchorOrder.id } }),
+      },
+      select: { id: true },
+    });
+    if (duplicateUtrOrder) {
+      return res.status(409).json({
+        error: "This UPI UTR reference is already submitted on another active order",
+      });
+    }
     const siblingOrders = checkoutGroupId
       ? await prisma.order.findMany({
           where: { checkoutGroupId },
@@ -1589,7 +1605,11 @@ export async function cancelPendingCashfreeGroup(siblingOrders: any[]) {
 // stock/coupon usage rather than leaving the order stuck forever).
 export async function razorpayWebhookHandler(req: Request, res: Response) {
   const signature = req.header("x-razorpay-signature") || "";
-  const rawBody = (req.body as Buffer).toString("utf8");
+  const rawBody = Buffer.isBuffer(req.body)
+    ? req.body.toString("utf8")
+    : typeof req.body === "string"
+    ? req.body
+    : JSON.stringify(req.body || {});
 
   if (!verifyWebhookSignature(rawBody, signature)) {
     await recordWebhookEventLog({

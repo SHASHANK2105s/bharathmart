@@ -43,7 +43,7 @@ router.get("/overview", requireRole("SELLER", "ADMIN", "SUPER_ADMIN"), async (re
   }
 });
 
-router.post("/expire-reservations", requireRole("ADMIN", "SUPER_ADMIN", "SELLER"), async (_req, res, next) => {
+router.post("/expire-reservations", requireRole("ADMIN", "SUPER_ADMIN", "WAREHOUSE_MANAGER"), async (_req, res, next) => {
   try {
     const result = await expireStaleStockReservations();
     res.json(result);

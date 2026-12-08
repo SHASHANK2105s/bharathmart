@@ -58,6 +58,18 @@ export function errorHandler(err: unknown, req: Request, res: Response, next: Ne
     });
   }
 
+  // Honor explicit 4xx client errors attached to Error instances (e.g. from $transaction guards)
+  const explicitStatus =
+    typeof (err as { status?: unknown; statusCode?: unknown })?.status === "number"
+      ? ((err as { status: number }).status)
+      : typeof (err as { statusCode?: unknown })?.statusCode === "number"
+      ? ((err as { statusCode: number }).statusCode)
+      : null;
+  if (explicitStatus && explicitStatus >= 400 && explicitStatus < 500) {
+    const msg = err instanceof Error ? err.message : "Request rejected";
+    return res.status(explicitStatus).json({ error: msg });
+  }
+
   // eslint-disable-next-line no-console
   console.error(err);
 

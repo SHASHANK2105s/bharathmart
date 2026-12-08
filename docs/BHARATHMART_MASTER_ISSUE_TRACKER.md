@@ -1,0 +1,36 @@
+# BharathMart Master Issue Tracker (P0–P3)
+
+*Consolidated tracker across Backend API, Database/Finance, Frontend UI/UX, AI/Integrations, Mobile, and Infrastructure.*
+
+| Issue ID | Prio | Module | Exact Location | Status | Verification / Dependency |
+| :--- | :---: | :--- | :--- | :--- | :--- |
+| **AUD-P0-01** | P0 | Backend Catalog | `backend/src/routes/product.routes.ts:595-628` | **FIXED** | Cross-product `variant.id` overwrite blocked (`403`); tested in `v9_audit_hardening.test.ts` |
+| **AUD-P0-02** | P0 | Backend Warehouse | `backend/src/routes/warehouseExpansion.routes.ts:210,300,470,613` | **FIXED** | GRN line `sellerId` + adjustment/transfer/batch `variant.productId` verified in `$transaction` |
+| **AUD-P0-03** | P0 | Finance / GST Invoice | `backend/src/utils/invoice.ts:79-117` | **FIXED** | Fixed GST-inclusive extraction via `splitGstInclusivePaise` + trimmed state check; tested `1000+90+90=1180` |
+| **AUD-P0-04** | P0 | B2B Quotation Order | `backend/src/routes/quotation.routes.ts:550-585` | **FIXED** | Single-item quotes now use `computeQuotationSummary()` incl. GST & discount (`₹3,186` verified) |
+| **AUD-P0-05** | P0 | Payments API | `backend/src/routes/payment.routes.ts:81-104,154-175` | **FIXED** | Fixed `totalAmount \|\| amount` client override fallback + `upi/session` ownership guard |
+| **AUD-P0-06** | P0 | UPI Direct Replay | `backend/src/routes/order.routes.ts:1132-1165,1590-1597` | **FIXED** | Added UTR uniqueness check (`409`), regex validation, and safe `Buffer.isBuffer` webhook check; tested `v9_audit_hardening` |
+| **AUD-P0-07** | P0 | Payments Checkout | `backend/src/utils/paymentAdapter.ts:92` | **OPEN (External / Policy)** | `PAYMENT_PROVIDER=cashfree` fails on `/orders/checkout`. Use Razorpay as primary PG or wire Cashfree in `paymentAdapter.ts` |
+| **AUD-P0-08** | P0 | Refunds / Disputes | `returns.routes.ts:121,358-485`; `dispute.routes.ts:223-290`; `order.routes.ts:1982` | **PARTIAL FIX** | Fixed `returnShippingPayer` & `offerId` restock; full `$transaction` refund+dispute cap+clawback pending |
+| **AUD-P0-09** | P0 | Object Storage & KYC Leak | `storageAdapter.ts`, `upload.routes.ts`, `index.ts`, `nginx.conf` | **FIXED (V9)** | Private `/api/uploads/private/:filename` RBAC/HMAC, `403` static blocks, real S3/Cloudinary; verified `v9_production_activation.test.ts` |
+| **AUD-P0-10** | P0 | Tailwind `xs:` Visibility | `frontend/tailwind.config.js` (`Header.tsx:252,570`) | **FIXED** | Added `xs: "480px"` screen breakpoint restoring hidden header logo & Request Quote text |
+| **AUD-P0-11** | P0 | Staff Role Login/Nav | `frontend/src/pages/Login.tsx`, `Header.tsx` | **FIXED** | All `15` operational staff roles route to `/admin` (was only `4`); `AGENT` -> `/dashboard/service` |
+| **AUD-P0-12** | P0 | Mobile RMA & Portals Mock | `mobile/OrderDetailScreen.js:356`; `LoyaltyRewardsScreen.js:52`; 5 Web Industrial Portals | **PARTIAL FIX** | Mobile `requestReturn` & `Share.share` fixed; Web 5 Industrial Portals auth guard & mock tabs remain open |
+| **AUD-P1-01** | P1 | Public Draft Product Leak | `backend/src/routes/product.routes.ts:347-364` | **FIXED** | Non-`ACTIVE` products return `404` publicly (`v9_audit_hardening.test.ts` verified) |
+| **AUD-P1-02** | P1 | AI KYC Auto-Ban Bug | `backend/src/utils/aiVerificationModel.ts:444,715` | **FIXED** | Generic `gst.pdf` filename no longer auto-bans; SHA-256 hash comparison + upload traversal fix |
+| **AUD-P1-03** | P1 | AI Offline Crashes | `backend/src/routes/aiMajor.routes.ts:558`; `aiSearch.routes.ts:310` | **FIXED** | Added structured fallbacks/`503` instead of crashing HTTP 500 when Python is offline |
+| **AUD-P1-04** | P1 | Deleted Auth / Offers / Shipping | `auth.routes.ts:429,1170`; `offer.routes.ts:71`; `shipping.routes.ts:564`; `inventoryOps.routes.ts:46` | **FIXED** | Blocked `deletedAt` login/refresh; gated offers with `requireVerifiedSeller`; added role checks |
+| **AUD-P1-05** | P1 | Integration Health & Timeouts | `integrationHealth.service.ts:302`; `shippingAdapter.ts:125,143,184` | **FIXED** | Fixed SMS env key detection; added 10–12s timeouts to Shiprocket requests |
+| **AUD-P1-06** | P1 | Admin `/admin/*` & Seller `?tab=` | `App.tsx:103`; `SellerDashboard.tsx:97,806`; `Wishlist.tsx:16`; `AccountSecurityTab.tsx:83` | **FIXED** | Added `/admin/*`, `?tab=` deep-link, array/catch guards (`routes_smoke.test.tsx`), fixed `bharathmart_refresh_token` |
+| **AUD-P1-07** | P1 | Mobile Seller Address / Legacy URL | `SellerHubScreen.js:395`; `MobileBharathBotModal.js:168` | **FIXED** | Fixed `ord.address.line1` + updated `bharathmart.in` share URL |
+| **AUD-P1-08** | P1 | Railway & Domain Live Infra | Railway `confident-caring` (`Service: None`), `bharathmart.up.railway.app` (`404`), `bharathmart.in` | **BLOCKED (External)** | Owner must provision Railway services, DNS records, S3/R2, Redis, ClamAV, Live Razorpay/Shiprocket/Email/DLT |
+| **AUD-P1-09** | P1 | Expo EAS Native Mobile Builds | `mobile/app.json:35` (`REPLACE_WITH_EAS_PROJECT_ID`) | **BLOCKED (External)** | `eas init`, APNs/FCM upload, Android/iOS native builds + `AppNavigator` auth gate + `client.js` URL update needed |
+| **AUD-P1-10** | P1 | Section 52 TCS & Schema FKs | `ledger.service.ts:113`; `schema.prisma` (`Float` cols / `Cascade` / missing FKs) | **OPEN (CA + Non-Breaking Plan)** | Standardize `0.5%` vs `1%` TCS after CA sign-off; enforce period locks on manual notes |
+| **AUD-P1-11** | P1 | B2B Procurement & Offer Guardrails | `b2bProcurement.routes.ts:222,708`; `sellerIntelligence.routes.ts:205`; `industrialPortals.routes.ts:305` | **OPEN (Code Backlog)** | Department scoping, transactional PO lock, agent ticket assignment checks |
+| **AUD-P1-12** | P1 | Product Detail SEO | `frontend/src/pages/ProductDetail.tsx` | **FIXED** | Added dynamic `useSeo()` title/description/canonical metadata |
+| **AUD-P2-01** | P2 | Compliance Route Duplication | `backend/src/routes/complianceV6.routes.ts` | **FIXED** | Removed 3 exact copy-pasted route blocks (`1,232 -> 662` lines) |
+| **AUD-P2-02** | P2 | Responsive Tables & Links | `ProductDetail.tsx:669,693`; `SubscriptionTab.tsx:178`; `AccountHelp.tsx`; `SupportPage.tsx`; `DistributorPortal.tsx` | **FIXED** | Wrapped tables in `overflow-x-auto`, converted `<a href>` to `<Link>`, wired export feedback banner |
+| **AUD-P2-03** | P2 | NPM Critical Vulnerabilities | `backend/`, `frontend/`, `mobile/` `package.json` | **FIXED** | Reduced total advisories (`53->15`, `19->12`, `21->12`); **0 critical** remaining |
+| **AUD-P2-04** | P2 | Modal A11y & Chrome DevTools | `CallSellerModal`, `InquiryModal`, etc.; Chrome MCP (`DevToolsActivePort` missing) | **OPEN / BLOCKED** | Add `role="dialog"`, focus trap & `Esc`; re-run interactive Chromium check once Chrome remote debug enabled |
+| **AUD-P2-05** | P2 | Database Missing Indexes & Scale | `schema.prisma` (`SupportTicket`, `Warranty*`, `createdAt` indexes); `buyBoxEngine` unawaited writes | **OPEN (Scale Plan)** | Non-destructive index additions & AI circuit breakers recommended before heavy scale |
+| **AUD-P3-01** | P3 | Dead Code / Naming / Native Prompts | `useDocumentMeta.ts`; `MenuScreen.js`; `TechnoMart` branding strings; `prompt()`/`confirm()` in Admin | **PARTIAL FIX** | Removed unused `AgentDashboard` import in `App.tsx`, fixed `ErrorBoundary` title; cleanup backlog logged |

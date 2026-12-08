@@ -300,8 +300,24 @@ export async function probeIntegration(serviceKey: string): Promise<IntegrationP
     }
 
     case "sms": {
-      const provider = (process.env.SMS_PROVIDER || "console").toLowerCase();
-      const configured = provider !== "console" && Boolean(process.env.SMS_API_KEY || process.env.TWILIO_AUTH_TOKEN || process.env.MSG91_AUTH_KEY);
+      const provider = process.env.FAST2SMS_API_KEY
+        ? "fast2sms"
+        : process.env.TWOFACTOR_API_KEY
+        ? "2factor"
+        : process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN
+        ? "twilio"
+        : process.env.MSG91_AUTH_KEY
+        ? "msg91"
+        : (process.env.SMS_PROVIDER || "console").toLowerCase();
+      const configured =
+        provider !== "console" &&
+        Boolean(
+          process.env.FAST2SMS_API_KEY ||
+            process.env.TWOFACTOR_API_KEY ||
+            (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN) ||
+            process.env.MSG91_AUTH_KEY ||
+            process.env.SMS_API_KEY,
+        );
       return {
         serviceKey: "sms",
         serviceName: "SMS OTP & Alerts",
@@ -310,7 +326,7 @@ export async function probeIntegration(serviceKey: string): Promise<IntegrationP
         configured,
         latencyMs: null,
         errorRate: 0,
-        lastError: configured ? null : `SMS_PROVIDER=${provider} (console fallback)`,
+        lastError: configured ? null : `SMS provider unconfigured (${provider} fallback)`,
         details: { provider },
       };
     }

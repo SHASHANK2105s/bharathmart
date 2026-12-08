@@ -458,12 +458,13 @@ export async function loadDocumentBuffer(
 
     const match = docInput.match(/\/uploads\/([^?#]+)/);
     if (match) {
-      const localFilePath = path.join(__dirname, "..", "..", "uploads", match[1]);
-      if (fs.existsSync(localFilePath)) {
+      const uploadsRoot = path.resolve(__dirname, "..", "..", "uploads");
+      const localFilePath = path.resolve(uploadsRoot, path.basename(match[1]));
+      if (localFilePath.startsWith(uploadsRoot) && fs.existsSync(localFilePath)) {
         const buffer = fs.readFileSync(localFilePath);
         const ext = path.extname(localFilePath).toLowerCase();
         const mimetype = ext === ".pdf" ? "application/pdf" : ext === ".png" ? "image/png" : "image/jpeg";
-        return { buffer, filename: match[1], mimetype };
+        return { buffer, filename: path.basename(localFilePath), mimetype };
       }
     }
 
@@ -725,26 +726,40 @@ export async function evaluateSellerDocument(
     });
   }
 
-  // --- CHECK 7: Recycled / Stolen Document Detection (Multi-seller duplication) ---
+  // --- CHECK 7: Recycled / Stolen Document Detection (SHA-256 content-based) ---
   try {
-    const duplicateDoc = await prisma.sellerProfile.findFirst({
-      where: {
-        id: { not: sellerProfile.id },
-        verificationDocUrl: { contains: path.basename(filename) },
-      },
-      select: { id: true, companyName: true },
-    });
+    const base = path.basename(filename).toLowerCase();
+    const isGenericName = /^(gst|pan|kyc|doc|document|certificate|scan|file|remote_doc)(\.[a-z0-9]+)?$/.test(base);
+    const duplicateDoc = !isGenericName
+      ? await prisma.sellerProfile.findFirst({
+          where: {
+            id: { not: sellerProfile.id },
+            verificationDocUrl: { endsWith: `/${path.basename(filename)}` },
+          },
+          select: { id: true, companyName: true, verificationDocUrl: true },
+        })
+      : null;
 
-    if (duplicateDoc) {
+    let hashMatchedOther = false;
+    if (duplicateDoc?.verificationDocUrl) {
+      try {
+        const otherDoc = await loadDocumentBuffer(duplicateDoc.verificationDocUrl);
+        hashMatchedOther = calculateSha256(otherDoc.buffer) === documentHash;
+      } catch {
+        hashMatchedOther = false;
+      }
+    }
+
+    if (duplicateDoc && hashMatchedOther) {
       checks.push({
         checkName: "RECYCLED_DOCUMENT_CHECK",
         passed: false,
         score: 0.0,
-        details: `Critical fraud alert: Exact document file is already in use by seller "${duplicateDoc.companyName}"`,
+        details: `Critical fraud alert: Exact SHA-256 document match is already in use by seller "${duplicateDoc.companyName}"`,
         flag: "RECYCLED_DOCUMENT_FRAUD",
       });
       fraudFlags.push("RECYCLED_DOCUMENT_FRAUD");
-      reasons.push("This document has already been submitted by another seller on TechnoMart.");
+      reasons.push("This exact document file has already been submitted by another seller on BharathMart.");
     } else {
       checks.push({
         checkName: "RECYCLED_DOCUMENT_CHECK",

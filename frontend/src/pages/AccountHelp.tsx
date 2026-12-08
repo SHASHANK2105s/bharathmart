@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+
 export default function AccountHelp() {
   const options = [
     {
@@ -36,17 +38,17 @@ export default function AccountHelp() {
           <div key={o.title} className="card p-5">
             <h2 className="font-semibold text-sm mb-1">{o.title}</h2>
             <p className="text-xs text-gray-500 dark:text-dark-textMuted mb-3">{o.body}</p>
-            <a href={o.href} className="text-sm text-brand-blue font-semibold">
+            <Link to={o.href} className="text-sm text-brand-blue font-semibold">
               {o.cta} →
-            </a>
+            </Link>
           </div>
         ))}
       </div>
 
       <p className="text-center text-sm text-gray-500 dark:text-dark-textMuted mt-6">
-        <a href="/login" className="text-brand-blue font-semibold">
+        <Link to="/login" className="text-brand-blue font-semibold">
           Back to log in
-        </a>
+        </Link>
       </p>
     </div>
   );
