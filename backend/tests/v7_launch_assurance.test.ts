@@ -514,6 +514,7 @@ describe("BharathMart V7 — SRE, DPDP Privacy, RMA/Warranty, Developer Portal, 
       description: "Should fail because period is locked",
     });
     expect(blockedAdj.status).toBeGreaterThanOrEqual(400);
+    await prisma.accountingPeriod.delete({ where: { id: period.data.id } }).catch(() => undefined);
 
     // GST Report includes TDS 194-O + taxPolicy, Credit Note PDF returns %PDF-
     const gstRep = await reqJson(baseUrl, "/api/admin/gst-report", superAdminToken);

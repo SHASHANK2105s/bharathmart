@@ -106,7 +106,7 @@ router.get("/serviceability", async (req: Request, res: Response) => {
     });
   } catch (err: any) {
     console.error("[Shipping] Serviceability check error:", err);
-    return res.status(500).json({ error: "Failed to check delivery serviceability", details: err.message });
+    return res.status(500).json({ error: "Failed to check delivery serviceability", ...(process.env.NODE_ENV !== "production" ? { details: err.message } : {}) });
   }
 });
 
@@ -211,7 +211,7 @@ router.post("/orders/:id/book", requireAuth, async (req: AuthedRequest, res: Res
     });
   } catch (err: any) {
     console.error("[Shipping] Booking error:", err);
-    return res.status(500).json({ error: "Failed to book shipment with Shiprocket", details: err.message });
+    return res.status(500).json({ error: "Failed to book shipment with Shiprocket", ...(process.env.NODE_ENV !== "production" ? { details: err.message } : {}) });
   }
 });
 
@@ -342,7 +342,7 @@ router.get("/orders/:id/label", requireAuth, async (req: AuthedRequest, res: Res
     doc.end();
   } catch (err: any) {
     console.error("[Shipping] Label generation error:", err);
-    return res.status(500).json({ error: "Failed to generate label", details: err.message });
+    return res.status(500).json({ error: "Failed to generate label", ...(process.env.NODE_ENV !== "production" ? { details: err.message } : {}) });
   }
 });
 
@@ -377,7 +377,7 @@ router.post("/orders/:id/schedule-pickup", requireAuth, async (req: AuthedReques
     return res.json({ success: true, pickupToken: result.pickupTokenNumber, ...result });
   } catch (err: any) {
     console.error("[Shipping] Pickup scheduling error:", err);
-    return res.status(500).json({ error: "Failed to schedule pickup", details: err.message });
+    return res.status(500).json({ error: "Failed to schedule pickup", ...(process.env.NODE_ENV !== "production" ? { details: err.message } : {}) });
   }
 });
 
@@ -438,7 +438,7 @@ router.get("/track/:identifier", async (req: Request, res: Response) => {
     return res.json(tracking);
   } catch (err: any) {
     console.error("[Shipping] Tracking lookup error:", err);
-    return res.status(500).json({ error: "Failed to lookup tracking details", details: err.message });
+    return res.status(500).json({ error: "Failed to lookup tracking details", ...(process.env.NODE_ENV !== "production" ? { details: err.message } : {}) });
   }
 });
 
@@ -583,7 +583,7 @@ router.get("/pickup-locations", requireAuth, async (req: AuthedRequest, res: Res
     return res.json({ pickupLocations: locations });
   } catch (err: any) {
     console.error("[Shipping] Pickup locations error:", err);
-    return res.status(500).json({ error: "Failed to fetch pickup locations", details: err.message });
+    return res.status(500).json({ error: "Failed to fetch pickup locations", ...(process.env.NODE_ENV !== "production" ? { details: err.message } : {}) });
   }
 });
 

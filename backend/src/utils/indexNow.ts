@@ -1,6 +1,6 @@
 import axios from "axios";
 
-export const INDEXNOW_HOST = process.env.INDEXNOW_HOST || "TechnoMart.up.railway.app";
+export const INDEXNOW_HOST = process.env.INDEXNOW_HOST || process.env.PRODUCTION_DOMAIN_HOST || "bharathmart.up.railway.app";
 export const INDEXNOW_KEY = process.env.INDEXNOW_KEY || "3a8c519d7b42426bb94c1e89df9102c7";
 export const INDEXNOW_KEY_LOCATION =
   process.env.INDEXNOW_KEY_LOCATION || `https://${INDEXNOW_HOST}/3a8c519d7b42426bb94c1e89df9102c7.txt`;

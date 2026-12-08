@@ -50,7 +50,6 @@ function getSmtpTransport() {
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const nodemailer = require("nodemailer");
-    const isGmail = host.toLowerCase().includes("gmail");
 
     smtpTransport = nodemailer.createTransport({
       host,
@@ -64,7 +63,7 @@ function getSmtpTransport() {
       greetingTimeout: 5000,   // 5s greeting timeout
       socketTimeout: 8000,     // 8s socket timeout
       tls: {
-        rejectUnauthorized: !isGmail,
+        rejectUnauthorized: true,
       },
     });
 

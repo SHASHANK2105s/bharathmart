@@ -21,9 +21,9 @@ export default defineConfig({
       filename: "sw.ts",
       includeAssets: ["favicon.ico", "robots.txt", "icons/apple-touch-icon.png"],
       manifest: {
-        name: "TechnoMart",
-        short_name: "TechnoMart",
-        description: "India Manufactures. TechnoMart Connects.",
+        name: "BharathMart",
+        short_name: "BharathMart",
+        description: "India Manufactures. Bharat Connects.",
         theme_color: "#1A3FA0",
         background_color: "#1A3FA0",
         display: "standalone",

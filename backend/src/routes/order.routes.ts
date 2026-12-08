@@ -1268,14 +1268,71 @@ router.post("/:id/verify-upi", requireAuth, requireRole("SELLER", "ADMIN", "FINA
     if (order.seller.userId !== req.user!.id && !isAdmin) {
       return res.status(403).json({ error: "Only the order seller or admin can verify payment" });
     }
-    const updated = await prisma.order.update({
-      where: { id: order.id },
+    if (order.paymentMethod !== "ONLINE" || !order.paymentStatus.startsWith("upi_")) {
+      return res.status(400).json({ error: "UPI verification is only valid for UPI Direct orders" });
+    }
+    if (order.status === "CANCELLED") {
+      return res.status(400).json({ error: "Cannot verify UPI payment on a cancelled order" });
+    }
+    if (order.paymentStatus === "upi_verified" || order.paymentStatus.includes("paid") || order.paymentStatus.includes("refund")) {
+      return res.json({ success: true, alreadyVerified: order.paymentStatus === "upi_verified", order });
+    }
+
+    const claimed = await prisma.order.updateMany({
+      where: {
+        id: order.id,
+        paymentMethod: "ONLINE",
+        status: { not: "CANCELLED" },
+        AND: [
+          { paymentStatus: { startsWith: "upi_" } },
+          { paymentStatus: { notIn: ["upi_verified", "upi_rejected"] } },
+        ],
+      },
       data: {
         paymentStatus: approve ? "upi_verified" : "upi_rejected",
       },
+    });
+    if (claimed.count === 0) {
+      const latest = await prisma.order.findUnique({ where: { id: order.id }, include: { buyer: true, seller: true, items: true, address: true } });
+      return res.status(409).json({ error: "Order payment verification state has already been updated", order: latest });
+    }
+
+    const updated = await prisma.order.findUniqueOrThrow({
+      where: { id: order.id },
       include: { buyer: true, seller: true, items: true, address: true },
     });
+
     if (approve) {
+      await prisma.payment.upsert({
+        where: { orderId: order.id },
+        create: {
+          orderId: order.id,
+          userId: order.buyerId,
+          provider: "UPI_DIRECT",
+          providerOrderId: order.id,
+          providerPaymentId: order.razorpayPaymentId || null,
+          amount: order.totalAmount,
+          currency: "INR",
+          status: "PAID",
+          paymentMethod: "UPI_DIRECT",
+          paidAt: new Date(),
+        },
+        update: {
+          providerPaymentId: order.razorpayPaymentId || undefined,
+          status: "PAID",
+          paidAt: new Date(),
+        },
+      }).catch(() => undefined);
+      await commitReservationsForOrder(order.id).catch(() => undefined);
+      await recordOrderCaptureLedger({
+        id: updated.id,
+        buyerId: updated.buyerId,
+        sellerId: updated.sellerId,
+        totalAmount: updated.totalAmount,
+        platformCommission: updated.platformCommission,
+        sellerPayoutAmount: updated.sellerPayoutAmount,
+        shippingCharge: updated.shippingCharge,
+      }).catch(() => undefined);
       sendOrderConfirmedNotifications(updated as any, updated.totalAmount);
     } else {
       notify({

@@ -2,14 +2,9 @@ import axios from "axios";
 import { useAuthStore } from "../store/authStore";
 
 // In local dev, Vite's proxy forwards /api -> http://localhost:4000/api (see
-// vite.config.ts), so the relative path works with no env var needed.
-// In production on Railway or external hosting, connect directly to the
-// backend API at https://technomart-api.up.railway.app/api if VITE_API_URL is unset.
-const baseURL =
-  import.meta.env.VITE_API_URL ||
-  (typeof window !== "undefined" && window.location.hostname === "technomart.up.railway.app"
-    ? "https://technomart-api.up.railway.app/api"
-    : "/api");
+// vite.config.ts), so relative /api works with no env var needed.
+// In production, Nginx proxies /api -> BACKEND_ORIGIN or VITE_API_URL overrides explicitly.
+const baseURL = import.meta.env.VITE_API_URL || "/api";
 
 export const api = axios.create({
   baseURL,

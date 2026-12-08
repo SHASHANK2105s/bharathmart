@@ -11,7 +11,10 @@ export interface SeoProps {
 
 const DEFAULT_TITLE = "BharathMart — India's Premier Hybrid B2B & B2C Marketplace";
 const DEFAULT_DESC = "Official BharathMart marketplace. Connect directly with verified Indian manufacturers, wholesale suppliers, and trusted retail brands with escrow protection.";
-const BASE_URL = "https://bharathmart.up.railway.app";
+const BASE_URL = (
+  import.meta.env.VITE_SITE_URL ||
+  (typeof window !== "undefined" ? window.location.origin : "https://bharathmart.up.railway.app")
+).replace(/\/$/, "");
 
 export function useSeo({
   title,

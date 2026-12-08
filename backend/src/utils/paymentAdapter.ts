@@ -17,7 +17,17 @@
 import crypto from "crypto";
 import Razorpay from "razorpay";
 
-const provider = process.env.PAYMENT_PROVIDER || "mock";
+function getActivePaymentProvider(): string {
+  return (process.env.PAYMENT_PROVIDER || "mock").toLowerCase().trim();
+}
+
+function assertMockAllowedInCurrentEnv(operation: string): void {
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      `Mock payment adapter refused for ${operation}: configure PAYMENT_PROVIDER=razorpay (or cashfree) in production.`
+    );
+  }
+}
 
 export interface CreatedPaymentOrder {
   provider: "mock" | "razorpay";
@@ -79,7 +89,7 @@ export async function createPaymentOrder(
   receipt: string,
   transfer?: SellerTransfer
 ): Promise<CreatedPaymentOrder> {
-  if (provider === "razorpay") {
+  if (getActivePaymentProvider() === "razorpay") {
     const client = getClient();
     // Razorpay amounts are in the smallest currency unit (paise for INR).
     const rzpOrder = await client.orders.create({
@@ -110,6 +120,7 @@ export async function createPaymentOrder(
       split: transfer ? { sellerAmount: transfer.sellerAmount, platformAmount: amount - transfer.sellerAmount } : undefined,
     };
   }
+  assertMockAllowedInCurrentEnv("createPaymentOrder");
   // Mock path — unchanged behaviour from the old mockCharge(), just
   // reshaped to the same return type so order.routes.ts has one code path.
   // Still echoes back the split so mock-mode checkouts exercise the same
@@ -130,7 +141,9 @@ export async function createPaymentOrder(
 // HMAC-SHA256 of "{order_id}|{payment_id}" using the key secret.
 // Always true for the mock provider (nothing to verify).
 export function verifyPaymentSignature(orderId: string, paymentId: string, signature: string): boolean {
-  if (provider !== "razorpay") return true;
+  if (getActivePaymentProvider() !== "razorpay") {
+    return process.env.NODE_ENV !== "production";
+  }
   const keySecret = process.env.RAZORPAY_KEY_SECRET;
   if (!keySecret) return false;
   const expected = crypto.createHmac("sha256", keySecret).update(`${orderId}|${paymentId}`).digest("hex");
@@ -160,7 +173,7 @@ export function verifyWebhookSignature(rawBody: string, signature: string): bool
 }
 
 export function isRazorpayEnabled(): boolean {
-  return provider === "razorpay";
+  return getActivePaymentProvider() === "razorpay";
 }
 
 // --- Refunds ---------------------------------------------------------
@@ -183,7 +196,8 @@ export interface RefundResult {
 // request body) — pass it explicitly for a partial refund (e.g. a
 // return of one line item out of a multi-item order).
 export async function createRefund(paymentId: string, amountRupees?: number): Promise<RefundResult> {
-  if (provider !== "razorpay") {
+  if (getActivePaymentProvider() !== "razorpay") {
+    assertMockAllowedInCurrentEnv("createRefund");
     return { refundId: `mock_refund_${Date.now()}` };
   }
   const client = getClient();
@@ -224,7 +238,8 @@ export async function chargeSavedToken(
   buyerEmail: string,
   buyerContact: string
 ): Promise<ChargeResult> {
-  if (provider !== "razorpay") {
+  if (getActivePaymentProvider() !== "razorpay") {
+    assertMockAllowedInCurrentEnv("chargeSavedToken");
     return { paymentId: `mock_payment_${Date.now()}` };
   }
   const client = getClient();
@@ -268,7 +283,7 @@ export interface PostCaptureTransfer {
 }
 
 export async function createTransfer(paymentId: string, transfer: PostCaptureTransfer): Promise<{ transferId: string } | null> {
-  if (provider !== "razorpay") return null;
+  if (getActivePaymentProvider() !== "razorpay") return null;
   const res = await fetch(`https://api.razorpay.com/v1/payments/${paymentId}/transfers`, {
     method: "POST",
     headers: { Authorization: routeAuthHeader(), "Content-Type": "application/json" },
@@ -390,7 +405,7 @@ export async function createLinkedAccount(input: LinkedAccountInput): Promise<Li
 }
 
 export function isRouteEnabled(): boolean {
-  return provider === "razorpay" && !!process.env.RAZORPAY_KEY_ID && !!process.env.RAZORPAY_KEY_SECRET;
+  return getActivePaymentProvider() === "razorpay" && !!process.env.RAZORPAY_KEY_ID && !!process.env.RAZORPAY_KEY_SECRET;
 }
 
 // --- Saved payment methods (Amazon-parity Phase 4) -----------------------
@@ -429,7 +444,7 @@ export interface RazorpayCustomer {
 // customer already exists for this buyer under a slightly different local
 // record (e.g. razorpayCustomerId got lost/reset).
 export async function getOrCreateRazorpayCustomer(input: { name: string; email: string; contact: string }): Promise<RazorpayCustomer> {
-  if (provider !== "razorpay") {
+  if (getActivePaymentProvider() !== "razorpay") {
     throw new Error("getOrCreateRazorpayCustomer called while PAYMENT_PROVIDER=mock — check isRazorpayEnabled() first.");
   }
   const res = await fetch("https://api.razorpay.com/v1/customers", {
@@ -460,7 +475,7 @@ export interface SavedToken {
 // after a save-card payment verifies, to pull the newly-created token into
 // our local SavedPaymentMethod mirror (see paymentMethod.routes.ts).
 export async function listSavedTokens(customerId: string): Promise<SavedToken[]> {
-  if (provider !== "razorpay") return [];
+  if (getActivePaymentProvider() !== "razorpay") return [];
   const res = await fetch(`https://api.razorpay.com/v1/customers/${customerId}/tokens`, {
     headers: { Authorization: routeAuthHeader() },
   });
@@ -477,7 +492,7 @@ export async function listSavedTokens(customerId: string): Promise<SavedToken[]>
 // their bank's app, expired card, etc.) this still lets the local row be
 // removed rather than getting stuck.
 export async function deleteSavedToken(customerId: string, tokenId: string): Promise<void> {
-  if (provider !== "razorpay") return;
+  if (getActivePaymentProvider() !== "razorpay") return;
   const res = await fetch(`https://api.razorpay.com/v1/customers/${customerId}/tokens/${tokenId}`, {
     method: "DELETE",
     headers: { Authorization: routeAuthHeader() },
@@ -496,7 +511,7 @@ export interface RazorpayVpaValidationResult {
 }
 
 export async function validateRazorpayVpa(vpa: string): Promise<RazorpayVpaValidationResult | null> {
-  if (provider !== "razorpay") return null;
+  if (getActivePaymentProvider() !== "razorpay") return null;
   const res = await fetch("https://api.razorpay.com/v1/payments/validate/vpa", {
     method: "POST",
     headers: { Authorization: routeAuthHeader(), "Content-Type": "application/json" },

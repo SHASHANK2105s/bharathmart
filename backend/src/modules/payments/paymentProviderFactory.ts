@@ -32,15 +32,36 @@ class MockPaymentProvider implements PaymentProvider {
   }
 }
 
+class UnsupportedGatewaySessionProvider implements PaymentProvider {
+  constructor(private readonly reason: string) {}
+  async createPayment(): Promise<never> {
+    throw new Error(this.reason);
+  }
+  async getPaymentStatus(): Promise<never> {
+    throw new Error(this.reason);
+  }
+  verifyWebhookSignature(): boolean {
+    return false;
+  }
+}
+
 export function getPaymentProvider(): PaymentProvider {
-  const providerName = (process.env.PAYMENT_PROVIDER || "mock").toLowerCase();
+  const providerName = (process.env.PAYMENT_PROVIDER || "mock").toLowerCase().trim();
 
   if (providerName === "cashfree") {
     return new CashfreePaymentProvider();
   }
 
   if (providerName === "razorpay") {
-    return new MockPaymentProvider();
+    return new UnsupportedGatewaySessionProvider(
+      "Cashfree session endpoints are inactive while PAYMENT_PROVIDER=razorpay; use /api/orders/checkout."
+    );
+  }
+
+  if (process.env.NODE_ENV === "production") {
+    return new UnsupportedGatewaySessionProvider(
+      "Mock payment provider is disabled in production; configure PAYMENT_PROVIDER=cashfree or razorpay."
+    );
   }
 
   return new MockPaymentProvider();

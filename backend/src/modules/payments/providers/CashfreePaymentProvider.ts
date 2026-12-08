@@ -53,9 +53,11 @@ export class CashfreePaymentProvider implements PaymentProvider {
       // Cashfree official PG API version defaults to modern 2023-08-01 (configurable)
       apiVersion: (process.env.CASHFREE_API_VERSION || "2023-08-01").trim(),
       returnUrl:
-        process.env.CASHFREE_RETURN_URL || "https://technomart.up.railway.app/checkout?order_id={order_id}",
+        process.env.CASHFREE_RETURN_URL ||
+        `${(process.env.FRONTEND_URL || "https://bharathmart.up.railway.app").replace(/\/$/, "")}/checkout?order_id={order_id}`,
       notifyUrl:
-        process.env.CASHFREE_NOTIFY_URL || "https://technomart-api.up.railway.app/api/payments/webhook",
+        process.env.CASHFREE_NOTIFY_URL ||
+        `${(process.env.PRODUCTION_DOMAIN_URL || process.env.PUBLIC_ASSET_BASE_URL || "https://bharathmart.up.railway.app").replace(/\/$/, "")}/api/payments/webhook`,
     };
   }
 

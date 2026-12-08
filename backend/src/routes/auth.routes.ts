@@ -690,7 +690,10 @@ router.post("/facebook", authLimiter, async (req, res, next) => {
 // message whether or not the email is registered, so this endpoint can't
 // be used to check which emails have accounts (email enumeration).
 const RESET_TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour
-const FRONTEND_URL = process.env.FRONTEND_URL || process.env.CORS_ORIGIN || "http://localhost:5173";
+const FRONTEND_URL = (process.env.FRONTEND_URL || process.env.CORS_ORIGIN || "http://localhost:5173")
+  .split(",")[0]
+  .trim()
+  .replace(/\/$/, "");
 const GENERIC_RESET_MESSAGE = "If that email has an account, we've sent a link to reset the password.";
 
 const forgotPasswordSchema = z.object({ email: zEmail });
