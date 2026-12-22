@@ -3,6 +3,8 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AuthedRequest, requireAuth } from "../middleware/auth";
 import { createPaymentOrder, verifyPaymentSignature } from "../utils/paymentAdapter";
+import { evaluateCouponEligibility } from "../utils/couponEngine";
+import { fromPaise, toPaise } from "../utils/money";
 
 // Buyer membership tier (Prime-style). Uses verified Razorpay checkout when
 // gateway is enabled; instant mock upgrade allowed strictly in non-production mock mode.
@@ -40,11 +42,61 @@ router.get("/me", async (req: AuthedRequest, res, next) => {
 
 router.post("/checkout", async (req: AuthedRequest, res, next) => {
   try {
+    const rawCoupon = typeof req.body?.couponCode === "string" ? req.body.couponCode.trim().toUpperCase() : "";
+    let finalPriceInr = PRIME_ANNUAL_PRICE;
+    let discountInr = 0;
+    let appliedCouponId: string | null = null;
+    let appliedCouponCode: string | null = null;
+
+    if (rawCoupon) {
+      const coupon = await prisma.coupon.findUnique({ where: { code: rawCoupon } });
+      const check = await evaluateCouponEligibility(prisma, {
+        coupon,
+        userId: req.user!.id,
+        scope: "BUYER_PRIME",
+        eligiblePaise: toPaise(PRIME_ANNUAL_PRICE),
+      });
+      if (!check.ok) {
+        return res.status(check.status).json({ error: check.error });
+      }
+      discountInr = fromPaise(check.discountPaise);
+      finalPriceInr = Math.max(1, fromPaise(toPaise(PRIME_ANNUAL_PRICE) - check.discountPaise));
+      appliedCouponId = coupon!.id;
+      appliedCouponCode = coupon!.code;
+    }
+
     const paymentOrder = await createPaymentOrder(
-      PRIME_ANNUAL_PRICE,
+      finalPriceInr,
       `prime_${req.user!.id}_${Date.now()}`
     );
-    res.json({ tier: "PRIME", amountRupees: PRIME_ANNUAL_PRICE, payment: paymentOrder });
+    await prisma.webhookEventLog.create({
+      data: {
+        provider: "RAZORPAY_PRIME_INTENT",
+        eventId: paymentOrder.orderId,
+        eventType: "BUYER_PRIME_MEMBERSHIP",
+        signatureValid: true,
+        idempotencyKey: `prime_intent:${paymentOrder.orderId}`,
+        payloadHash: paymentOrder.orderId,
+        status: "PENDING",
+        payload: {
+          buyerId: req.user!.id,
+          tier: "PRIME",
+          basePriceInr: PRIME_ANNUAL_PRICE,
+          discountInr,
+          amountRupees: finalPriceInr,
+          couponId: appliedCouponId,
+          couponCode: appliedCouponCode,
+        },
+      },
+    });
+    res.json({
+      tier: "PRIME",
+      basePriceInr: PRIME_ANNUAL_PRICE,
+      discountInr,
+      amountRupees: finalPriceInr,
+      appliedCouponCode,
+      payment: paymentOrder,
+    });
   } catch (err) {
     next(err);
   }
@@ -63,12 +115,69 @@ router.post("/verify-payment", async (req: AuthedRequest, res, next) => {
     if (!valid) {
       return res.status(400).json({ error: "Payment signature verification failed" });
     }
+    const intent = await prisma.webhookEventLog.findUnique({
+      where: { idempotencyKey: `prime_intent:${data.razorpayOrderId}` },
+    });
+    if (!intent) {
+      return res.status(400).json({ error: "Unknown Prime membership payment order" });
+    }
+    const intentData = (intent.payload as {
+      buyerId?: string;
+      tier?: string;
+      couponId?: string | null;
+      discountInr?: number;
+    } | null) || {};
+    if (intentData.buyerId !== req.user!.id || intentData.tier !== "PRIME") {
+      return res.status(403).json({ error: "Payment order does not match authenticated buyer" });
+    }
+    if (intent.status === "PROCESSED") {
+      return res.status(409).json({ error: "Membership payment order already processed" });
+    }
+    const paymentReplay = await prisma.webhookEventLog.findUnique({
+      where: { idempotencyKey: `prime_payment:${data.razorpayPaymentId}` },
+    });
+    if (paymentReplay) {
+      return res.status(409).json({ error: "Payment ID has already been applied" });
+    }
+
     const startDate = new Date();
     const endDate = new Date(startDate.getFullYear() + 1, startDate.getMonth(), startDate.getDate());
-    const membership = await prisma.buyerMembership.upsert({
-      where: { buyerId: req.user!.id },
-      update: { tier: "PRIME", startDate, endDate, paymentStatus: "ACTIVE" },
-      create: { buyerId: req.user!.id, tier: "PRIME", startDate, endDate, paymentStatus: "ACTIVE" },
+    const [membership] = await prisma.$transaction(async (tx) => {
+      const mem = await tx.buyerMembership.upsert({
+        where: { buyerId: req.user!.id },
+        update: { tier: "PRIME", startDate, endDate, paymentStatus: "ACTIVE" },
+        create: { buyerId: req.user!.id, tier: "PRIME", startDate, endDate, paymentStatus: "ACTIVE" },
+      });
+      await tx.webhookEventLog.update({
+        where: { id: intent.id },
+        data: { status: "PROCESSED" },
+      });
+      await tx.webhookEventLog.create({
+        data: {
+          provider: "RAZORPAY_PRIME_PAYMENT",
+          eventId: data.razorpayPaymentId,
+          eventType: "BUYER_PRIME_PAID",
+          signatureValid: true,
+          idempotencyKey: `prime_payment:${data.razorpayPaymentId}`,
+          payloadHash: data.razorpayOrderId,
+          status: "PROCESSED",
+          payload: { buyerId: req.user!.id },
+        },
+      });
+      if (intentData.couponId) {
+        await tx.coupon.updateMany({
+          where: { id: intentData.couponId },
+          data: { usedCount: { increment: 1 } },
+        });
+        await tx.couponRedemption.create({
+          data: {
+            couponId: intentData.couponId,
+            userId: req.user!.id,
+            discountInr: intentData.discountInr || 0,
+          },
+        });
+      }
+      return [mem];
     });
     res.json(membership);
   } catch (err) {

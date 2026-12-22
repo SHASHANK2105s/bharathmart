@@ -78,7 +78,7 @@ function getWebPush() {
       );
     }
     webpush.setVapidDetails(
-      process.env.VAPID_SUBJECT || "mailto:support@technomart.example",
+      process.env.VAPID_SUBJECT || "mailto:support@bharathmart.in",
       publicKey,
       privateKey,
     );

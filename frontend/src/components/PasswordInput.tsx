@@ -5,6 +5,9 @@ import { Eye, EyeOff } from "lucide-react";
 // screenshots. Kept as one shared component so Login.tsx and Signup.tsx
 // (and any future password field, e.g. Reset Password) stay in sync.
 export default function PasswordInput({
+  id,
+  name,
+  ariaLabel,
   value,
   onChange,
   onBlur,
@@ -12,7 +15,11 @@ export default function PasswordInput({
   placeholder = "Password",
   hasError = false,
   autoComplete,
+  required,
 }: {
+  id?: string;
+  name?: string;
+  ariaLabel?: string;
   value: string;
   onChange: (value: string) => void;
   onBlur?: () => void;
@@ -20,12 +27,16 @@ export default function PasswordInput({
   placeholder?: string;
   hasError?: boolean;
   autoComplete?: string;
+  required?: boolean;
 }) {
   const [visible, setVisible] = useState(false);
 
   return (
     <div className="relative">
       <input
+        id={id}
+        name={name}
+        aria-label={ariaLabel || (!id ? placeholder : undefined)}
         type={visible ? "text" : "password"}
         placeholder={placeholder}
         value={value}
@@ -33,6 +44,7 @@ export default function PasswordInput({
         onBlur={onBlur}
         onFocus={onFocus}
         autoComplete={autoComplete}
+        required={required}
         className={`input-glass w-full pr-11 ${hasError ? "ring-1 ring-brand-red" : ""}`}
       />
       <button

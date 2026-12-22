@@ -23,7 +23,7 @@ router.get("/order/:orderId", requireAuth, async (req: AuthedRequest, res, next)
     const role = req.user!.role;
     const isBuyer = order.buyerId === userId;
     const isSeller = order.seller.userId === userId;
-    const isAdmin = role === "ADMIN" || role === "FINANCE_ADMIN";
+    const isAdmin = ["ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN", "FINANCE_OFFICER"].includes(role);
 
     if (!isBuyer && !isSeller && !isAdmin) {
       return res.status(403).json({ error: "Unauthorized access to this order's escrow account." });
@@ -76,7 +76,7 @@ router.post("/order/:orderId/release", requireAuth, async (req: AuthedRequest, r
   try {
     const { orderId } = req.params;
     const body = releaseSchema.parse(req.body);
-    const isAdmin = req.user!.role === "ADMIN" || req.user!.role === "FINANCE_ADMIN";
+    const isAdmin = ["ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN", "FINANCE_OFFICER"].includes(req.user!.role);
     const result = await escrowMilestoneEngine.releaseMilestone(
       orderId,
       body.milestoneId,

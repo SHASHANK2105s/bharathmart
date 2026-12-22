@@ -222,7 +222,7 @@ class ShiprocketService {
       order_date: payload.orderDate || new Date().toISOString().slice(0, 19).replace("T", " "),
       pickup_location: payload.pickupLocation || process.env.SHIPROCKET_PICKUP_LOCATION || "Primary",
       channel_id: "",
-      comment: "TechnoMart Order",
+      comment: "BharathMart Order",
       billing_customer_name: payload.billingCustomerName,
       billing_last_name: "",
       billing_address: payload.billingAddress,
@@ -231,7 +231,7 @@ class ShiprocketService {
       billing_pincode: payload.billingPincode,
       billing_state: payload.billingState,
       billing_country: payload.billingCountry || "India",
-      billing_email: payload.billingEmail || "buyer@technomart.com",
+      billing_email: payload.billingEmail || "buyer@bharathmart.in",
       billing_phone: payload.billingPhone,
       shipping_is_billing: true,
       order_items: payload.orderItems.map((item) => ({

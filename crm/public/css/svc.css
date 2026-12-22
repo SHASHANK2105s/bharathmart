@@ -1,0 +1,39 @@
+/* Service panels (Service Desk, AMC Desk). Components come from prod.css (prod-*); this file places the panels. */
+#view-servicecomplaints.svc-on > :not(#svcRoot) { display: none !important; }
+#view-servicecomplaints:not(.svc-on) > #svcRoot { display: none; }
+#view-amc.amc-on > :not(#amcRoot) { display: none !important; }
+#view-amc:not(.amc-on) > #amcRoot { display: none; }
+.svc-root .prod-chips { margin: 0; }
+.svc-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 14px; align-items: start; }
+.svc-main { min-width: 0; }
+.svc-panel { position: sticky; top: 64px; padding: 14px; margin: 0; display: flex; flex-direction: column; gap: 10px; max-height: calc(100vh - 90px); overflow-y: auto; }
+.svc-p-head h2 { margin: 0; font-size: 17px; color: var(--slds-text-navy, #0b2a5b); overflow-wrap: anywhere; }
+.svc-pills { margin-top: 6px; display: flex; gap: 4px; flex-wrap: wrap; }
+.svc-panel h3 { margin: 6px 0 0; font-size: 13px; color: var(--slds-text-navy, #0b2a5b); }
+.svc-kv { grid-template-columns: 96px minmax(0, 1fr) !important; }
+.svc-panel .prod-form { margin: 0; gap: 8px; }
+.svc-f-sm { flex: 1 1 110px !important; min-width: 110px !important; } .svc-f-lg { flex: 2 1 180px !important; }
+.svc-p-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.svc-hist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 12px; }
+.svc-hist li { border-bottom: 1px solid var(--line, #eef1f5); padding-bottom: 6px; }
+.svc-root .prod-table tr.svc-sel td, .svc-root .prod-table tr.svc-sel th { background: #eef5fe; }
+.svc-amc-acts { min-width: 190px; vertical-align: middle; }
+.svc-amc-acts > * { margin: 2px 4px 2px 0; vertical-align: middle; }
+.svc-amc-acts .prod-mat-st, .svc-amc-acts .prod-stage-in { max-width: 170px; }
+#svcApprovals .prod-pane { margin-top: 14px; }
+@media (max-width: 1280px) { .svc-layout { grid-template-columns: minmax(0, 1fr); } .svc-panel { position: static; max-height: none; } }
+
+/* Service roles navigation (body.svc-nav): only the service screens (app.js hides the rest per role too). */
+body.svc-nav .slds-object-header, body.svc-nav #headerNewEnquiryBtn, body.svc-nav #newEnquiryBtn,
+body.svc-nav .crm-app-switcher-wrap, body.svc-nav #sldsAppLauncherBtn, body.svc-nav #headerWhatsAppBtn { display: none !important; }
+body.svc-nav #navList .nav-item.svc-nav-off { display: none !important; }
+@media screen and (min-width: 769px) { body.svc-nav .main { margin-top: 50px !important; padding-top: 24px !important; } }
+@media screen and (max-width: 768px) {
+  body.svc-nav .slds-rail-brand, body.svc-nav .slds-rail-bottom { display: none !important; }
+  body.svc-nav #navList { display: flex !important; flex-direction: row !important; align-items: stretch; justify-content: space-around; width: 100%; height: 56px; padding: 0; gap: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  body.svc-nav #navList .nav-item { flex: 1 1 0; min-width: 64px; height: 56px; padding: 6px 2px; border-left: 0; font-size: 10px; }
+}
+/* 24 Nov 2026 (AMC Coordinator review): the AMC Desk has 9 queues (+ New AMC requests); keep them on one row on desktop. */
+@media (min-width: 1181px) { #amcKpis { grid-template-columns: repeat(9, minmax(0, 1fr)); } }
+/* 3 Dec 2026 (spec 2.8): "Urgent" is now named "Emergency"; tighter pills keep the ticket list inside its column. */
+.svc-root .svc-main .prod-table .prod-pill { padding-left: 6px; padding-right: 6px; font-size: 11px; }

@@ -34,15 +34,21 @@ export default function SellerSamplesTab() {
   const [note, setNote] = useState("");
   const [trackingById, setTrackingById] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
 
   function load() {
-    api.get<SampleRequest[]>("/samples/seller").then((res) => setSamples(res.data));
+    setErrorMsg("");
+    api
+      .get<SampleRequest[]>("/samples/seller")
+      .then((res) => setSamples(res.data || []))
+      .catch((err: any) => setErrorMsg(err?.response?.data?.error || "Could not load sample requests."));
   }
 
   useEffect(load, []);
 
   async function respond(id: string, approve: boolean) {
     setBusy(true);
+    setErrorMsg("");
     try {
       await api.patch(`/samples/${id}/respond`, {
         approve,
@@ -53,6 +59,8 @@ export default function SellerSamplesTab() {
       setPrice("");
       setNote("");
       load();
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.error || "Failed to respond to sample request.");
     } finally {
       setBusy(false);
     }
@@ -60,9 +68,12 @@ export default function SellerSamplesTab() {
 
   async function ship(id: string) {
     setBusy(true);
+    setErrorMsg("");
     try {
       await api.patch(`/samples/${id}/ship`, { trackingNumber: trackingById[id] || undefined });
       load();
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.error || "Failed to mark sample as shipped.");
     } finally {
       setBusy(false);
     }
@@ -70,6 +81,7 @@ export default function SellerSamplesTab() {
 
   return (
     <div className="space-y-3">
+      {errorMsg && <div className="card p-3 border-red-300 bg-red-50 text-red-700 text-xs">{errorMsg}</div>}
       {samples.map((s) => (
         <div key={s.id} className="card p-4">
           <div className="flex items-center justify-between flex-wrap gap-3">

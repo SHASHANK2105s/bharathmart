@@ -6,9 +6,10 @@ import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { getSocket } from '../api/socket';
+import { resolveMediaUrl } from '../utils/productImage';
 
 export default function ChatScreen({ route, navigation }) {
-  const { conversationId, title } = route.params;
+  const { conversationId, title } = route?.params || {};
   const { token, user } = useAuth();
   const { theme } = useTheme();
   const styles = getStyles(theme);
@@ -23,9 +24,15 @@ export default function ChatScreen({ route, navigation }) {
   }, [navigation, title]);
 
   useEffect(() => {
+    let active = true;
     (async () => {
-      const history = await api.getMessages(token, conversationId);
-      setMessages(history);
+      if (!token || !conversationId) return;
+      try {
+        const history = await api.getMessages(token, conversationId);
+        if (active) setMessages(Array.isArray(history) ? history : []);
+      } catch (err) {
+        if (active) Alert.alert('Chat error', err?.message || 'Unable to load conversation messages.');
+      }
     })();
 
     const socket = getSocket();
@@ -59,6 +66,10 @@ export default function ChatScreen({ route, navigation }) {
   const sendMessage = useCallback(() => {
     if (!input.trim()) return;
     const socket = getSocket();
+    if (!socket) {
+      Alert.alert('Connecting', 'Chat connection is still initializing. Please try again in a moment.');
+      return;
+    }
     socket.emit('message:send', { conversationId, text: input.trim() });
     setInput('');
   }, [input, conversationId]);
@@ -69,6 +80,10 @@ export default function ChatScreen({ route, navigation }) {
       try {
         const { url, type } = await api.uploadChatAttachment(token, file);
         const socket = getSocket();
+        if (!socket) {
+          Alert.alert('Connecting', 'Chat socket offline — attachment uploaded but could not send message.');
+          return;
+        }
         socket.emit('message:send', { conversationId, attachmentUrl: url, attachmentType: type });
       } catch (err) {
         Alert.alert('Chat error', err.message || 'Failed to upload attachment.');
@@ -130,20 +145,21 @@ export default function ChatScreen({ route, navigation }) {
         contentContainerStyle={{ padding: 12 }}
         onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
         renderItem={({ item }) => {
-          const mine = item.senderId === user.id;
+          const mine = Boolean(user?.id && item.senderId === user.id);
           const bubbleTextStyle = mine ? styles.bubbleTextMine : styles.bubbleTextTheirs;
+          const attachmentUrl = resolveMediaUrl(item.attachmentUrl);
           return (
             <View style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleTheirs]}>
-              {item.attachmentType === 'IMAGE' && item.attachmentUrl && (
-                <TouchableOpacity onPress={() => setPreviewImageUrl(item.attachmentUrl)}>
-                  <Image source={{ uri: item.attachmentUrl }} style={styles.attachmentThumb} />
+              {item.attachmentType === 'IMAGE' && attachmentUrl && (
+                <TouchableOpacity onPress={() => setPreviewImageUrl(attachmentUrl)}>
+                  <Image source={{ uri: attachmentUrl }} style={styles.attachmentThumb} />
                 </TouchableOpacity>
               )}
-              {item.attachmentType === 'PDF' && item.attachmentUrl && (
-                <TouchableOpacity style={styles.pdfRow} onPress={() => Linking.openURL(item.attachmentUrl)}>
+              {item.attachmentType === 'PDF' && attachmentUrl && (
+                <TouchableOpacity style={styles.pdfRow} onPress={() => Linking.openURL(attachmentUrl)}>
                   <Text style={styles.pdfIcon}>📄</Text>
                   <Text style={[styles.pdfName, bubbleTextStyle]} numberOfLines={1}>
-                    {item.attachmentUrl.split('/').pop()}
+                    {attachmentUrl.split('/').pop()}
                   </Text>
                 </TouchableOpacity>
               )}

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Star, Play, CheckCircle2, Quote, ArrowRight, Sparkles, Building2, TrendingUp, Award, Clock } from "lucide-react";
 import { CLIENT_TESTIMONIALS, CASE_STUDIES_LIST, IMPACT_METRICS, TECHNOPAC_COMPANY } from "../data/technopacData";
+import { SectionBackground } from "../components/backgrounds/MarketplaceBackgrounds";
 
 export default function Testimonials() {
   const [activeFilter, setActiveFilter] = useState("ALL");
@@ -16,13 +17,14 @@ export default function Testimonials() {
   return (
     <div className="w-full min-w-full">
       {/* Hero Banner */}
-      <section className="relative overflow-hidden bg-gradient-to-br from-[#0B0F1A] via-[#101C38] to-[#1A3FA0] text-white py-16 md:py-24 px-4 sm:px-6 lg:px-8">
+      <section className="relative overflow-hidden bg-[#0A1628] text-white py-16 md:py-24 px-4 sm:px-6 lg:px-8">
+        <SectionBackground variant="hub" priority="high" overlay="navy" />
         <div className="max-w-7xl mx-auto relative z-10 text-center">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 backdrop-blur-md border border-white/20 text-blue-200 text-xs sm:text-sm font-medium mb-4">
             <Sparkles size={16} className="text-yellow-400" />
             <span>Proven Engineering Excellence • 500+ Industrial Installations</span>
           </div>
-          <h1 className="font-display font-extrabold text-3xl sm:text-4xl md:text-6xl tracking-tight mb-4">
+          <h1 className="font-display font-extrabold text-3xl sm:text-4xl md:text-6xl tracking-tight text-white mb-4">
             Client Testimonials & <br />
             <span className="bg-gradient-to-r from-blue-400 via-indigo-200 to-white bg-clip-text text-transparent">
               Success Stories Across Industries

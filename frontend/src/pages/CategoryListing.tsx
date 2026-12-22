@@ -11,6 +11,8 @@ import { useSelectedCity } from "../components/LocationSelector";
 import { computeBestsellerThresholds } from "../utils/productBadges";
 import { MACHINERY_CATEGORIES, TECHNOPAC_PRODUCTS, MachineryProduct } from "../data/technopacData";
 import { useSeo } from "../utils/useSeo";
+import { CommerceBackground } from "../components/backgrounds/MarketplaceBackgrounds";
+import { CardGridSkeleton } from "../components/ui";
 
 // Helper to convert Technopac machinery record into full typed Product with rich specs
 function mapMachineryToProduct(m: MachineryProduct): Product {
@@ -69,8 +71,13 @@ function parseSpeedNumber(speedStr?: string): number {
 export default function CategoryListing() {
   const { slug } = useParams();
   const { t } = useTranslation();
-  const [searchParams] = useSearchParams();
-  const [showWizard, setShowWizard] = useState(searchParams.get("mode") === "wizard");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const modeParam = searchParams.get("mode");
+  const [accountMode, setAccountMode] = useState<"" | "B2C" | "B2B">(
+    modeParam === "B2C" || modeParam === "B2B" ? modeParam : "",
+  );
+  const [showWizard, setShowWizard] = useState(modeParam === "wizard");
+  const [loadingProducts, setLoadingProducts] = useState(true);
   const [category, setCategory] = useState<Category | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   
@@ -127,16 +134,26 @@ export default function CategoryListing() {
   }, [slug]);
 
   useEffect(() => {
-    setPage(1);
-  }, [slug, sort, selectedCity, minPrice, maxPrice, minMoq, maxMoq, minRating, brandFilter, inStockOnly]);
+    const nextMode = searchParams.get("mode");
+    if (nextMode === "B2C" || nextMode === "B2B") setAccountMode(nextMode);
+    else if (!nextMode) setAccountMode("");
+    setShowWizard(nextMode === "wizard");
+  }, [searchParams]);
 
   useEffect(() => {
+    setPage(1);
+  }, [slug, sort, accountMode, selectedCity, minPrice, maxPrice, minMoq, maxMoq, minRating, brandFilter, inStockOnly]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoadingProducts(true);
     const params: Record<string, string> = {
       paginated: "1",
       page: String(page),
       limit: "24",
     };
     if (slug && slug !== "all") params.category = slug;
+    if (accountMode) params.mode = accountMode;
     if (sort) params.sort = sort;
     if (selectedCity && selectedCity !== "All India") params.city = selectedCity;
     if (minPrice) params.minPrice = minPrice;
@@ -150,12 +167,13 @@ export default function CategoryListing() {
     api
       .get("/products", { params })
       .then((res) => {
+        if (cancelled) return;
         const list: Product[] = Array.isArray(res.data) ? res.data : res.data?.items || [];
         const tp = Array.isArray(res.data) ? 1 : res.data?.totalPages || 1;
         const tot = Array.isArray(res.data) ? list.length : res.data?.total || list.length;
         setTotalPages(tp);
         setTotalItems(tot);
-        if (list.length > 0 || page > 1) {
+        if (list.length > 0 || page > 1 || !!accountMode || !!minPrice || !!maxPrice || !!minMoq || !!maxMoq || !!minRating || !!brandFilter.trim() || inStockOnly) {
           const enriched = list.map((p: Product) => {
             const rawMatch = TECHNOPAC_PRODUCTS.find((m) => m.id === p.id);
             if (rawMatch && (!p.specs || Object.keys(p.specs).length === 0)) {
@@ -169,7 +187,10 @@ export default function CategoryListing() {
         }
       })
       .catch(() => {
-        loadFallback();
+        if (!cancelled) loadFallback();
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingProducts(false);
       });
 
     function loadFallback() {
@@ -180,7 +201,10 @@ export default function CategoryListing() {
       setTotalItems(filtered.length);
       setProducts(filtered.map(mapMachineryToProduct));
     }
-  }, [slug, sort, selectedCity, minPrice, maxPrice, minMoq, maxMoq, minRating, brandFilter, inStockOnly, page]);
+    return () => {
+      cancelled = true;
+    };
+  }, [slug, sort, accountMode, selectedCity, minPrice, maxPrice, minMoq, maxMoq, minRating, brandFilter, inStockOnly, page]);
 
   // Facet filtering logic
   const filteredProducts = useMemo(() => {
@@ -255,7 +279,21 @@ export default function CategoryListing() {
     };
   }, [products]);
 
-  const hasActiveFilters = searchTerm !== "" || speedTier !== "all" || materialFilter !== "all" || controlFilter !== "all" || activeSubcat !== "all";
+  const hasActiveFilters =
+    searchTerm !== "" ||
+    speedTier !== "all" ||
+    materialFilter !== "all" ||
+    controlFilter !== "all" ||
+    activeSubcat !== "all" ||
+    accountMode !== "" ||
+    minPrice !== "" ||
+    maxPrice !== "" ||
+    minMoq !== "" ||
+    maxMoq !== "" ||
+    minRating !== "" ||
+    brandFilter !== "" ||
+    inStockOnly ||
+    sort !== "";
 
   const resetFilters = () => {
     setSearchTerm("");
@@ -263,6 +301,16 @@ export default function CategoryListing() {
     setMaterialFilter("all");
     setControlFilter("all");
     setActiveSubcat("all");
+    setAccountMode("");
+    setMinPrice("");
+    setMaxPrice("");
+    setMinMoq("");
+    setMaxMoq("");
+    setMinRating("");
+    setBrandFilter("");
+    setInStockOnly(false);
+    setSort("");
+    setSearchParams({});
   };
 
   const breadcrumbItems = [
@@ -271,48 +319,68 @@ export default function CategoryListing() {
   ];
 
   return (
-    <div className="relative overflow-hidden min-h-screen bg-slate-950 text-white">
-      {/* Background industrial pattern */}
-      <div className="absolute inset-0 bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:24px_24px] opacity-40 pointer-events-none" />
-      <div className="absolute top-0 right-1/4 w-96 h-96 bg-blue-600/10 rounded-full blur-3xl pointer-events-none" />
-
-      <div className="max-w-7xl mx-auto px-4 py-6 relative z-10">
+    <CommerceBackground className="overflow-hidden">
+      <div className="max-w-7xl mx-auto px-4 py-6">
         <Breadcrumb items={breadcrumbItems} />
 
         {/* Top Header & Wizard Switcher */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mt-2 mb-6 pb-6 border-b border-white/10">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mt-2 mb-6 pb-6 border-b border-slate-200 dark:border-slate-800">
           <div>
             <div className="flex items-center gap-2 mb-1">
-              <span className="text-[11px] font-mono uppercase tracking-wider text-blue-400 bg-blue-500/10 px-2.5 py-0.5 rounded-full border border-blue-500/20">
-                Coimbatore Factory Direct
+              <span className="text-[11px] font-mono uppercase tracking-wider text-brand-blue dark:text-blue-400 bg-blue-50 dark:bg-blue-500/10 px-2.5 py-0.5 rounded-full border border-blue-200 dark:border-blue-500/20 font-semibold">
+                Verified Marketplace Catalog
               </span>
-              <span className="text-xs text-slate-400">• ISO 9001:2015 & CE Certified</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400">• B2C Retail &amp; B2B Industrial Supply</span>
             </div>
-            <h1 className="font-display font-extrabold text-2xl sm:text-3xl tracking-tight text-white">
-              {category?.name || "Machinery Catalog"}
+            <h1 className="font-display font-extrabold text-2xl sm:text-3xl tracking-tight text-slate-900 dark:text-white">
+              {category?.name || "Machinery & Product Catalog"}
             </h1>
-            <p className="text-xs sm:text-sm text-slate-400 mt-1">
-              Showing {filteredProducts.length} of {products.length} automated machines engineered for 24/7 industrial duty.
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
+              Showing {filteredProducts.length} of {products.length} verified listings ready for ordering or bulk RFQ.
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+            <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5 text-xs font-semibold">
+              {[
+                { key: "", label: "All" },
+                { key: "B2C", label: "Retail (B2C)" },
+                { key: "B2B", label: "Bulk (B2B)" },
+              ].map((m) => (
+                <button
+                  key={m.key || "ALL"}
+                  type="button"
+                  onClick={() => {
+                    setAccountMode(m.key as "" | "B2C" | "B2B");
+                    if (m.key) setSearchParams({ mode: m.key }, { replace: true });
+                    else setSearchParams({}, { replace: true });
+                  }}
+                  className={`px-2.5 py-1 rounded-md transition ${
+                    accountMode === m.key
+                      ? "bg-[#0F172A] text-white"
+                      : "text-slate-600 dark:text-slate-300 hover:text-slate-900"
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
             <Link
               to="/compare"
-              className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 border border-white/15 text-white transition flex items-center gap-1.5"
+              className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800 dark:border-slate-700 dark:text-white transition flex items-center gap-1.5 shadow-sm"
             >
-              <GitCompare size={14} className="text-blue-400" />
+              <GitCompare size={14} className="text-brand-blue dark:text-blue-400" />
               <span>Compare Matrix</span>
             </Link>
             <button
               onClick={() => setShowWizard((w) => !w)}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shadow-lg ${
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shadow-sm ${
                 showWizard
-                  ? "bg-white text-slate-900 ring-2 ring-blue-500"
-                  : "bg-gradient-to-r from-blue-600 to-indigo-600 text-white hover:brightness-110"
+                  ? "bg-[#0F172A] text-white"
+                  : "bg-[#F97316] hover:bg-[#EA580C] text-white"
               }`}
             >
-              <Sparkles size={14} className={showWizard ? "text-blue-600" : "text-yellow-300"} />
+              <Sparkles size={14} className="text-white" />
               <span>{showWizard ? "Hide Machine Wizard" : "Launch 8-Step Machine Wizard"}</span>
             </button>
           </div>
@@ -326,7 +394,7 @@ export default function CategoryListing() {
         )}
 
         {/* In-Page Instant Search & Category Quick Pills */}
-        <div className="bg-white/5 border border-white/10 rounded-2xl p-4 mb-6 backdrop-blur-md">
+        <div className="card p-4 mb-6">
           <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3 justify-between">
             {/* Live Search Input */}
             <div className="relative flex-1">
@@ -336,12 +404,12 @@ export default function CategoryListing() {
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Search by model, speed, pack size, substrate (e.g. 'Auger', 'VFFS', '120 PPM', 'Pouch', 'Servo')..."
-                className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-900/80 border border-white/15 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="input-glass w-full !pl-10 pr-4 py-2.5 text-xs"
               />
               {searchTerm && (
                 <button
                   onClick={() => setSearchTerm("")}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-white"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-700 dark:hover:text-white"
                 >
                   Clear
                 </button>
@@ -350,13 +418,13 @@ export default function CategoryListing() {
 
             {/* Sort Selector */}
             <div className="flex items-center gap-2 shrink-0">
-              <span className="text-xs text-slate-400">Sort:</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400">Sort:</span>
               <select
                 value={sort}
                 onChange={(e) => setSort(e.target.value)}
-                className="px-3 py-2 rounded-xl bg-slate-900/80 border border-white/15 text-xs text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="input-glass px-3 py-2 text-xs"
               >
-                <option value="">Relevance & Popularity</option>
+                <option value="">Relevance &amp; Popularity</option>
                 <option value="newest">Newest Engineering Models</option>
                 <option value="price_asc">Price: Low to High</option>
                 <option value="price_desc">Price: High to Low</option>
@@ -366,7 +434,7 @@ export default function CategoryListing() {
 
           {/* Quick Subcategory Pills */}
           <div className="flex items-center gap-2 mt-3 overflow-x-auto pb-1 text-xs">
-            <span className="text-slate-400 text-[11px] uppercase font-semibold shrink-0">Quick Filter:</span>
+            <span className="text-slate-500 dark:text-slate-400 text-[11px] uppercase font-semibold shrink-0">Quick Filter:</span>
             {[
               { id: "all", name: "All Machinery" },
               { id: "vffs", name: "VFFS Pouch Fillers" },
@@ -380,10 +448,10 @@ export default function CategoryListing() {
                 key={pill.id}
                 type="button"
                 onClick={() => setActiveSubcat(pill.id)}
-                className={`px-3 py-1 rounded-lg shrink-0 transition font-medium ${
+                className={`px-3 py-1.5 rounded-lg shrink-0 transition font-medium ${
                   activeSubcat === pill.id
-                    ? "bg-blue-600 text-white shadow-sm"
-                    : "bg-white/5 text-slate-300 hover:bg-white/10 border border-white/5"
+                    ? "bg-[#0F172A] text-white dark:bg-brand-blue shadow-sm"
+                    : "bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-white/10 dark:border-white/5"
                 }`}
               >
                 {pill.name}
@@ -392,20 +460,20 @@ export default function CategoryListing() {
           </div>
         </div>
 
-        {/* Main 2-Column Industrial Layout */}
+        {/* Main 2-Column Layout */}
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
-          {/* Left Industrial Facets Sidebar */}
-          <aside className="bg-slate-900/90 border border-white/10 rounded-2xl p-5 space-y-6 lg:sticky lg:top-24 backdrop-blur-md">
-            <div className="flex items-center justify-between pb-3 border-b border-white/10">
-              <h3 className="font-bold text-sm text-white flex items-center gap-2">
-                <SlidersHorizontal size={16} className="text-blue-400" />
+          {/* Left Facets Sidebar */}
+          <aside className="card p-5 space-y-6 lg:sticky lg:top-24">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                <SlidersHorizontal size={16} className="text-brand-blue dark:text-blue-400" />
                 <span>Technical Facets</span>
               </h3>
               {hasActiveFilters && (
                 <button
                   type="button"
                   onClick={resetFilters}
-                  className="text-xs text-blue-400 hover:text-blue-300 flex items-center gap-1"
+                  className="text-xs text-brand-blue dark:text-blue-400 hover:underline flex items-center gap-1 font-medium"
                 >
                   <RotateCcw size={12} /> Reset
                 </button>
@@ -414,8 +482,8 @@ export default function CategoryListing() {
 
             {/* Operating Speed Range */}
             <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-blue-300 flex items-center gap-1.5 mb-2.5">
-                <Zap size={14} className="text-yellow-400" />
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-blue-300 flex items-center gap-1.5 mb-2.5">
+                <Zap size={14} className="text-[#F97316]" />
                 <span>Operating Speed (PPM)</span>
               </p>
               <div className="space-y-1.5 text-xs">
@@ -429,7 +497,7 @@ export default function CategoryListing() {
                   <label
                     key={tier.id}
                     className={`flex items-center justify-between p-2 rounded-lg cursor-pointer transition ${
-                      speedTier === tier.id ? "bg-blue-600/30 text-white border border-blue-500/40" : "text-slate-300 hover:bg-white/5"
+                      speedTier === tier.id ? "bg-blue-50 text-brand-blue border border-blue-200 font-semibold dark:bg-blue-600/30 dark:text-white dark:border-blue-500/40" : "text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5"
                     }`}
                   >
                     <div className="flex items-center gap-2">
@@ -438,7 +506,7 @@ export default function CategoryListing() {
                         name="speedTier"
                         checked={speedTier === tier.id}
                         onChange={() => setSpeedTier(tier.id)}
-                        className="accent-blue-500"
+                        className="accent-brand-blue"
                       />
                       <span>{tier.label}</span>
                     </div>
@@ -449,9 +517,9 @@ export default function CategoryListing() {
             </div>
 
             {/* Material of Construction (MOC) */}
-            <div className="pt-4 border-t border-white/10">
-              <p className="text-xs font-bold uppercase tracking-wider text-blue-300 flex items-center gap-1.5 mb-2.5">
-                <Shield size={14} className="text-emerald-400" />
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800">
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-blue-300 flex items-center gap-1.5 mb-2.5">
+                <Shield size={14} className="text-emerald-600 dark:text-emerald-400" />
                 <span>Material Grade (MOC)</span>
               </p>
               <div className="space-y-1.5 text-xs">
@@ -464,7 +532,7 @@ export default function CategoryListing() {
                   <label
                     key={mat.id}
                     className={`flex items-center justify-between p-2 rounded-lg cursor-pointer transition ${
-                      materialFilter === mat.id ? "bg-blue-600/30 text-white border border-blue-500/40" : "text-slate-300 hover:bg-white/5"
+                      materialFilter === mat.id ? "bg-blue-50 text-brand-blue border border-blue-200 font-semibold dark:bg-blue-600/30 dark:text-white dark:border-blue-500/40" : "text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5"
                     }`}
                   >
                     <div className="flex items-center gap-2">
@@ -473,7 +541,7 @@ export default function CategoryListing() {
                         name="materialFilter"
                         checked={materialFilter === mat.id}
                         onChange={() => setMaterialFilter(mat.id)}
-                        className="accent-blue-500"
+                        className="accent-brand-blue"
                       />
                       <span>{mat.label}</span>
                     </div>
@@ -484,10 +552,10 @@ export default function CategoryListing() {
             </div>
 
             {/* Automation Control Platform */}
-            <div className="pt-4 border-t border-white/10">
-              <p className="text-xs font-bold uppercase tracking-wider text-blue-300 flex items-center gap-1.5 mb-2.5">
-                <Cpu size={14} className="text-indigo-400" />
-                <span>Control & PLC Architecture</span>
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800">
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-blue-300 flex items-center gap-1.5 mb-2.5">
+                <Cpu size={14} className="text-brand-blue dark:text-indigo-400" />
+                <span>Control &amp; PLC Architecture</span>
               </p>
               <div className="space-y-1.5 text-xs">
                 {[
@@ -499,7 +567,7 @@ export default function CategoryListing() {
                   <label
                     key={ctrl.id}
                     className={`flex items-center justify-between p-2 rounded-lg cursor-pointer transition ${
-                      controlFilter === ctrl.id ? "bg-blue-600/30 text-white border border-blue-500/40" : "text-slate-300 hover:bg-white/5"
+                      controlFilter === ctrl.id ? "bg-blue-50 text-brand-blue border border-blue-200 font-semibold dark:bg-blue-600/30 dark:text-white dark:border-blue-500/40" : "text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5"
                     }`}
                   >
                     <div className="flex items-center gap-2">
@@ -508,7 +576,7 @@ export default function CategoryListing() {
                         name="controlFilter"
                         checked={controlFilter === ctrl.id}
                         onChange={() => setControlFilter(ctrl.id)}
-                        className="accent-blue-500"
+                        className="accent-brand-blue"
                       />
                       <span>{ctrl.label}</span>
                     </div>
@@ -519,22 +587,22 @@ export default function CategoryListing() {
             </div>
 
             {/* Commercial Filters (Price, MOQ, Brand, Rating, Stock) */}
-            <div className="pt-4 border-t border-white/10 space-y-2.5">
-              <p className="text-xs font-bold uppercase tracking-wider text-blue-300">Commercial Filters</p>
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-blue-300">Commercial Filters</p>
               <div className="flex gap-2">
                 <input
                   value={minPrice}
                   onChange={(e) => setMinPrice(e.target.value)}
                   placeholder="Min ₹"
                   type="number"
-                  className="w-1/2 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-white/15 text-xs text-white"
+                  className="input-glass w-1/2 py-1.5 text-xs"
                 />
                 <input
                   value={maxPrice}
                   onChange={(e) => setMaxPrice(e.target.value)}
                   placeholder="Max ₹"
                   type="number"
-                  className="w-1/2 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-white/15 text-xs text-white"
+                  className="input-glass w-1/2 py-1.5 text-xs"
                 />
               </div>
               <div className="flex gap-2">
@@ -543,41 +611,41 @@ export default function CategoryListing() {
                   onChange={(e) => setMinMoq(e.target.value)}
                   placeholder="Min MOQ"
                   type="number"
-                  className="w-1/2 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-white/15 text-xs text-white"
+                  className="input-glass w-1/2 py-1.5 text-xs"
                 />
                 <input
                   value={maxMoq}
                   onChange={(e) => setMaxMoq(e.target.value)}
                   placeholder="Max MOQ"
                   type="number"
-                  className="w-1/2 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-white/15 text-xs text-white"
+                  className="input-glass w-1/2 py-1.5 text-xs"
                 />
               </div>
               <input
                 value={brandFilter}
                 onChange={(e) => setBrandFilter(e.target.value)}
                 placeholder="Filter by brand..."
-                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-white/15 text-xs text-white"
+                className="input-glass w-full py-1.5 text-xs"
               />
               <select
                 value={minRating}
                 onChange={(e) => setMinRating(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-white/15 text-xs text-white"
+                className="input-glass w-full py-1.5 text-xs"
               >
                 <option value="">Any Seller Rating</option>
                 <option value="4">4★ &amp; above</option>
                 <option value="3">3★ &amp; above</option>
               </select>
-              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+              <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                 <input type="checkbox" checked={inStockOnly} onChange={(e) => setInStockOnly(e.target.checked)} />
                 In Stock / Ready Dispatch
               </label>
             </div>
 
-            {/* Factory Direct Assurance */}
-            <div className="pt-4 border-t border-white/10 bg-white/5 p-3 rounded-xl">
-              <p className="text-[11px] font-bold text-white mb-1">BharathMart Marketplace Guarantee</p>
-              <p className="text-[10px] text-slate-300 leading-relaxed">
+            {/* Marketplace Assurance */}
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-white/5 p-3 rounded-xl">
+              <p className="text-[11px] font-bold text-slate-900 dark:text-white mb-1">BharathMart Marketplace Guarantee</p>
+              <p className="text-[10px] text-slate-600 dark:text-slate-300 leading-relaxed">
                 Verified suppliers, GST-compliant invoicing, and protected B2B/B2C checkout.
               </p>
             </div>
@@ -585,7 +653,9 @@ export default function CategoryListing() {
 
           {/* Right Machine Grid */}
           <div className="lg:col-span-3">
-            {filteredProducts.length > 0 ? (
+            {loadingProducts ? (
+              <CardGridSkeleton count={6} colsClass="grid-cols-1 sm:grid-cols-2 md:grid-cols-3" />
+            ) : filteredProducts.length > 0 ? (
               <>
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
                   {filteredProducts.map((p) => (
@@ -597,7 +667,7 @@ export default function CategoryListing() {
                   ))}
                 </div>
                 {totalPages > 1 && (
-                  <div className="flex items-center justify-between mt-8 pt-4 border-t border-white/10 text-xs text-slate-300">
+                  <div className="flex items-center justify-between mt-8 pt-4 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300">
                     <span>
                       Page {page} of {totalPages} ({totalItems} items)
                     </span>
@@ -606,7 +676,7 @@ export default function CategoryListing() {
                         type="button"
                         disabled={page <= 1}
                         onClick={() => setPage((p) => Math.max(1, p - 1))}
-                        className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40"
+                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 dark:bg-white/10 dark:border-white/10 disabled:opacity-40"
                       >
                         Previous
                       </button>
@@ -614,7 +684,7 @@ export default function CategoryListing() {
                         type="button"
                         disabled={page >= totalPages}
                         onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                        className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40"
+                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 dark:bg-white/10 dark:border-white/10 disabled:opacity-40"
                       >
                         Next
                       </button>
@@ -623,18 +693,18 @@ export default function CategoryListing() {
                 )}
               </>
             ) : (
-              <div className="bg-white/5 border border-white/10 rounded-2xl p-12 text-center max-w-lg mx-auto">
-                <div className="w-12 h-12 rounded-full bg-blue-500/10 text-blue-400 flex items-center justify-center mx-auto mb-3">
+              <div className="card p-12 text-center max-w-lg mx-auto">
+                <div className="w-12 h-12 rounded-full bg-blue-50 text-brand-blue dark:bg-blue-500/10 dark:text-blue-400 flex items-center justify-center mx-auto mb-3">
                   <Search size={20} />
                 </div>
-                <h4 className="text-base font-bold text-white">No Machinery Found</h4>
-                <p className="text-xs text-slate-400 mt-1 mb-4">
-                  No automated packaging machines matched your current combination of speed, material grade, or search keywords.
+                <h4 className="text-base font-bold text-slate-900 dark:text-white">No Products Found</h4>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-4">
+                  No catalog items matched your current combination of filters or search keywords.
                 </p>
                 <button
                   type="button"
                   onClick={resetFilters}
-                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition"
+                  className="px-4 py-2 rounded-xl bg-brand-blue hover:bg-blue-700 text-white text-xs font-semibold transition"
                 >
                   Clear All Technical Filters
                 </button>
@@ -643,6 +713,6 @@ export default function CategoryListing() {
           </div>
         </div>
       </div>
-    </div>
+    </CommerceBackground>
   );
 }

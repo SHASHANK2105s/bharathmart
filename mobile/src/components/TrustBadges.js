@@ -7,21 +7,23 @@ export function GSTBadge({ size = 'sm' }) {
       <View style={styles.checkCircleGreen}>
         <Text style={styles.checkText}>✓</Text>
       </View>
-      <Text style={[styles.gstText, size === 'xs' && styles.textXs]}>GST</Text>
+      <Text style={[styles.gstText, size === 'xs' && styles.textXs]}>KYC Verified</Text>
     </View>
   );
 }
 
-export function TrustSEALBadge({ size = 'sm' }) {
+export function BharathAssureBadge({ size = 'sm' }) {
   return (
-    <View style={[styles.badge, styles.trustSealBadge, size === 'xs' && styles.badgeXs]}>
+    <View style={[styles.badge, styles.bharathAssureBadge, size === 'xs' && styles.badgeXs]}>
       <View style={styles.checkCircleGold}>
-        <Text style={styles.checkText}>✓</Text>
+        <Text style={styles.checkText}>◆</Text>
       </View>
-      <Text style={[styles.trustSealText, size === 'xs' && styles.textXs]}>TrustSEAL</Text>
+      <Text style={[styles.bharathAssureText, size === 'xs' && styles.textXs]}>BharathAssure</Text>
     </View>
   );
 }
+
+export const TrustSEALBadge = BharathAssureBadge;
 
 export function VerifiedExporterBadge({ size = 'sm' }) {
   return (
@@ -161,19 +163,25 @@ const styles = StyleSheet.create({
   checkCircleGold: {
     width: 14,
     height: 14,
-    borderRadius: 7,
-    backgroundColor: '#D97706',
+    borderRadius: 4,
+    backgroundColor: '#F97316',
     alignItems: 'center',
     justifyContent: 'center',
   },
   checkText: { color: '#fff', fontSize: 9, fontWeight: '900', lineHeight: 11 },
   gstText: { color: '#065F46', fontSize: 11, fontWeight: '800' },
-  trustSealBadge: {
-    backgroundColor: '#FFFBEB',
-    borderColor: '#FCD34D',
+  bharathAssureBadge: {
+    backgroundColor: '#0F172A',
+    borderColor: '#FB923C',
     borderWidth: 1,
   },
-  trustSealText: { color: '#78350F', fontSize: 11, fontWeight: '800' },
+  bharathAssureText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
+  trustSealBadge: {
+    backgroundColor: '#0F172A',
+    borderColor: '#FB923C',
+    borderWidth: 1,
+  },
+  trustSealText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
   exporterBadge: {
     backgroundColor: '#EEF2FF',
     borderColor: '#A5B4FC',

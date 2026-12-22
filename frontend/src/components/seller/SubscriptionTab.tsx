@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, X } from "lucide-react";
+import { Check, Landmark, PhoneCall, Tag, X } from "lucide-react";
 import { api } from "../../api/client";
 import { LeadUsageSummary, MembershipTier, Plan, Subscription } from "../../types";
 import { loadRazorpayScript, RazorpayHandlerResponse } from "../../utils/razorpay";
@@ -24,16 +24,49 @@ export default function SubscriptionTab() {
   const [leadUsage, setLeadUsage] = useState<LeadUsageSummary | null>(null);
   const [busy, setBusy] = useState<MembershipTier | null>(null);
   const [error, setError] = useState("");
+  const [promoCode, setPromoCode] = useState("");
+  const [promoInfo, setPromoInfo] = useState<string | null>(null);
+  const [acctMgr, setAcctMgr] = useState<any>(null);
+  const [nachLast4, setNachLast4] = useState("");
+  const [nachIfsc, setNachIfsc] = useState("");
+  const [nachMax, setNachMax] = useState("25000");
+  const [nachMsg, setNachMsg] = useState("");
 
   function loadLeadUsage() {
     api.get("/subscriptions/lead-usage").then((res) => setLeadUsage(res.data)).catch(() => undefined);
+  }
+
+  function loadAccountManager() {
+    api.get("/panels/seller/account-manager").then((res) => setAcctMgr(res.data)).catch(() => undefined);
   }
 
   useEffect(() => {
     api.get("/subscriptions/plans").then((res) => setPlans(res.data));
     api.get("/subscriptions/me").then((res) => setSubscription(res.data)).catch(() => undefined);
     loadLeadUsage();
+    loadAccountManager();
   }, []);
+
+  async function submitNach(action: "ENROLL" | "PAUSE") {
+    setError("");
+    setNachMsg("");
+    try {
+      await api.patch("/panels/seller/nach-mandate", {
+        action,
+        ...(action === "ENROLL"
+          ? {
+              bankAccountLast4: nachLast4.trim(),
+              ifscCode: nachIfsc.trim() || undefined,
+              maxAmountInr: Number(nachMax) || 25000,
+            }
+          : {}),
+      });
+      setNachMsg(action === "ENROLL" ? "NACH bank mandate submitted for Finance activation." : "NACH mandate paused.");
+      loadAccountManager();
+    } catch (err: any) {
+      setError(err?.response?.data?.error || "Could not update NACH mandate.");
+    }
+  }
 
   async function upgrade(tier: MembershipTier) {
     setBusy(tier);
@@ -46,7 +79,16 @@ export default function SubscriptionTab() {
         return;
       }
 
-      const checkoutRes = await api.post("/subscriptions/checkout", { plan: tier });
+      const checkoutRes = await api.post("/subscriptions/checkout", {
+        plan: tier,
+        ...(promoCode.trim() ? { couponCode: promoCode.trim().toUpperCase() } : {}),
+      });
+      if (checkoutRes.data?.discountInr > 0 || checkoutRes.data?.bonusLeadCredits > 0) {
+        setPromoInfo(
+          `Promo ${checkoutRes.data.appliedCouponCode} applied: ₹${checkoutRes.data.discountInr || 0} off` +
+            (checkoutRes.data.bonusLeadCredits ? ` + ${checkoutRes.data.bonusLeadCredits} bonus BuyLeads!` : "")
+        );
+      }
       const payment = checkoutRes.data?.payment;
       if (payment?.provider === "razorpay") {
         await loadRazorpayScript();
@@ -92,9 +134,20 @@ export default function SubscriptionTab() {
   return (
     <div>
       <h3 className="font-display font-bold text-lg mb-1">Choose the plan that matches your growth stage</h3>
-      <p className="text-sm text-gray-500 dark:text-dark-textMuted mb-6 max-w-xl">
+      <p className="text-sm text-gray-500 dark:text-dark-textMuted mb-4 max-w-xl">
         Higher tiers move your storefront up in category search and unlock unlimited leads.
       </p>
+
+      <div className="mb-5 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center gap-3 max-w-xl">
+        <Tag size={15} className="text-[#F97316] shrink-0" />
+        <input
+          value={promoCode}
+          onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
+          placeholder="Subscription / Bonus BuyLead Promo Code (optional)"
+          className="input-glass text-xs flex-1 font-mono"
+        />
+        {promoInfo && <span className="text-xs font-semibold text-emerald-700 w-full">{promoInfo}</span>}
+      </div>
 
       {error && <p className="text-sm text-brand-red mb-4">{error}</p>}
 
@@ -213,6 +266,76 @@ export default function SubscriptionTab() {
           </tbody>
         </table>
       </div>
+
+      {acctMgr?.assignment && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="card p-5 space-y-2 text-xs">
+            <p className="font-bold text-sm flex items-center gap-1.5 text-slate-900 dark:text-white">
+              <PhoneCall size={15} className="text-brand-orange" /> Dedicated IndiaMART-Style Account Manager
+            </p>
+            <p className="text-slate-600 dark:text-slate-300">
+              <strong>{acctMgr.assignment.accountManagerName}</strong> · Stage:{" "}
+              <span className="font-semibold text-brand-blue">{acctMgr.assignment.telesalesStage}</span>
+            </p>
+            <p className="text-slate-500">
+              {acctMgr.assignment.accountManagerEmail || "seller-success@bharathmart.local"}
+              {acctMgr.assignment.accountManagerPhone ? ` · ${acctMgr.assignment.accountManagerPhone}` : ""}
+            </p>
+            {acctMgr.assignment.lastCallNotes && (
+              <p className="text-slate-500 bg-slate-50 dark:bg-slate-800/60 p-2 rounded-lg">
+                Note: {acctMgr.assignment.lastCallNotes}
+              </p>
+            )}
+          </div>
+
+          <div className="card p-5 space-y-2.5 text-xs">
+            <p className="font-bold text-sm flex items-center gap-1.5 text-slate-900 dark:text-white">
+              <Landmark size={15} className="text-emerald-600" /> NACH Autopay Renewal Mandate ({acctMgr.assignment.nachMandateStatus})
+            </p>
+            {nachMsg && <p className="text-emerald-700 font-semibold">{nachMsg}</p>}
+            {acctMgr.assignment.nachBankRef && (
+              <p className="text-slate-500 font-mono">
+                Ref: {acctMgr.assignment.nachBankRef} · Cap ₹{Number(acctMgr.assignment.nachMaxAmountInr || 0).toLocaleString("en-IN")}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <input
+                maxLength={4}
+                placeholder="Last 4 digits"
+                value={nachLast4}
+                onChange={(e) => setNachLast4(e.target.value.replace(/\D/g, ""))}
+                className="input-glass w-28 text-xs"
+              />
+              <input
+                placeholder="IFSC Code"
+                value={nachIfsc}
+                onChange={(e) => setNachIfsc(e.target.value.toUpperCase())}
+                className="input-glass w-28 text-xs"
+              />
+              <input
+                type="number"
+                placeholder="Max Cap ₹"
+                value={nachMax}
+                onChange={(e) => setNachMax(e.target.value)}
+                className="input-glass w-24 text-xs"
+              />
+              <button
+                type="button"
+                disabled={nachLast4.length !== 4}
+                onClick={() => submitNach("ENROLL")}
+                className="btn-primary text-xs py-1.5 px-3 disabled:opacity-50"
+              >
+                Enroll NACH
+              </button>
+              {acctMgr.assignment.nachMandateStatus !== "NOT_ENROLLED" && (
+                <button type="button" onClick={() => submitNach("PAUSE")} className="btn-secondary text-xs py-1.5 px-3">
+                  Pause
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

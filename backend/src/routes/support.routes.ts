@@ -9,6 +9,7 @@ import {
 } from "../services/supportAi.service";
 import { notify } from "../lib/notify";
 import { raiseOperationalAlert } from "../services/observability.service";
+import { isSafeMediaOrUploadUrl } from "../utils/urlValidator";
 
 const router = Router();
 router.use(requireAuth);
@@ -34,7 +35,10 @@ const createTicketSchema = z.object({
   priority: z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]).optional(),
   orderId: z.string().optional(),
   sellerId: z.string().optional(),
-  attachments: z.array(z.string().max(500)).max(5).optional(),
+  attachments: z
+    .array(z.string().max(500).refine((v) => isSafeMediaOrUploadUrl(v), "Invalid or unsafe attachment URL"))
+    .max(5)
+    .optional(),
 });
 
 function isStaffRole(role: string) {
@@ -138,7 +142,10 @@ router.get("/:id", async (req: AuthedRequest, res, next) => {
 const replySchema = z.object({
   message: z.string().trim().min(1).max(5000),
   isInternal: z.boolean().optional(),
-  attachments: z.array(z.string().max(500)).max(5).optional(),
+  attachments: z
+    .array(z.string().max(500).refine((v) => isSafeMediaOrUploadUrl(v), "Invalid or unsafe attachment URL"))
+    .max(5)
+    .optional(),
 });
 
 router.post("/:id/reply", async (req: AuthedRequest, res, next) => {
@@ -256,7 +263,7 @@ router.post("/:id/csat", async (req: AuthedRequest, res, next) => {
 
 // --- Admin / Support Staff Triage & AI Copilot ---
 
-router.get("/", requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
+router.get("/", requireRole("ADMIN", "FINANCE_ADMIN", "FINANCE_OFFICER", "SUPPORT_AGENT", "CUSTOMER_SUCCESS_MANAGER", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
   try {
     const { status, category, priority, assignedToId, q } = req.query;
     const tickets = await prisma.supportTicket.findMany({
@@ -287,7 +294,7 @@ router.get("/", requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"), async (req
   }
 });
 
-router.post("/check-sla", requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"), async (_req, res, next) => {
+router.post("/check-sla", requireRole("ADMIN", "FINANCE_ADMIN", "FINANCE_OFFICER", "SUPPORT_AGENT", "CUSTOMER_SUCCESS_MANAGER", "SUPER_ADMIN"), async (_req, res, next) => {
   try {
     const escalatedCount = await checkOverdueSupportTickets();
     res.json({ ok: true, escalatedCount });
@@ -296,7 +303,7 @@ router.post("/check-sla", requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"), 
   }
 });
 
-router.post("/:id/ai-assist", requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"), async (req, res, next) => {
+router.post("/:id/ai-assist", requireRole("ADMIN", "FINANCE_ADMIN", "FINANCE_OFFICER", "SUPPORT_AGENT", "CUSTOMER_SUCCESS_MANAGER", "SUPER_ADMIN"), async (req, res, next) => {
   try {
     const ticket = await prisma.supportTicket.findUnique({
       where: { id: req.params.id },
@@ -325,7 +332,7 @@ router.post("/:id/ai-assist", requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN
   }
 });
 
-router.patch("/:id/assign", requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
+router.patch("/:id/assign", requireRole("ADMIN", "FINANCE_ADMIN", "FINANCE_OFFICER", "SUPPORT_AGENT", "CUSTOMER_SUCCESS_MANAGER", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
   try {
     const { assignedToId, assignedToName, priority } = z
       .object({
@@ -350,7 +357,7 @@ router.patch("/:id/assign", requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN")
   }
 });
 
-router.post("/:id/escalate", requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
+router.post("/:id/escalate", requireRole("ADMIN", "FINANCE_ADMIN", "FINANCE_OFFICER", "SUPPORT_AGENT", "CUSTOMER_SUCCESS_MANAGER", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
   try {
     const { reason } = z.object({ reason: z.string().trim().min(3).max(500) }).parse(req.body);
     const updated = await prisma.supportTicket.update({
@@ -379,7 +386,7 @@ router.post("/:id/escalate", requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"
 
 const resolveSchema = z.object({ status: z.enum(["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"]) });
 
-router.patch("/:id/status", requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
+router.patch("/:id/status", requireRole("ADMIN", "FINANCE_ADMIN", "FINANCE_OFFICER", "SUPPORT_AGENT", "CUSTOMER_SUCCESS_MANAGER", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
   try {
     const { status } = resolveSchema.parse(req.body);
     const ticket = await prisma.supportTicket.update({

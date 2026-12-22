@@ -1,0 +1,135 @@
+/* New Enquiry (Manual Entry) page, 13 Dec 2026 design. #modalEnquiry is shown as a page beside the sidebar and under
+   the header (enquiry-form-ui.js sets --enq-left / --enq-top): steps | Customer / Enquiry / Location | Assignment,
+   with Cancel / Save as Draft / Create along the bottom. Below 900 px it becomes one scrolling column. */
+#modalEnquiry.enq-new { --enq-ink: #0f172a; --enq-soft: #334155; --enq-line: #d5dde8; --enq-blue: #1a6fe0; --enq-blue-50: #eaf2fe; }
+#modalEnquiry.enq-new svg[viewBox="0 0 24 24"] { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+#modalEnquiry.enq-new.overlay { left: var(--enq-left, 0); top: var(--enq-top, 0); right: 0; bottom: 0; inset: var(--enq-top, 0) 0 0 var(--enq-left, 0); padding: 12px; background: #e9eef5; align-items: stretch; overflow: hidden; z-index: 900; }
+#modalEnquiry.enq-new .enq-new-modal { max-width: none; width: 100%; height: 100%; padding: 0; display: flex; flex-direction: column; border-radius: 12px; box-shadow: 0 1px 4px rgba(15,23,42,.08); overflow: hidden; background: #fff; }
+
+/* heading */
+#modalEnquiry .enq-new-head { justify-content: flex-start; gap: 16px; margin: 0; padding: 16px 22px; border-bottom: 1px solid #e6ebf2; background: linear-gradient(180deg, #f7faff, #fff); }
+#modalEnquiry .enq-new-badge { width: 46px; height: 46px; border-radius: 10px; background: var(--enq-blue); color: #fff; display: grid; place-items: center; flex: none; }
+#modalEnquiry .enq-new-badge svg { width: 28px; height: 28px; stroke-width: 2.6; }
+#modalEnquiry .enq-new-titles h2 { font-size: 24px; font-weight: 800; color: var(--enq-ink); margin: 0 0 2px; font-family: inherit; }
+#modalEnquiry .enq-new-titles p { margin: 0; font-size: 14.5px; color: var(--enq-soft); }
+#modalEnquiry .enq-new-head .modal-close { margin-left: auto; }
+#modalEnquiry .enq-draft-note { margin: 10px 22px 0; padding: 8px 12px; border-radius: 8px; background: #fff7e6; border: 1px solid #f5d48a; color: #7a4b00; font-size: 13.5px; display: flex; align-items: center; gap: 10px; }
+#modalEnquiry .enq-draft-note[hidden] { display: none; }
+
+/* body: steps | sections | assignment */
+#modalEnquiry .enq-new-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 250px minmax(0, 1fr) minmax(300px, 390px); gap: 0; background: #f4f7fb; }
+#modalEnquiry.enq-no-assign .enq-new-body { grid-template-columns: 250px minmax(0, 1fr); }
+#modalEnquiry .enq-steps { display: flex; flex-direction: column; gap: 6px; padding: 14px 10px; overflow-y: auto; background: #f4f7fb; }
+#modalEnquiry .enq-step { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 12px 12px; border: 0; border-radius: 10px; background: transparent; text-align: left; cursor: pointer; color: var(--enq-ink); font: inherit; }
+#modalEnquiry .enq-step[hidden] { display: none; }
+#modalEnquiry .enq-step:hover { background: #eaf0f8; }
+#modalEnquiry .enq-step:focus-visible { outline: 3px solid #9cc3ff; }
+#modalEnquiry .enq-step b { display: block; font-size: 15px; font-weight: 700; }
+#modalEnquiry .enq-step small { display: block; font-size: 13px; color: var(--enq-soft); margin-top: 2px; }
+#modalEnquiry .enq-step-ico { width: 30px; height: 30px; border-radius: 50%; border: 1.6px solid #64748b; color: #475569; display: grid; place-items: center; flex: none; margin-top: 1px; }
+#modalEnquiry .enq-step-ico svg { width: 17px; height: 17px; }
+#modalEnquiry .enq-step.is-active { background: #dfeafb; }
+#modalEnquiry .enq-step.is-active .enq-step-ico { background: var(--enq-blue); border-color: var(--enq-blue); color: #fff; }
+#modalEnquiry .enq-step.is-done:not(.is-active) .enq-step-ico { background: #e5f6ec; border-color: #16a34a; color: #16a34a; }
+
+#modalEnquiry .enq-new-main { overflow-y: auto; padding: 12px 12px 16px; display: flex; flex-direction: column; gap: 12px; scroll-padding-top: 8px; }
+#modalEnquiry .enq-sec { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px 20px 18px; }
+#modalEnquiry .enq-sec h3 { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; font-size: 19px; font-weight: 800; color: var(--enq-ink); }
+#modalEnquiry .enq-sec h3 svg { width: 24px; height: 24px; color: var(--enq-blue); }
+#modalEnquiry .enq-assign { margin: 12px 12px 16px 0; overflow-y: auto; align-self: stretch; }
+#modalEnquiry .enq-assign[hidden] { display: none; }
+
+/* fields */
+#modalEnquiry .enq-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 22px; }
+#modalEnquiry .enq-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#modalEnquiry .enq-grid .field.full { grid-column: 1 / -1; }
+#modalEnquiry .enq-new .field, #modalEnquiry.enq-new .field { display: flex; flex-direction: column; gap: 6px; }
+#modalEnquiry.enq-new .field label { font-size: 14.5px; font-weight: 700; color: var(--enq-ink); }
+#modalEnquiry.enq-new .enq-req { color: #dc2626; font-weight: 700; }
+#modalEnquiry.enq-new .enq-opt { font-weight: 400; color: var(--enq-ink); }
+#modalEnquiry.enq-new .field input:not([type=radio]):not([type=checkbox]), #modalEnquiry.enq-new .field select, #modalEnquiry.enq-new .field textarea { height: 42px; padding: 0 14px; border: 1px solid var(--enq-line); border-radius: 8px; font: inherit; font-size: 14.5px; color: var(--enq-ink); background-color: #fff; box-sizing: border-box; width: 100%; }
+#modalEnquiry.enq-new .field textarea { height: auto; min-height: 76px; padding: 10px 14px 24px; resize: vertical; line-height: 1.45; }
+#modalEnquiry.enq-new .field select, #modalEnquiry.enq-new #f_city { -webkit-appearance: none; appearance: none; padding-right: 38px; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230f172a' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center / 16px; }
+#modalEnquiry.enq-new .field input::placeholder, #modalEnquiry.enq-new .field textarea::placeholder { color: #64748b; }
+#modalEnquiry.enq-new .field input:focus, #modalEnquiry.enq-new .field select:focus, #modalEnquiry.enq-new .field textarea:focus { outline: none; border-color: var(--enq-blue); box-shadow: 0 0 0 3px rgba(26,111,224,.16); }
+#modalEnquiry.enq-new .field input:disabled, #modalEnquiry.enq-new .field select:disabled, #modalEnquiry.enq-new .field textarea:disabled { background-color: #f8fafc; color: #64748b; cursor: not-allowed; }
+#modalEnquiry.enq-new .enq-hint, #modalEnquiry.enq-new #f_request_type_hint { font-size: 12.5px; color: #475569; }
+#modalEnquiry.enq-new .enq-phone { display: flex; gap: 8px; }
+#modalEnquiry.enq-new .enq-phone select { width: 92px !important; flex: none; font-weight: 700; }
+#modalEnquiry.enq-new .enq-gst { display: flex; align-items: stretch; }
+#modalEnquiry.enq-new .enq-gst > span { display: grid; place-items: center; padding: 0 12px; border: 1px solid var(--enq-line); border-right: 0; border-radius: 8px 0 0 8px; background: #f1f5f9; font-size: 13.5px; font-weight: 700; color: var(--enq-ink); }
+#modalEnquiry.enq-new .enq-gst input { border-radius: 0 8px 8px 0 !important; }
+#modalEnquiry.enq-new .enq-inp-ico { position: relative; display: block; }
+#modalEnquiry.enq-new .enq-inp-ico > svg { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); width: 19px; height: 19px; color: #334155; pointer-events: none; }
+#modalEnquiry.enq-new .enq-inp-ico > input { padding-left: 42px !important; }
+#modalEnquiry.enq-new .enq-ta { position: relative; }
+#modalEnquiry.enq-new .enq-count { position: absolute; right: 12px; bottom: 7px; font-size: 12.5px; color: #475569; pointer-events: none; }
+
+/* assignment panel */
+#modalEnquiry .enq-assign-sub { margin: -4px 0 12px; font-size: 14.5px; color: var(--enq-ink); }
+#modalEnquiry .enq-choice { position: relative; display: flex; gap: 12px; padding: 14px 14px; margin-bottom: 10px; border: 1px solid transparent; border-radius: 10px; cursor: pointer; color: var(--enq-ink); }
+#modalEnquiry .enq-choice input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+#modalEnquiry .enq-choice b { display: block; font-size: 15px; font-weight: 700; margin-bottom: 3px; }
+#modalEnquiry .enq-choice small { display: block; font-size: 13.5px; line-height: 1.4; color: var(--enq-soft); }
+#modalEnquiry .enq-choice.is-on { background: var(--enq-blue-50); border-color: #b9d3f7; }
+#modalEnquiry .enq-choice.is-disabled { opacity: .55; cursor: not-allowed; }
+#modalEnquiry .enq-choice:focus-within { outline: 3px solid #9cc3ff; outline-offset: 1px; }
+#modalEnquiry .enq-radio { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #64748b; background: #fff; flex: none; margin-top: 1px; display: grid; place-items: center; }
+#modalEnquiry .enq-choice.is-on .enq-radio { border-color: var(--enq-blue); background: var(--enq-blue); }
+#modalEnquiry .enq-choice.is-on .enq-radio::after { content: ""; width: 10px; height: 6px; border: solid #fff; border-width: 0 0 2.5px 2.5px; transform: translateY(-1px) rotate(-45deg); }
+#modalEnquiry .enq-assign-note { display: flex; align-items: center; gap: 12px; margin: 6px 0 16px; padding: 12px 14px; border-radius: 10px; background: #eaf7ef; border: 1px solid #c6ebd3; color: #14532d; font-size: 14px; line-height: 1.4; }
+#modalEnquiry .enq-assign-note[data-kind="info"] { background: #eef4ff; border-color: #c9dbf7; color: #1e3a5f; }
+#modalEnquiry .enq-assign-note[data-kind="info"] .enq-ok-ico { display: none; }
+#modalEnquiry .enq-ok-ico svg { width: 26px; height: 26px; }
+#modalEnquiry .enq-ok-ico circle { fill: #16a34a; stroke: #16a34a; }
+#modalEnquiry .enq-ok-ico path { stroke: #fff; stroke-width: 2.6; }
+#modalEnquiry .enq-assign .field { margin-bottom: 12px; }
+#modalEnquiry .enq-assign .field.is-off label { color: #475569; }
+
+/* footer */
+#modalEnquiry .enq-new-foot { margin: 0; padding: 14px 22px; border-top: 1px solid #e6ebf2; background: #fff; align-items: center; gap: 12px; }
+#modalEnquiry .enq-foot-gap { flex: 1; }
+#modalEnquiry .enq-new-foot .btn { height: 46px; min-height: 46px; padding: 0 24px; border-radius: 8px; font-size: 15.5px; font-weight: 700; }
+#modalEnquiry .enq-new-foot .enq-cancel, #modalEnquiry .enq-new-foot .enq-draft { background: #fff; color: var(--enq-ink); border: 1px solid #cbd5e1; }
+#modalEnquiry .enq-new-foot .enq-cancel:hover, #modalEnquiry .enq-new-foot .enq-draft:hover { border-color: var(--enq-blue); color: var(--enq-blue); }
+#modalEnquiry .enq-new-foot .enq-create { display: inline-flex; align-items: center; gap: 10px; background: var(--enq-blue); border: 1px solid var(--enq-blue); color: #fff; }
+#modalEnquiry .enq-new-foot .enq-create::before { content: ""; width: 20px; height: 20px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 2 11 13'/%3E%3Cpath d='M22 2 15 22l-4-9-9-4z'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 2 11 13'/%3E%3Cpath d='M22 2 15 22l-4-9-9-4z'/%3E%3C/svg%3E") center / contain no-repeat; }
+#modalEnquiry .enq-new-foot .enq-create:hover { background: #155bb9; }
+#modalEnquiry .enq-new-foot .enq-create:disabled { opacity: .7; }
+
+/* smaller screens: one column, steps hidden */
+@media (max-width: 1250px) {
+  #modalEnquiry .enq-new-body { grid-template-columns: 210px minmax(0, 1fr) minmax(280px, 330px); }
+  #modalEnquiry .enq-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  #modalEnquiry.enq-new.overlay { padding: 0; inset: var(--enq-top, 0) 0 0 0; }
+  #modalEnquiry.enq-new .enq-new-modal { border-radius: 0; }
+  #modalEnquiry .enq-new-body, #modalEnquiry.enq-no-assign .enq-new-body { display: block; overflow-y: auto; }
+  #modalEnquiry .enq-steps { display: none; }
+  #modalEnquiry .enq-new-main { overflow: visible; }
+  #modalEnquiry .enq-assign { margin: 0 12px 16px; overflow: visible; }
+  #modalEnquiry .enq-grid, #modalEnquiry .enq-grid-3 { grid-template-columns: minmax(0, 1fr); }
+  #modalEnquiry .enq-new-foot { flex-wrap: wrap; }
+  #modalEnquiry .enq-new-foot .btn { flex: 1 1 140px; }
+  #modalEnquiry .enq-foot-gap { display: none; }
+}
+#modalEnquiry.enq-new #f_gst::placeholder { text-transform: none; }
+/* 13 Dec 2026: searchable Sales Engineer picker (replaces the bare dropdown; the hidden select keeps the value). */
+#modalEnquiry .enq-eng { display: flex; flex-direction: column; gap: 6px; }
+#modalEnquiry .enq-eng input[type="search"] { width: 100%; }
+#modalEnquiry .enq-eng-list { max-height: 240px; overflow-y: auto; border: 1px solid #d6deea; border-radius: 10px; background: #fff; }
+#modalEnquiry .enq-eng-list:empty { display: none; }
+#modalEnquiry .enq-eng-list.is-off { opacity: .55; }
+#modalEnquiry .enq-eng-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; width: 100%; text-align: left; padding: 8px 12px; border: 0; border-bottom: 1px solid #eef2f7; background: transparent; cursor: pointer; font: inherit; color: #1f2a3d; }
+#modalEnquiry .enq-eng-row:last-child { border-bottom: 0; }
+#modalEnquiry .enq-eng-row:hover:not(:disabled) { background: #f2f7ff; }
+#modalEnquiry .enq-eng-row.is-on { background: #e8f1ff; box-shadow: inset 3px 0 0 #2563eb; }
+#modalEnquiry .enq-eng-row:disabled { cursor: not-allowed; }
+#modalEnquiry .enq-eng-row.is-na { color: #8a94a6; }
+#modalEnquiry .enq-eng-name { font-weight: 600; }
+#modalEnquiry .enq-eng-open { font-size: 12px; color: #5b6576; justify-self: end; }
+#modalEnquiry .enq-eng-st { grid-column: 1 / -1; font-size: 12px; color: #15803d; }
+#modalEnquiry .enq-eng-row.is-na .enq-eng-st { color: #b45309; }
+#modalEnquiry .enq-eng-row.is-on .enq-eng-st { color: #1d4ed8; font-weight: 600; }
+#modalEnquiry .enq-eng-none { margin: 0; padding: 10px 12px; font-size: 13px; color: #5b6576; }

@@ -18,8 +18,8 @@ interface PendingTrustBadgeRequest {
 }
 
 const tierLabel: Record<PendingTrustBadgeRequest["tier"], string> = {
-  TRUSTSEAL: "TrustSEAL",
-  VERIFIED_EXPORTER: "Verified Exporter",
+  TRUSTSEAL: "BharathAssure™ Verified Seal",
+  VERIFIED_EXPORTER: "Global Exporter Seal",
 };
 
 export default function TrustBadgeRequestsTab() {
@@ -49,8 +49,8 @@ export default function TrustBadgeRequestsTab() {
   return (
     <div>
       <p className="text-xs text-gray-500 dark:text-dark-textMuted mb-4">
-        Sellers' requests to upgrade beyond the free GST/KYC Verified flag — TrustSEAL requires that verification plus
-        a Gold/Platinum plan, Verified Exporter requires an approved TrustSEAL plus an Import Export Code (IEC).
+        Sellers&apos; requests to upgrade beyond the free KYC Verified flag — BharathAssure™ requires KYC verification plus
+        a Gold/Platinum plan, Global Exporter requires an approved BharathAssure™ seal plus an Import Export Code (IEC).
       </p>
       <div className="space-y-3">
         {requests.map((r) => (

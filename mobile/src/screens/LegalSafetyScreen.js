@@ -99,7 +99,7 @@ export default function LegalSafetyScreen({ navigation }) {
 
             <Text style={styles.heading}>5. Returns & Dispute Resolution</Text>
             <Text style={styles.paragraph}>
-              Buyers can raise return requests and formal dispute cases within the return window. TechnoMart provides structured dispute adjudication with evidence verification.
+              Buyers can raise return requests and formal dispute cases within the return window. BharathMart provides structured dispute adjudication with evidence verification.
             </Text>
 
             <TouchableOpacity
@@ -113,7 +113,7 @@ export default function LegalSafetyScreen({ navigation }) {
 
         {activeTab === 'PRIVACY' && (
           <View style={styles.section}>
-            <Text style={styles.title}>TechnoMart Privacy Policy</Text>
+            <Text style={styles.title}>BharathMart Privacy Policy</Text>
             <Text style={styles.meta}>Compliance with Indian Digital Personal Data Protection (DPDP) Act</Text>
 
             <Text style={styles.heading}>1. Information We Collect</Text>
@@ -161,7 +161,7 @@ export default function LegalSafetyScreen({ navigation }) {
 
             <View style={styles.permCard}>
               <Text style={styles.permTitle}>🔒 Safe Virtual Number Calling</Text>
-              <Text style={styles.permDesc}>When you tap "Call Seller", your real phone number is masked via TechnoMart's secure virtual call API to prevent unwanted marketing calls.</Text>
+              <Text style={styles.permDesc}>When you tap "Call Seller", your real phone number is masked via BharathMart's secure virtual call API to prevent unwanted marketing calls.</Text>
             </View>
 
             <Text style={styles.heading}>2. Account & Data Deletion</Text>
@@ -186,16 +186,16 @@ export default function LegalSafetyScreen({ navigation }) {
             <View style={styles.officerCard}>
               <Text style={styles.officerTitle}>Grievance Officer</Text>
               <Text style={styles.officerDetail}>Name: Compliance & Grievance Department</Text>
-              <Text style={styles.officerDetail}>Entity: TechnoMart Internet Technologies Pvt. Ltd.</Text>
-              <Text style={styles.officerDetail}>Email: grievance@technomart.in</Text>
-              <Text style={styles.officerDetail}>Support Line: support@technomart.in</Text>
+              <Text style={styles.officerDetail}>Entity: BharathMart Internet Technologies Pvt. Ltd.</Text>
+              <Text style={styles.officerDetail}>Email: grievance@bharathmart.in</Text>
+              <Text style={styles.officerDetail}>Support Line: support@bharathmart.in</Text>
               <Text style={styles.officerDetail}>Location: Bengaluru, Karnataka, India</Text>
               <Text style={styles.officerSub}>Acknowledgement within 48 hours; resolution within 30 days.</Text>
             </View>
 
             <TouchableOpacity
               style={styles.contactBtn}
-              onPress={() => Linking.openURL('mailto:support@technomart.in?subject=Customer%20Support%20Inquiry')}
+              onPress={() => Linking.openURL('mailto:support@bharathmart.in?subject=Customer%20Support%20Inquiry')}
             >
               <Text style={styles.contactBtnText}>Contact Support Email</Text>
             </TouchableOpacity>

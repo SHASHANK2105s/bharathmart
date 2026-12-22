@@ -47,15 +47,15 @@ export default function MobileBharathBotModal({
             'Can I get wholesale volume discount?',
           ]
         : [
-            'How does TechnoMart Escrow work?',
+            'How does BharathMart Escrow work?',
             'How to post a custom RFQ buy requirement?',
             'What is the difference between B2B and B2C?',
             'Search machinery and tools',
           ];
 
       const welcomeText = product
-        ? `Namaste! I am **TechnoBot AI**, your dedicated assistant for **${product.name}**.\n\nI have instant access to this product's factory specs, volume pricing slabs, inventory status, and zero-fraud escrow protection.\n\nWhat doubt can I clear for you today?`
-        : `Namaste! I am **TechnoBot AI**, your smart marketplace copilot for TechnoMart.\n\nAsk me about finding verified suppliers, order policies, MOQ, bulk RFQs, or buyer escrow protection!`;
+        ? `Namaste! I am **BharathBot AI**, your dedicated assistant for **${product.name}**.\n\nI have instant access to this product's factory specs, volume pricing slabs, inventory status, and zero-fraud escrow protection.\n\nWhat doubt can I clear for you today?`
+        : `Namaste! I am **BharathBot AI**, your smart marketplace copilot for BharathMart.\n\nAsk me about finding verified suppliers, order policies, MOQ, bulk RFQs, or buyer escrow protection!`;
 
       setMessages([
         {
@@ -114,7 +114,7 @@ export default function MobileBharathBotModal({
         {
           id: `bot-err-${Date.now()}`,
           sender: 'bot',
-          text: `⚠️ TechnoBot: ${err.message || 'Unable to connect to AI engine. Please check your network.'}`,
+          text: `⚠️ BharathBot: ${err.message || 'Unable to connect to AI engine. Please check your network.'}`,
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         },
       ]);
@@ -188,7 +188,7 @@ export default function MobileBharathBotModal({
               </View>
               <View>
                 <View style={styles.brandTitleRow}>
-                  <Text style={styles.botTitle}>TechnoBot AI</Text>
+                  <Text style={styles.botTitle}>BharathBot AI</Text>
                   <View style={styles.aiTag}>
                     <Text style={styles.aiTagText}>SMART DOUBT SOLVER</Text>
                   </View>
@@ -321,7 +321,7 @@ export default function MobileBharathBotModal({
                 </View>
                 <View style={[styles.messageBubble, styles.messageBubbleBot, { paddingVertical: 12 }]}>
                   <ActivityIndicator size="small" color="#1A3FA0" />
-                  <Text style={styles.thinkingText}>TechnoBot is checking catalog & specs...</Text>
+                  <Text style={styles.thinkingText}>BharathBot is checking catalog & specs...</Text>
                 </View>
               </View>
             )}
@@ -333,7 +333,7 @@ export default function MobileBharathBotModal({
               style={styles.inputField}
               value={input}
               onChangeText={setInput}
-              placeholder={product ? "Ask doubt about this product..." : "Ask TechnoBot anything..."}
+              placeholder={product ? "Ask doubt about this product..." : "Ask BharathBot anything..."}
               placeholderTextColor="#94A3B8"
               onSubmitEditing={() => handleSend(input)}
               returnKeyType="send"

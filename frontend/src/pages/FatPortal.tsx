@@ -16,6 +16,7 @@ import {
   Play
 } from "lucide-react";
 import { TECHNOPAC_COMPANY } from "../data/technopacData";
+import { useAuthStore } from "../store/authStore";
 
 interface FatInspectionSlot {
   id: string;
@@ -61,22 +62,35 @@ const SAMPLE_FAT_SLOTS: FatInspectionSlot[] = [
   },
 ];
 
+interface FatChecklistEntry {
+  id: string;
+  label: string;
+  checked: boolean;
+  isLive?: boolean;
+}
+
+const SAMPLE_CHECKLIST: FatChecklistEntry[] = [
+  { id: "chk1", label: "72-Hour Continuous Dry Run without stoppage or PLC thermal fault", checked: true },
+  { id: "chk2", label: "Pouch Seal Hermeticity & Underwater Vacuum Bubble Leak Test (0.5 Bar)", checked: true },
+  { id: "chk3", label: "Dynamic Weighing Accuracy Verification within ±0.2g at full rated speed", checked: true },
+  { id: "chk4", label: "Safety Interlock E-Stop response time < 150ms with guard doors", checked: false },
+  { id: "chk5", label: "Machine acoustic sound level audit: < 75 dBA during full production", checked: false },
+];
+
 export default function FatPortal() {
-  const [slots, setSlots] = useState<FatInspectionSlot[]>(SAMPLE_FAT_SLOTS);
-  const [selectedSlot, setSelectedSlot] = useState<FatInspectionSlot>(SAMPLE_FAT_SLOTS[0]);
-  const [activeChecklist, setActiveChecklist] = useState<Record<string, boolean>>({
-    chk1: true,
-    chk2: true,
-    chk3: true,
-    chk4: false,
-    chk5: false,
-  });
+  const { user } = useAuthStore();
+  const [slots, setSlots] = useState<(FatInspectionSlot & { checklist?: FatChecklistEntry[] })[]>(SAMPLE_FAT_SLOTS);
+  const [selectedSlot, setSelectedSlot] = useState<FatInspectionSlot & { checklist?: FatChecklistEntry[] }>(SAMPLE_FAT_SLOTS[0]);
+  const [activeChecklist, setActiveChecklist] = useState<FatChecklistEntry[]>(SAMPLE_CHECKLIST);
+  const [fatNotice, setFatNotice] = useState("");
+  const [fatError, setFatError] = useState("");
 
   useEffect(() => {
+    if (!user) return;
     api.get("/portal/fat/sessions")
       .then((res) => {
         if (res.data?.sessions && res.data.sessions.length > 0) {
-          const mapped: FatInspectionSlot[] = res.data.sessions.map((s: any) => ({
+          const mapped = res.data.sessions.map((s: any) => ({
             id: s.sessionNumber,
             client: s.clientCompany,
             machineModel: s.machineModel,
@@ -85,19 +99,82 @@ export default function FatPortal() {
             inspectionType: "ON_SITE_COIMBATORE" as const,
             status: (s.status === "SCHEDULED" ? "SCHEDULED" : s.status === "LIVE_TRIAL" ? "IN_PROGRESS" : "PASSED") as any,
             productTested: s.notes || "500g High Speed Pouch Packaging",
+            checklist: Array.isArray(s.checklist) && s.checklist.length > 0
+              ? s.checklist.map((c: any) => ({
+                  id: c.id,
+                  label: c.description || c.title || c.itemCode || "Pre-dispatch quality check",
+                  checked: c.status === "PASSED",
+                  isLive: true,
+                }))
+              : SAMPLE_CHECKLIST,
           }));
           setSlots(mapped);
           setSelectedSlot(mapped[0]);
+          setActiveChecklist(mapped[0].checklist || SAMPLE_CHECKLIST);
         }
       })
-      .catch(() => {});
-  }, []);
+      .catch((err: any) => {
+        setFatError(err?.response?.data?.error || "Showing sample FAT preview; live FAT sessions could not be loaded.");
+      });
+  }, [user]);
+
+  function selectSlot(slot: FatInspectionSlot & { checklist?: FatChecklistEntry[] }) {
+    setSelectedSlot(slot);
+    setActiveChecklist(slot.checklist || SAMPLE_CHECKLIST);
+    setFatNotice("");
+    setFatError("");
+  }
+
+  async function toggleChecklistItem(chk: FatChecklistEntry) {
+    setFatError("");
+    const nextChecked = !chk.checked;
+    setActiveChecklist((prev) => prev.map((c) => (c.id === chk.id ? { ...c, checked: nextChecked } : c)));
+    if (!chk.isLive) return;
+    try {
+      await api.patch(`/portal/fat/checklist/${chk.id}`, {
+        status: nextChecked ? "PASSED" : "PENDING",
+      });
+    } catch (err: any) {
+      setActiveChecklist((prev) => prev.map((c) => (c.id === chk.id ? { ...c, checked: chk.checked } : c)));
+      setFatError(err?.response?.data?.error || "Failed to update live FAT checklist item.");
+    }
+  }
+
+  function downloadFatCertificate() {
+    const passed = activeChecklist.filter((c) => c.checked).length;
+    const summary = [
+      `TECHNOPAC / BHARATHMART FACTORY ACCEPTANCE TEST (FAT) SIGNOFF`,
+      `Session: ${selectedSlot.id}`,
+      `Client: ${selectedSlot.client}`,
+      `Machine: ${selectedSlot.machineModel} (${selectedSlot.serialNumber})`,
+      `Date: ${selectedSlot.testDate}`,
+      `Checklist Score: ${passed}/${activeChecklist.length} passed`,
+      ``,
+      ...activeChecklist.map((c) => `[${c.checked ? "PASS" : "PENDING"}] ${c.label}`),
+    ].join("\n");
+    const blob = new Blob([summary], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `FAT-Signoff-${selectedSlot.id}.txt`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    setFatNotice(`FAT Signoff summary generated (${passed}/${activeChecklist.length} checks passed).`);
+  }
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 py-8 px-4 sm:px-6 lg:px-8">
       <div className="fixed inset-0 bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:24px_24px] opacity-40 pointer-events-none" />
 
       <div className="max-w-7xl mx-auto relative z-10 space-y-6">
+        {!user && (
+          <div className="rounded-xl border border-amber-400/40 bg-amber-950/60 px-4 py-3 text-xs text-amber-200 flex items-center justify-between gap-2">
+            <span>Sign in to access live customer Factory Acceptance Test sessions and save checklist updates.</span>
+            <Link to="/login" className="px-3 py-1 rounded-lg bg-amber-500 text-slate-950 font-bold shrink-0">
+              Sign In
+            </Link>
+          </div>
+        )}
         {/* Top Header */}
         <div className="bg-slate-900/90 border border-white/10 rounded-3xl p-6 sm:p-8 backdrop-blur-md shadow-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div>
@@ -136,7 +213,7 @@ export default function FatPortal() {
             {slots.map((slot) => (
               <button
                 key={slot.id}
-                onClick={() => setSelectedSlot(slot)}
+                onClick={() => selectSlot(slot)}
                 className={`w-full text-left p-4 rounded-2xl border transition ${
                   selectedSlot.id === slot.id
                     ? "bg-blue-600/20 border-blue-500 text-white shadow-lg"
@@ -210,24 +287,18 @@ export default function FatPortal() {
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300">
                   Pre-Dispatch Engineering Quality Checklist
                 </h4>
+                {fatError && <p className="text-xs text-red-400">{fatError}</p>}
+                {fatNotice && <p className="text-xs text-emerald-300">{fatNotice}</p>}
                 <div className="space-y-2 text-xs">
-                  {[
-                    { id: "chk1", label: "72-Hour Continuous Dry Run without stoppage or PLC thermal fault" },
-                    { id: "chk2", label: "Pouch Seal Hermeticity & Underwater Vacuum Bubble Leak Test (0.5 Bar)" },
-                    { id: "chk3", label: "Dynamic Weighing Accuracy Verification within ±0.2g at full rated speed" },
-                    { id: "chk4", label: "Safety Interlock E-Stop response time < 150ms with guard doors" },
-                    { id: "chk5", label: "Machine acoustic sound level audit: < 75 dBA during full production" },
-                  ].map((chk) => (
+                  {activeChecklist.map((chk) => (
                     <label
                       key={chk.id}
                       className="flex items-center gap-2.5 p-2.5 bg-black/30 rounded-xl border border-white/5 cursor-pointer hover:border-blue-500/30 transition"
                     >
                       <input
                         type="checkbox"
-                        checked={activeChecklist[chk.id] ?? false}
-                        onChange={() =>
-                          setActiveChecklist((prev) => ({ ...prev, [chk.id]: !prev[chk.id] }))
-                        }
+                        checked={chk.checked}
+                        onChange={() => toggleChecklistItem(chk)}
                         className="rounded accent-blue-500 w-4 h-4"
                       />
                       <span className="text-slate-200">{chk.label}</span>
@@ -237,7 +308,8 @@ export default function FatPortal() {
 
                 <div className="pt-3 flex items-center justify-between">
                   <button
-                    onClick={() => alert("FAT Signoff Certificate generated and logged to client account.")}
+                    type="button"
+                    onClick={downloadFatCertificate}
                     className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl transition shadow-md flex items-center gap-1.5"
                   >
                     <CheckCircle2 size={14} />

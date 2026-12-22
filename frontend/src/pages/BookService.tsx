@@ -16,6 +16,8 @@ import {
 import { api } from "../api/client";
 import { useAuthStore } from "../store/authStore";
 import { TECHNOPAC_COMPANY, TECHNOPAC_PRODUCTS } from "../data/technopacData";
+import { ServicesBackground } from "../components/backgrounds/MarketplaceBackgrounds";
+import { AlertBanner } from "../components/ui";
 
 export default function BookService() {
   const { user } = useAuthStore();
@@ -57,7 +59,7 @@ export default function BookService() {
         issueDescription: notes || `Service requested for ${companyName || user.name} (${email || user.email})`,
         plantLocation: plantLocation || "India",
         contactPerson: contactPerson || user.name,
-        contactPhone: phone || user.phone || "9999999999",
+        contactPhone: phone.trim() || user.phone || "",
       });
       setSubmittedTicket(res.data?.ticket?.ticketNumber || res.data?.ticket?.id);
     } catch (err: any) {
@@ -68,13 +70,16 @@ export default function BookService() {
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 py-10 animate-fadeIn">
+    <ServicesBackground>
+    <div className="max-w-7xl mx-auto px-4 py-8 animate-fadeIn">
       {/* Top Breadcrumb & Hero */}
       <div className="mb-8">
-        <div className="flex items-center gap-2 text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">
-          <Link to="/" className="hover:text-emerald-500">Home</Link>
+        <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-2">
+          <Link to="/" className="hover:text-emerald-600 dark:hover:text-emerald-400">Home</Link>
           <span>/</span>
-          <span className="text-emerald-500">Service & Technical Support</span>
+          <Link to="/services" className="hover:text-emerald-600 dark:hover:text-emerald-400">Services</Link>
+          <span>/</span>
+          <span className="text-emerald-600 dark:text-emerald-400">Engineering Service Desk</span>
         </div>
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-gray-200 dark:border-slate-800 pb-6">
           <div>
@@ -98,6 +103,21 @@ export default function BookService() {
           </div>
         </div>
       </div>
+
+      {!user && (
+        <div className="mb-6">
+          <AlertBanner
+            tone="info"
+            title="Sign in required to dispatch a service ticket"
+            message="You can browse SLA timelines and fill out diagnostics below. Sign in or register so your request links directly to your account & work-order tracker."
+            action={
+              <Link to="/login" className="text-xs font-bold underline text-brand-blue">
+                Sign In
+              </Link>
+            }
+          />
+        </div>
+      )}
 
       {submitError && (
         <div className="mb-6 p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
@@ -342,9 +362,11 @@ export default function BookService() {
 
               <button
                 type="submit"
-                className="w-full py-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20 transition-all cursor-pointer"
+                disabled={submitting}
+                className="w-full py-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                <Wrench size={18} /> Confirm Service Dispatch Booking ➔
+                <Wrench size={18} />
+                {submitting ? "Submitting Dispatch Booking..." : "Confirm Service Dispatch Booking ➔"}
               </button>
             </form>
           </div>
@@ -401,5 +423,6 @@ export default function BookService() {
         </div>
       )}
     </div>
+    </ServicesBackground>
   );
 }

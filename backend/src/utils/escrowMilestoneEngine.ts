@@ -365,7 +365,7 @@ class EscrowMilestoneEngine {
   /**
    * Freezes unreleased milestones if a dispute is filed.
    */
-  public async freezeForDispute(orderId: string, milestoneId: string, disputeCaseId: string): Promise<void> {
+  public async freezeForDispute(orderId: string, milestoneId: string | undefined, disputeCaseId: string): Promise<void> {
     const escrow = await prisma.escrowTransaction.findUnique({ where: { orderId } });
     if (!escrow) return;
 
@@ -373,7 +373,7 @@ class EscrowMilestoneEngine {
       prisma.escrowMilestone.updateMany({
         where: {
           escrowId: escrow.id,
-          id: milestoneId,
+          ...(milestoneId ? { id: milestoneId } : {}),
           status: { notIn: ["RELEASED", "RELEASED_TO_SELLER"] },
         },
         data: {

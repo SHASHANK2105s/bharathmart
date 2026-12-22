@@ -51,7 +51,14 @@ async function notifyOtherParticipants(conversationId: string, senderId: string,
   );
 }
 
+let sharedIo: Server | null = null;
+
+export function getSocketServer(): Server | null {
+  return sharedIo;
+}
+
 export function attachChatSocket(io: Server) {
+  sharedIo = io;
   io.use(async (socket: AuthedSocket, next) => {
     try {
       const token = socket.handshake.auth?.token as string | undefined;
@@ -188,6 +195,21 @@ export function attachChatSocket(io: Server) {
       } catch {
         // Ignore transient typing auth failures
       }
+    });
+
+    socket.on("auction:join", ({ auctionId }: { auctionId: string }) => {
+      if (!socket.userId || !auctionId) return;
+      socket.join(`auction:${auctionId}`);
+    });
+
+    socket.on("auction:leave", ({ auctionId }: { auctionId: string }) => {
+      if (!auctionId) return;
+      socket.leave(`auction:${auctionId}`);
+    });
+
+    socket.on("tracking:join", ({ entityType, entityId }: { entityType: string; entityId: string }) => {
+      if (!socket.userId || !entityType || !entityId) return;
+      socket.join(`tracking:${entityType}:${entityId}`);
     });
   });
 }

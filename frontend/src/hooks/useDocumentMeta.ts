@@ -1,10 +1,10 @@
 import { useEffect } from "react";
 
-const DEFAULT_TITLE = "TechnoMart — Official Indian B2B & B2C Marketplace | Direct Manufacturers";
+const DEFAULT_TITLE = "BharathMart — Official Indian B2B, B2C & Services Marketplace";
 const DEFAULT_DESCRIPTION =
-  "TechnoMart (Official Website) — India's premier B2B and retail marketplace connecting verified manufacturers, wholesale suppliers, and buyers across India with best price quotes and instant delivery.";
-const DEFAULT_CANONICAL = "https://technomart.up.railway.app/";
-const DEFAULT_IMAGE = "https://technomart.up.railway.app/icons/icon-512.png";
+  "BharathMart — India's unified B2B, retail and commercial services marketplace connecting verified manufacturers, wholesale suppliers, and buyers across India.";
+const DEFAULT_CANONICAL = "https://bharathmart.up.railway.app/";
+const DEFAULT_IMAGE = "https://bharathmart.up.railway.app/icons/icon-512.png";
 
 export interface MetaOptions {
   canonicalUrl?: string;

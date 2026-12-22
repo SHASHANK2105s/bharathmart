@@ -97,19 +97,45 @@ describe("BharathMart V3 Phase 19 — Reliability, Concurrency, Recovery & Secur
 
   it("Scenario 3: Concurrent purchase stock decrement prevents overselling", async () => {
     if (!dbAvailable) return;
-    const product = await prisma.product.findFirst({ where: { stock: { gte: 1 } } });
-    if (!product) return;
-    const origStock = product.stock!;
-    // Temporarily set stock to 1, fire two concurrent decrements for qty=1, then restore
-    await prisma.product.update({ where: { id: product.id }, data: { stock: 1 } });
+    const category = await prisma.category.findFirst();
+    if (!category) return;
+    const uniq = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const sellerUser = await prisma.user.create({
+      data: {
+        name: `ConcSeller ${uniq}`,
+        email: `concseller.${uniq}@bharathmart.test`,
+        passwordHash: "hash",
+        role: "SELLER",
+        isVerified: true,
+      },
+    });
+    const seller = await prisma.sellerProfile.create({
+      data: {
+        userId: sellerUser.id,
+        companyName: `Concurrent Co ${uniq}`,
+        status: "APPROVED",
+      },
+    });
+    const isoProduct = await prisma.product.create({
+      data: {
+        sellerId: seller.id,
+        categoryId: category.id,
+        name: `Concurrent Stock Item ${uniq}`,
+        description: "Synthetic isolation item for concurrency check",
+        priceFixed: 500,
+        stock: 1,
+      },
+    });
     try {
       const [r1, r2] = await Promise.all([
-        prisma.product.updateMany({ where: { id: product.id, stock: { gte: 1 } }, data: { stock: { decrement: 1 } } }),
-        prisma.product.updateMany({ where: { id: product.id, stock: { gte: 1 } }, data: { stock: { decrement: 1 } } }),
+        prisma.product.updateMany({ where: { id: isoProduct.id, stock: { gte: 1 } }, data: { stock: { decrement: 1 } } }),
+        prisma.product.updateMany({ where: { id: isoProduct.id, stock: { gte: 1 } }, data: { stock: { decrement: 1 } } }),
       ]);
       expect(r1.count + r2.count).toBe(1);
     } finally {
-      await prisma.product.update({ where: { id: product.id }, data: { stock: origStock } });
+      await prisma.product.deleteMany({ where: { id: isoProduct.id } }).catch(() => {});
+      await prisma.sellerProfile.deleteMany({ where: { id: seller.id } }).catch(() => {});
+      await prisma.user.deleteMany({ where: { id: sellerUser.id } }).catch(() => {});
     }
   });
 

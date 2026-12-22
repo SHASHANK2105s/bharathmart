@@ -165,7 +165,7 @@ export default function AccountScreen({ navigation }) {
 
         <TouchableOpacity
           style={styles.quickTile}
-          onPress={() => navigation.navigate('Orders')}
+          onPress={() => navigation.navigate('BuyerAssistant')}
         >
           <Text style={styles.quickEmoji}>🔁</Text>
           <Text style={styles.quickLabel}>Buy Again</Text>
@@ -234,8 +234,44 @@ export default function AccountScreen({ navigation }) {
         <ChevronRightIcon size={16} color={theme.textMuted} />
       </TouchableOpacity>
 
+      <TouchableOpacity
+        style={styles.row}
+        onPress={() => navigation.navigate('Wishlist')}
+      >
+        <Text style={styles.rowIcon}>❤️</Text>
+        <Text style={styles.rowLabel}>Saved Wishlist & Shortlist</Text>
+        <ChevronRightIcon size={16} color={theme.textMuted} />
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        style={styles.row}
+        onPress={() => navigation.navigate('Compare')}
+      >
+        <Text style={styles.rowIcon}>⇄</Text>
+        <Text style={styles.rowLabel}>Compare Products Side-by-Side</Text>
+        <ChevronRightIcon size={16} color={theme.textMuted} />
+      </TouchableOpacity>
+
       {/* Sourcing & B2B Management Section */}
       <Text style={styles.sectionHeader}>B2B Wholesale & Sourcing</Text>
+
+      <TouchableOpacity
+        style={styles.row}
+        onPress={() => navigation.navigate('Suppliers')}
+      >
+        <Text style={styles.rowIcon}>🏭</Text>
+        <Text style={styles.rowLabel}>Verified Suppliers & Manufacturers Directory</Text>
+        <ChevronRightIcon size={16} color={theme.textMuted} />
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        style={styles.row}
+        onPress={() => navigation.navigate('EdgeHub')}
+      >
+        <Text style={styles.rowIcon}>⚡</Text>
+        <Text style={styles.rowLabel}>Auctions, BOM Import & B2B Trade Credit</Text>
+        <ChevronRightIcon size={16} color={theme.textMuted} />
+      </TouchableOpacity>
 
       <TouchableOpacity
         style={styles.row}
@@ -291,7 +327,7 @@ export default function AccountScreen({ navigation }) {
         <ChevronRightIcon size={16} color={theme.textMuted} />
       </TouchableOpacity>
 
-      {(user?.role === 'ADMIN' || user?.role === 'FINANCE_ADMIN' || user?.role === 'SUPER_ADMIN') && (
+      {['ADMIN', 'SUPER_ADMIN', 'FINANCE_ADMIN', 'FINANCE_OFFICER', 'DEVOPS_ENGINEER', 'SECURITY_OFFICER', 'COMPLIANCE_OFFICER', 'SUPPORT_AGENT', 'CATALOGUE_MANAGER', 'LOGISTICS_MANAGER', 'WAREHOUSE_MANAGER', 'PROCUREMENT_MANAGER', 'INTEGRATION_MANAGER', 'CUSTOMER_SUCCESS_MANAGER', 'MARKETING_MANAGER'].includes(user?.role || '') && (
         <TouchableOpacity
           style={styles.row}
           onPress={() => navigation.navigate('AdminOps')}
@@ -333,15 +369,6 @@ export default function AccountScreen({ navigation }) {
 
           <TouchableOpacity
             style={styles.row}
-            onPress={() => navigation.navigate('SellerHub')}
-          >
-            <Text style={styles.rowIcon}>📊</Text>
-            <Text style={styles.rowLabel}>Merchant Center: Leads, Orders & Offers</Text>
-            <ChevronRightIcon size={16} color={theme.textMuted} />
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.row}
             onPress={() => navigation.navigate('SellerOperations')}
           >
             <Text style={styles.rowIcon}>🚀</Text>
@@ -362,6 +389,24 @@ export default function AccountScreen({ navigation }) {
 
       {/* Account, Trust & Security */}
       <Text style={styles.sectionHeader}>Settings, Trust & Legal</Text>
+
+      <TouchableOpacity
+        style={styles.row}
+        onPress={() => navigation.navigate('ServiceMarketplace')}
+      >
+        <Text style={styles.rowIcon}>🛠️</Text>
+        <Text style={styles.rowLabel}>Commercial Services & Installation Marketplace</Text>
+        <ChevronRightIcon size={16} color={theme.textMuted} />
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        style={styles.row}
+        onPress={() => navigation.navigate('ServiceBookings')}
+      >
+        <Text style={styles.rowIcon}>📋</Text>
+        <Text style={styles.rowLabel}>Service Bookings &amp; Technician Work Orders</Text>
+        <ChevronRightIcon size={16} color={theme.textMuted} />
+      </TouchableOpacity>
 
       <TouchableOpacity
         style={styles.row}
@@ -418,7 +463,7 @@ export default function AccountScreen({ navigation }) {
       <TouchableOpacity style={[styles.row, styles.logoutRow]} onPress={logout}>
         <LogoutIcon size={18} color="#EF4444" />
         <Text style={[styles.rowLabel, { color: '#EF4444', fontWeight: '800', marginLeft: 8 }]}>
-          Log out of TechnoMart
+          Log out of BharathMart
         </Text>
       </TouchableOpacity>
     </ScrollView>

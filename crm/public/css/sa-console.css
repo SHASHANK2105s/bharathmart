@@ -1,0 +1,168 @@
+/* Super Admin Control Centre (10 Dec 2026, public/js/sa-console-ui.js). Uses the Super Admin design tokens of
+ * sa-theme.css; everything is scoped to body.sa-theme or the #view-saconsole page so no other role changes. */
+
+/* ---- Sidebar */
+body.sa-theme .scc-nav .scc-nav-title { color: #f8fafc; font-size: 15px; font-weight: 700; letter-spacing: -.01em; padding: 6px 10px 10px; }
+body.sa-theme .scc-nav .scc-nav-group { display: flex; flex-direction: column; gap: 1px; }
+body.sa-theme .scc-nav .scc-nav-work { margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(148, 163, 184, .14); }
+body.sa-theme .scc-nav .shd-nav-heading { all: unset; box-sizing: border-box; display: flex; justify-content: space-between; width: 100%; cursor: pointer; color: var(--sa-nav-head); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; padding: 4px 10px 6px; }
+body.sa-theme .scc-nav .scc-nav-sub { font-size: 13px; padding: 6px 10px; }
+body.sa-theme .scc-nav .shd-nav-heading:focus-visible { outline: 2px solid #9cc3ff; border-radius: 6px; }
+body.sa-theme.shd-collapsed .scc-nav .scc-nav-title, body.sa-theme.shd-collapsed .scc-nav .scc-nav-work { display: none; }
+
+/* ---- Page */
+#view-saconsole { padding-bottom: 40px; }
+#sacRoot { max-width: 1440px; margin: 0 auto; }
+.scc-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin: 4px 0 16px; }
+.scc-eyebrow { margin: 0 0 4px; font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--sa-muted, #64748b); }
+.scc-head h1 { margin: 0; font-size: 24px; font-weight: 700; color: var(--sa-ink, #0f172a); }
+.scc-sub { margin: 4px 0 0; color: var(--sa-muted, #64748b); font-size: 13.5px; max-width: 760px; }
+.scc-head-actions { display: flex; gap: 8px; }
+.scc-body { display: flex; flex-direction: column; gap: 16px; }
+.scc-muted { color: var(--sa-muted, #64748b); font-size: 12.5px; }
+.scc-note { margin: 0; padding: 10px 14px; border-radius: 10px; background: var(--sa-primary-soft, #eff4ff); color: #1e3a8a; font-size: 13px; }
+.scc-error { color: #b91c1c; font-size: 13px; }
+.scc-msg { padding: 10px 14px; border-radius: 10px; font-size: 13.5px; margin-bottom: 12px; border: 1px solid transparent; }
+.scc-msg-ok { background: #ecfdf3; color: #065f46; border-color: #a7f3d0; }
+.scc-msg-warn { background: #fffbeb; color: #92400e; border-color: #fde68a; }
+.scc-msg-error { background: #fef2f2; color: #991b1b; border-color: #fecaca; }
+.scc-msg-info { background: #eff6ff; color: #1e3a8a; border-color: #bfdbfe; }
+
+/* ---- Cards, KPIs, tables */
+.scc-card { background: var(--sa-surface, #fff); border: 1px solid var(--sa-border, #e6eaf0); border-radius: var(--sa-radius, 12px); padding: 16px 18px; box-shadow: var(--sa-shadow); min-width: 0; }
+.scc-card-title { margin: 0 0 12px; font-size: 15px; font-weight: 650; }
+.scc-h3 { margin: 16px 0 8px; font-size: 13.5px; font-weight: 650; }
+.scc-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.scc-grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.scc-kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.scc-kpi { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; background: var(--sa-surface, #fff); border: 1px solid var(--sa-border, #e6eaf0); border-left: 3px solid #cbd5e1; border-radius: 10px; box-shadow: var(--sa-shadow); cursor: pointer; transition: box-shadow .12s, transform .12s; }
+div.scc-kpi { cursor: default; }
+button.scc-kpi:hover { box-shadow: var(--sa-shadow-hover); transform: translateY(-1px); }
+.scc-kpi:focus-visible { outline: 2px solid var(--sa-primary, #2563eb); outline-offset: 2px; }
+.scc-kpi-label { font-size: 12.5px; color: var(--sa-muted, #64748b); font-weight: 500; }
+.scc-kpi-value { font-size: 24px; font-weight: 700; color: var(--sa-ink, #0f172a); font-variant-numeric: tabular-nums; }
+.scc-kpi-hint { font-size: 11.5px; color: var(--sa-faint, #94a3b8); }
+.scc-tone-amber { border-left-color: #f59e0b; } .scc-tone-red { border-left-color: #ef4444; } .scc-tone-green { border-left-color: #10b981; }
+.scc-table-wrap { overflow-x: auto; border: 1px solid var(--sa-border, #e6eaf0); border-radius: 10px; }
+.scc-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.scc-table th { text-align: left; font-weight: 600; font-size: 12px; color: var(--sa-muted, #64748b); background: #f8fafc; padding: 9px 12px; border-bottom: 1px solid var(--sa-border, #e6eaf0); white-space: nowrap; }
+.scc-table td { padding: 9px 12px; border-bottom: 1px solid #f1f5f9; vertical-align: top; color: var(--sa-ink-2, #334155); }
+.scc-table tr:last-child td { border-bottom: 0; }
+.scc-table .scc-val { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11.5px; max-width: 260px; word-break: break-word; }
+.scc-empty { text-align: center; color: var(--sa-faint, #94a3b8); padding: 18px !important; }
+.scc-chip { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.scc-chip-green { background: #dcfce7; color: #166534; } .scc-chip-blue { background: #dbeafe; color: #1e40af; } .scc-chip-amber { background: #fef3c7; color: #92400e; }
+.scc-chip-red { background: #fee2e2; color: #991b1b; } .scc-chip-grey { background: #f1f5f9; color: #475569; }
+.scc-dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; font-size: 13px; }
+.scc-dl dt { color: var(--sa-muted, #64748b); } .scc-dl dd { margin: 0; font-weight: 600; color: var(--sa-ink, #0f172a); }
+.scc-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }
+.scc-link { all: unset; color: var(--sa-primary, #2563eb); cursor: pointer; font-weight: 550; font-size: 13px; }
+.scc-link:hover { text-decoration: underline; } .scc-link:focus-visible { outline: 2px solid var(--sa-primary, #2563eb); border-radius: 4px; }
+.scc-steps { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; }
+.scc-steps li span { display: block; color: var(--sa-muted, #64748b); font-size: 12.5px; margin-top: 2px; }
+.scc-details summary { cursor: pointer; font-size: 12.5px; color: var(--sa-muted, #64748b); margin-top: 8px; }
+
+/* ---- Tabs, filters, forms */
+.scc-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--sa-border, #e6eaf0); overflow-x: auto; }
+.scc-tab { all: unset; cursor: pointer; padding: 9px 14px; font-size: 13.5px; font-weight: 550; color: var(--sa-muted, #64748b); border-bottom: 2px solid transparent; white-space: nowrap; }
+.scc-tab.on { color: var(--sa-primary, #2563eb); border-bottom-color: var(--sa-primary, #2563eb); }
+.scc-tab:focus-visible { outline: 2px solid var(--sa-primary, #2563eb); border-radius: 4px; }
+.scc-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; padding: 12px 14px; background: var(--sa-surface, #fff); border: 1px solid var(--sa-border, #e6eaf0); border-radius: 10px; }
+.scc-filters label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--sa-muted, #64748b); font-weight: 500; }
+.scc-filters input, .scc-filters select { min-width: 140px; }
+.scc-form { display: flex; flex-direction: column; gap: 12px; max-width: 640px; }
+.scc-form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; max-width: none; align-items: end; }
+.scc-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+.scc-field { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--sa-ink-2, #334155); font-weight: 500; border: 0; padding: 0; margin: 0; }
+.scc-field legend { font-size: 12.5px; font-weight: 500; padding: 0; margin-bottom: 4px; }
+.scc-check { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.scc-checks { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 13px; }
+.scc-checks label { display: inline-flex; gap: 6px; align-items: center; }
+.scc-checks-col { flex-direction: column; max-height: 220px; overflow: auto; padding: 8px; border: 1px solid var(--sa-border, #e6eaf0); border-radius: 8px; }
+.scc-input-sm { width: 90px; }
+.scc-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+
+/* ---- Panel selector + panel workspace */
+.scc-picker { position: relative; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.scc-picker-label { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--sa-muted, #64748b); }
+.scc-picker-btn { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; min-width: min(560px, 100%); padding: 10px 14px; background: var(--sa-surface, #fff); border: 1px solid var(--sa-border-strong, #d5dbe4); border-radius: 10px; cursor: pointer; font-size: 14.5px; font-weight: 600; color: var(--sa-ink, #0f172a); box-shadow: var(--sa-shadow); }
+.scc-picker-btn:focus-visible { outline: 2px solid var(--sa-primary, #2563eb); outline-offset: 2px; }
+.scc-picker-btn svg { margin-left: auto; color: var(--sa-muted, #64748b); }
+.scc-picker-num { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12px; color: var(--sa-muted, #64748b); min-width: 34px; }
+.scc-picker-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 60; width: min(560px, 100%); margin-left: 0; background: #fff; border: 1px solid var(--sa-border-strong, #d5dbe4); border-radius: 12px; box-shadow: 0 16px 40px rgba(15, 23, 42, .16); padding: 8px; }
+.scc-picker-search { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--sa-border, #e6eaf0); border-radius: 8px; margin-bottom: 6px; color: var(--sa-muted, #64748b); }
+.scc-picker-search input { all: unset; flex: 1; font-size: 13.5px; color: var(--sa-ink, #0f172a); }
+/* The global search-box style outranks 'all: unset' and drew a second border inside the picker. */
+#sacPicker .scc-picker-search input { border: 0; box-shadow: none; background: transparent; padding: 0; height: auto; min-height: 0; -webkit-appearance: none; appearance: none; outline: none; }
+.scc-picker-search:focus-within { border-color: #1a6fe0; box-shadow: 0 0 0 2px rgba(26,111,224,.18); }
+.scc-picker-list { max-height: 420px; overflow: auto; }
+.scc-picker-dept { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--sa-faint, #94a3b8); padding: 10px 10px 4px; }
+.scc-picker-opt { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: 13.5px; color: var(--sa-ink-2, #334155); }
+.scc-picker-opt:hover, .scc-picker-opt:focus-visible { background: #f1f5f9; outline: none; }
+.scc-picker-opt.on { background: var(--sa-primary-soft, #eff4ff); color: var(--sa-primary, #2563eb); font-weight: 600; }
+.scc-picker-opt .scc-chip { margin-left: auto; }
+.scc-ws { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 18px; align-items: start; }
+.scc-ws-nav { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 2px; padding: 10px; background: var(--sa-surface, #fff); border: 1px solid var(--sa-border, #e6eaf0); border-radius: 12px; box-shadow: var(--sa-shadow); }
+.scc-ws-title { font-size: 11.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--sa-muted, #64748b); padding: 4px 10px 8px; }
+.scc-ws-item { all: unset; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; font-size: 13.5px; font-weight: 500; color: var(--sa-ink-2, #334155); cursor: pointer; }
+.scc-ws-item:hover { background: #f1f5f9; }
+.scc-ws-item.on { background: var(--sa-primary-soft, #eff4ff); color: var(--sa-primary, #2563eb); font-weight: 650; box-shadow: inset 3px 0 0 var(--sa-primary, #2563eb); }
+.scc-ws-item:focus-visible { outline: 2px solid var(--sa-primary, #2563eb); }
+.scc-ws-body { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+
+/* ---- Embedded existing editors */
+.scc-embed { min-width: 0; }
+.scc-embed > .setup-panel { display: block; }
+.scc-embed-users .topbar .eyebrow { display: none; }
+
+/* ---- Reason dialog */
+.scc-overlay { position: fixed; inset: 0; z-index: 10050; background: rgba(15, 23, 42, .45); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.scc-dialog { width: min(520px, 100%); background: #fff; border-radius: 14px; padding: 20px 22px; box-shadow: 0 24px 60px rgba(15, 23, 42, .3); display: flex; flex-direction: column; gap: 8px; }
+.scc-dialog h2 { margin: 0; font-size: 17px; }
+.scc-dialog textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 13.5px; padding: 8px 10px; border: 1px solid var(--sa-border-strong, #d5dbe4); border-radius: 8px; }
+
+/* ---- Phone and narrow screens */
+@media (max-width: 1100px) { .scc-grid3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 860px) {
+  .scc-grid2, .scc-grid3 { grid-template-columns: minmax(0, 1fr); }
+  .scc-ws { grid-template-columns: minmax(0, 1fr); }
+  .scc-ws-nav { position: static; flex-direction: row; overflow-x: auto; padding: 6px; }
+  .scc-ws-title { display: none; }
+  .scc-ws-item { white-space: nowrap; }
+  .scc-ws-item.on { box-shadow: inset 0 -2px 0 var(--sa-primary, #2563eb); }
+  .scc-picker-btn { min-width: 100%; }
+  .scc-picker-pop { width: 100%; }
+}
+@media (max-width: 480px) {
+  .scc-head h1 { font-size: 20px; }
+  .scc-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .scc-kpi-value { font-size: 20px; }
+  .scc-filters input, .scc-filters select { min-width: 0; width: 100%; }
+  .scc-filters label { flex: 1 1 140px; }
+}
+
+/* Phone menu (10 Dec 2026). sa-mobile-menu.js marks four primary items (Overview, Panel Control, Employees, Audit) for the
+   bottom bar; its full-screen menu rules in sa-command.css target the old [data-shd-view] items, so the Control Centre
+   items ([data-sac], [data-sac-work]) get the same treatment here. */
+@media screen and (max-width: 768px) {
+  body.sa-theme:not(.sa-mob-open) #shdNav .scc-nav-title,
+  body.sa-theme:not(.sa-mob-open) #shdNav .scc-nav-work,
+  body.sa-theme:not(.sa-mob-open) #shdNav[data-sa-mob] [data-sac]:not(.sa-mob-primary) { display: none !important; }
+  body.sa-theme:not(.sa-mob-open) #shdNav .scc-nav-group { display: contents; }
+  body.sa-theme:not(.sa-mob-open) #shdNav { display: flex !important; flex-direction: row !important; }
+  body.sa-theme:not(.sa-mob-open) #shdNav [data-sac].sa-mob-primary { display: flex !important; flex: 1 1 0 !important; width: auto !important; min-width: 0; flex-direction: column !important; align-items: center; justify-content: center; gap: 3px; font-size: 10.5px !important; padding: 6px 2px !important; text-align: center; white-space: normal; line-height: 1.15; }
+  body.sa-theme.sa-mob-open #shdNav .scc-nav-title { display: block; padding: 4px 6px 10px; }
+  body.sa-theme.sa-mob-open #shdNav .scc-nav-group { display: block; margin: 0 0 6px; }
+  body.sa-theme.sa-mob-open #shdNav [data-sac],
+  body.sa-theme.sa-mob-open #shdNav [data-sac-work] { display: flex !important; width: 100% !important; height: auto !important; flex-direction: row !important; align-items: center !important; justify-content: flex-start !important; gap: 12px !important;
+    padding: 11px 10px !important; font-size: 15px !important; border-radius: 8px !important; white-space: normal; text-align: left; }
+  /* The old rail buttons (#navList) peeked through the bottom strip while the menu was open. */
+  body.sa-theme.sa-mob-open #sldsNavRail > #navList,
+  body.sa-theme.sa-mob-open #sldsNavRail > .slds-rail-brand { visibility: hidden; }
+  body.sa-theme.sa-mob-open #shdNav [data-sac] span,
+  body.sa-theme.sa-mob-open #shdNav [data-sac-work] span { overflow: visible; text-overflow: clip; }
+}
+/* 11 Dec 2026: escalation rules editor (Inside Sales > Exception Management) */
+.scc-esc-rule { border: 1px solid var(--sa-border, #e6eaf0); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+.scc-esc-rule summary { cursor: pointer; line-height: 1.4; }
+.scc-esc-level { border-top: 1px dashed var(--sa-border, #e6eaf0); padding-top: 8px; margin-top: 8px; }

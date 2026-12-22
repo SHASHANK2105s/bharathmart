@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { CheckCircle2, ArrowRight, Cog, Cpu, ShieldCheck, Wrench, Factory, FileText, PhoneCall, Layers, Sparkles } from "lucide-react";
 import { TURNKEY_SOLUTIONS_LIST, TECHNOPAC_COMPANY } from "../data/technopacData";
 import TurnkeyLineEstimator from "../components/TurnkeyLineEstimator";
+import { ManufacturingBackground } from "../components/backgrounds/MarketplaceBackgrounds";
 
 export default function TurnkeySolutions() {
   const [activeSolution, setActiveSolution] = useState(TURNKEY_SOLUTIONS_LIST[0]);
@@ -54,14 +55,14 @@ export default function TurnkeySolutions() {
   return (
     <div className="w-full min-w-full">
       {/* Hero Banner */}
-      <section className="relative overflow-hidden bg-gradient-to-br from-[#0B0F1A] via-[#101C38] to-[#1A3FA0] text-white py-16 md:py-24 px-4 sm:px-6 lg:px-8">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-blue-500/20 via-transparent to-transparent pointer-events-none" />
+      <section className="relative overflow-hidden bg-[#0A1628] text-white py-16 md:py-24 px-4 sm:px-6 lg:px-8">
+        <ManufacturingBackground priority="high" overlay="navy" />
         <div className="max-w-7xl mx-auto relative z-10 text-center md:text-left">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 backdrop-blur-md border border-white/20 text-blue-200 text-xs sm:text-sm font-medium mb-4">
             <Sparkles size={16} className="text-yellow-400" />
             <span>Turnkey Project Execution by Technopac</span>
           </div>
-          <h1 className="font-display font-extrabold text-3xl sm:text-4xl md:text-6xl tracking-tight mb-6">
+          <h1 className="font-display font-extrabold text-3xl sm:text-4xl md:text-6xl tracking-tight text-white mb-6">
             End-to-End Industrial <br />
             <span className="bg-gradient-to-r from-blue-400 via-indigo-200 to-white bg-clip-text text-transparent">
               Turnkey Automation Plants

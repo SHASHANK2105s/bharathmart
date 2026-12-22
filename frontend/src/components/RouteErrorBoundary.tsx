@@ -57,7 +57,7 @@ export default class RouteErrorBoundary extends Component<Props, State> {
               </svg>
             </div>
             <h2 className="text-xl font-bold tracking-tight text-white mb-2">
-              TechnoMart System Notice
+              BharathMart System Notice
             </h2>
             <p className="text-sm text-slate-400 mb-6">
               A newer version of the machinery showroom was deployed or the connection was interrupted.

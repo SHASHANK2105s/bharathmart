@@ -1,0 +1,94 @@
+{
+ "run_at": "2026-11-02T08:57:38.810Z",
+ "server": "http://localhost:5100",
+ "summary": {
+  "BLOCKED": 2,
+  "PASS": 12
+ },
+ "steps": [
+  {
+   "id": "S1",
+   "title": "Company letterhead complete (checklist 1)",
+   "status": "BLOCKED",
+   "seen": "missing: Company name, Registered address, GSTIN, Email or phone, Signatory name"
+  },
+  {
+   "id": "S2",
+   "title": "Price list loaded and visible to the Sales Engineer without cost / margin (checklist 2)",
+   "status": "PASS",
+   "seen": "9 machines (UAT placeholders: Annual Maintenance Contract (Standard), Capping Machine, Filling Machine)"
+  },
+  {
+   "id": "D1",
+   "title": "Sign in: the Sales Engineer lands on Home",
+   "status": "PASS",
+   "seen": "Good afternoon, TEST!"
+  },
+  {
+   "id": "D2",
+   "title": "Check in: phone numbers become callable on My Day",
+   "status": "PASS",
+   "seen": "check-in 200, callable numbers 6"
+  },
+  {
+   "id": "D3",
+   "title": "My Day lists the day's calls with a Log call button on each",
+   "status": "PASS",
+   "seen": "3 rows, e.g. Deepa Follow-up Call Call 9845800013 Today Log call Reschedule Done | Joseph · DEMO Karwar Seafoods No next step · Called · Pouch Packing Machine · log the call"
+  },
+  {
+   "id": "D4",
+   "title": "Not connected → RNR with a call-back tomorrow 10 am: saved, the card closes",
+   "status": "PASS",
+   "seen": "ENQ-DEMO-13: disposition rnr, call-back 2026-11-03T04:30:00.000Z, closed true"
+  },
+  {
+   "id": "D5",
+   "title": "Connected → Wants a quotation: the need is saved, a quotation is generated from the price list",
+   "status": "PASS",
+   "seen": "ENQ-DEMO-23: QT-0001 - QT-0001 ₹76,700 Company letterhead incomplete (Super Admin: Setup > Quotation letterhead) 02 Nov View PDF WhatsApp Email"
+  },
+  {
+   "id": "D6",
+   "title": "Share the quotation (WhatsApp / email)",
+   "status": "BLOCKED",
+   "seen": "Blocked as designed until the Super Admin completes the letterhead (checklist 1); the card says so"
+  },
+  {
+   "id": "D7",
+   "title": "Connected → Wants a visit: the visit is booked with the call",
+   "status": "PASS",
+   "seen": "SV-0001 on 2026-11-03 (Machine demo)"
+  },
+  {
+   "id": "D8",
+   "title": "Control Tower: the Sales Engineer's calls appear in the team table",
+   "status": "PASS",
+   "seen": "calls today 7, open 3, overdue 0"
+  },
+  {
+   "id": "D9",
+   "title": "Super Admin price decision",
+   "status": "PASS",
+   "seen": "QT-0001 was within the engineer's limit (approval not_required)"
+  },
+  {
+   "id": "D10",
+   "title": "My Day after the calls: call-backs listed, no stale \"New enquiry\" rows for the called customers",
+   "status": "PASS",
+   "seen": "All follow-ups: 3"
+  },
+  {
+   "id": "D11",
+   "title": "Phone (390 px): My Day fits without sideways scrolling",
+   "status": "PASS",
+   "seen": ""
+  },
+  {
+   "id": "D12",
+   "title": "No errors during the run",
+   "status": "PASS",
+   "seen": ""
+  }
+ ]
+}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, Clock } from "lucide-react";
 import { api } from "../../api/client";
+import { openProtectedFile, isSafeDocumentUrl } from "../../utils/privateFile";
 import { DisputeCase } from "../../types";
 import { Pill, TextAction, RowIcon, StatusBadge } from "./shared";
 
@@ -36,9 +37,15 @@ export default function DisputesTab() {
   const [resolutionNote, setResolutionNote] = useState("");
   const [refundAmount, setRefundAmount] = useState("");
   const [busy, setBusy] = useState(false);
+  const [fileError, setFileError] = useState("");
+  const [actionError, setActionError] = useState("");
 
   function load() {
-    api.get<DisputeCase[]>("/disputes", { params: { status } }).then((res) => setDisputes(res.data));
+    setActionError("");
+    api
+      .get<DisputeCase[]>("/disputes", { params: { status } })
+      .then((res) => setDisputes(res.data))
+      .catch((err: any) => setActionError(err?.response?.data?.error || "Could not load disputes."));
   }
 
   useEffect(load, [status]);
@@ -50,6 +57,7 @@ export default function DisputesTab() {
 
   async function submitResolve(id: string) {
     setBusy(true);
+    setActionError("");
     try {
       await api.patch(`/disputes/${id}/resolve`, {
         resolution,
@@ -60,6 +68,8 @@ export default function DisputesTab() {
       setResolutionNote("");
       setRefundAmount("");
       load();
+    } catch (err: any) {
+      setActionError(err?.response?.data?.error || "Could not resolve dispute.");
     } finally {
       setBusy(false);
     }
@@ -67,6 +77,11 @@ export default function DisputesTab() {
 
   return (
     <div>
+      {actionError && (
+        <div className="mb-3 rounded-lg border border-red-200 bg-red-50 dark:bg-red-950/40 dark:border-red-800 px-3 py-2 text-xs text-red-700 dark:text-red-300">
+          {actionError}
+        </div>
+      )}
       <div className="flex gap-1.5 mb-4 flex-wrap">
         {statusFilters.map((s) => (
           <button key={s} onClick={() => setStatus(s)} className={status === s ? "tab-glass-active" : "tab-glass"}>
@@ -76,6 +91,7 @@ export default function DisputesTab() {
       </div>
 
       <div className="space-y-3">
+        {fileError && <div className="card p-3 border-red-300 bg-red-50 text-red-700 text-xs">{fileError}</div>}
         {disputes.map((d) => {
           const sla = slaLabel(d.slaDueAt);
           return (
@@ -97,18 +113,18 @@ export default function DisputesTab() {
                     {d.evidence.length > 0 && (
                       <div className="mt-2 flex flex-wrap gap-2">
                         {d.evidence.map((ev) => {
-                          const safeHref = /^https?:\/\//i.test(ev.url) || ev.url.startsWith("/uploads/") ? ev.url : "#";
+                          const canOpen = isSafeDocumentUrl(ev.url);
                           return (
-                            <a
+                            <button
                               key={ev.id}
-                              href={safeHref}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-lg bg-brand-blue/10 text-brand-blue border border-brand-blue/20 hover:underline"
+                              type="button"
+                              disabled={!canOpen}
+                              onClick={() => canOpen && openProtectedFile(api, ev.url).catch(() => setFileError("Failed to open evidence file."))}
+                              className="inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-lg bg-brand-blue/10 text-brand-blue border border-brand-blue/20 hover:underline disabled:opacity-50"
                             >
                               <span className="uppercase font-bold text-[10px]">{ev.kind}</span>
                               {ev.note ? <span className="truncate max-w-[180px]">{ev.note}</span> : <span>View attachment</span>}
-                            </a>
+                            </button>
                           );
                         })}
                       </div>

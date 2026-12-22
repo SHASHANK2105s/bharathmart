@@ -104,7 +104,10 @@ export const api = {
   identify: (identifier) => request('/api/auth/identify', { method: 'POST', body: { identifier } }),
   requestOtp: (email) => request('/api/auth/otp/request', { method: 'POST', body: { email } }),
   // Phase 4's backend expects the OTP field name "code", not "otp".
-  verifyOtp: (email, otp) => request('/api/auth/otp/verify', { method: 'POST', body: { email, code: otp } }),
+  verifyOtp: (email, otp, agreedToTerms = true) =>
+    request('/api/auth/otp/verify', { method: 'POST', body: { email, code: otp, agreedToTerms } }),
+  verifyMfaLogin: (mfaToken, code) =>
+    request('/api/auth/mfa/challenge', { method: 'POST', body: { mfaToken, code } }),
   switchRole: (token, role, companyName) =>
     request('/api/auth/switch-role', { method: 'POST', token, body: { role, companyName } }),
 
@@ -142,10 +145,15 @@ export const api = {
   getCart: (token) => request('/api/cart', { token }),
   addCartItem: (token, productId, quantity, variantId, offerId) =>
     request('/api/cart/items', { method: 'POST', token, body: { productId, quantity, variantId, offerId } }),
-  updateCartItem: (token, productId, { quantity, variantId, savedForLater } = {}) =>
-    request(`/api/cart/items/${productId}`, { method: 'PATCH', token, body: { quantity, variantId, savedForLater } }),
-  removeCartItem: (token, productId, variantId) =>
-    request(`/api/cart/items/${productId}${variantId ? `?variantId=${variantId}` : ''}`, { method: 'DELETE', token }),
+  updateCartItem: (token, productId, { quantity, variantId, offerId, savedForLater } = {}) =>
+    request(`/api/cart/items/${productId}`, { method: 'PATCH', token, body: { quantity, variantId, offerId, savedForLater } }),
+  removeCartItem: (token, productId, variantId, offerId) => {
+    const qs = new URLSearchParams();
+    if (variantId) qs.set('variantId', variantId);
+    if (offerId) qs.set('offerId', offerId);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request(`/api/cart/items/${productId}${suffix}`, { method: 'DELETE', token });
+  },
   clearCart: (token) => request('/api/cart', { method: 'DELETE', token }),
 
   // GST invoice PDF (gap-analysis item) — requires auth, so it's fetched
@@ -330,7 +338,12 @@ export const api = {
     request(`/api/orders/${orderId}/submit-upi-utr`, { method: 'POST', token, body: { upiUtr } }),
   checkoutDetailed: (token, checkoutData) =>
     request('/api/orders/checkout', { method: 'POST', token, body: checkoutData }),
-  getDeliveryOptions: (token) => request('/api/orders/delivery-options', { token }),
+  createMobileRazorpaySession: (token, orderId) =>
+    request(`/api/payments/mobile-session/${encodeURIComponent(orderId)}`, { method: 'POST', token, body: {} }),
+  getOrderPaymentStatus: (token, orderId) =>
+    request(`/api/payments/${encodeURIComponent(orderId)}/status`, { token }),
+  getDeliveryOptions: (token, addressId) =>
+    request(`/api/orders/delivery-options?addressId=${encodeURIComponent(addressId)}`, { token }),
   getOrderTracking: (token, orderId) => request(`/api/orders/${orderId}/tracking`, { token }),
   cancelOrder: (token, orderId, reason) =>
     request(`/api/orders/${orderId}/cancel`, { method: 'POST', token, body: { reason } }),
@@ -338,7 +351,7 @@ export const api = {
   getCategories: () => request('/api/categories'),
   getAddresses: (token) => request('/api/addresses', { token }),
   createAddress: (token, data) => request('/api/addresses', { method: 'POST', token, body: data }),
-  validateCoupon: (code) => request(`/api/coupons/validate/${encodeURIComponent(code)}`),
+  validateCoupon: (code, token) => request(`/api/coupons/validate/${encodeURIComponent(code)}`, { token }),
   getLoyaltyAccount: (token) => request('/api/loyalty/me', { token }),
   getReferralInfo: (token) => request('/api/loyalty/referral', { token }),
   getPrimeMembership: (token) => request('/api/buyer-membership/me', { token }),
@@ -346,7 +359,17 @@ export const api = {
   createPrimeCheckout: (token) => request('/api/buyer-membership/checkout', { method: 'POST', token }),
   verifyPrimePayment: (token, payload) => request('/api/buyer-membership/verify-payment', { method: 'POST', token, body: payload }),
   createServiceTicket: (token, data) => request('/api/portal/service/ticket/create', { method: 'POST', token, body: data }),
-  getDeals: () => request('/api/products?isDeal=true'),
+  getServiceCategories: () => request('/api/services/categories'),
+  getServiceListings: (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return request(`/api/services/listings${qs ? `?${qs}` : ''}`);
+  },
+  createServiceBooking: (token, data) => request('/api/services/bookings', { method: 'POST', token, body: data }),
+  getMyServiceBookings: (token) => request('/api/services/bookings/mine', { token }),
+  getProviderServiceBookings: (token) => request('/api/services/provider/bookings', { token }),
+  getTechnicianWorkOrders: (token) => request('/api/services/technician/work-orders', { token }),
+  transitionWorkOrder: (token, id, data) => request(`/api/services/work-orders/${id}/status`, { method: 'PATCH', token, body: data }),
+  getDeals: () => request('/api/products/deals'),
   getSellerOrders: (token) => request('/api/orders/seller/me', { token }),
   updateOrderStatus: (token, orderId, status) =>
     request(`/api/orders/${orderId}/status`, { method: 'PATCH', token, body: { status } }),
@@ -372,7 +395,7 @@ export const api = {
   submitReview: (token, data) => request('/api/reviews', { method: 'POST', token, body: data }),
   uploadReviewMedia: async (token, { uri, name, mimeType }) => {
     const form = new FormData();
-    form.append('file', { uri, name: name || 'review-media', type: mimeType || 'image/jpeg' });
+    form.append('reviewMedia', { uri, name: name || 'review-media', type: mimeType || 'image/jpeg' });
     const res = await fetch(`${API_BASE_URL}/api/uploads/review-media`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
@@ -450,4 +473,124 @@ export const api = {
   getProcurementContext: (token) => request('/api/procurement/context', { token }),
   getProcurementRequisitions: (token) => request('/api/procurement/requisitions', { token }),
   getSellerTrustScorecard: (sellerId) => request(`/api/trust/seller/${encodeURIComponent(sellerId)}/scorecard`),
+
+  // --- Amazon & IndiaMART Ecosystem Panels (Team, Brand Registry, Exporter, Affiliate, Delivery Fleet) ---
+  getSellerTeamAccess: (token) => request('/api/ecosystem/seller-team/my-access', { token }),
+  getSellerTeamMembers: (token) => request('/api/ecosystem/seller-team', { token }),
+  inviteSellerTeamMember: (token, body) =>
+    request('/api/ecosystem/seller-team/invite', { method: 'POST', token, body }),
+  getMyBrands: (token) => request('/api/ecosystem/brands/mine', { token }),
+  registerBrand: (token, body) => request('/api/ecosystem/brands', { method: 'POST', token, body }),
+  getExporterProfile: (token) => request('/api/ecosystem/exporter/profile', { token }),
+  updateExporterProfile: (token, body) =>
+    request('/api/ecosystem/exporter/profile', { method: 'PUT', token, body }),
+  getAffiliateProfile: (token) => request('/api/ecosystem/affiliates/me', { token }),
+  enrollAffiliate: (token, body) =>
+    request('/api/ecosystem/affiliates/enroll', { method: 'POST', token, body }),
+  createAffiliateLink: (token, body) =>
+    request('/api/ecosystem/affiliates/links', { method: 'POST', token, body }),
+  getDeliveryPartnerProfile: (token) => request('/api/ecosystem/delivery-partner/me', { token }),
+  enrollDeliveryPartner: (token, body) =>
+    request('/api/ecosystem/delivery-partner/enroll', { method: 'POST', token, body }),
+  getDeliveryLoads: (token) => request('/api/ecosystem/delivery-partner/loads', { token }),
+  claimDeliveryLoad: (token, orderId) =>
+    request(`/api/ecosystem/delivery-partner/loads/${encodeURIComponent(orderId)}/claim`, {
+      method: 'POST',
+      token,
+      body: {},
+    }),
+
+  // --- Amazon & IndiaMART Parity: Generic Axios-compatible REST helpers + Wishlist, Suppliers, Visual Lens & Credit ---
+  get: async (path) => {
+    const token = await AsyncStorage.getItem('token');
+    return { data: await request(path, { method: 'GET', token: token || undefined }) };
+  },
+  post: async (path, body) => {
+    const token = await AsyncStorage.getItem('token');
+    return { data: await request(path, { method: 'POST', token: token || undefined, body: body ?? {} }) };
+  },
+  put: async (path, body) => {
+    const token = await AsyncStorage.getItem('token');
+    return { data: await request(path, { method: 'PUT', token: token || undefined, body: body ?? {} }) };
+  },
+  patch: async (path, body) => {
+    const token = await AsyncStorage.getItem('token');
+    return { data: await request(path, { method: 'PATCH', token: token || undefined, body: body ?? {} }) };
+  },
+  del: async (path) => {
+    const token = await AsyncStorage.getItem('token');
+    return { data: await request(path, { method: 'DELETE', token: token || undefined }) };
+  },
+  getWishlist: (token) => request('/api/wishlist', { token }),
+  addWishlist: (token, productId) => request(`/api/wishlist/${encodeURIComponent(productId)}`, { method: 'POST', token, body: {} }),
+  removeWishlist: (token, productId) => request(`/api/wishlist/${encodeURIComponent(productId)}`, { method: 'DELETE', token }),
+  listSuppliers: (params = {}) => {
+    const qs = new URLSearchParams(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')
+    ).toString();
+    return request(`/api/sellers${qs ? `?${qs}` : ''}`);
+  },
+  getSupplierStorefront: (sellerId) => request(`/api/sellers/${encodeURIComponent(sellerId)}`),
+  getFrequentlyBoughtTogether: (productId) => request(`/api/products/${encodeURIComponent(productId)}/frequently-bought-together`),
+  visualSearchUpload: async ({ uri, name, mimeType }) => {
+    const token = await AsyncStorage.getItem('token');
+    const form = new FormData();
+    form.append('image', { uri, name: name || 'lens-query.jpg', type: mimeType || 'image/jpeg' });
+    const res = await fetch(`${API_BASE_URL}/api/search/visual`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Visual search failed: ${res.status}`);
+    return data;
+  },
+  getMyCreditLines: (token) => request('/api/edge/credit-lines/mine', { token }),
+
+  // --- Clippable Vouchers, Stacking & Seller Promos ---
+  discoverCoupons: (token, params = {}) => {
+    const qs = new URLSearchParams(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')
+    ).toString();
+    return request(`/api/coupons/discover${qs ? `?${qs}` : ''}`, { token });
+  },
+  getMyClippedCoupons: (token) => request('/api/coupons/clipped/mine', { token }),
+  clipCoupon: (token, id) =>
+    request(`/api/coupons/${encodeURIComponent(id)}/clip`, { method: 'POST', token, body: {} }),
+  unclipCoupon: (token, id) =>
+    request(`/api/coupons/${encodeURIComponent(id)}/clip`, { method: 'DELETE', token }),
+  validateCouponStack: (token, body) =>
+    request('/api/marketing/coupons/validate-stack', { method: 'POST', token, body }),
+  getSellerCoupons: (token) => request('/api/marketing/seller/coupons', { token }),
+  createSellerCoupon: (token, body) =>
+    request('/api/marketing/seller/coupons', { method: 'POST', token, body }),
+  toggleSellerCoupon: (token, id) =>
+    request(`/api/marketing/seller/coupons/${encodeURIComponent(id)}/toggle`, {
+      method: 'PATCH',
+      token,
+      body: {},
+    }),
+
+  // --- Amazon & IndiaMART Operations Panels (Account Health, TradeKhata, Account Manager & NACH) ---
+  getAccountHealth: (token) => request('/api/panels/account-health/me', { token }),
+  submitPolicyAppeal: (token, violationId, body) =>
+    request(`/api/panels/account-health/violations/${encodeURIComponent(violationId)}/appeal`, {
+      method: 'POST',
+      token,
+      body,
+    }),
+  getTradeKhata: (token) => request('/api/panels/trade-khata', { token }),
+  addTradeKhataEntry: (token, body) =>
+    request('/api/panels/trade-khata/entries', { method: 'POST', token, body }),
+  sendTradeKhataReminder: (token, partyName) =>
+    request('/api/panels/trade-khata/remind', {
+      method: 'POST',
+      token,
+      body: { partyName },
+    }),
+  getSellerAccountManager: (token) => request('/api/panels/seller/account-manager', { token }),
+  updateNachMandate: (token, body) =>
+    request('/api/panels/seller/nach-mandate', { method: 'PATCH', token, body }),
+  submitPublicIntake: (body) =>
+    request('/api/inquiries/public-intake', { method: 'POST', body }),
 };

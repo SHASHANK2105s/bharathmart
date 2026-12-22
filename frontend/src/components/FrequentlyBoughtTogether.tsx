@@ -1,9 +1,11 @@
 import { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
 import { Plus, Check, ShoppingCart, Sparkles } from "lucide-react";
 import { Product } from "../types";
 import { api } from "../api/client";
 import { useCartStore } from "../store/cartStore";
 import { effectivePrice } from "../utils/pricing";
+import { getProductImageUrl, handleProductImageError } from "../utils/productImage";
 
 interface FrequentlyBoughtTogetherProps {
   currentProduct: Product;
@@ -19,12 +21,16 @@ export default function FrequentlyBoughtTogether({ currentProduct }: FrequentlyB
     // Fetch 2 complementary products from the same category
     if (!currentProduct.categoryId) return;
     api
-      .get<Product[] | { products?: Product[]; items?: Product[] }>(`/products?category=${currentProduct.category?.slug || ""}&limit=6`)
+      .get<Product[] | { products?: Product[]; items?: Product[] }>(
+        `/products?category=${currentProduct.category?.slug || ""}&hasImage=1&limit=8`
+      )
       .then((res) => {
         const list = Array.isArray(res.data)
           ? res.data
           : res.data?.items || res.data?.products || [];
-        const others = list.filter((p) => p.id !== currentProduct.id).slice(0, 2);
+        const others = list
+          .filter((p) => p.id !== currentProduct.id && effectivePrice(p) > 0)
+          .slice(0, 2);
         setBundleItems(others);
         setSelectedIds([currentProduct.id, ...others.map((p) => p.id)]);
       })
@@ -53,12 +59,12 @@ export default function FrequentlyBoughtTogether({ currentProduct }: FrequentlyB
   }
 
   return (
-    <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm my-8">
+    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm my-8">
       <div className="flex items-center gap-2 mb-4">
         <Sparkles size={18} className="text-amber-500" />
-        <h3 className="font-bold text-lg text-gray-900">Frequently Bought Together</h3>
-        <span className="text-xs bg-blue-100 text-blue-800 font-bold px-2 py-0.5 rounded-full">
-          Verified Match
+        <h3 className="font-bold text-lg text-slate-900 dark:text-white">Frequently Bought Together</h3>
+        <span className="text-xs bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300 font-bold px-2 py-0.5 rounded-full">
+          Amazon-Style Bundle
         </span>
       </div>
 
@@ -69,14 +75,16 @@ export default function FrequentlyBoughtTogether({ currentProduct }: FrequentlyB
             const isSelected = selectedIds.includes(item.id);
             return (
               <div key={item.id} className="flex items-center gap-2 shrink-0">
-                <div
-                  className={`relative w-24 h-24 rounded-xl border-2 p-1 bg-gray-50 flex items-center justify-center transition-all ${
-                    isSelected ? "border-amber-400 shadow-sm" : "border-gray-200 opacity-50"
+                <Link
+                  to={`/products/${item.id}`}
+                  className={`relative w-24 h-24 rounded-xl border-2 p-1 bg-slate-50 dark:bg-slate-800 flex items-center justify-center transition-all ${
+                    isSelected ? "border-amber-400 shadow-sm" : "border-slate-200 dark:border-slate-700 opacity-50"
                   }`}
                 >
                   <img
-                    src={item.images?.[0] || "/placeholder.png"}
+                    src={item.images?.[0] || getProductImageUrl(item, 0)}
                     alt={item.name}
+                    onError={(e) => handleProductImageError(e, item.category?.name, item.name)}
                     className="w-full h-full object-contain rounded-lg"
                   />
                   {isSelected && (
@@ -84,10 +92,10 @@ export default function FrequentlyBoughtTogether({ currentProduct }: FrequentlyB
                       <Check size={12} strokeWidth={3} />
                     </div>
                   )}
-                </div>
+                </Link>
 
                 {idx < allItems.length - 1 && (
-                  <div className="w-6 h-6 rounded-full bg-gray-100 text-gray-500 flex items-center justify-center shrink-0">
+                  <div className="w-6 h-6 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 flex items-center justify-center shrink-0">
                     <Plus size={14} />
                   </div>
                 )}
@@ -97,15 +105,15 @@ export default function FrequentlyBoughtTogether({ currentProduct }: FrequentlyB
         </div>
 
         {/* Pricing Summary & 1-Click Bundle CTA */}
-        <div className="lg:border-l lg:border-gray-200 lg:pl-6 shrink-0 flex flex-col justify-center">
+        <div className="lg:border-l lg:border-slate-200 dark:lg:border-slate-700 lg:pl-6 shrink-0 flex flex-col justify-center">
           <div className="mb-2">
-            <span className="text-xs text-gray-500">Total Price for {activeItems.length} items:</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">Total Price for {activeItems.length} items:</span>
             <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-extrabold text-gray-900">
+              <span className="text-2xl font-extrabold text-slate-900 dark:text-white">
                 ₹{finalTotal.toLocaleString("en-IN")}
               </span>
             </div>
-            <p className="text-xs text-slate-600 font-medium mt-0.5">
+            <p className="text-xs text-slate-600 dark:text-slate-400 font-medium mt-0.5">
               Itemized total for {activeItems.length} item{activeItems.length > 1 ? "s" : ""}
             </p>
           </div>
@@ -116,7 +124,7 @@ export default function FrequentlyBoughtTogether({ currentProduct }: FrequentlyB
             className={`inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm shadow-sm transition-all duration-200 ${
               addedAll
                 ? "bg-emerald-600 text-white"
-                : "bg-[#FFD814] hover:bg-[#F7CA00] text-gray-900 border border-[#FCD200]"
+                : "bg-[#FFD814] hover:bg-[#F7CA00] text-slate-900 border border-[#FCD200]"
             }`}
           >
             <ShoppingCart size={16} />
@@ -126,25 +134,25 @@ export default function FrequentlyBoughtTogether({ currentProduct }: FrequentlyB
       </div>
 
       {/* Item Checkbox List */}
-      <div className="mt-4 pt-4 border-t border-gray-100 space-y-2">
+      <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
         {allItems.map((item) => {
           const isSelected = selectedIds.includes(item.id);
           const isMain = item.id === currentProduct.id;
           return (
             <label
               key={item.id}
-              className="flex items-start gap-2.5 text-xs text-gray-700 cursor-pointer select-none hover:text-gray-900"
+              className="flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer select-none hover:text-slate-900 dark:hover:text-white"
             >
               <input
                 type="checkbox"
                 checked={isSelected}
                 disabled={isMain}
                 onChange={() => toggleItem(item.id)}
-                className="mt-0.5 rounded text-amber-500 focus:ring-amber-400 w-4 h-4 border-gray-300"
+                className="mt-0.5 rounded text-amber-500 focus:ring-amber-400 w-4 h-4 border-slate-300"
               />
               <span className="leading-snug">
-                {isMain && <strong className="text-brand-blue">[This item] </strong>}
-                {item.name} — <strong className="text-gray-900">₹{effectivePrice(item).toLocaleString("en-IN")}</strong>
+                {isMain && <strong className="text-brand-blue dark:text-blue-400">[This item] </strong>}
+                {item.name} — <strong className="text-slate-900 dark:text-white">₹{effectivePrice(item).toLocaleString("en-IN")}</strong>
               </span>
             </label>
           );

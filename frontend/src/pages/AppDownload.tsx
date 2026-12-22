@@ -17,18 +17,28 @@ import {
   Sparkles,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { ManufacturingBackground } from "../components/backgrounds/MarketplaceBackgrounds";
 
 export default function AppDownload() {
   const [copied, setCopied] = useState(false);
-  const [downloadUrl, setDownloadUrl] = useState("/downloads/TechnoMart.apk");
-  const [fullApkUrl, setFullApkUrl] = useState("https://technomart.up.railway.app/downloads/TechnoMart.apk");
+  const configuredApkUrl = import.meta.env.VITE_APK_DOWNLOAD_URL?.trim();
+  const [downloadUrl] = useState(configuredApkUrl || "/downloads/BharathMart.apk");
+  const [fullApkUrl, setFullApkUrl] = useState(
+    configuredApkUrl && /^https?:\/\//i.test(configuredApkUrl)
+      ? configuredApkUrl
+      : "https://bharathmart.up.railway.app/downloads/BharathMart.apk"
+  );
 
   useEffect(() => {
+    if (configuredApkUrl && /^https?:\/\//i.test(configuredApkUrl)) {
+      setFullApkUrl(configuredApkUrl);
+      return;
+    }
     if (typeof window !== "undefined") {
-      const liveUrl = `${window.location.origin}/downloads/TechnoMart.apk`;
+      const liveUrl = `${window.location.origin}${downloadUrl.startsWith("/") ? downloadUrl : `/${downloadUrl}`}`;
       setFullApkUrl(liveUrl);
     }
-  }, []);
+  }, [configuredApkUrl, downloadUrl]);
 
   const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(fullApkUrl)}`;
 
@@ -74,17 +84,16 @@ export default function AppDownload() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#02050E] text-slate-100 py-12 px-4 sm:px-6 lg:px-8 relative overflow-hidden">
-      {/* Volumetric background lights */}
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[1000px] h-96 bg-gradient-to-b from-emerald-500/15 via-cyan-500/10 to-transparent blur-3xl pointer-events-none" />
-      <div className="absolute top-1/3 -left-40 w-96 h-96 bg-blue-600/15 rounded-full blur-[160px] pointer-events-none" />
+    <div className="min-h-screen bg-[#091426] text-slate-100 py-12 px-4 sm:px-6 lg:px-8 relative overflow-hidden">
+      {/* Subtle branded manufacturing backdrop (replaces heavy blur spheres) */}
+      <ManufacturingBackground priority="high" overlay="navy" className="absolute inset-x-0 top-0 h-[420px]" />
 
       <div className="max-w-6xl mx-auto relative z-10">
         {/* Top Header */}
         <div className="text-center max-w-3xl mx-auto mb-12 sm:mb-16">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-mono font-bold uppercase tracking-wider mb-5 shadow-[0_0_20px_rgba(16,185,129,0.2)]">
             <Smartphone size={14} className="text-emerald-400" />
-            <span>OFFICIAL TECHNOMART ANDROID APPLICATION</span>
+            <span>OFFICIAL BHARATHMART ANDROID APPLICATION</span>
           </div>
 
           <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black text-white tracking-tight uppercase mb-4 leading-tight">
@@ -128,7 +137,7 @@ export default function AppDownload() {
               <div className="flex flex-wrap items-center gap-3.5 pt-2">
                 <a
                   href={downloadUrl}
-                  download="TechnoMart.apk"
+                  download="BharathMart.apk"
                   className="inline-flex items-center gap-2.5 px-6 sm:px-8 py-3.5 sm:py-4 bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-black text-xs sm:text-sm uppercase tracking-wider rounded-xl shadow-[0_10px_35px_rgba(16,185,129,0.35)] transition-all transform hover:scale-[1.02] active:scale-95 cursor-pointer"
                 >
                   <Download size={18} />
@@ -190,7 +199,7 @@ export default function AppDownload() {
                     <span className="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-400 font-bold flex items-center justify-center shrink-0 text-[11px] mt-0.5">
                       3
                     </span>
-                    <span>Tap <strong>Install</strong> to launch TechnoMart on your phone.</span>
+                    <span>Tap <strong>Install</strong> to launch BharathMart on your phone.</span>
                   </div>
                 </div>
               </div>
@@ -201,7 +210,7 @@ export default function AppDownload() {
               <div className="p-3 bg-white rounded-2xl shadow-2xl mb-4 inline-block">
                 <img
                   src={qrCodeUrl}
-                  alt="Scan QR code to install TechnoMart APK"
+                  alt="Scan QR code to install BharathMart APK"
                   className="w-48 h-48 rounded-xl object-contain"
                 />
               </div>
@@ -216,7 +225,7 @@ export default function AppDownload() {
               <div className="w-full max-w-xs pt-3 border-t border-white/10">
                 <a
                   href={downloadUrl}
-                  download="TechnoMart.apk"
+                  download="BharathMart.apk"
                   className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-bold text-xs uppercase tracking-wider rounded-xl transition shadow-md"
                 >
                   <Download size={14} /> Download APK Directly

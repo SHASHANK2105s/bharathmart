@@ -15,6 +15,9 @@ import { api } from '../api/client';
 
 const TABS = [
   { id: 'CRM', label: 'Lead CRM' },
+  { id: 'HEALTH', label: 'Account Health' },
+  { id: 'KHATA', label: 'TradeKhata' },
+  { id: 'RM', label: 'Manager & NACH' },
   { id: 'LISTING_IQ', label: 'Listing IQ' },
   { id: 'PRICING', label: 'Margin' },
   { id: 'INVENTORY', label: 'Inventory' },
@@ -30,8 +33,12 @@ export default function SellerOperationsScreen() {
   const [tab, setTab] = useState('CRM');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
   const [crmLeads, setCrmLeads] = useState([]);
+  const [accountHealth, setAccountHealth] = useState(null);
+  const [tradeKhata, setTradeKhata] = useState(null);
+  const [managerData, setManagerData] = useState(null);
   const [listingIq, setListingIq] = useState([]);
   const [pricingItems, setPricingItems] = useState([]);
   const [inventoryData, setInventoryData] = useState({ warehouses: [], lowStockAlerts: [], balances: [] });
@@ -41,11 +48,16 @@ export default function SellerOperationsScreen() {
   async function loadAll() {
     if (!token) {
       setLoading(false);
+      setRefreshing(false);
       return;
     }
+    setErrorMsg('');
     try {
-      const [crm, iq, pr, inv, ads, fin] = await Promise.all([
+      const [crm, ahr, khata, mgr, iq, pr, inv, ads, fin] = await Promise.all([
         api.getSellerCrmLeads(token).catch(() => ({ leads: [] })),
+        api.getAccountHealth(token).catch(() => null),
+        api.getTradeKhata(token).catch(() => null),
+        api.getSellerAccountManager(token).catch(() => null),
         api.getSellerListingIq(token).catch(() => ({ items: [] })),
         api.getSellerPricing(token).catch(() => ({ items: [] })),
         api.getSellerInventory(token).catch(() => ({ warehouses: [], lowStockAlerts: [], balances: [] })),
@@ -53,11 +65,16 @@ export default function SellerOperationsScreen() {
         api.getSellerFinancials(token).catch(() => null),
       ]);
       setCrmLeads(crm?.leads || (Array.isArray(crm) ? crm : []));
+      setAccountHealth(ahr);
+      setTradeKhata(khata);
+      setManagerData(mgr);
       setListingIq(iq?.evaluations || iq?.items || (Array.isArray(iq) ? iq : []));
       setPricingItems(pr?.items || []);
       setInventoryData(inv || { warehouses: [], lowStockAlerts: [], balances: [] });
       setCampaigns(ads?.campaigns || (Array.isArray(ads) ? ads : []));
       setFinanceSummary(fin);
+    } catch (err) {
+      setErrorMsg(err?.message || 'Unable to load seller operations.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -76,6 +93,48 @@ export default function SellerOperationsScreen() {
     } catch (err) {
       Alert.alert('CRM Error', err.message);
     }
+  }
+
+  async function submitMobileAppeal(v) {
+    try {
+      await api.submitPolicyAppeal(token, v.id, {
+        rootCause: 'Dispatch & packaging verification gap audited on floor.',
+        correctiveActions: 'Updated pre-dispatch packaging proof and buyer notice.',
+        preventiveSteps: 'Daily supervisor sign-off before carrier pickup.',
+      });
+      Alert.alert('Appeal Submitted', 'Plan of Action sent to Compliance review.');
+      loadAll();
+    } catch (err) {
+      Alert.alert('Appeal Error', err?.message || 'Unable to submit Plan of Action.');
+    }
+  }
+
+  async function sendKhataPartyReminder(partyName) {
+    try {
+      const res = await api.sendTradeKhataReminder(token, partyName);
+      Alert.alert('Reminder Recorded', res?.reminderText || `Payment reminder logged for ${partyName}.`);
+      loadAll();
+    } catch (err) {
+      Alert.alert('Reminder Error', err?.message || 'Unable to send party reminder.');
+    }
+  }
+
+  async function toggleNachAction(action) {
+    try {
+      await api.updateNachMandate(token, { action });
+      Alert.alert('NACH Mandate Updated', action === 'ENROLL' ? 'Auto-debit mandate request submitted.' : 'NACH mandate paused.');
+      loadAll();
+    } catch (err) {
+      Alert.alert('Mandate Error', err?.message || 'Only the store owner can update NACH mandates.');
+    }
+  }
+
+  if (!token) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.empty}>Please sign in with a seller account to access Seller Operations.</Text>
+      </View>
+    );
   }
 
   return (
@@ -101,6 +160,11 @@ export default function SellerOperationsScreen() {
           contentContainerStyle={{ padding: 14, paddingBottom: 40 }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadAll(); }} />}
         >
+          {errorMsg ? (
+            <View style={[styles.card, { borderColor: '#FCA5A5', backgroundColor: '#FEF2F2' }]}>
+              <Text style={{ color: '#991B1B', fontSize: 12 }}>{errorMsg}</Text>
+            </View>
+          ) : null}
           {tab === 'CRM' &&
             (crmLeads.length === 0 ? (
               <Text style={styles.empty}>No active buyer leads or RFQs yet.</Text>
@@ -225,6 +289,102 @@ export default function SellerOperationsScreen() {
                 <Text style={styles.sub}>Platform Commission ({financeSummary.commissionPercentApplied}%): ₹{Number(financeSummary.totalCommission || 0).toLocaleString('en-IN')}</Text>
                 <Text style={styles.sub}>GST-TCS (1%): ₹{Number(financeSummary.totalTcsDeduction || 0).toLocaleString('en-IN')}</Text>
                 <Text style={styles.sub}>Ad Spend: ₹{Number(financeSummary.totalAdSpend || 0).toLocaleString('en-IN')}</Text>
+              </View>
+            ))}
+
+          {tab === 'HEALTH' &&
+            (!accountHealth ? (
+              <Text style={styles.empty}>Account Health telemetry unavailable.</Text>
+            ) : (
+              <View>
+                <View style={styles.card}>
+                  <View style={styles.rowBetween}>
+                    <Text style={styles.cardTitle}>Account Health Rating (AHR)</Text>
+                    <View style={styles.scorePill}>
+                      <Text style={styles.scoreText}>{accountHealth.ahrScore}/1000 · {accountHealth.ratingBand}</Text>
+                    </View>
+                  </View>
+                  <Text style={styles.sub}>
+                    ODR: {accountHealth.metrics?.orderDefectRatePct ?? 0}% · Late Shipments: {accountHealth.metrics?.lateShipmentRatePct ?? 0}% · Cancel: {accountHealth.metrics?.cancellationRatePct ?? 0}%
+                  </Text>
+                </View>
+                {(accountHealth.violations || []).length === 0 ? (
+                  <Text style={styles.empty}>Zero open policy violations. Keep up the great performance!</Text>
+                ) : (
+                  (accountHealth.violations || []).map((v) => (
+                    <View key={v.id} style={styles.card}>
+                      <View style={styles.rowBetween}>
+                        <Text style={styles.cardTitle}>{v.title}</Text>
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: '#DC2626' }}>{v.status}</Text>
+                      </View>
+                      <Text style={styles.sub}>{v.category} · Severity: {v.severity} · -{v.pointsDeducted} pts</Text>
+                      <Text style={styles.body}>{v.description}</Text>
+                      {v.status === 'OPEN' && (
+                        <TouchableOpacity style={[styles.miniBtn, { marginTop: 10, alignSelf: 'flex-start' }]} onPress={() => submitMobileAppeal(v)}>
+                          <Text style={styles.miniBtnText}>Submit Plan of Action Appeal</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  ))
+                )}
+              </View>
+            ))}
+
+          {tab === 'KHATA' &&
+            (!tradeKhata ? (
+              <Text style={styles.empty}>TradeKhata ledger unavailable.</Text>
+            ) : (
+              <View>
+                <View style={styles.card}>
+                  <Text style={styles.cardTitle}>IndiaMART-Style TradeKhata Summary</Text>
+                  <Text style={styles.sub}>
+                    Receivables: ₹{Number(tradeKhata.summary?.totalReceivableInr || 0).toLocaleString('en-IN')} · Overdue Parties: {tradeKhata.summary?.overduePartiesCount ?? 0}
+                  </Text>
+                </View>
+                {(tradeKhata.parties || []).length === 0 ? (
+                  <Text style={styles.empty}>No TradeKhata parties recorded yet.</Text>
+                ) : (
+                  (tradeKhata.parties || []).map((p) => (
+                    <View key={p.partyName} style={styles.card}>
+                      <View style={styles.rowBetween}>
+                        <Text style={styles.cardTitle}>{p.partyName}</Text>
+                        <Text style={{ fontWeight: '800', color: p.netBalance > 0 ? '#059669' : '#1E3A8A' }}>
+                          ₹{Math.abs(Number(p.netBalance || 0)).toLocaleString('en-IN')}
+                        </Text>
+                      </View>
+                      <Text style={styles.sub}>Gave ₹{Number(p.totalGave || 0).toLocaleString('en-IN')} · Received ₹{Number(p.totalReceived || 0).toLocaleString('en-IN')}</Text>
+                      {p.netBalance > 0 && (
+                        <TouchableOpacity style={[styles.miniBtn, { marginTop: 8, alignSelf: 'flex-start' }]} onPress={() => sendKhataPartyReminder(p.partyName)}>
+                          <Text style={styles.miniBtnText}>Send Payment Reminder</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  ))
+                )}
+              </View>
+            ))}
+
+          {tab === 'RM' &&
+            (!managerData ? (
+              <Text style={styles.empty}>Account Manager details unavailable.</Text>
+            ) : (
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Dedicated Account Manager &amp; NACH</Text>
+                <Text style={styles.body}>{managerData.assignment?.accountManagerName}</Text>
+                <Text style={styles.sub}>Phone: {managerData.assignment?.accountManagerPhone || 'Support Desk'}</Text>
+                <Text style={styles.sub}>Email: {managerData.assignment?.accountManagerEmail}</Text>
+                <Text style={styles.sub}>Stage: {managerData.assignment?.telesalesStage} · Tier: {managerData.membershipTier}</Text>
+                <Text style={[styles.sub, { marginTop: 8, fontWeight: '700' }]}>
+                  NACH Auto-Debit Mandate: {managerData.assignment?.nachMandateStatus || 'NOT_ENROLLED'}
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                  <TouchableOpacity style={styles.miniBtn} onPress={() => toggleNachAction('ENROLL')}>
+                    <Text style={styles.miniBtnText}>Enroll NACH</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.miniBtn} onPress={() => toggleNachAction('PAUSE')}>
+                    <Text style={styles.miniBtnText}>Pause NACH</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
             ))}
         </ScrollView>

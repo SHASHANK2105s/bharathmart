@@ -75,6 +75,16 @@ export default function SupportTicketsTab() {
   const [busy, setBusy] = useState(false);
   const [kbArticles, setKbArticles] = useState<any[]>([]);
   const [showKb, setShowKb] = useState(false);
+  const [kbEditId, setKbEditId] = useState<string | null>(null);
+  const [kbForm, setKbForm] = useState({
+    slug: "",
+    title: "",
+    category: "ORDER",
+    audience: "ALL",
+    summary: "",
+    content: "",
+  });
+  const [kbBusy, setKbBusy] = useState(false);
   const [staffUsers, setStaffUsers] = useState<any[]>([]);
   const [assigneeSelection, setAssigneeSelection] = useState<Record<string, string>>({});
   const [searchQ, setSearchQ] = useState("");
@@ -113,6 +123,44 @@ export default function SupportTicketsTab() {
       load();
     } catch (err: any) {
       setErrorMsg(err?.response?.data?.error || "Failed to assign support ticket.");
+    }
+  }
+
+  async function saveKbArticle(e: React.FormEvent) {
+    e.preventDefault();
+    setErrorMsg("");
+    setKbBusy(true);
+    try {
+      const normalizedSlug =
+        kbForm.slug.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-|-$/g, "") ||
+        kbForm.title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+      if (kbEditId) {
+        await api.put(`/kb/${kbEditId}`, {
+          title: kbForm.title.trim(),
+          category: kbForm.category,
+          audience: kbForm.audience,
+          summary: kbForm.summary.trim(),
+          content: kbForm.content.trim(),
+        });
+      } else {
+        await api.post("/kb", {
+          slug: normalizedSlug,
+          title: kbForm.title.trim(),
+          category: kbForm.category,
+          audience: kbForm.audience,
+          summary: kbForm.summary.trim(),
+          content: kbForm.content.trim(),
+          tags: [kbForm.category.toLowerCase()],
+        });
+      }
+      const res = await api.get("/kb");
+      setKbArticles(res.data || []);
+      setKbEditId(null);
+      setKbForm({ slug: "", title: "", category: "ORDER", audience: "ALL", summary: "", content: "" });
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.error || "Failed to save Knowledge Base article (Admin / Super Admin required).");
+    } finally {
+      setKbBusy(false);
     }
   }
 
@@ -214,13 +262,107 @@ export default function SupportTicketsTab() {
       {errorMsg && <div className="card p-3 border-red-300 bg-red-50 text-red-700 text-xs">{errorMsg}</div>}
 
       {showKb && (
-        <div className="card p-4 space-y-2">
-          <h3 className="font-semibold text-sm">Published Help Center Knowledge Base</h3>
+        <div className="card p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-semibold text-sm">Published Help Center Knowledge Base</h3>
+            {kbEditId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setKbEditId(null);
+                  setKbForm({ slug: "", title: "", category: "ORDER", audience: "ALL", summary: "", content: "" });
+                }}
+                className="text-xs text-brand-blue hover:underline"
+              >
+                + New Article
+              </button>
+            )}
+          </div>
+          <form onSubmit={saveKbArticle} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 space-y-2 text-xs">
+            <p className="font-semibold">{kbEditId ? "Edit Knowledge Base Article" : "Publish New Knowledge Base Article"}</p>
+            <div className="grid sm:grid-cols-2 gap-2">
+              <input
+                value={kbForm.title}
+                onChange={(e) => setKbForm((f) => ({ ...f, title: e.target.value }))}
+                placeholder="Article Title *"
+                required
+                minLength={3}
+                className="input-glass text-xs py-1.5 px-2.5"
+              />
+              {!kbEditId && (
+                <input
+                  value={kbForm.slug}
+                  onChange={(e) => setKbForm((f) => ({ ...f, slug: e.target.value }))}
+                  placeholder="slug-url-optional (auto from title)"
+                  className="input-glass text-xs py-1.5 px-2.5 font-mono"
+                />
+              )}
+              <select
+                value={kbForm.category}
+                onChange={(e) => setKbForm((f) => ({ ...f, category: e.target.value }))}
+                className="input-glass text-xs py-1.5 px-2"
+              >
+                {Object.entries(CATEGORY_LABELS).map(([k, lbl]) => (
+                  <option key={k} value={k}>{lbl}</option>
+                ))}
+              </select>
+              <select
+                value={kbForm.audience}
+                onChange={(e) => setKbForm((f) => ({ ...f, audience: e.target.value }))}
+                className="input-glass text-xs py-1.5 px-2"
+              >
+                <option value="ALL">All Users</option>
+                <option value="BUYER">Buyers</option>
+                <option value="SELLER">Sellers</option>
+              </select>
+            </div>
+            <input
+              value={kbForm.summary}
+              onChange={(e) => setKbForm((f) => ({ ...f, summary: e.target.value }))}
+              placeholder="Short summary (min 5 chars) *"
+              required
+              minLength={5}
+              className="input-glass text-xs py-1.5 px-2.5 w-full"
+            />
+            <textarea
+              value={kbForm.content}
+              onChange={(e) => setKbForm((f) => ({ ...f, content: e.target.value }))}
+              placeholder="Detailed resolution steps / guide content (min 10 chars) *"
+              required
+              minLength={10}
+              rows={3}
+              className="input-glass text-xs py-1.5 px-2.5 w-full"
+            />
+            <div className="flex justify-end">
+              <button type="submit" disabled={kbBusy} className="btn-blue text-xs px-3 py-1.5 disabled:opacity-50">
+                {kbBusy ? "Saving..." : kbEditId ? "Update Article" : "Publish Article"}
+              </button>
+            </div>
+          </form>
           {kbArticles.map((a) => (
-            <div key={a.id} className="text-xs border-b border-gray-100 pb-2">
-              <span className="font-semibold">{a.title}</span> <span className="text-gray-400">[{a.category} · {a.audience}]</span>
-              <p className="text-gray-500">{a.summary}</p>
-              {a.content && <p className="text-gray-600 mt-1 whitespace-pre-wrap">{a.content}</p>}
+            <div key={a.id} className="text-xs border-b border-gray-100 pb-2 flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <span className="font-semibold">{a.title}</span> <span className="text-gray-400">[{a.category} · {a.audience}]</span>
+                <p className="text-gray-500">{a.summary}</p>
+                {a.content && <p className="text-gray-600 mt-1 whitespace-pre-wrap">{a.content}</p>}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setKbEditId(a.id);
+                  setKbForm({
+                    slug: a.slug || "",
+                    title: a.title || "",
+                    category: a.category || "ORDER",
+                    audience: a.audience || "ALL",
+                    summary: a.summary || "",
+                    content: a.content || "",
+                  });
+                }}
+                className="text-[11px] font-semibold text-brand-blue hover:underline shrink-0"
+              >
+                Edit
+              </button>
             </div>
           ))}
         </div>

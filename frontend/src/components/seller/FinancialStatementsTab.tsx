@@ -6,6 +6,7 @@ export default function FinancialStatementsTab() {
   const [summary, setSummary] = useState<any>(null);
   const [settlements, setSettlements] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState("");
 
   useEffect(() => {
     Promise.all([api.get("/seller-finance/summary"), api.get("/seller-finance/settlements")])
@@ -13,27 +14,33 @@ export default function FinancialStatementsTab() {
         setSummary(sumRes.data);
         setSettlements(setRes.data || []);
       })
-      .catch(() => {})
+      .catch((err: any) => setErrorMsg(err?.response?.data?.error || "Could not load financial statements."))
       .finally(() => setLoading(false));
   }, []);
 
   async function downloadCsv() {
-    const res = await api.get("/seller-finance/settlements?format=csv", { responseType: "blob" });
-    const blob = new Blob([res.data], { type: "text/csv;charset=utf-8;" });
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "BharathMart_Settlement_Ledger.csv";
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    window.URL.revokeObjectURL(url);
+    setErrorMsg("");
+    try {
+      const res = await api.get("/seller-finance/settlements?format=csv", { responseType: "blob" });
+      const blob = new Blob([res.data], { type: "text/csv;charset=utf-8;" });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "BharathMart_Settlement_Ledger.csv";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(url);
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.error || "Failed to export settlement CSV.");
+    }
   }
 
   if (loading) return <div className="card p-6 text-sm text-gray-500">Loading Financial Statements…</div>;
 
   return (
     <div className="space-y-5">
+      {errorMsg && <div className="card p-3 border-red-300 bg-red-50 text-red-700 text-xs">{errorMsg}</div>}
       <div className="flex flex-wrap items-center justify-between gap-3 card p-5">
         <div>
           <h2 className="font-bold text-base flex items-center gap-2">

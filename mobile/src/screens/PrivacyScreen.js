@@ -60,7 +60,7 @@ export default function PrivacyScreen() {
     setExporting(true);
     try {
       const data = await api.getMyData(token);
-      const fileUri = `${FileSystem.cacheDirectory}technomart-my-data.json`;
+      const fileUri = `${FileSystem.cacheDirectory}bharathmart-my-data.json`;
       await FileSystem.writeAsStringAsync(fileUri, JSON.stringify(data, null, 2));
       const canShare = await Sharing.isAvailableAsync();
       if (canShare) {

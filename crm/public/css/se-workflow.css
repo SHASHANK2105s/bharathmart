@@ -1,0 +1,131 @@
+/* Sales Engineer workflow additions (29 Oct 2026): pipeline strip, dialogs, advances. Uses the premium layer's colours. */
+.sew-pipe { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+.sew-pipe-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin-bottom: 8px; font-size: 12px; color: #64748b; }
+.sew-pipe-head b { color: #0f172a; font-size: 13px; }
+.sew-conv { margin-left: auto; color: #0f172a; }
+.sew-conv b { color: #15803d; font-size: 15px; }
+.sew-stages { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 6px; }
+.sew-stages li { position: relative; background: #f1f5f9; border-radius: 8px; padding: 6px 8px; display: flex; flex-direction: column; min-width: 0; }
+.sew-stages li .n { font-size: 17px; font-weight: 700; color: #0f2b5c; line-height: 1.1; }
+.sew-stages li .l { font-size: 11px; color: #475569; line-height: 1.25; }
+.sew-stages li.conv { background: #dcfce7; }
+.sew-stages li.conv .n { color: #15803d; }
+.sew-stages li.lost { background: #fee2e2; }
+.sew-stages li.lost .n { color: #b91c1c; }
+
+.sew-overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); z-index: 5000; display: flex; align-items: flex-start; justify-content: center; padding: 6vh 16px 16px; overflow-y: auto; }
+.sew-panel { background: #fff; border-radius: 12px; width: 100%; max-width: 480px; box-shadow: 0 24px 48px rgba(3, 10, 30, 0.3); }
+.sew-panel.wide { max-width: 640px; }
+.sew-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid #e2e8f0; }
+.sew-head h2 { margin: 0; font-size: 16px; color: #0f172a; }
+.sew-x { border: 0; background: transparent; font-size: 22px; line-height: 1; cursor: pointer; color: #64748b; padding: 2px 6px; }
+.sew-body { padding: 14px 16px 4px; display: flex; flex-direction: column; gap: 10px; }
+.sew-sub { margin: 0; font-size: 12.5px; color: #475569; }
+.sew-warn { margin: 0; font-size: 13px; color: #b45309; background: #fef3c7; border-radius: 8px; padding: 8px 10px; }
+.sew-f { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 600; color: #1e293b; }
+.sew-f > span { font-weight: 500; color: #94a3b8; font-size: 11px; }
+.sew-f small { font-weight: 400; color: #64748b; }
+.sew-f input, .sew-f select, .sew-f textarea, .sew-inline input { font: inherit; font-weight: 400; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 10px; background: #f8fafc; min-width: 0; }
+.sew-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.sew-check { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.sew-inline { display: flex; gap: 8px; }
+.sew-inline input { flex: 1; }
+.sew-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 6px 0 10px; }
+.sew-msg { margin: 0; padding: 0 16px 12px; font-size: 12.5px; min-height: 1em; color: #475569; }
+.sew-msg.error { color: #b91c1c; }
+.sew-msg.ok { color: #15803d; }
+.sew-list { display: flex; flex-direction: column; gap: 6px; }
+.sew-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; border: 1px solid #e2e8f0; border-radius: 8px; padding: 7px 10px; font-size: 12.5px; }
+.sew-row span { color: #475569; flex: 1; min-width: 0; }
+.sew-row.pick { cursor: pointer; }
+
+.sew-adv { margin-bottom: 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.sew-adv:empty { display: none; }
+.sew-adv-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; width: 100%; }
+.sew-adv-cards > div { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 12px; display: flex; flex-direction: column; }
+.sew-adv-cards span { font-size: 11.5px; color: #64748b; }
+.sew-adv-cards b { font-size: 17px; color: #0f2b5c; }
+.sew-adv-cards .owed b { color: #b45309; }
+.sew-adv-list { width: 100%; font-size: 12.5px; }
+.sew-adv-list summary { cursor: pointer; color: #1a6fe0; margin-bottom: 6px; }
+
+/* Lead Actions: one-row outcome buttons (replaces the two dropdowns). */
+#la_call_outcome_fields .la-outcome-grid.sew-visible { display: flex !important; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+#la_call_outcome_fields .la-outcome-grid.sew-visible .la-chip-btn { border: 1.5px solid #cbd5e1; background: #fff; border-radius: 999px; padding: 8px 14px; font-weight: 600; font-size: 13px; cursor: pointer; color: #1e293b; }
+#la_call_outcome_fields .la-outcome-grid.sew-visible .la-chip-btn.active { background: #1a6fe0; border-color: #1a6fe0; color: #fff; }
+#la_call_outcome_fields .la-outcome-grid.sew-visible .la-chip-btn.sew-more { display: none; }
+#la_call_outcome_fields .la-outcome-grid.sew-visible.show-more .la-chip-btn.sew-more { display: inline-block; }
+#la_call_outcome_fields .la-outcome-grid.sew-visible .sew-more-toggle { border: 0; background: transparent; color: #1a6fe0; font-weight: 600; font-size: 12.5px; cursor: pointer; padding: 8px 4px; }
+
+@media (max-width: 600px) {
+  .sew-conv { margin-left: 0; }
+  .sew-stages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Lead Actions: one button to the Quick Call card. */
+.sew-la-quick { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: #eef4ff; border: 1px solid #c7d7f5; border-radius: 10px; padding: 14px 16px; }
+.sew-la-quick div { display: flex; flex-direction: column; gap: 2px; min-width: 220px; flex: 1; }
+.sew-la-quick b { color: #0f172a; font-size: 14px; }
+.sew-la-quick span { color: #475569; font-size: 12.5px; }
+
+/* "Open": simple customer card (same panel as Call & log). */
+.sew-cust-overlay { z-index: 4100; }
+.sew-cust-top { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.sew-stage { background: #dbeafe; color: #1e3a8a; border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 700; }
+.sew-tag { background: #f1f5f9; color: #334155; border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 600; }
+.sew-tag.due { background: #fee2e2; color: #b91c1c; }
+.sew-cust-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.sew-cust-actions .btn { flex: 1 1 auto; justify-content: center; }
+.sew-facts { display: grid; grid-template-columns: 110px 1fr; gap: 6px 10px; margin: 0 0 8px; font-size: 13px; }
+.sew-facts dt { color: #64748b; }
+.sew-facts dd { margin: 0; color: #0f172a; overflow-wrap: anywhere; }
+.sew-timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.sew-timeline li { border-left: 3px solid #c7d7f5; padding: 2px 0 2px 10px; font-size: 13px; }
+.sew-timeline li span { display: block; color: #64748b; font-size: 11.5px; }
+.sew-timeline li p { margin: 3px 0 0; color: #334155; }
+.sew-cust-foot { padding: 4px 0 12px; }
+.sew-cust-actions a.btn, .sew-row a.btn { text-decoration: none; }
+
+/* Enquiries: the Filters button and the folded filter row. */
+.sew-more-btn { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.sew-more-n { background: #1a6fe0; color: #fff; border-radius: 999px; font-size: 11px; line-height: 1; padding: 3px 7px; }
+.sew-more-filters[hidden] { display: none !important; }
+.sew-more-filters { flex-wrap: wrap; }
+
+/* 1 Dec 2026: advance history types / cancelled entries */
+.sew-adv-cards small { display: block; font-size: 11px; color: var(--muted, #64748b); font-weight: 400; margin-top: 2px; }
+.sew-adv-off b, .sew-adv-off span { color: #94a3b8; text-decoration: line-through; }
+
+/* Simple Expenses for the employee (1 Dec 2026) */
+#view-expenses.exp-simple .exp-mgr-only, #view-expenses.exp-simple #expPaneRoute, #view-expenses.exp-simple #expensePlanDate,
+#view-expenses.exp-simple #expenseUserFilter, #view-expenses.exp-simple #expenseStatusFilter,
+#view-expenses.exp-self #expenseSearchInput, #view-expenses.exp-self #expensePolicyBtn, #view-expenses.exp-self #expenseBudgetBtn { display: none !important; }
+#view-expenses.exp-simple #expensesBulkBar { display: none !important; }
+#view-expenses.exp-simple #expPaneClaims { display: block !important; }
+.exp-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; width: 100%; }
+.exp-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 12px 14px; border: 1px solid var(--line, #e2e8f0); border-left: 4px solid #94a3b8; border-radius: 10px; background: var(--card, #fff); color: inherit; font: inherit; }
+button.exp-tile { cursor: pointer; }
+button.exp-tile:hover, button.exp-tile:focus-visible { border-color: #93c5fd; box-shadow: 0 0 0 2px rgba(59, 130, 246, .15); outline: none; }
+.exp-tile span { font-size: 12px; color: var(--muted, #475569); font-weight: 600; }
+.exp-tile b { font-size: 22px; line-height: 1.2; }
+.exp-tile small { font-size: 11.5px; color: var(--muted, #64748b); }
+.exp-tile.wait { border-left-color: #d97706; }
+.exp-tile.ok { border-left-color: #15803d; }
+.exp-tile.bad { border-left-color: #b91c1c; }
+.exp-tile.adv { border-left-color: #3355a8; }
+.exp-tile.adv.owed b { color: #b91c1c; }
+.exp-strip-host { width: 100%; }
+.exp-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-right: auto; }
+.exp-chip { border: 1px solid var(--line, #d1d5db); background: var(--card, #fff); color: inherit; border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.exp-chip.on { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
+.exp-state { margin-top: 3px; max-width: 260px; white-space: normal; }
+.exp-row-rejected .exp-state { color: #b91c1c; }
+.exp-bill { font-size: 12px; font-weight: 600; text-decoration: none; }
+#modalExpense .field[hidden] { display: none !important; }
+@media (max-width: 600px) {
+  .exp-strip { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .exp-tile { padding: 10px 11px; }
+  .exp-tile b { font-size: 18px; }
+  .exp-tile small { font-size: 11px; }
+}
+.exp-tile[hidden] { display: none !important; }

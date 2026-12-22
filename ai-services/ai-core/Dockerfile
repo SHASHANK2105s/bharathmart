@@ -25,4 +25,4 @@ RUN pip install --no-cache-dir --default-timeout=60 --retries 3 \
 RUN pip install --no-cache-dir --default-timeout=180 --retries 5 -r requirements.txt
 COPY app.py .
 EXPOSE 8300
-CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8300"]
+CMD ["sh", "-c", "uvicorn app:app --host 0.0.0.0 --port ${PORT:-8300}"]

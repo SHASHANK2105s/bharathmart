@@ -4,6 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { resolveMediaUrl } from '../utils/productImage';
 
 // Dispute resolution / buyer protection (mobile parity catch-up). Handles
 // two states in one screen, same reasoning as InquiryThreadScreen.js
@@ -14,7 +15,7 @@ import { useTheme } from '../context/ThemeContext';
 // lifecycle, so one screen handling both avoids a confusing extra
 // navigation step for the common "report a problem" path.
 export default function DisputeDetailScreen({ route }) {
-  const { orderId, disputeId: initialDisputeId } = route.params;
+  const { orderId, disputeId: initialDisputeId } = route?.params || {};
   const { token } = useAuth();
   const { theme } = useTheme();
   const styles = getStyles(theme);
@@ -26,6 +27,10 @@ export default function DisputeDetailScreen({ route }) {
   const [uploading, setUploading] = useState(false);
 
   const load = useCallback(async () => {
+    if (!token || (!initialDisputeId && !orderId)) {
+      setDispute('none');
+      return;
+    }
     try {
       if (initialDisputeId) {
         const d = await api.getDispute(token, initialDisputeId);
@@ -122,12 +127,15 @@ export default function DisputeDetailScreen({ route }) {
       <Text style={styles.reason}>{dispute.reason}</Text>
 
       <Text style={[styles.sectionTitle, { marginTop: 20, fontSize: 14 }]}>Evidence</Text>
-      {dispute.evidence?.map((e) => (
+      {dispute.evidence?.map((e) => {
+        const evUri = resolveMediaUrl(e.url);
+        return (
         <View key={e.id} style={styles.evidenceCard}>
-          {e.kind === 'image' && <Image source={{ uri: e.url }} style={styles.evidenceImage} />}
+          {e.kind === 'image' && evUri && <Image source={{ uri: evUri }} style={styles.evidenceImage} />}
           {e.note && <Text style={styles.evidenceNote}>{e.note}</Text>}
         </View>
-      ))}
+        );
+      })}
       {dispute.evidence?.length === 0 && <Text style={styles.helper}>No evidence submitted yet.</Text>}
 
       {dispute.status !== 'RESOLVED' && (

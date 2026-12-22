@@ -149,18 +149,20 @@ function ThreadCard({
         buyerGstin: buyerGstin.trim() ? buyerGstin.trim().toUpperCase() : undefined,
       });
       const payment = res.data?.payment;
-      if (payment?.provider === "razorpay" && payment?.requiresAction && payment?.orderId) {
+      const rzpOrderId = payment?.razorpayOrderId || payment?.orderId;
+      const createdOrderId = res.data?.order?.id;
+      if (payment?.provider === "razorpay" && payment?.requiresAction && rzpOrderId && createdOrderId) {
         await loadRazorpayScript();
         const rzp = new window.Razorpay({
           key: payment.keyId,
           amount: Math.round(Number(payment.amount) * 100),
           currency: payment.currency || "INR",
-          order_id: payment.orderId,
+          order_id: rzpOrderId,
           name: "BharathMart B2B Procurement",
-          description: `B2B Order #${String(res.data?.order?.id || "").slice(-8)}`,
+          description: `B2B Order #${String(createdOrderId).slice(-8)}`,
           handler: async (resp: RazorpayHandlerResponse) => {
             try {
-              await api.post("/orders/verify-payment", {
+              await api.post(`/orders/${createdOrderId}/verify-payment`, {
                 razorpayOrderId: resp.razorpay_order_id,
                 razorpayPaymentId: resp.razorpay_payment_id,
                 razorpaySignature: resp.razorpay_signature,

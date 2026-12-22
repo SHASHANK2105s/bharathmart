@@ -5,16 +5,46 @@ import { AuthedRequest, requireAuth, requireRole } from "../middleware/auth";
 
 const router = Router();
 
-const reviewSchema = z.object({
-  sellerId: z.string(),
-  productId: z.string().optional(),
-  rating: z.number().int().min(1).max(5),
-  comment: z.string().min(3).max(1000).optional(),
-  images: z.array(z.string()).default([]),
-  // Phase 5: photo/video reviews — URLs come back from POST
-  // /uploads/review-media, uploaded (and content-verified) beforehand.
-  videos: z.array(z.string()).default([]),
-});
+const reviewSchema = z
+  .object({
+    sellerId: z.string(),
+    productId: z.string().optional(),
+    rating: z.number().int().min(1).max(5).optional(),
+    criteriaRatings: z.record(z.string().min(1).max(60), z.number().int().min(1).max(5)).optional(),
+    comment: z.string().min(3).max(1000).optional(),
+    images: z.array(z.string()).default([]),
+    // Phase 5: photo/video reviews — URLs come back from POST
+    // /uploads/review-media, uploaded (and content-verified) beforehand.
+    videos: z.array(z.string()).default([]),
+  })
+  .refine(
+    (d) =>
+      d.rating !== undefined ||
+      (d.criteriaRatings !== undefined && Object.keys(d.criteriaRatings).length > 0),
+    { message: "Please provide an overall rating or multi-criteria ratings." }
+  );
+
+function computeCriteriaAverages(
+  reviews: Array<{ criteriaRatings?: unknown }>
+): Record<string, { average: number; count: number }> {
+  const sums = new Map<string, { total: number; count: number }>();
+  for (const r of reviews) {
+    if (!r.criteriaRatings || typeof r.criteriaRatings !== "object" || Array.isArray(r.criteriaRatings)) continue;
+    for (const [key, rawVal] of Object.entries(r.criteriaRatings as Record<string, unknown>)) {
+      const val = Number(rawVal);
+      if (!Number.isFinite(val) || val < 1 || val > 5) continue;
+      const cur = sums.get(key) || { total: 0, count: 0 };
+      cur.total += val;
+      cur.count += 1;
+      sums.set(key, cur);
+    }
+  }
+  const out: Record<string, { average: number; count: number }> = {};
+  for (const [k, v] of sums.entries()) {
+    out[k] = { average: Math.round((v.total / v.count) * 10) / 10, count: v.count };
+  }
+  return out;
+}
 
 // Orders that count as "this buyer actually bought this product" for the
 // Verified Purchase badge — everything except a fully CANCELLED order.
@@ -57,9 +87,22 @@ async function verifiedPurchaseSet(pairs: { buyerId: string; productId: string }
 router.post("/", requireAuth, requireRole("BUYER"), async (req: AuthedRequest, res, next) => {
   try {
     const data = reviewSchema.parse(req.body);
+    const criteriaEntries = data.criteriaRatings ? Object.values(data.criteriaRatings) : [];
+    const computedRating =
+      data.rating ??
+      Math.max(1, Math.min(5, Math.round(criteriaEntries.reduce((s, n) => s + n, 0) / Math.max(1, criteriaEntries.length))));
 
     const review = await prisma.review.create({
-      data: { ...data, buyerId: req.user!.id },
+      data: {
+        sellerId: data.sellerId,
+        productId: data.productId,
+        rating: computedRating,
+        criteriaRatings: data.criteriaRatings ?? undefined,
+        comment: data.comment,
+        images: data.images,
+        videos: data.videos,
+        buyerId: req.user!.id,
+      },
     });
 
     const agg = await prisma.review.aggregate({
@@ -155,7 +198,14 @@ router.get("/product/:productId", async (req, res, next) => {
     const average = reviews.length
       ? reviews.reduce((sum: number, r: { rating: number }) => sum + r.rating, 0) / reviews.length
       : 0;
-    res.json({ reviews: reviewsWithBadge, average: Math.round(average * 10) / 10, count: reviews.length, breakdown });
+    const criteriaAverages = computeCriteriaAverages(reviews);
+    res.json({
+      reviews: reviewsWithBadge,
+      average: Math.round(average * 10) / 10,
+      count: reviews.length,
+      breakdown,
+      criteriaAverages,
+    });
   } catch (err) {
     next(err);
   }

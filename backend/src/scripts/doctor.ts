@@ -123,8 +123,9 @@ async function runDoctor() {
   }
 
   // 4. Security & Cryptography
+  const isProd = process.env.NODE_ENV === "production";
   const jwtSecret = process.env.JWT_ACCESS_SECRET || "";
-  if (jwtSecret.length >= 32 && !jwtSecret.includes("change-me")) {
+  if (jwtSecret.length >= 32 && !/change-me|dev-only|replace-with/i.test(jwtSecret)) {
     record({
       category: "Security",
       name: "JWT Secret Entropy",
@@ -135,11 +136,20 @@ async function runDoctor() {
     record({
       category: "Security",
       name: "JWT Secret Entropy",
-      status: "WARN",
+      status: isProd ? "FAIL" : "WARN",
       message: `JWT_ACCESS_SECRET is weak or default (${jwtSecret.length} chars)`,
       remediation: "Generate a 64-char crypto random secret: node -e \"console.log(require('crypto').randomBytes(32).toString('hex'))\"",
     });
   }
+
+  const avScanMode = (process.env.AV_SCAN_MODE || "disabled").toLowerCase();
+  record({
+    category: "Security",
+    name: "Malware Scan (ClamAV)",
+    status: avScanMode === "enforce" ? "PASS" : isProd ? "FAIL" : "WARN",
+    message: `AV_SCAN_MODE=${avScanMode}`,
+    remediation: avScanMode === "enforce" ? undefined : "Set AV_SCAN_MODE=enforce with reachable ClamAV daemon in production",
+  });
 
   const corsOrigin = process.env.CORS_ORIGIN || "";
   record({
@@ -175,6 +185,14 @@ async function runDoctor() {
     });
   }
 
+  const storageProvider = (process.env.STORAGE_PROVIDER || "local").toLowerCase();
+  record({
+    category: "Storage",
+    name: "Asset Storage Adapter",
+    status: storageProvider !== "local" ? "PASS" : isProd ? "WARN" : "PASS",
+    message: `STORAGE_PROVIDER=${storageProvider}${storageProvider === "local" ? " (ensure persistent volume /uploads or use s3/cloudinary in cloud deployments)" : ""}`,
+  });
+
   // 6. External Payment & Transport Integrations
   const paymentProvider = process.env.PAYMENT_PROVIDER || "mock";
   const razorpayConfigured = !!(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET);
@@ -182,7 +200,7 @@ async function runDoctor() {
   record({
     category: "Integrations",
     name: "Payment Gateways",
-    status: (razorpayConfigured || cashfreeConfigured) ? "PASS" : "WARN",
+    status: (razorpayConfigured || cashfreeConfigured) ? "PASS" : isProd ? "FAIL" : "WARN",
     message: `Default provider: ${paymentProvider.toUpperCase()} (Razorpay: ${razorpayConfigured ? "configured" : "test/unconfigured"}, Cashfree: ${cashfreeConfigured ? "configured" : "test/unconfigured"})`,
     remediation: "Supply real gateway credentials when promoting to live payments",
   });

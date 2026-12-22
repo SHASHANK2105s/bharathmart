@@ -501,6 +501,79 @@ router.get("/sellers/:id", async (req, res, next) => {
   }
 });
 
+/**
+ * GET /api/seo/structured-data/:type/:id
+ * Returns live JSON-LD schema.org objects (Product + AggregateRating + Offer, Service, Organization)
+ * for SPA head injection and automated crawler verification.
+ */
+router.get("/api/seo/structured-data/:type/:id", async (req, res, next) => {
+  try {
+    const { type, id } = req.params;
+    if (type === "product") {
+      const product = await prisma.product.findUnique({
+        where: { id },
+        include: {
+          seller: { select: { companyName: true, city: true, state: true } },
+          category: { select: { name: true } },
+          reviews: { select: { rating: true, criteriaRatings: true } },
+        },
+      });
+      if (!product) return res.status(404).json({ error: "Product not found" });
+      const reviewCount = product.reviews.length;
+      const avgRating = reviewCount > 0 ? Number((product.reviews.reduce((s, r) => s + r.rating, 0) / reviewCount).toFixed(2)) : null;
+      const unitPrice = product.priceFixed ?? product.priceMin ?? 0;
+
+      return res.json({
+        "@context": "https://schema.org",
+        "@type": "Product",
+        name: product.name,
+        description: product.description,
+        sku: product.sku || product.id,
+        brand: product.brand ? { "@type": "Brand", name: product.brand } : undefined,
+        category: product.category?.name,
+        image: product.images?.map((u) => resolveAbsoluteImageUrl(u)),
+        offers: {
+          "@type": "Offer",
+          priceCurrency: "INR",
+          price: unitPrice,
+          availability: product.stock == null || product.stock > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
+          seller: { "@type": "Organization", name: product.seller.companyName },
+        },
+        aggregateRating: avgRating
+          ? {
+              "@type": "AggregateRating",
+              ratingValue: avgRating,
+              reviewCount,
+              bestRating: 5,
+              worstRating: 1,
+            }
+          : undefined,
+      });
+    }
+
+    if (type === "service") {
+      const svc = await prisma.serviceListing.findUnique({
+        where: { id },
+        include: { provider: { select: { businessName: true, city: true } }, category: { select: { name: true } } },
+      });
+      if (!svc) return res.status(404).json({ error: "Service not found" });
+      return res.json({
+        "@context": "https://schema.org",
+        "@type": "Service",
+        name: svc.title,
+        serviceType: svc.category?.name || "Commercial Engineering Service",
+        description: svc.description,
+        provider: { "@type": "LocalBusiness", name: svc.provider?.businessName || "Verified Provider", areaServed: svc.provider?.city || "India" },
+        offers: { "@type": "Offer", priceCurrency: "INR", price: svc.basePrice ?? 0 },
+      });
+    }
+
+    return res.status(400).json({ error: "Unsupported structured-data entity type" });
+  } catch (err) {
+    next(err);
+  }
+});
+
 export default router;
 
 

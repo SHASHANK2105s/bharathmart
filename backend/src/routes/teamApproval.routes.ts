@@ -7,7 +7,26 @@ import { auditLogger } from "../services/auditLogger.service";
 import { replayWorkflowExecution } from "../services/workflowEngine.service";
 
 const router = Router();
-router.use(requireAuth, requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"));
+router.use(
+  requireAuth,
+  requireRole(
+    "ADMIN",
+    "FINANCE_ADMIN",
+    "SUPER_ADMIN",
+    "FINANCE_OFFICER",
+    "SUPPORT_AGENT",
+    "CUSTOMER_SUCCESS_MANAGER",
+    "DEVOPS_ENGINEER",
+    "SECURITY_OFFICER",
+    "COMPLIANCE_OFFICER",
+    "CATALOGUE_MANAGER",
+    "MARKETING_MANAGER",
+    "LOGISTICS_MANAGER",
+    "WAREHOUSE_MANAGER",
+    "PROCUREMENT_MANAGER",
+    "INTEGRATION_MANAGER"
+  )
+);
 
 const HIGH_RISK_SEPARATION_OF_DUTIES_TYPES = new Set([
   "REFUND",
@@ -23,7 +42,7 @@ router.get("/employees", async (_req, res, next) => {
     const [employees, staffUsers] = await Promise.all([
       prisma.internalEmployee.findMany({ orderBy: { createdAt: "desc" } }),
       prisma.user.findMany({
-        where: { role: { in: ["ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"] }, deletedAt: null },
+        where: { role: { in: ["ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN", "FINANCE_OFFICER", "SUPPORT_AGENT", "CUSTOMER_SUCCESS_MANAGER"] }, deletedAt: null },
         select: { id: true, name: true, email: true, role: true },
       }),
     ]);
@@ -79,7 +98,7 @@ router.post("/employees", requireRole("ADMIN", "SUPER_ADMIN"), async (req: Authe
   }
 });
 
-router.get("/approvals", async (req, res, next) => {
+router.get("/approvals", requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN", "FINANCE_OFFICER"), async (req, res, next) => {
   try {
     const status = typeof req.query.status === "string" && req.query.status !== "ALL" ? req.query.status : undefined;
     const actionType = typeof req.query.actionType === "string" && req.query.actionType !== "ALL" ? req.query.actionType : undefined;

@@ -1,0 +1,23 @@
+/* Customer messages after each step (3 Nov 2026): the bottom bar and Setup > Customer messages. */
+/* Bottom-left on a desktop (clear of the centred call card and its Save bar); top of the screen on a phone. */
+.cmsg-bar { position: fixed; left: 16px; bottom: 16px; z-index: 3000; display: flex; align-items: center; gap: 12px;
+  max-width: min(640px, calc(100vw - 32px)); padding: 10px 12px 10px 16px; border-radius: 10px; background: #0f172a; color: #f8fafc;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, .25); font-size: 13px; line-height: 1.35; }
+.cmsg-bar[hidden] { display: none; }
+.cmsg-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cmsg-text span { color: #cbd5e1; overflow-wrap: anywhere; }
+.cmsg-wa { flex: none; padding: 8px 12px; border-radius: 8px; background: #16a34a; color: #fff; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.cmsg-wa:hover { background: #15803d; }
+.cmsg-x { flex: none; border: 0; background: transparent; color: #94a3b8; font-size: 20px; line-height: 1; cursor: pointer; padding: 4px; }
+@media (max-width: 640px) { .cmsg-bar { left: 16px; right: 16px; top: 12px; bottom: auto; max-width: none; flex-wrap: wrap; } }
+
+.cmsg-root { max-width: 760px; }
+.cmsg-h { font-size: 18px; margin: 0 0 6px; }
+.cmsg-note { color: #475569; font-size: 13px; line-height: 1.5; }
+.cmsg-row { display: inline-flex; align-items: center; gap: 6px; margin: 6px 16px 6px 0; font-size: 14px; }
+.cmsg-ev { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 14px 12px; margin: 12px 0; }
+.cmsg-ev legend { font-weight: 600; padding: 0 4px; }
+.cmsg-ev label { display: block; font-size: 13px; color: #334155; margin-top: 8px; }
+.cmsg-ev input[type="text"], .cmsg-ev textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 8px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; }
+.cmsg-ev .cmsg-reset { margin-top: 8px; }
+.cmsg-actions { display: flex; align-items: center; gap: 12px; margin-top: 12px; }

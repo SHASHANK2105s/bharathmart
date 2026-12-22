@@ -1,5 +1,5 @@
-import { useState, useMemo } from "react";
-import { Link } from "react-router-dom";
+import { useState, useMemo, useEffect } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { 
   GitCompare, 
   X, 
@@ -63,12 +63,14 @@ function machineryToStoreProduct(m: MachineryProduct): Product {
 }
 
 export default function Compare() {
+  const navigate = useNavigate();
   const { items, remove, clear, add } = useCompareStore();
   const [highlightDiffs, setHighlightDiffs] = useState<boolean>(true);
   const [searchPicker, setSearchPicker] = useState<string>("");
   const [showPicker, setShowPicker] = useState<boolean>(false);
   const [showRfqModal, setShowRfqModal] = useState<boolean>(false);
   const [rfqSubmitted, setRfqSubmitted] = useState<boolean>(false);
+  const [rfqError, setRfqError] = useState<string>("");
   
   // RFQ form states
   const [contactName, setContactName] = useState("");
@@ -76,6 +78,26 @@ export default function Compare() {
   const [contactEmail, setContactEmail] = useState("");
   const [contactPhone, setContactPhone] = useState("");
   const [notes, setNotes] = useState("");
+  const [liveProducts, setLiveProducts] = useState<Product[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .get("/products", { params: { limit: 40 } })
+      .then((res) => {
+        if (!active) return;
+        const rows = Array.isArray(res.data?.products)
+          ? res.data.products
+          : Array.isArray(res.data)
+          ? res.data
+          : [];
+        setLiveProducts(rows);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Technical parameters to compare across all machines
   const comparisonSpecs = [
@@ -113,13 +135,32 @@ export default function Compare() {
     return items.some((p) => getParamValue(p, key).trim().toLowerCase() !== firstVal);
   };
 
-  // Machinery picker options from TECHNOPAC_PRODUCTS not yet in compare
+  // Picker options: live catalog products first, plus offline machinery fallback
   const candidateOptions = useMemo(() => {
     const existingIds = new Set(items.map((i) => i.id));
-    return TECHNOPAC_PRODUCTS.filter(
-      (m) => !existingIds.has(m.id) && (searchPicker === "" || m.name.toLowerCase().includes(searchPicker.toLowerCase()) || m.categoryName.toLowerCase().includes(searchPicker.toLowerCase()))
-    ).slice(0, 10);
-  }, [items, searchPicker]);
+    const q = searchPicker.trim().toLowerCase();
+    const seen = new Set<string>();
+    const pool: Product[] = [];
+    for (const lp of liveProducts) {
+      if (!existingIds.has(lp.id) && !seen.has(lp.id)) {
+        seen.add(lp.id);
+        pool.push(lp);
+      }
+    }
+    for (const m of TECHNOPAC_PRODUCTS) {
+      if (!existingIds.has(m.id) && !seen.has(m.id)) {
+        seen.add(m.id);
+        pool.push(machineryToStoreProduct(m));
+      }
+    }
+    return pool
+      .filter((p) => {
+        if (!q) return true;
+        const catName = p.category?.name || "";
+        return p.name.toLowerCase().includes(q) || catName.toLowerCase().includes(q);
+      })
+      .slice(0, 12);
+  }, [items, liveProducts, searchPicker]);
 
   const handlePrint = () => {
     window.print();
@@ -127,78 +168,91 @@ export default function Compare() {
 
   const handleRfqSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setRfqError("");
     const productNames = items.map((i) => i.name).join(", ");
     const firstSellerId = items[0]?.sellerId || items[0]?.seller?.id;
     const firstCategoryId = items[0]?.categoryId || items[0]?.category?.id;
-    const summaryText = `Combined RFQ for compared products: ${productNames}`;
+    const isUuidLike = (v?: string) => Boolean(v && !v.startsWith("technopac-") && v.length >= 16);
+    const summaryText = `Combined RFQ for compared products: ${productNames}${companyName ? ` | Company: ${companyName}` : ""}${contactName ? ` | Contact: ${contactName}` : ""}${contactEmail ? ` (${contactEmail})` : ""}${contactPhone ? ` · ${contactPhone}` : ""}${notes ? ` | Notes: ${notes}` : ""}`;
     try {
-      if (firstCategoryId) {
+      if (isUuidLike(firstCategoryId)) {
         await api.post("/inquiries/buy-requirements", {
           categoryId: firstCategoryId,
           description: summaryText,
         });
-      } else if (firstSellerId) {
+      } else if (isUuidLike(firstSellerId)) {
         await api.post("/inquiries", {
           sellerId: firstSellerId,
           productId: items[0]?.id,
-          name: "Comparison Buyer",
-          phone: "9999999999",
+          name: contactName.trim() || "Marketplace Buyer",
+          phone: contactPhone.trim() || undefined,
           message: summaryText,
+        });
+      } else {
+        await api.post("/inquiries/public-intake", {
+          name: contactName.trim() || companyName.trim() || "Comparison Buyer",
+          company: companyName.trim() || undefined,
+          email: contactEmail.trim() || "buyer@bharathmart.in",
+          phone: contactPhone.trim() || "9999999999",
+          subject: `Combined RFQ: ${productNames.slice(0, 80)}`,
+          message: summaryText,
+          source: "CONTACT_US",
         });
       }
       setRfqSubmitted(true);
     } catch {
-      window.location.href = `/post-requirement?product=${encodeURIComponent(productNames.slice(0, 120))}`;
+      setRfqError("Redirecting to full RFQ workspace to complete submission...");
+      navigate(`/post-requirement?product=${encodeURIComponent(productNames.slice(0, 120))}`);
     }
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 py-8 text-slate-100">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 text-slate-900 dark:text-slate-100">
       {/* Top Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8 pb-6 border-b border-white/10">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8 pb-6 border-b border-slate-200 dark:border-slate-800">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/10 text-blue-400 text-xs font-semibold mb-2 border border-blue-500/20">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 dark:bg-blue-500/10 text-brand-blue dark:text-blue-400 text-xs font-semibold mb-2 border border-blue-200 dark:border-blue-500/20">
             <GitCompare size={14} />
-            <span>Industrial Equipment Comparison Matrix</span>
+            <span>Product &amp; Equipment Comparison Matrix</span>
           </div>
-          <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-white">
-            Side-by-Side Machinery Specification Audit
+          <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-slate-900 dark:text-white">
+            Side-by-Side Specification Audit
           </h1>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1">
-            Compare throughput speed, material grades, control architectures, and utility requirements for up to {MAX_COMPARE_ITEMS} machines.
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
+            Compare throughput, specifications, material grades, and commercial pricing for up to {MAX_COMPARE_ITEMS} listings.
           </p>
         </div>
 
         {items.length > 0 && (
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               onClick={() => setHighlightDiffs((h) => !h)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition border flex items-center gap-1.5 ${
+              className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition border flex items-center gap-1.5 ${
                 highlightDiffs
-                  ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
-                  : "bg-white/5 text-slate-300 border-white/10 hover:bg-white/10"
+                  ? "bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/40"
+                  : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700"
               }`}
             >
-              <Sparkles size={14} className={highlightDiffs ? "text-amber-400" : "text-slate-400"} />
+              <Sparkles size={14} className={highlightDiffs ? "text-amber-500" : "text-slate-400"} />
               <span>{highlightDiffs ? "Diff Highlighting Active" : "Highlight Differences"}</span>
             </button>
             <button
               onClick={handlePrint}
-              className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 border border-white/15 text-white transition flex items-center gap-1.5"
+              className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-white dark:bg-slate-900 hover:bg-slate-50 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-white transition flex items-center gap-1.5"
             >
               <Printer size={14} />
               <span>Print / Export PDF</span>
             </button>
             <button
               onClick={() => setShowRfqModal(true)}
-              className="px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white transition shadow-lg flex items-center gap-1.5"
+              className="px-4 py-2 rounded-lg text-xs font-bold bg-[#F97316] hover:bg-[#EA580C] text-white transition shadow-sm flex items-center gap-1.5"
             >
               <FileSpreadsheet size={14} />
               <span>Request Combined RFQ ({items.length})</span>
             </button>
             <button
               onClick={clear}
-              className="px-3 py-2 rounded-xl text-xs text-rose-400 hover:bg-rose-500/10 transition flex items-center gap-1"
+              className="px-3 py-2 rounded-lg text-xs text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition flex items-center gap-1"
             >
               <Trash2 size={13} />
               <span>Clear</span>
@@ -207,25 +261,72 @@ export default function Compare() {
         )}
       </div>
 
-      {items.length === 0 ? (
-        <div className="bg-slate-900/60 border border-white/10 rounded-3xl p-12 text-center max-w-xl mx-auto shadow-2xl">
-          <div className="w-16 h-16 rounded-full bg-blue-500/10 text-blue-400 flex items-center justify-center mx-auto mb-4 border border-blue-500/20">
-            <GitCompare size={28} />
+      {/* Catalog Quick-Add Picker Modal (available in BOTH empty and populated compare states) */}
+      {showPicker && items.length < MAX_COMPARE_ITEMS && (
+        <div className="mb-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl p-4 shadow-lg max-w-2xl mx-auto">
+          <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100 dark:border-slate-800">
+            <span className="text-xs font-bold text-slate-900 dark:text-white">Select a Listing to Compare</span>
+            <button onClick={() => setShowPicker(false)} className="text-slate-400 hover:text-slate-700 dark:hover:text-white">
+              <X size={16} />
+            </button>
           </div>
-          <h2 className="text-xl font-bold text-white mb-2">No Machinery Selected for Comparison</h2>
-          <p className="text-sm text-slate-400 mb-6 leading-relaxed">
-            Select up to 4 packaging machines from our catalog to compare throughput, pneumatic & electrical requirements, material grades, and automation systems side by side.
+          <input
+            type="text"
+            value={searchPicker}
+            onChange={(e) => setSearchPicker(e.target.value)}
+            placeholder="Search machinery or products by name or category..."
+            className="input-glass w-full text-xs mb-3"
+          />
+          <div className="max-h-60 overflow-y-auto space-y-1.5 pr-1 text-xs">
+            {candidateOptions.length === 0 ? (
+              <p className="text-center py-4 text-slate-500 dark:text-slate-400">
+                No matching listings found for &ldquo;{searchPicker}&rdquo;.
+              </p>
+            ) : (
+              candidateOptions.map((cand) => (
+                <button
+                  key={cand.id}
+                  onClick={() => {
+                    add(cand);
+                    setShowPicker(false);
+                    setSearchPicker("");
+                  }}
+                  className="w-full p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 hover:bg-blue-50 dark:hover:bg-blue-950/40 text-left transition flex items-center justify-between border border-slate-200 dark:border-slate-700"
+                >
+                  <div className="truncate">
+                    <p className="font-semibold text-slate-900 dark:text-white truncate">{cand.name}</p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {cand.category?.name || "Catalog"} • ₹{Number(cand.priceFixed ?? cand.priceMin ?? 0).toLocaleString("en-IN")}
+                    </p>
+                  </div>
+                  <span className="text-[11px] font-bold text-brand-blue shrink-0 ml-2">+ Add</span>
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {items.length === 0 ? (
+        <div className="card p-10 text-center max-w-xl mx-auto">
+          <div className="w-14 h-14 rounded-2xl bg-blue-50 dark:bg-blue-950/60 text-brand-blue dark:text-blue-400 flex items-center justify-center mx-auto mb-4 border border-blue-200 dark:border-blue-800">
+            <GitCompare size={26} />
+          </div>
+          <h2 className="text-xl font-bold text-slate-900 dark:text-white mb-2">No Products Selected for Comparison</h2>
+          <p className="text-sm text-slate-600 dark:text-slate-400 mb-6 leading-relaxed">
+            Select up to 4 products or machines from our catalog to compare pricing, throughput, material grades, and technical specs side by side.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3">
             <Link
               to="/category/all"
-              className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition shadow-lg"
+              className="px-5 py-2.5 rounded-lg bg-brand-blue hover:bg-blue-700 text-white text-xs font-bold transition shadow-sm"
             >
-              Browse 322+ Packaging Machines
+              Browse Product Catalog
             </Link>
             <button
+              type="button"
               onClick={() => setShowPicker(true)}
-              className="px-6 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white text-xs font-semibold transition"
+              className="px-5 py-2.5 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-semibold transition"
             >
               Quick Add From Catalog
             </button>
@@ -235,56 +336,18 @@ export default function Compare() {
         <div className="space-y-6">
           {/* Quick Add Banner if under MAX_COMPARE_ITEMS */}
           {items.length < MAX_COMPARE_ITEMS && (
-            <div className="relative">
-              <button
-                onClick={() => setShowPicker((p) => !p)}
-                className="w-full py-3 px-4 rounded-2xl bg-blue-950/40 border border-dashed border-blue-500/30 hover:border-blue-400 text-blue-300 text-xs font-semibold flex items-center justify-center gap-2 transition"
-              >
-                <Plus size={16} />
-                <span>Add another machine to compare ({items.length}/{MAX_COMPARE_ITEMS} slots used)</span>
-              </button>
-
-              {showPicker && (
-                <div className="absolute top-12 left-0 right-0 z-30 bg-slate-900 border border-white/20 rounded-2xl p-4 shadow-2xl backdrop-blur-xl max-w-xl mx-auto">
-                  <div className="flex items-center justify-between pb-2 mb-2 border-b border-white/10">
-                    <span className="text-xs font-bold text-white">Select a Machine to Add</span>
-                    <button onClick={() => setShowPicker(false)} className="text-slate-400 hover:text-white">
-                      <X size={16} />
-                    </button>
-                  </div>
-                  <input
-                    type="text"
-                    value={searchPicker}
-                    onChange={(e) => setSearchPicker(e.target.value)}
-                    placeholder="Search machinery by name or type..."
-                    className="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 mb-3"
-                  />
-                  <div className="max-h-60 overflow-y-auto space-y-1.5 pr-1 text-xs">
-                    {candidateOptions.map((cand) => (
-                      <button
-                        key={cand.id}
-                        onClick={() => {
-                          add(machineryToStoreProduct(cand));
-                          setShowPicker(false);
-                          setSearchPicker("");
-                        }}
-                        className="w-full p-2.5 rounded-xl bg-white/5 hover:bg-blue-600/20 text-left transition flex items-center justify-between border border-transparent hover:border-blue-500/30"
-                      >
-                        <div className="truncate">
-                          <p className="font-semibold text-white truncate">{cand.name}</p>
-                          <p className="text-[10px] text-slate-400">{cand.categoryName} • {cand.speed}</p>
-                        </div>
-                        <span className="text-[11px] font-mono text-blue-400 shrink-0 ml-2">+ Add</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
+            <button
+              type="button"
+              onClick={() => setShowPicker((p) => !p)}
+              className="w-full py-3 px-4 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-dashed border-brand-blue/40 hover:border-brand-blue text-brand-blue dark:text-blue-300 text-xs font-semibold flex items-center justify-center gap-2 transition"
+            >
+              <Plus size={16} />
+              <span>Add another item to compare ({items.length}/{MAX_COMPARE_ITEMS} slots used)</span>
+            </button>
           )}
 
           {/* Comparison Matrix Table */}
-          <div className="bg-slate-900/80 border border-white/10 rounded-3xl overflow-hidden shadow-2xl overflow-x-auto">
+          <div className="card overflow-x-auto">
             <table className="w-full border-collapse text-xs sm:text-sm min-w-[750px]">
               {/* Product Header Row */}
               <thead>

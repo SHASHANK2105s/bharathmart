@@ -30,12 +30,14 @@ export default function PostRfqScreen({ route, navigation }) {
   const resolvedProductName = params.initialProductName || params.prefilledTitle || params.initialTitle || '';
   const resolvedQuantity = params.initialQuantity || '';
   const resolvedSpecs = params.prefilledSpecs || params.initialDescription || '';
+  const resolvedCategoryHint = params.prefilledCategory || params.initialCategory || '';
   const { token } = useAuth();
   const { theme } = useTheme();
   const styles = getStyles(theme);
 
   const [productName, setProductName] = useState(resolvedProductName);
   const [categories, setCategories] = useState([]);
+  const [categoriesError, setCategoriesError] = useState('');
   const [selectedCategoryId, setSelectedCategoryId] = useState('');
   const [quantity, setQuantity] = useState(resolvedQuantity);
   const [selectedUnit, setSelectedUnit] = useState('Pieces');
@@ -47,15 +49,28 @@ export default function PostRfqScreen({ route, navigation }) {
   const [busy, setBusy] = useState(false);
   const [createdRfq, setCreatedRfq] = useState(null);
 
-  useEffect(() => {
+  function loadCategories() {
+    setCategoriesError('');
     api.getCategories()
       .then((res) => {
         const list = Array.isArray(res) ? res : res?.categories || [];
         setCategories(list);
-        if (list.length > 0) setSelectedCategoryId(list[0].id);
+        if (list.length > 0) {
+          const hint = String(resolvedCategoryHint || '').trim().toLowerCase();
+          const matched = hint
+            ? list.find((c) => c.id === resolvedCategoryHint || c.slug?.toLowerCase() === hint || c.name?.toLowerCase().includes(hint))
+            : null;
+          setSelectedCategoryId((matched || list[0]).id);
+        }
       })
-      .catch(() => {});
-  }, []);
+      .catch((err) => {
+        setCategoriesError(err?.message || 'Unable to load product categories.');
+      });
+  }
+
+  useEffect(() => {
+    loadCategories();
+  }, [resolvedCategoryHint]);
 
   async function handleSubmit() {
     if (!token) {
@@ -141,7 +156,7 @@ export default function PostRfqScreen({ route, navigation }) {
             style={styles.secondaryBtn}
             onPress={() => {
               setCreatedRfq(null);
-              navigation.navigate('Home');
+              navigation.navigate('Main', { screen: 'HomeTab' });
             }}
           >
             <Text style={styles.secondaryBtnText}>Back to Marketplace</Text>
@@ -219,7 +234,14 @@ export default function PostRfqScreen({ route, navigation }) {
           keyboardType="numeric"
         />
 
-        {categories.length > 0 && (
+        {categoriesError ? (
+          <View style={{ marginBottom: 10, padding: 10, borderRadius: 8, backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA' }}>
+            <Text style={{ fontSize: 12, color: '#991B1B', marginBottom: 6 }}>{categoriesError}</Text>
+            <TouchableOpacity onPress={loadCategories}>
+              <Text style={{ fontSize: 12, fontWeight: '700', color: '#1A3FA0' }}>Retry Loading Categories</Text>
+            </TouchableOpacity>
+          </View>
+        ) : categories.length > 0 && (
           <>
             <Text style={styles.label}>Category</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>

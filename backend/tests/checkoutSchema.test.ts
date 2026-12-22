@@ -47,6 +47,14 @@ describe("checkoutSchema — paymentMethod validation", () => {
     if (result.success) expect(result.data.paymentMethod).toBe("ONLINE");
   });
 
+  it("accepts an explicit B2B creditLineId alongside checkout payload", () => {
+    const result = checkoutSchema.safeParse({ ...validBody, creditLineId: "  cl_test_123  " });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.creditLineId).toBe("cl_test_123");
+    }
+  });
+
   it("rejects an unsupported payment method string", () => {
     for (const bogus of ["crypto", "Cash", "CARD", "cheque", ""]) {
       const result = checkoutSchema.safeParse({ ...validBody, paymentMethod: bogus });

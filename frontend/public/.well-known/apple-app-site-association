@@ -1,0 +1,23 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appID": "REPLACE_TEAM_ID.com.bharathmart.app",
+        "paths": [
+          "/products/*",
+          "/suppliers",
+          "/suppliers/*",
+          "/sellers/*",
+          "/deals",
+          "/services",
+          "/services/*",
+          "/wishlist",
+          "/compare",
+          "/track-order",
+          "/track-order/*"
+        ]
+      }
+    ]
+  }
+}

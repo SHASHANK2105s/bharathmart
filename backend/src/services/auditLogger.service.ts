@@ -15,6 +15,9 @@ export type AuditAction =
   | "REFUND_ISSUED"
   | "TENDER_PUBLISHED"
   | "EXPORT_REGISTERED"
+  | "PROPOSAL_GENERATED"
+  | "PUBLIC_CONTACT_SUBMITTED"
+  | "CAREER_APPLICATION_SUBMITTED"
   | "SECURITY_ALERT"
   | "MAINTENANCE_TOGGLED"
   | "CONFIG_CHANGED";
@@ -58,8 +61,8 @@ class AuditLoggerService {
     }
 
     // Durable PostgreSQL persistence
-    prisma.adminAuditLog
-      .create({
+    try {
+      await prisma.adminAuditLog.create({
         data: {
           action: entry.action,
           severity: entry.severity,
@@ -72,10 +75,10 @@ class AuditLoggerService {
           userAgent: entry.userAgent ?? null,
           details: entry.details ? (entry.details as any) : undefined,
         },
-      })
-      .catch(() => {
-        // Non-fatal in unit tests where DB isn't mounted
       });
+    } catch {
+      // Non-fatal in unit tests where DB isn't mounted
+    }
 
     try {
       if (redis && redis.status === "ready") {

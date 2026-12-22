@@ -53,6 +53,7 @@ export const checkoutSchema = z.object({
     .refine((v) => v === undefined || GSTIN_REGEX.test(v), { message: "Enter a valid 15-character GSTIN" }),
   // Payment methods: ONLINE (Razorpay/Cashfree Gateway), COD (Cash on Delivery), UPI_DIRECT (0% fee Direct UPI)
   paymentMethod: z.enum(["ONLINE", "COD", "UPI_DIRECT"]).optional().default("ONLINE"),
+  creditLineId: z.string().trim().optional(),
   upiUtr: z.string().trim().optional(),
   upiApp: z.enum(["gpay", "phonepe", "paytm", "bhim", "amazonpay", "cred", "whatsapp", "other", "vpa"]).optional(),
   upiVpa: z.string().trim().max(320).optional(),

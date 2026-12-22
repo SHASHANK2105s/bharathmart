@@ -46,6 +46,20 @@ export default defineConfig({
       // still never cached (src/sw.ts doesn't add any fetch handler).
       injectManifest: {
         globPatterns: ["**/*.{js,css,html,svg,png,ico}"],
+        globIgnores: [
+          "downloads/**",
+          "**/*.apk",
+          "**/*.mp4",
+          "**/*.webm",
+          "content/**",
+          "media/**",
+          "uploads/**",
+          "assets/catalog-part-*",
+        ],
+        maximumFileSizeToCacheInBytes: 512 * 1024,
+        // Use classic IIFE bundle for SW under Vite 8 / Rolldown so vite-plugin-pwa
+        // does not pass deprecated `inlineDynamicImports: true` to Rolldown.
+        rollupFormat: "iife",
       },
     }),
   ],
@@ -64,6 +78,15 @@ export default defineConfig({
         // compose up`.
         target: process.env.VITE_DEV_API_PROXY_TARGET || "http://localhost:4000",
         changeOrigin: true,
+      },
+      "/uploads": {
+        target: process.env.VITE_DEV_API_PROXY_TARGET || "http://localhost:4000",
+        changeOrigin: true,
+      },
+      "/crm-api": {
+        target: process.env.VITE_DEV_CRM_PROXY_TARGET || "http://localhost:5000",
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/crm-api/, "/api"),
       },
     },
   },
@@ -91,6 +114,11 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
+          for (let i = 1; i <= 5; i++) {
+            if (id.includes(`technopacProductsPart${i}`)) {
+              return `catalog-part-${i}`;
+            }
+          }
           if (id.includes("node_modules")) {
             if (
               id.includes("react") ||

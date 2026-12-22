@@ -385,13 +385,15 @@ router.post("/orders/:id/schedule-pickup", requireAuth, async (req: AuthedReques
  * GET /api/shipping/track/:identifier
  * Live checkpoint tracking for buyer or seller
  */
-router.get("/track/:identifier", async (req: Request, res: Response) => {
+router.get("/track/:identifier", requireAuth, async (req: AuthedRequest, res: Response) => {
   try {
     const identifier = req.params.identifier;
     if (!process.env.SHIPROCKET_EMAIL || !process.env.SHIPROCKET_PASSWORD) {
       const dbOrder = await prisma.order.findFirst({
         where: { OR: [{ trackingNumber: identifier }, { id: identifier }] },
         select: {
+          buyerId: true,
+          seller: { select: { userId: true } },
           trackingNumber: true,
           carrier: true,
           status: true,
@@ -402,6 +404,11 @@ router.get("/track/:identifier", async (req: Request, res: Response) => {
         },
       });
       if (dbOrder) {
+        const role = req.user!.role;
+        const isStaff = ["ADMIN", "SUPER_ADMIN", "LOGISTICS_MANAGER", "WAREHOUSE_MANAGER", "SUPPORT_AGENT", "AGENT"].includes(role);
+        if (!isStaff && dbOrder.buyerId !== req.user!.id && dbOrder.seller.userId !== req.user!.id) {
+          return res.status(403).json({ error: "Not authorized to track this shipment" });
+        }
         const scans = [
           dbOrder.deliveredAt ? { date: dbOrder.deliveredAt.toISOString(), status: "DELIVERED", activity: "Order delivered", location: "Destination" } : null,
           dbOrder.outForDeliveryAt ? { date: dbOrder.outForDeliveryAt.toISOString(), status: "OUT_FOR_DELIVERY", activity: "Out for delivery", location: "Local Hub" } : null,

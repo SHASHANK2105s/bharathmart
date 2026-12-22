@@ -1,0 +1,125 @@
+# Render Blueprint for BharathMart Unified Marketplace (B2B + B2C + Services + CRM)
+# Uses a strict acyclic dependency DAG so Render Blueprint Sync provisions cleanly on first deploy.
+# Optional Python AI sidecars (ai-services/*) degrade gracefully when omitted; add them on Standard+ plans if needed.
+
+databases:
+  - name: bharathmart-db
+    plan: free # Switch to "starter" or "standard" for persistent production Postgres (free expires after 30 days)
+    postgresMajorVersion: "16"
+    region: singapore
+    databaseName: bharathmart
+    user: bharathmart
+
+services:
+  # 1. Managed Redis / Key Value Store
+  - type: keyvalue
+    name: bharathmart-redis
+    plan: free
+    region: singapore
+    ipAllowList: [] # Internal private network access only
+    maxmemoryPolicy: allkeys-lru
+
+  # 2. Technopac / BharathMart Operations CRM (19 Internal Role Panels)
+  - type: web
+    name: bharathmart-crm
+    runtime: docker
+    dockerfilePath: ./crm/Dockerfile
+    dockerContext: ./crm
+    plan: free # Switch to "starter" and attach a disk (/data) or export to Postgres via `npm run db:export-postgres`
+    region: singapore
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_PATH
+        value: /data/technopac.db
+      - key: UPLOAD_DIR
+        value: /data/uploads
+      - key: AUTO_BACKUP
+        value: "off"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: LEAD_WEBHOOK_SECRET
+        sync: false # Set the same shared secret on both bharathmart-crm and bharathmart-backend (CRM_WEBHOOK_SECRET)
+      - key: ALLOWED_ORIGINS
+        value: "https://bharathmart-frontend.onrender.com"
+
+  # 3. Core Node/Express + Prisma Marketplace API + WebSockets
+  - type: web
+    name: bharathmart-backend
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    plan: free # Switch to "starter" for zero spin-down and persistent disk mounts (/app/uploads)
+    region: singapore
+    healthCheckPath: /api/health/live
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: bharathmart-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: bharathmart-redis
+          property: connectionString
+      - key: CRM_BASE_URL
+        fromService:
+          type: web
+          name: bharathmart-crm
+          property: host
+      - key: CRM_PUBLIC_URL
+        fromService:
+          type: web
+          name: bharathmart-crm
+          property: host
+      - key: CRM_SYNC_ENABLED
+        value: "true"
+      - key: CRM_WEBHOOK_SECRET
+        sync: false # Match LEAD_WEBHOOK_SECRET on bharathmart-crm
+      - key: CORS_ORIGIN
+        value: "https://bharathmart-frontend.onrender.com" # Update in Render dashboard if frontend URL has a random suffix or custom domain
+      - key: PUBLIC_APP_URL
+        value: "https://bharathmart-frontend.onrender.com"
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: PAYOUT_ENCRYPTION_KEY
+        generateValue: true
+      - key: STORAGE_PROVIDER
+        value: local # Set to "s3" with AWS_S3_BUCKET & credentials for stateless cloud persistence
+      - key: AV_SCAN_MODE
+        value: disabled # Set to "virustotal" or "enforce" with external ClamAV host in strict production
+      - key: PAYMENT_PROVIDER
+        value: mock # Switch to "razorpay" after setting RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET / RAZORPAY_WEBHOOK_SECRET
+      - key: LOGISTICS_PROVIDER
+        value: mock # Switch to "shiprocket" after configuring SHIPROCKET_* vars
+      - key: EMAIL_PROVIDER
+        value: console # Switch to "smtp" after setting SMTP_* vars
+
+  # 4. React/Vite PWA Frontend + Nginx Reverse Proxy (/api, /crm-api, /socket.io, SEO sitemaps & crawler SSR)
+  - type: web
+    name: bharathmart-frontend
+    runtime: docker
+    dockerfilePath: ./frontend/Dockerfile
+    dockerContext: ./frontend
+    plan: free
+    region: singapore
+    healthCheckPath: /
+    envVars:
+      - key: BACKEND_ORIGIN
+        fromService:
+          type: web
+          name: bharathmart-backend
+          property: host
+      - key: CRM_ORIGIN
+        fromService:
+          type: web
+          name: bharathmart-crm
+          property: host
+      # Build-time Vite variables stay relative ("") so Nginx proxies /api & /crm-api same-origin cleanly without CORS issues.
+      - key: VITE_API_URL
+        value: ""
+      - key: VITE_CRM_URL
+        value: "/crm-api"

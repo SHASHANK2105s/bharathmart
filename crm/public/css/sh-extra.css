@@ -1,0 +1,101 @@
+/* 4 Dec 2026 - owner's testing sheet (State Head / Branch Head panels): quotation review dialog, clickable cards,
+   enquiry view dialog, attendance calendar, reports hub. Loaded after the panel stylesheets. */
+
+/* Quotation view / edit dialog (quote-revise-ui.js) */
+.qrv-dialog { border: 0; border-radius: 12px; padding: 0; width: min(880px, 96vw); max-height: 92vh; box-shadow: 0 20px 60px rgba(15, 23, 42, .35); color: #0f172a; }
+.qrv-dialog::backdrop { background: rgba(15, 23, 42, .45); }
+.qrv-head { display: flex; justify-content: space-between; gap: 12px; padding: 16px 20px 10px; border-bottom: 1px solid #e6eaf0; }
+.qrv-head h2 { margin: 0; font-size: 18px; }
+.qrv-x { all: unset; cursor: pointer; font-size: 24px; line-height: 1; padding: 0 6px; color: #475467; }
+.qrv-x:focus-visible { outline: 2px solid #0176d3; }
+.qrv-body { padding: 14px 20px 18px; overflow: auto; max-height: calc(92vh - 80px); }
+.qrv-muted { color: #667085; font-size: 12.5px; font-weight: 400; }
+.qrv-status { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
+.qrv-pill { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; background: #eef2f6; color: #344054; }
+.qrv-pending, .qrv-clarification_requested { background: #fdf0dc; color: #b45309; }
+.qrv-approved { background: #e3f6ea; color: #067647; }
+.qrv-rejected { background: #fde8e8; color: #b42318; }
+.qrv-revised { background: #efeafd; color: #6d3fd1; }
+.qrv-info { background: #f4f0ff; border: 1px solid #e0d7fb; border-radius: 8px; padding: 8px 10px; font-size: 13px; margin: 0 0 10px; }
+.qrv-kv { display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 4px 12px; font-size: 13px; margin-bottom: 10px; }
+.qrv-kv span { color: #667085; }
+.qrv-table-wrap { overflow-x: auto; }
+.qrv-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.qrv-table th, .qrv-table td { padding: 7px 6px; border-bottom: 1px solid #eef1f5; text-align: left; }
+.qrv-table thead th { font-size: 11px; text-transform: uppercase; color: #667085; letter-spacing: .3px; }
+.qrv-table input { width: 96px; padding: 5px 6px; border: 1px solid #d0d5dd; border-radius: 6px; font: inherit; }
+.qrv-table tfoot td { border-bottom: 0; text-align: right; }
+.qrv-num { text-align: right !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.qrv-lab { display: block; font-size: 12.5px; font-weight: 600; margin: 10px 0 4px; }
+.qrv-body textarea, .qrv-body input[type="date"] { width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1px solid #d0d5dd; border-radius: 6px; font: inherit; }
+.qrv-body input[type="date"] { max-width: 220px; }
+.qrv-err { color: #b42318; font-size: 13px; min-height: 1em; margin: 8px 0 0; }
+.qrv-acts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+.qrv-gap { flex: 1; }
+.qrv-hist { margin-top: 10px; font-size: 13px; }
+.qrv-hist ol { padding-left: 18px; }
+.qrv-hist li { margin: 4px 0; }
+@media (max-width: 640px) { .qrv-kv { grid-template-columns: auto 1fr; } }
+
+/* Clickable KPI cards (Quotations, Tracker, Enquiries, Workforce) */
+.tp-card-go { cursor: pointer; transition: box-shadow .15s, transform .15s; }
+.tp-card-go:hover { box-shadow: 0 4px 14px rgba(15, 23, 42, .12); transform: translateY(-1px); }
+.tp-card-go:focus-visible { outline: 2px solid #0176d3; outline-offset: 2px; }
+.tp-card-on { box-shadow: 0 0 0 2px #0176d3 inset; }
+
+/* Quotation panel: revised badge + edit button */
+.shq-revise-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 4px; }
+
+/* Manager enquiry view (sh-enquiry-view-ui.js) */
+.sev-dialog { width: min(960px, 96vw); }
+.sev-tabs { display: flex; gap: 4px; flex-wrap: wrap; padding: 8px 20px 0; border-bottom: 1px solid #e6eaf0; }
+.sev-tab { all: unset; cursor: pointer; padding: 8px 12px; font-size: 13px; font-weight: 600; color: #475467; border-bottom: 2px solid transparent; }
+.sev-tab.on { color: #0176d3; border-bottom-color: #0176d3; }
+.sev-tab:focus-visible { outline: 2px solid #0176d3; }
+.sev-h3 { font-size: 14px; margin: 14px 0 6px; }
+.sev-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin-top: 6px; }
+.sev-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 600; }
+.sev-grid input, .sev-grid select, .sev-grid textarea, .sev-form select { padding: 7px 9px; border: 1px solid #d0d5dd; border-radius: 6px; font: inherit; font-weight: 400; min-width: 0; }
+.sev-wide { grid-column: 1 / -1; }
+.sev-remarks { list-style: none; padding: 0; margin: 0 0 10px; }
+.sev-remarks li { border: 1px solid #eef1f5; border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; font-size: 13px; }
+.pc-view { margin-left: 4px; white-space: nowrap; }
+@media (max-width: 640px) { .sev-grid { grid-template-columns: 1fr; } }
+
+/* Attendance calendar (attendance-calendar-ui.js) */
+.att-cal { padding: 14px 16px; margin-bottom: 14px; }
+.att-cal-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.att-cal-head h3 { margin: 0; font-size: 15px; }
+.att-cal-ctl { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.att-cal-ctl select, .att-cal-ctl input { padding: 5px 8px; border: 1px solid #d0d5dd; border-radius: 6px; font: inherit; }
+.att-cal-sum { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; font-size: 12px; }
+.att-cal-key { padding: 2px 8px; border-radius: 999px; font-weight: 600; }
+.att-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.att-cal-dow { font-size: 11px; font-weight: 700; color: #667085; text-align: center; padding: 2px 0; }
+.att-cal-cell { min-height: 46px; border-radius: 8px; padding: 4px 6px; display: flex; flex-direction: column; justify-content: space-between; font-size: 12px; border: 1px solid transparent; }
+.att-cal-cell small { font-size: 10px; opacity: .85; }
+.att-cal-pad { background: transparent; }
+.att-cal-present { background: #dcfae6; color: #05603a; }
+.att-cal-late { background: #fef0c7; color: #93370d; }
+.att-cal-absent { background: #fee4e2; color: #912018; }
+.att-cal-off, .att-cal-future { background: #f2f4f7; color: #667085; }
+.att-cal-today { background: #eff8ff; color: #175cd3; }
+.att-cal-now { border-color: #0176d3; }
+
+/* Customer POs: PO then proforma invoice (customer-po-ui.js) */
+.cpo-seq { list-style: none; margin: 8px 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.cpo-step { display: flex; gap: 8px; align-items: flex-start; border: 1px solid #e6eaf0; border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+.cpo-step.done { background: #f0fdf4; border-color: #bbf7d0; }
+.cpo-step.todo { background: #fffbeb; border-color: #fde68a; }
+.cpo-step-n { width: 22px; height: 22px; border-radius: 999px; display: grid; place-items: center; font-weight: 700; font-size: 12px; background: #fff; border: 1px solid currentColor; flex-shrink: 0; }
+@media (max-width: 760px) { .cpo-seq { grid-template-columns: 1fr; } }
+
+/* Reports: View all reports + one Excel workbook (sh-lists-ui.js) */
+.shx-allrep { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px 16px; margin-bottom: 12px; border-left: 4px solid #0176d3; }
+.shx-allrep p { margin: 4px 0 0; }
+.shx-allrep-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.shx-allrep-toc { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0 2px; }
+.shx-allrep-toc a { font-size: 12.5px; padding: 3px 9px; border-radius: 999px; background: #eef4fb; color: #0b5cab; text-decoration: none; }
+.shx-allrep-toc a:hover, .shx-allrep-toc a:focus-visible { background: #d8e8fa; }
+.shx-allrep-one { margin-top: 12px; scroll-margin-top: 70px; }
+.shx-allrep-one h3 { margin: 0; font-size: 15px; }

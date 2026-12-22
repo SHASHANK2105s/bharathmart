@@ -10,6 +10,7 @@ ARG VITE_FACEBOOK_APP_ID=""
 ARG VITE_VAPID_PUBLIC_KEY=""
 ARG VITE_SUPPORT_WHATSAPP_NUMBER=""
 ARG VITE_RAZORPAY_KEY_ID=""
+ARG VITE_CRM_URL=""
 ARG VITE_FREE_SHIPPING_THRESHOLD=499
 ENV VITE_API_URL=$VITE_API_URL \
     VITE_SITE_URL=$VITE_SITE_URL \
@@ -18,12 +19,19 @@ ENV VITE_API_URL=$VITE_API_URL \
     VITE_VAPID_PUBLIC_KEY=$VITE_VAPID_PUBLIC_KEY \
     VITE_SUPPORT_WHATSAPP_NUMBER=$VITE_SUPPORT_WHATSAPP_NUMBER \
     VITE_RAZORPAY_KEY_ID=$VITE_RAZORPAY_KEY_ID \
+    VITE_CRM_URL=$VITE_CRM_URL \
     VITE_FREE_SHIPPING_THRESHOLD=$VITE_FREE_SHIPPING_THRESHOLD
 RUN npm run build
 
 FROM nginx:1.27-alpine
 ENV PORT=80
 ENV BACKEND_ORIGIN=http://backend:4000
+ENV CRM_ORIGIN=http://crm:5000
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/templates/default.conf.template
+RUN printf '%s\n' \
+  '#!/bin/sh' \
+  'case "${BACKEND_ORIGIN:-}" in ""|http://*|https://*) ;; *) export BACKEND_ORIGIN="https://${BACKEND_ORIGIN}" ;; esac' \
+  'case "${CRM_ORIGIN:-}" in ""|http://*|https://*) ;; *) export CRM_ORIGIN="https://${CRM_ORIGIN}" ;; esac' \
+  > /docker-entrypoint.d/15-render-origins.envsh && chmod +x /docker-entrypoint.d/15-render-origins.envsh
 EXPOSE 80

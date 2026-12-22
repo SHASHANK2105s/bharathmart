@@ -106,11 +106,13 @@ export async function recordOrderCaptureLedger(order: {
   shippingCharge?: number | null;
   paymentId?: string;
 }) {
+  const taxPolicy = await getTaxPolicy();
   const groupId = `grp_order_${order.id}`;
   const grossPaise = toPaise(order.totalAmount);
   const commissionPaise = order.platformCommission != null ? toPaise(order.platformCommission) : percentOfPaise(grossPaise, 5);
   const shippingPaise = toPaise(order.shippingCharge ?? 0);
-  const tcsPaise = percentOfPaise(grossPaise, 1);
+  const taxablePaise = Math.round(grossPaise / (1 + taxPolicy.defaultGstRatePct / 100));
+  const tcsPaise = percentOfPaise(taxablePaise, taxPolicy.tcsRatePct);
   const sellerNetPaise = Math.max(
     0,
     order.sellerPayoutAmount != null
@@ -174,7 +176,7 @@ export async function recordOrderCaptureLedger(order: {
       idempotencyKey: `ledger_tcs_${order.id}`,
       referenceType: "Order",
       referenceId: order.id,
-      description: `Sec 52 GST-TCS (1%) withholding for Order #${order.id.slice(-8)}`,
+      description: `Sec 52 GST-TCS (${taxPolicy.tcsRatePct}%) withholding for Order #${order.id.slice(-8)}`,
     });
   }
 

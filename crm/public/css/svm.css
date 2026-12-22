@@ -1,0 +1,65 @@
+/* Service Manager panel (spec 2.8, 3 Dec 2026; public/js/svm-ui.js). Builds on prod.css / pur.css. */
+.svm-root .svm-kpis { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+@media (max-width: 1400px) { .svm-root .svm-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .svm-root .svm-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.svm-root .prod-kpi.on { outline: 2px solid var(--brand, #1d4ed8); }
+.svm-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 900px) { .svm-grid { grid-template-columns: 1fr; } }
+.svm-box { border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; margin: 10px 0; background: #fff; }
+.svm-dl { display: grid; grid-template-columns: 140px 1fr; gap: 4px 12px; margin: 0; }
+.svm-dl dt { color: #64748b; font-size: 13px; } .svm-dl dd { margin: 0; }
+.svm-list { margin: 4px 0 8px; padding-left: 18px; } .svm-list li { margin: 3px 0; }
+.svm-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin: 8px 0 16px; }
+@media (max-width: 900px) { .svm-cal { grid-template-columns: 1fr; } }
+.svm-day { border: 1px solid #e2e8f0; border-radius: 8px; padding: 6px; min-height: 90px; background: #f8fafc; }
+.svm-day h4 { margin: 0 0 4px; font-size: 12px; color: #334155; }
+.svm-ev { font-size: 12px; border-left: 3px solid #3b82f6; background: #fff; padding: 3px 5px; margin: 3px 0; border-radius: 4px; }
+.svm-ev-overdue { border-left-color: #dc2626; } .svm-ev-completed { border-left-color: #16a34a; } .svm-ev-in_progress { border-left-color: #f59e0b; }
+.svm-root .prod-form.prod-inline { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin: 6px 0; }
+.svm-root .prod-check { display: block; margin: 8px 0; }
+.svm-root .svm-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin: 4px 0 12px; }
+.svm-root .svm-filters .prod-f { flex: 0 1 160px; min-width: 130px; }
+.svm-root .svm-filters input[type="search"] { min-height: 36px; height: 36px; }
+.svm-root .prod-kpi { min-height: 84px; }
+.svm-root .prod-kpi.active { outline: 2px solid var(--prod-navy, #1d3a6e); }
+
+/* Service Coordinator (spec 2.10): ticket numbers stay on one line in tables */
+.scd-root .prod-table .pp-link { white-space: nowrap; }
+
+/* Accounts / Finance panel (spec 2.14, 4 Dec 2026; public/js/fin-ui.js) */
+.fin-dialog { border: 1px solid var(--border, #d8dde6); border-radius: 10px; padding: 18px 20px; width: min(560px, 94vw); max-height: 90vh; overflow: auto; box-shadow: 0 12px 40px rgba(15, 23, 42, .25); }
+.fin-dialog::backdrop { background: rgba(15, 23, 42, .45); }
+.fin-dialog .prod-form { display: grid; gap: 10px; }
+.fin-dialog .prod-f { display: grid; gap: 4px; }
+.fin-dialog input, .fin-dialog select, .fin-dialog textarea { width: 100%; box-sizing: border-box; }
+.fin-root .prod-table td .btn { margin: 2px 4px 2px 0; }
+.fin-root .fin-issue { color: #b91c1c; }
+.fin-root .fin-age { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); margin-bottom: 12px; }
+.fin-root .fin-subtabs { margin-bottom: 10px; }
+.fin-root .prod-table td { white-space: normal; }
+.fin-root .prod-table td:first-child { white-space: nowrap; }
+@media (max-width: 720px) { .fin-root .prod-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* HR / Attendance panel (spec 2.15, 4 Dec 2026) */
+.hr-dialog.hr-wide { width: min(900px, 96vw); }
+.hr-dialog select[multiple] { min-height: 120px; }
+.hr-check { flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: 8px; }
+.hr-kv th { text-align: left; font-weight: 600; width: 38%; color: var(--muted, #475569); }
+.hr-kpis { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+#hrMyBtn { white-space: nowrap; }
+
+/* Accounts panel completion (12 Dec 2026, Accounts brief): sidebar sections, dashboard, clearance queues */
+.fin-root .fin2-cards { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.fin-root .tp-card-v { font-size: 20px; overflow-wrap: anywhere; }
+.fin-root .fin2-mt { margin-top: 14px; }
+.fin-root .tp-grid { margin-bottom: 10px; }
+.fin-root .prod-kpis[hidden], .fin-root .prod-fbar[hidden], .fin-root .prod-tabs[hidden] { display: none !important; }
+.fin-dialog-wide { width: min(960px, 96vw); }
+.fin-dialog-wide .fin2-info h4 { margin: 12px 0 6px; font-size: 13.5px; }
+.fin-dialog-wide .prod-table-wrap { max-height: 260px; overflow: auto; }
+
+/* Accounts / Finance sidebar (13 Dec 2026): the brief's long section names wrap instead of being cut off (same rule as Production / Purchase / HR). */
+body.shd-wide #shdNav:has([data-shd-view^="acc>"]) .shd-nav-item span { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.2; }
+/* Accounts dialogs open on <body>, outside .prod-root where the button colours are defined: without these the Save
+   button was white on transparent (invisible). Found by the 13 Dec 2026 browser evidence. */
+.fin-dialog { --prod-navy: var(--slds-text-navy, #0b2a5b); --prod-blue: #1a6fe0; }

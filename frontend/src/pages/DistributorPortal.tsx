@@ -16,6 +16,7 @@ import {
   Clock
 } from "lucide-react";
 import { TECHNOPAC_COMPANY } from "../data/technopacData";
+import { useAuthStore } from "../store/authStore";
 
 interface DistributorDeal {
   id: string;
@@ -58,11 +59,25 @@ const SAMPLE_DEALS: DistributorDeal[] = [
 ];
 
 export default function DistributorPortal() {
+  const { user } = useAuthStore();
   const [deals, setDeals] = useState<DistributorDeal[]>(SAMPLE_DEALS);
   const [registeredDeal, setRegisteredDeal] = useState(false);
   const [pipelineTotalUsd, setPipelineTotalUsd] = useState("$625,000 USD");
+  const [selectedDealId, setSelectedDealId] = useState<string | null>(null);
+  const [exportForm, setExportForm] = useState({
+    destinationCountry: "",
+    destinationPort: "",
+    machinesSummary: "",
+    totalValueUsd: "",
+    containerType: "40FT_HC" as "20FT_STD" | "40FT_STD" | "40FT_HC" | "LCL" | "AIR",
+    lcNumber: "",
+  });
+  const [exportSubmitting, setExportSubmitting] = useState(false);
+  const [exportError, setExportError] = useState("");
+  const [exportSuccess, setExportSuccess] = useState("");
 
-  useEffect(() => {
+  function loadConsignments() {
+    if (!user) return;
     api.get("/portal/distributor/consignments")
       .then((res) => {
         if (res.data?.consignments && res.data.consignments.length > 0) {
@@ -80,14 +95,60 @@ export default function DistributorPortal() {
           }
         }
       })
-      .catch(() => {});
-  }, []);
+      .catch((err: any) => {
+        setExportError(err?.response?.data?.error || "Showing sample distributor pipeline; live consignments unavailable.");
+      });
+  }
+
+  useEffect(() => {
+    loadConsignments();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user]);
+
+  async function submitExportProject() {
+    setExportError("");
+    setExportSuccess("");
+    setExportSubmitting(true);
+    try {
+      const res = await api.post("/portal/distributor/consignment/create", {
+        destinationCountry: exportForm.destinationCountry,
+        destinationPort: exportForm.destinationPort,
+        machinesSummary: exportForm.machinesSummary,
+        totalValueUsd: Number(exportForm.totalValueUsd),
+        containerType: exportForm.containerType,
+        lcNumber: exportForm.lcNumber.trim() || undefined,
+      });
+      setExportSuccess(`Export project ${res.data?.consignment?.consignmentNumber || ""} registered.`);
+      setRegisteredDeal(false);
+      setExportForm({
+        destinationCountry: "",
+        destinationPort: "",
+        machinesSummary: "",
+        totalValueUsd: "",
+        containerType: "40FT_HC",
+        lcNumber: "",
+      });
+      loadConsignments();
+    } catch (err: any) {
+      setExportError(err?.response?.data?.error || "Failed to register export consignment.");
+    } finally {
+      setExportSubmitting(false);
+    }
+  }
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 py-8 px-4 sm:px-6 lg:px-8">
       <div className="fixed inset-0 bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:24px_24px] opacity-40 pointer-events-none" />
 
       <div className="max-w-7xl mx-auto relative z-10 space-y-6">
+        {!user && (
+          <div className="rounded-xl border border-amber-400/40 bg-amber-950/60 px-4 py-3 text-xs text-amber-200 flex items-center justify-between gap-2">
+            <span>Sign in with a Distributor or Admin account to load live export consignments and register deals.</span>
+            <Link to="/login" className="px-3 py-1 rounded-lg bg-amber-500 text-slate-950 font-bold shrink-0">
+              Sign In
+            </Link>
+          </div>
+        )}
         {/* Top Header */}
         <div className="bg-slate-900/90 border border-white/10 rounded-3xl p-6 sm:p-8 backdrop-blur-md shadow-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div>
@@ -116,24 +177,80 @@ export default function DistributorPortal() {
           </div>
         </div>
 
+        {exportSuccess && (
+          <div className="bg-emerald-950/60 border border-emerald-500/40 rounded-2xl p-4 text-xs text-emerald-200">
+            ✓ {exportSuccess}
+          </div>
+        )}
+
         {registeredDeal && (
-          <div className="bg-purple-950/60 border border-purple-500/40 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <p className="text-xs text-purple-100">
-              Export project registration requests are processed through BharathMart B2B Quote Desk. Submit container specs &amp; destination port on the RFQ desk or dismiss.
-            </p>
-            <div className="flex items-center gap-2 shrink-0">
-              <a
-                href="/post-requirement"
-                className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold"
-              >
-                Open RFQ Form
-              </a>
+          <div className="bg-purple-950/60 border border-purple-500/40 rounded-2xl p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-bold text-purple-100 uppercase tracking-wider">Register New Export Consignment</p>
               <button
                 type="button"
                 onClick={() => setRegisteredDeal(false)}
-                className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs text-slate-200"
+                className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs text-slate-200"
               >
-                Dismiss
+                Close
+              </button>
+            </div>
+            {exportError && <p className="text-xs text-red-400">{exportError}</p>}
+            <div className="grid sm:grid-cols-3 gap-2.5">
+              <input
+                placeholder="Destination Country (e.g. UAE)"
+                value={exportForm.destinationCountry}
+                onChange={(e) => setExportForm((p) => ({ ...p, destinationCountry: e.target.value }))}
+                className="bg-slate-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+              />
+              <input
+                placeholder="Destination Port (e.g. Jebel Ali)"
+                value={exportForm.destinationPort}
+                onChange={(e) => setExportForm((p) => ({ ...p, destinationPort: e.target.value }))}
+                className="bg-slate-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+              />
+              <input
+                type="number"
+                min="1"
+                placeholder="Total Value (USD)"
+                value={exportForm.totalValueUsd}
+                onChange={(e) => setExportForm((p) => ({ ...p, totalValueUsd: e.target.value }))}
+                className="bg-slate-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+              />
+            </div>
+            <div className="grid sm:grid-cols-3 gap-2.5">
+              <input
+                placeholder="Machinery / Line Scope"
+                value={exportForm.machinesSummary}
+                onChange={(e) => setExportForm((p) => ({ ...p, machinesSummary: e.target.value }))}
+                className="sm:col-span-2 bg-slate-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+              />
+              <select
+                value={exportForm.containerType}
+                onChange={(e) => setExportForm((p) => ({ ...p, containerType: e.target.value as any }))}
+                className="bg-slate-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+              >
+                <option value="20FT_STD">20FT STD</option>
+                <option value="40FT_STD">40FT STD</option>
+                <option value="40FT_HC">40FT HC</option>
+                <option value="LCL">LCL</option>
+                <option value="AIR">AIR</option>
+              </select>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <input
+                placeholder="LC / Bank Reference (optional)"
+                value={exportForm.lcNumber}
+                onChange={(e) => setExportForm((p) => ({ ...p, lcNumber: e.target.value }))}
+                className="bg-slate-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white w-64"
+              />
+              <button
+                type="button"
+                disabled={exportSubmitting}
+                onClick={submitExportProject}
+                className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold disabled:opacity-50"
+              >
+                {exportSubmitting ? "Registering..." : "Create Export Consignment"}
               </button>
             </div>
           </div>
@@ -143,7 +260,7 @@ export default function DistributorPortal() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-slate-900/80 border border-white/10 p-5 rounded-2xl">
             <span className="text-xs font-bold uppercase text-slate-400 block mb-1">Active Export Deals</span>
-            <p className="text-3xl font-black text-purple-400 font-mono">12 Projects</p>
+            <p className="text-3xl font-black text-purple-400 font-mono">{deals.length} Projects</p>
             <p className="text-[11px] text-slate-400 mt-1">Across 10+ target countries</p>
           </div>
 
@@ -189,11 +306,20 @@ export default function DistributorPortal() {
                 <div className="text-right shrink-0">
                   <p className="text-base font-mono font-black text-emerald-400">{deal.dealValue}</p>
                   <button
-                    onClick={() => alert(`Opening export consignment tracker for ${deal.id}`)}
+                    type="button"
+                    onClick={() => setSelectedDealId((prev) => (prev === deal.id ? null : deal.id))}
                     className="mt-1 text-xs text-purple-400 hover:text-purple-300 font-semibold underline"
                   >
-                    View Export Paperwork
+                    {selectedDealId === deal.id ? "Hide Export Paperwork" : "View Export Paperwork"}
                   </button>
+                  {selectedDealId === deal.id && (
+                    <div className="mt-2 p-2.5 rounded-xl bg-black/40 border border-purple-500/30 text-left text-[11px] text-slate-300 space-y-0.5 max-w-xs">
+                      <p>IEC Exporter Code: <strong className="text-white">0405012391</strong></p>
+                      <p>Consignment Ref: <strong className="text-white">{deal.id}</strong></p>
+                      <p>Destination: <strong className="text-white">{deal.clientCountry}</strong></p>
+                      <p>Container / Dispatch: <strong className="text-white">{deal.targetShipment}</strong></p>
+                    </div>
+                  )}
                 </div>
               </div>
             ))}

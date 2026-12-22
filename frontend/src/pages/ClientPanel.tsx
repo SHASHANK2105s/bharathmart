@@ -84,8 +84,13 @@ export default function ClientPanel() {
   const [machines, setMachines] = useState<InstalledMachine[]>(SAMPLE_INSTALLED_MACHINES);
   const [plantOee, setPlantOee] = useState<number>(94.8);
   const [loading, setLoading] = useState<boolean>(true);
+  const [portalNotice, setPortalNotice] = useState<string>("");
 
   useEffect(() => {
+    if (!user) {
+      setLoading(false);
+      return;
+    }
     api.get("/portal/client/overview")
       .then((res) => {
         if (res.data?.machines && res.data.machines.length > 0) {
@@ -106,18 +111,23 @@ export default function ClientPanel() {
           }
         }
       })
-      .catch(() => {})
+      .catch((err: any) => {
+        setPortalNotice(err?.response?.data?.error || "Showing sample telemetry preview; live client assets unavailable.");
+      })
       .finally(() => setLoading(false));
-  }, []);
+  }, [user]);
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 py-8 px-4 sm:px-6 lg:px-8">
-      {/* Background industrial glow */}
-      <div className="fixed inset-0 bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:24px_24px] opacity-40 pointer-events-none" />
-
-      <div className="max-w-7xl mx-auto relative z-10 space-y-6">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+      <div className="space-y-6 text-slate-100">
+        {portalNotice && (
+          <div className="rounded-xl border border-blue-300 bg-blue-50 px-4 py-3 text-xs text-blue-900 flex items-center justify-between gap-2">
+            <span>{portalNotice}</span>
+            <button type="button" onClick={() => setPortalNotice("")} className="font-bold underline">Dismiss</button>
+          </div>
+        )}
         {/* Top Header & Factory RM Bar */}
-        <div className="bg-slate-900/90 border border-white/10 rounded-3xl p-6 sm:p-8 backdrop-blur-md shadow-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <div className="bg-[#0F172A] border border-slate-800 rounded-2xl p-6 sm:p-8 shadow-lg flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div>
             <div className="flex items-center gap-2 mb-2">
               <span className="px-3 py-1 rounded-full bg-blue-500/20 text-blue-400 text-xs font-mono uppercase font-bold border border-blue-500/30 flex items-center gap-1.5">
@@ -154,7 +164,7 @@ export default function ClientPanel() {
         {/* Tab Navigation Navigation */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1 border-b border-white/10 text-xs sm:text-sm font-semibold">
           {[
-            { id: "machinery", label: "Commissioned Machinery (3)", icon: Cpu },
+            { id: "machinery", label: `Commissioned Machinery (${machines.length})`, icon: Cpu },
             { id: "fat", label: "FAT Inspection Certificates", icon: ShieldCheck },
             { id: "docs", label: "P&ID Drawings & SOP Manuals", icon: FileText },
             { id: "rfqs", label: "Turnkey Line Proposals & RFQs", icon: Layers },
@@ -318,7 +328,7 @@ export default function ClientPanel() {
                     </div>
                   </div>
                   <button
-                    onClick={() => alert(`Downloading official document: ${doc.title}`)}
+                    onClick={() => setPortalNotice(`Document request queued: ${doc.title} (${doc.fileSize}). Connect with Coimbatore Desk if offline access is needed.`)}
                     className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-1.5 shrink-0 transition"
                   >
                     <Download size={13} />
@@ -362,7 +372,7 @@ export default function ClientPanel() {
                       </div>
                     </div>
                     <button
-                      onClick={() => alert(`Accessing repository file: ${item.name}`)}
+                      onClick={() => setPortalNotice(`Engineering repository request logged for: ${item.name} (${item.size}).`)}
                       className="w-full py-2 bg-white/5 hover:bg-blue-600 text-slate-300 hover:text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition"
                     >
                       <Download size={13} />
@@ -412,7 +422,7 @@ export default function ClientPanel() {
                 </p>
                 <div className="flex items-center gap-3 pt-2">
                   <button
-                    onClick={() => alert("Opening Official Technical Proposal Document...")}
+                    onClick={() => setPortalNotice("Technical Proposal & Layout PDF is prepared in your RFQ thread under Buyer Dashboard -> RFQs & Quotes.")}
                     className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition flex items-center gap-1.5"
                   >
                     <FileText size={13} />

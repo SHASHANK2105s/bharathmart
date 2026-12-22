@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { useAuthStore } from "../store/authStore";
 import { TECHNOPAC_COMPANY } from "../data/technopacData";
+import { resolveCrmPublicBaseUrl } from "../components/crm/UnifiedCrmHub";
 
 interface ServiceTicket {
   id: string;
@@ -80,11 +81,42 @@ const SAMPLE_TICKETS: ServiceTicket[] = [
 export default function ServicePanel() {
   const { user } = useAuthStore();
   const [tickets, setTickets] = useState<ServiceTicket[]>(SAMPLE_TICKETS);
+  const [pmSchedules, setPmSchedules] = useState<
+    { id: string; client: string; machine: string; date: string; task: string; checklist: string[] }[]
+  >([
+    {
+      id: "pm-1",
+      client: "Coimbatore Grains Corp",
+      machine: "TP-OM-50 Open Mouth Bagging System",
+      date: "Tomorrow, 10:00 AM",
+      task: "Sealing heat profile inspection, conveyor belt tensioning, PLC backup",
+      checklist: ["Verify PID heater thermocouple drift ±1°C", "Check belt tracking & roller bearings", "Archive PLC program backup"],
+    },
+    {
+      id: "pm-2",
+      client: "Kongu Dairy & Liquids",
+      machine: "TP-ROTARY-LIQ 6-Head Monoblock",
+      date: "Scheduled Next Cycle",
+      task: "Rotary nozzle O-ring replacement, sanitary CIP valve timing check",
+      checklist: ["Replace food-grade Silicone O-rings", "Validate CIP valve interlocks", "Run 100-bottle volumetric calibration"],
+    },
+    {
+      id: "pm-3",
+      client: "Global Spices Processing",
+      machine: "TP-RB-2000L Double Helical Ribbon Blender",
+      date: "Scheduled Inspection",
+      task: "Helical ribbon clearance audit, gearbox oil viscosity testing",
+      checklist: ["Inspect shaft seal integrity", "Sample helical gearbox oil", "Verify safety lid proximity sensor"],
+    },
+  ]);
+  const [activePmId, setActivePmId] = useState<string | null>(null);
   const [selectedPriority, setSelectedPriority] = useState<string>("ALL");
   const [activeTab, setActiveTab] = useState<"tickets" | "calendar" | "iot" | "spares">("tickets");
   const [newLogNotes, setNewLogNotes] = useState("");
+  const [actionError, setActionError] = useState("");
 
   useEffect(() => {
+    if (!user) return;
     api.get("/portal/service/tickets")
       .then((res) => {
         if (res.data?.tickets && res.data.tickets.length > 0) {
@@ -102,32 +134,71 @@ export default function ServicePanel() {
             createdAt: new Date(t.loggedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           })));
         }
+        if (Array.isArray(res.data?.pmSchedules) && res.data.pmSchedules.length > 0) {
+          setPmSchedules(
+            res.data.pmSchedules.map((pm: any) => ({
+              id: pm.id,
+              client: pm.machine?.machineName || "Commissioned Plant",
+              machine: pm.machine?.serialNumber || pm.title || "Preventive Maintenance Task",
+              date: new Date(pm.nextDueDate).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }),
+              task: pm.checklistSummary || pm.title || "Standard OEM preventive inspection",
+              checklist: [
+                pm.checklistSummary || "Inspect seals, fasteners, and electrical cabinet cooling",
+                "Verify PLC safety interlocks & E-stop latency",
+                "Log preventive maintenance completion signoff",
+              ],
+            }))
+          );
+        }
       })
-      .catch(() => {});
-  }, []);
+      .catch((err: any) => {
+        setActionError(err?.response?.data?.error || "Showing sample preview; live service tickets could not be loaded.");
+      });
+  }, [user]);
 
   const filteredTickets = tickets.filter(
     (t) => selectedPriority === "ALL" || t.priority === selectedPriority
   );
 
-  const handleUpdateStatus = (ticketId: string, nextStatus: "DISPATCHED" | "RESOLVED") => {
+  const handleUpdateStatus = async (ticketId: string, nextStatus: "DISPATCHED" | "RESOLVED") => {
+    setActionError("");
+    const previous = tickets;
     setTickets((prev) =>
       prev.map((t) => (t.id === ticketId ? { ...t, status: nextStatus } : t))
     );
-    api.patch(`/portal/service/ticket/${ticketId}/status`, {
-      status: nextStatus,
-      assignedEngineer: "Ramesh Kannan (Senior Field Specialist)",
-      actionTaken: nextStatus === "DISPATCHED" ? "Field engineering crew dispatched from Coimbatore works." : "Breakdown resolved on-site and verified via 100-cycle dry run.",
-    }).catch(() => {});
+    try {
+      await api.patch(`/portal/service/ticket/${ticketId}/status`, {
+        status: nextStatus,
+        assignedEngineer: user?.name || "Ramesh Kannan (Senior Field Specialist)",
+        actionTaken:
+          nextStatus === "DISPATCHED"
+            ? "Field engineering crew dispatched from Coimbatore works."
+            : "Breakdown resolved on-site and verified via 100-cycle dry run.",
+      });
+    } catch (err: any) {
+      setTickets(previous);
+      setActionError(err?.response?.data?.error || "Could not update ticket status.");
+    }
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 py-8 px-4 sm:px-6 lg:px-8">
-      <div className="fixed inset-0 bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:24px_24px] opacity-40 pointer-events-none" />
-
-      <div className="max-w-7xl mx-auto relative z-10 space-y-6">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+      <div className="space-y-6 text-slate-100">
+        {!user && (
+          <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900 flex items-center justify-between gap-2">
+            <span>Sign in with a verified Field Engineer or Service Agent account to submit dispatch updates.</span>
+            <Link to="/login" className="px-3 py-1 rounded-lg bg-[#0F172A] text-white font-semibold shrink-0">
+              Sign In
+            </Link>
+          </div>
+        )}
         {/* Top Header */}
-        <div className="bg-slate-900/90 border border-white/10 rounded-3xl p-6 sm:p-8 backdrop-blur-md shadow-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        {actionError && (
+          <div className="bg-red-950/70 border border-red-500/40 rounded-xl px-4 py-3 text-xs text-red-200">
+            {actionError}
+          </div>
+        )}
+        <div className="bg-[#0F172A] border border-slate-800 rounded-2xl p-6 sm:p-8 shadow-lg flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div>
             <div className="flex items-center gap-2 mb-2">
               <span className="px-3 py-1 rounded-full bg-cyan-500/20 text-cyan-400 text-xs font-mono uppercase font-bold border border-cyan-500/30 flex items-center gap-1.5">
@@ -150,6 +221,15 @@ export default function ServicePanel() {
             >
               <PhoneCall size={14} />
               <span>Emergency Field Hotline</span>
+            </a>
+            <a
+              href={`${resolveCrmPublicBaseUrl()}/servicemanager`}
+              target="_blank"
+              rel="noreferrer"
+              className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-semibold text-xs transition flex items-center gap-1.5"
+            >
+              <span>CRM Service &amp; AMC Console</span>
+              <ArrowRight size={13} />
             </a>
             <div className="px-3.5 py-2 rounded-xl bg-white/5 border border-white/10 text-xs font-mono text-emerald-400">
               Avg SLA: 3.2 hrs
@@ -329,26 +409,39 @@ export default function ServicePanel() {
           <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-6 space-y-6">
             <h3 className="text-lg font-bold text-white">Preventive Maintenance (PM) Schedule</h3>
             <div className="divide-y divide-white/5">
-              {[
-                { client: "Coimbatore Grains Corp", machine: "TP-OM-50 Open Mouth Bagging System", date: "Tomorrow, 10:00 AM", task: "Sealing heat profile inspection, conveyor belt tensioning, PLC backup" },
-                { client: "Kongu Dairy & Liquids", machine: "TP-ROTARY-LIQ 6-Head Monoblock", date: "21 Nov 2024, 02:00 PM", task: "Rotary nozzle O-ring replacement, sanitary CIP valve timing check" },
-                { client: "Global Spices Processing", machine: "TP-RB-2000L Double Helical Ribbon Blender", date: "24 Nov 2024, 11:30 AM", task: "Helical ribbon clearance audit, gearbox oil viscosity testing" },
-              ].map((pm, idx) => (
-                <div key={idx} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <span className="text-xs font-mono font-bold text-cyan-400 block mb-0.5">{pm.date}</span>
-                    <h4 className="text-sm font-bold text-white">{pm.client}</h4>
-                    <p className="text-xs text-slate-300">{pm.machine}</p>
-                    <p className="text-[11px] text-slate-400 mt-0.5">SOP Checklist: {pm.task}</p>
+              {pmSchedules.map((pm) => {
+                const isOpen = activePmId === pm.id;
+                return (
+                  <div key={pm.id} className="py-4 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <span className="text-xs font-mono font-bold text-cyan-400 block mb-0.5">{pm.date}</span>
+                        <h4 className="text-sm font-bold text-white">{pm.client}</h4>
+                        <p className="text-xs text-slate-300">{pm.machine}</p>
+                        <p className="text-[11px] text-slate-400 mt-0.5">SOP Checklist: {pm.task}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setActivePmId(isOpen ? null : pm.id)}
+                        className="px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold rounded-xl shrink-0 transition"
+                      >
+                        {isOpen ? "Hide PM Checklist" : "Open PM Checklist"}
+                      </button>
+                    </div>
+                    {isOpen && (
+                      <div className="bg-black/40 border border-cyan-500/20 rounded-xl p-3 space-y-2">
+                        <p className="text-[11px] font-bold text-cyan-300 uppercase">SOP Inspection Steps</p>
+                        {pm.checklist.map((step, sIdx) => (
+                          <label key={sIdx} className="flex items-center gap-2 text-xs text-slate-200">
+                            <input type="checkbox" className="rounded accent-cyan-500" />
+                            <span>{step}</span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                  <button
-                    onClick={() => alert(`Opening Preventive Maintenance SOP Checklist for ${pm.client}`)}
-                    className="px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold rounded-xl shrink-0 transition"
-                  >
-                    Open PM Checklist
-                  </button>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

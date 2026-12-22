@@ -8,10 +8,12 @@ import {
   StyleSheet,
   ActivityIndicator,
   RefreshControl,
+  Alert,
 } from 'react-native';
 import { api } from '../api/client';
 import { useTheme } from '../context/ThemeContext';
 import { useCart } from '../context/CartContext';
+import { resolveMediaUrl } from '../utils/productImage';
 import { DealsIcon, StarIcon, TruckIcon } from '../components/AppIcons';
 
 export default function DealsScreen({ navigation }) {
@@ -76,11 +78,19 @@ export default function DealsScreen({ navigation }) {
             }}
           />
         }
-        renderItem={({ item, index }) => {
-          const discountPct = 25 + ((index * 7) % 25);
-          const claimedPct = 60 + ((index * 9) % 35);
-          const dealPrice = item.priceFixed || item.priceMin || 999;
-          const origPrice = Math.round(dealPrice * (1 + discountPct / 100));
+        renderItem={({ item }) => {
+          const dealPrice = Number(item.priceFixed || item.priceMin || 0);
+          const mrpVal = Number(item.mrp || item.originalPrice || item.priceMax || 0);
+          const explicitPct = Number(item.offerPercent ?? item.discountPercent ?? 0);
+          const derivedPct =
+            explicitPct > 0
+              ? Math.round(explicitPct)
+              : mrpVal > dealPrice && dealPrice > 0
+              ? Math.round(((mrpVal - dealPrice) / mrpVal) * 100)
+              : 0;
+          const origPrice = derivedPct > 0 && mrpVal <= dealPrice ? Math.round(dealPrice * (1 + derivedPct / 100)) : mrpVal;
+          const claimedPct = item.claimedPercent != null ? Math.min(100, Math.max(0, Number(item.claimedPercent))) : null;
+          const dealImg = resolveMediaUrl(item.images?.[0]);
 
           return (
             <TouchableOpacity
@@ -89,43 +99,54 @@ export default function DealsScreen({ navigation }) {
               activeOpacity={0.88}
             >
               <View style={styles.imageWrap}>
-                {item.images?.[0] ? (
-                  <Image source={{ uri: item.images[0] }} style={styles.image} resizeMode="cover" />
+                {dealImg ? (
+                  <Image source={{ uri: dealImg }} style={styles.image} resizeMode="cover" />
                 ) : (
                   <View style={[styles.image, { backgroundColor: theme.surface2 }]} />
                 )}
-                <View style={styles.discountPill}>
-                  <Text style={styles.discountText}>{discountPct}% OFF</Text>
-                </View>
+                {derivedPct > 0 && (
+                  <View style={styles.discountPill}>
+                    <Text style={styles.discountText}>{derivedPct}% OFF</Text>
+                  </View>
+                )}
               </View>
 
               <View style={styles.details}>
-                <Text style={styles.dealTag}>LIGHTNING DEAL</Text>
+                <Text style={styles.dealTag}>{item.isFlashDeal ? 'LIGHTNING DEAL' : 'VERIFIED DEAL'}</Text>
                 <Text style={styles.name} numberOfLines={2}>
                   {item.name}
                 </Text>
 
                 <View style={styles.priceRow}>
                   <Text style={styles.dealPrice}>₹{dealPrice.toLocaleString('en-IN')}</Text>
-                  <Text style={styles.origPrice}>₹{origPrice.toLocaleString('en-IN')}</Text>
+                  {origPrice > dealPrice && (
+                    <Text style={styles.origPrice}>₹{origPrice.toLocaleString('en-IN')}</Text>
+                  )}
                 </View>
 
-                {/* Claimed progress bar */}
-                <View style={styles.claimedBarBg}>
-                  <View style={[styles.claimedBarFill, { width: `${claimedPct}%` }]} />
-                </View>
-                <Text style={styles.claimedText}>{claimedPct}% claimed</Text>
+                {claimedPct !== null && (
+                  <>
+                    <View style={styles.claimedBarBg}>
+                      <View style={[styles.claimedBarFill, { width: `${claimedPct}%` }]} />
+                    </View>
+                    <Text style={styles.claimedText}>{claimedPct}% claimed</Text>
+                  </>
+                )}
 
                 <View style={styles.shippingBadge}>
                   <TruckIcon size={12} color="#059669" />
-                  <Text style={styles.shippingText}>FREE Prime 1-Day Delivery</Text>
+                  <Text style={styles.shippingText}>Verified Dispatch Eligibility</Text>
                 </View>
 
                 <TouchableOpacity
                   style={styles.addToCartBtn}
-                  onPress={() => {
-                    addToCart(item, 1);
-                    navigation.navigate('Cart');
+                  onPress={async () => {
+                    try {
+                      await addToCart(item, 1);
+                      navigation.navigate('CartTab');
+                    } catch (err) {
+                      Alert.alert('Cart Error', err?.message || 'Could not add item to cart.');
+                    }
                   }}
                 >
                   <Text style={styles.addToCartBtnText}>Add Deal to Cart</Text>

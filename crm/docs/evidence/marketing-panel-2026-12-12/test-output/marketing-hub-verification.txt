@@ -1,0 +1,222 @@
+[Migration] Stage 1 migrations are pending. Performing safety backup...
+[Backup] Safe hot backup created: C:\Users\91944\AppData\Local\Temp\technopac-test-marketing-hub-D65gqA\backups\technopac_backup_6ec5315f-e1b8-491b-91e8-c839094d4bae_stage1_2026-12-13T15-19-10-975Z.db
+[Migration] Added column attendance.check_in_address
+[Migration] Added column attendance.check_in_photo
+[Migration] Added column attendance.check_in_accuracy_m
+[Migration] Added column attendance.check_out_address
+[Migration] Added column attendance.check_out_photo
+[Migration] Added column attendance.is_late
+[Migration] Added column attendance.geo_valid
+[Migration] Added column attendance.flag_reason
+[Migration] Added column attendance.face_verified
+[Migration] Added column attendance.review_status
+[Migration] Added column attendance.reviewed_by
+[Migration] Added column attendance.review_notes
+[Migration] Backfilled/synchronized is_late for 3 attendance rows.
+[Migration] Stage 1 migrations applied successfully.
+[Migration] Stage 2 (Expense Claims) migration is pending. Performing safety backup...
+[Backup] Safe hot backup created: C:\Users\91944\AppData\Local\Temp\technopac-test-marketing-hub-D65gqA\backups\technopac_backup_6ec5315f-e1b8-491b-91e8-c839094d4bae_stage2_2026-12-13T15-19-11-213Z.db
+[Migration] Stage 2 (Expense Claims) applied successfully.
+[Migration] Stage 3 (Rewards & Recognition) migration is pending. Performing safety backup...
+[Backup] Safe hot backup created: C:\Users\91944\AppData\Local\Temp\technopac-test-marketing-hub-D65gqA\backups\technopac_backup_6ec5315f-e1b8-491b-91e8-c839094d4bae_stage3_2026-12-13T15-19-11-227Z.db
+[Migration] Added column reward_points.note
+[Migration] Stage 3 (Rewards & Recognition) applied successfully.
+[Migration] Stage 4 (Self-Service & Field Visits) migration is pending. Performing safety backup...
+[Backup] Safe hot backup created: C:\Users\91944\AppData\Local\Temp\technopac-test-marketing-hub-D65gqA\backups\technopac_backup_6ec5315f-e1b8-491b-91e8-c839094d4bae_stage4_2026-12-13T15-19-11-248Z.db
+[Migration] Added column service_visits.visit_type
+[Migration] Added column service_visits.check_out_lat
+[Migration] Added column service_visits.check_out_lng
+[Migration] Added column service_visits.purpose
+[Migration] Added column service_visits.summary_notes
+[Migration] Stage 4 (Self-Service & Field Visits) applied successfully.
+[Migration] Stage 5 (Company Hub / IJP) migration is pending. Performing safety backup...
+[Backup] Safe hot backup created: C:\Users\91944\AppData\Local\Temp\technopac-test-marketing-hub-D65gqA\backups\technopac_backup_6ec5315f-e1b8-491b-91e8-c839094d4bae_stage5_2026-12-13T15-19-11-272Z.db
+[Migration] Added column company_announcements.is_pinned
+[Migration] Added column company_announcements.priority
+[Migration] Added column company_announcements.expires_at
+[Migration] Added column company_announcements.image_file
+[Migration] Added column company_announcements.featured_user_id
+[Migration] Added column company_events.location
+[Migration] Added column company_events.is_corporate_holiday
+[Migration] Added column job_openings.skills_required
+[Migration] Added column job_openings.closing_date
+[Migration] Added column job_openings.openings_count
+[Migration] Added column users.hide_birthday
+[Migration] Stage 5 (Company Hub / IJP) applied successfully.
+PASS: T01 Manager opens the hub as manager - 200
+PASS: T02 Executive opens the hub as executive - 200
+PASS: T03 Sales Engineer is refused the marketing hub - 403
+PASS: T04 IT Admin is refused the business dashboard - 403
+PASS: T05 Manager cannot change marketing rules - 403
+PASS: T06 IT cannot change marketing rules - 403
+PASS: T07 Rule change without a reason is refused - 400 Give a reason of at least 10 characters for this change
+PASS: T08 Super Admin changes rules with a reason - 200 {"policy":{"content_types_requiring_approval":["post","story","email","blog","ad","video","creative","other","content_br
+PASS: T09 Rule change audited with old and new values and the reason
+PASS: T10 Manager cannot assign responsibilities - 403
+PASS: T11 Super Admin assigns Ads responsibility - 200 
+PASS: T12 Super Admin assigns SEO + video responsibility - 200 
+PASS: T13 Executive profile shows rights, restrictions and read-only note - 200 Meta Ads,Google Ads
+PASS: T14 Manager creates the master plan - 200 
+PASS: T15 Manager fills strategy details - 200 
+PASS: T16 Executive contributes keyword research - 200 
+PASS: T17 Manager submits the plan - 200 
+PASS: T18 Manager cannot approve the strategy - 403
+PASS: T19 Super Admin approves the strategy - 200 
+PASS: T20 Executive drafts a paid Meta campaign - 200 
+PASS: T21 Executive cannot create outside their channels - 403
+PASS: T22 Executive submits the campaign - 200
+PASS: T23 Executive cannot review campaigns - 403
+PASS: T24 Manager cannot approve a paid campaign (Super Admin approves budgets) - 403 SUPER_ADMIN_APPROVAL
+PASS: T25 Manager recommends it to the Super Admin - 200
+PASS: T26 Executive cannot approve budgets by direct API - 403
+PASS: T27 Super Admin approves the budget - 200 
+PASS: T28 Executive cannot spend without a delegated budget - 403 NO_DELEGATED_BUDGET
+PASS: T29 Delegation outside the executive responsibilities is refused - 400 Hub SEO Executive's responsibilities do not include Meta Ads
+PASS: T30 Delegation above the Super Admin cap is refused - 409 DELEGATION_CAP
+PASS: T31 Manager delegates ₹10,000 to the executive - 200 
+PASS: T32 Executive logs spend within the delegation - 201 
+PASS: T33 Executive cannot exceed the delegation although the campaign has ₹34,000 left - 409 DELEGATED_BUDGET_EXCEEDED
+PASS: T34 Manager cannot exceed the approved campaign budget - 409 BUDGET_EXCEEDED
+PASS: T35 Manager logs spend within the approved budget - 201
+PASS: T36 Executive sees only their own spend lines - 200 [{"id":1,"campaign_id":"MKT-0001","amount":6000,"spend_date":"2026-12-13","descr
+PASS: T37 Executive campaign view hides approved budget and total spend, shows own delegation - {"id":"MKT-0001","title":"Meta Leads VFFS Dec","channel":"Meta Ads","utm_campaign":"meta-leads-vffs-dec-mkt-0001","type":"lead_generation","product":null,"state
+PASS: T38 Executive budget view = delegations only - 200
+PASS: T39 Executive requests more delegated budget - 200 
+PASS: T40 Executive cannot approve their own budget request - 403
+PASS: T41 Manager approves the request within the campaign budget - 200 
+PASS: T42 Executive submits an organic SEO campaign - 200 
+PASS: T43 Organic campaign approved by the Manager without budget approval - 200 
+PASS: T44 Manager cannot approve their own campaign - 403
+PASS: T44b A campaign created under the plan is linked to it - 200 ["MKT-0004"]
+PASS: T45 Manager assigns a content brief (reviewer = manager) - 200 
+PASS: T46 Unapproved content cannot be published (API bypass blocked) - 409 APPROVAL_REQUIRED
+PASS: T47 Unapproved content cannot be scheduled - 409
+PASS: T48 Executive starts work - 200
+PASS: T49 Executive submits for review - 200 
+PASS: T50 Executive cannot approve content - 403
+PASS: T51 Manager requests changes - 200
+PASS: T52 Manager approves the resubmitted content - 200
+PASS: T53 Approved content scheduled (not marked published) - 200 scheduled
+PASS: T54 Reschedule needs a reason - 400
+PASS: T55 Executive publishes manually with the live link - 200 manual
+PASS: T56 Material change after publishing needs re-approval (new version, back to draft) - 200 {"id":"MC-0001","status":"draft","version":2}
+PASS: T57 Content history keeps versions and actions - 200
+PASS: T58 Executive cannot assign briefs to others - 403
+PASS: T59 Executive uploads a creative (pending review) - 200 
+PASS: T60 Same file is stored once (reuse) - 200 {"id":"MAS-0001","duplicate":true,"message":"This file is already in the library
+PASS: T61 Disallowed file type is refused - 400
+PASS: T62 Executive cannot upload invoices / confidential files - 403
+PASS: T63 Executive cannot approve assets - 403
+PASS: T64 Manager approves the asset - 200
+PASS: T65 Approved asset downloadable by the team, download audited - 200
+PASS: T66 Meta channel workspace loads with its own record types and metrics - 200 
+PASS: T67 Executive cannot open a channel outside their responsibility - 403
+PASS: T68 Executive records Meta channel work - 200  types=account_ref,audience,ad_set,ad,lead_form,whatsapp_ref
+PASS: T69 Video executive creates a YouTube video job - 200 
+PASS: T70 YouTube pipeline Brief → Script → Recording → Editing → Thumbnail → Review → Approval, in order
+PASS: T71 Video owner cannot approve their own video - 403 The Marketing Manager approves the video before publishing
+PASS: T72 Manager approves the video (→ Publishing) - 200 publishing
+PASS: T72b Tracking needs the published video URL - 400
+PASS: T72c Published with URL → Tracking - 200 tracking
+PASS: T73 Executive saves Meta metrics (spend field ignored or refused) - 403 {"error":"Spend figures are entered by the Marketing Manager"}
+PASS: T74 Import de-duplicates repeated rows - {"batch_id":"MIB-0001","inserted":1,"updated":0,"skipped":1,"errors":[]}
+PASS: T75 Empty import never overwrites good data - {"id":1,"channel":"google","metric_date":"2026-12-13","campaign_key":"","ref_key":"","source":"import","provider":null,"
+PASS: T75b SEO executive raises a website change request (waits for approval) - 200 
+PASS: T75c Website change cannot start before the Manager approves - 409 NOT_APPROVED
+PASS: T75d Executive cannot approve a website change - 403
+PASS: T75e Manager approves the website change - 200 
+PASS: T75f Website change worked and closed only with evidence - start 200 noEvidence 200 done 200 
+PASS: T75g Social executive plans a LinkedIn post - 200 
+PASS: T75h A social post cannot be marked published without the link or evidence - 400
+PASS: T75i Social post closed with the published link - 200 
+PASS: T75j Ads executive cannot work on Social Media (not their responsibility) - 403
+PASS: T75k SEO activity created, worked and completed with evidence - MCR-0005 200 200 
+PASS: T76 Website / ad enquiry enters the central intake - 201 {"success":true,"created":true,"lead_id":"ENQ-0001","status":"new","request_type":"sales","routed_to":null,"held_for_dup
+PASS: T77 Attribution stored once with UTM evidence - {"lead_id":"ENQ-0001","method":"campaign_link","campaign_id":"MKT-0001","utm_source":"facebook","utm_medium":"paid_socia
+PASS: T78 Provider webhook without the secret is refused - 401
+PASS: T79 Meta lead-ads delivery creates one enquiry - 201 {"result":"processed","lead_id":"ENQ-0002","detail":"new"}
+PASS: T80 Repeated delivery is ignored (no duplicate enquiry) - 200
+PASS: T80b Google Ads enquiry captured with UTM and click id evidence - {"lead_id":"ENQ-0003","method":"utm","campaign_id":null,"utm_source":"google","utm_medium":"cpc","utm_campaign":"google-search-pouch","utm_content":null,"utm_te
+PASS: T80c Enquiry without evidence is not guessed: no attribution, shown as Unattributed - {"id":"ENQ-0004","customer":"Hosur Foods (test)","source":"Website","channel":"Website & CRO","channel_key":"website","campaign_id":null,"campaign":"Unattribute
+PASS: T81 Executive submits an event enquiry into the same intake - 200 
+PASS: T82 Same enquiry again is not duplicated - 200 {"lead_id":"ENQ-0005","created":false,"duplicate":true,"held_for_duplicate_review":false,"assigned":
+PASS: T83 Manual submission validates source and details - 400
+PASS: T84 Executive enquiry monitor hides contact details and money - {"id":"ENQ-0005","customer":"Expo Visitor Pvt","source":"Trade Show","channel":"Meta Ads","channel_key":"meta","campaign_id":"MKT-0001","campaign":"Meta Leads V
+PASS: T85 Manager enquiry monitor shows funnel status and attributed value fields - {"id":"ENQ-0001","customer":"Ravi Foods","source":"Social Media","channel":"Meta Ads","channel_key":"meta","campaign_id":"MKT-0001","campaign":"Meta Leads VFFS 
+PASS: T86 Feedback needing a note is refused without it - 400
+PASS: T87 Executive records lead-quality feedback - 200 
+PASS: T88 Feedback never changes the enquiry or its assignment - {"owner_id":null,"status":"new"} → {"owner_id":null,"status":"new"}
+PASS: T89 Executive cannot change a sales stage by direct API - 403
+PASS: T90 Executive cannot assign an enquiry - 403
+PASS: T91 UTM generator builds a tagged link - 200 https://www.technopac.example/vffs?utm_source=facebook&utm_medium=paid_social&utm_campaign=vffs-dec
+PASS: T92 Executive analytics have no money figures - 200
+PASS: T92b Executive analytics omit money formulas (ROAS, CAC, CPL) - attribution,qualified,zero
+PASS: T93 Manager analytics: ROI Unavailable, ROAS/CPL computed, zero-safe - 200 {"order_value":0,"invoiced":0,"collected":0,"ad_spend":9000,"other_costs":0,"cpl":1800,"cpql":null,"cpa":null,"cpa_event":"confirmed_order","cac":null,"roas":0,
+PASS: T94 Lead & sales attribution report - 200
+PASS: T95 Executive cannot open Budget & ROI report - 403
+PASS: T96 Executive cannot download reports (Super Admin rule off) - 403
+PASS: T97 Manager downloads the channel report as CSV - 200
+PASS: T98-A Report A builds - 200 
+PASS: T98-C Report C builds - 200 
+PASS: T98-F Report F builds - 200 
+PASS: T98b One quotation with two revisions counts once; only the confirmed order counts - {"id":"ENQ-0001","customer":"Ravi Foods","source":"Social Media","channel":"Meta Ads","channel_key":"meta","campaign_id":"MKT-0001","campaign":"Meta Leads VFFS Dec","attribution":"campaign_link","prod
+PASS: T98c Confirmed order value, invoiced and collected kept separate (4.5 L / 2 L / 1 L) - {"id":"ENQ-0001","customer":"Ravi Foods","source":"Social Media","channel":"Meta Ads","channel_key":"meta","campaign_id":"MKT-0001","campaign":"Meta Leads VFFS Dec","attribution":"campaign_link","prod
+PASS: T98d Dashboard, analytics and Report D agree on attributed order value and quotations - analytics 450000 card 450000 report 450000; quotations report 1 funnel 1
+PASS: T98e ROAS uses confirmed order value; ROI stays Unavailable - {"order_value":450000,"invoiced":200000,"collected":100000,"ad_spend":9000,"other_costs":0,"cpl":1800,"cpql":9000,"cpa":9000,"cpa_event":"confirmed_order","cac":9000,"roas":50,"roi":null,"roi_note":"U
+PASS: T98g CPA (confirmed orders) and CAC computed once an order exists - {"order_value":450000,"invoiced":200000,"collected":100000,"ad_spend":9000,"other_costs":0,"cpl":1800,"cpql":9000,"cpa":9000,"cpa_event":"confirmed_order","cac":9000,"roas":50,"roi":null,"roi_note":"U
+PASS: T98f Executive sees the quotation / order stage but no order value, invoice or payment - {"id":"ENQ-0001","customer":"Ravi Foods","source":"Social Media","channel":"Meta Ads","channel_key":"meta","campaign_id":"MKT-0001","campaign":"Meta Leads VFFS Dec","attribution":"campaign_link","prod
+PASS: T99 Manager cannot approve a budget allocation - 403
+PASS: T100 Super Admin approves monthly allocations - 200 
+PASS: T101 Marketing cannot mark an invoice paid - 403 Only Accounts marks a marketing invoice as paid. Save it unpaid; Accounts updates the payment.
+PASS: T102 Manager records the agency invoice as unpaid - 200 
+PASS: T103 Manager cannot set payment status - 403
+PASS: T104 Accounts marks the invoice paid - 200 
+PASS: T105 Manager requests a reallocation - 200 
+PASS: T106 Manager cannot approve budget changes - 403
+PASS: T107 Super Admin approves; budget moves between allocations, total unchanged - 200 70000/30000 
+PASS: T108 Manager budget view: planned/approved/actual/remaining/committed/forecast/GST - {"planned":100000,"approved":100000,"actual":5900,"remaining":94100,"requested":0,"committed":18000,"forecast":14069.23,"agency":5900,"production":0,"gst":900,"unpaid_invoices":0}
+PASS: T108b Budget approval history: who asked, who decided, when, with the reason - {"id":"MBR-0001","allocation_id":"MBA-0002","requested_amount":10000,"approved_amount":10000,"status":"approved","reason":"Meta is outperforming Google this month","decision_reason":"Approved","reques
+PASS: T109 Executive proposes an optimisation (pending approval) - 200 
+PASS: T110 Optimisation cannot start before approval - 409
+PASS: T111 Executive cannot approve optimisations - 403
+PASS: T112 Manager approves the optimisation - 200 
+PASS: T113 Completing needs a final review - 400
+PASS: T113b A/B variants recorded with CTR and conversion per variant - [{"name":"Carousel","impressions":10000,"clicks":120,"leads":4,"conversions":1,"ctr_pct":1.2,"conversion_pct":0.83},{"name":"Video","impressions":10000,"clicks":210,"leads":9,"conversions":2,"ctr_pct"
+PASS: T113c Before / after comparison computed (CPL 1400 → 900 = -35.71%) - {"cpl":{"before":1400,"after":900,"change":-500,"change_pct":-35.71},"ctr_pct":{"before":1.2,"after":2.1,"change":0.9,"change_pct":75}}
+PASS: T113d Optimisation closed with a final review - 200 
+PASS: T114 Executive team view hides workload figures - 200
+PASS: T115 Manager team view shows workload and availability - 200
+PASS: T116 Tasks merge content, work items and channel work - 200
+PASS: T117 Executive cannot reassign work - 403
+PASS: T118 Reassignment needs a reason - 400
+PASS: T119 Executive activity log shows only their own actions - 200
+PASS: T119a Executive spends within the delegation (13,000 of 15,000) - 201 
+PASS: T119b A recurring task with an unknown channel is refused - 400 Recurring task 1: give a title, one of the six channels and weekly or monthly
+PASS: T119c Super Admin sets a weekly recurring task with a reason - 200 
+PASS: T120 Automation sweep runs and never duplicates notices - 200 23/23 
+PASS: T120b Recurring task created once for this week (two runs), owned by the chosen executive - [{"owner_id":25}]
+PASS: T120c Budget threshold alert: the executive is warned at 87% of the delegated budget (once) - 1
+PASS: T120d Overdue reminder to the owner and the Manager, once each - owner 1 manager 1
+PASS: T120e Attendance still works for the marketing team - 200
+PASS: T121 Automation runs are recorded - 4
+PASS: T122 Executive receives marketing notices in the bell - 200
+PASS: T123 Unconfigured Google Ads is never shown as connected - not_configured
+PASS: T124 Integration status never exposes secrets
+PASS: T125 Sync without credentials fails honestly - 200 {"run_id":6,"provider":"google_ads","result":"failed","error":"Not configured: missing GOOGLE_ADS_DEVELOPER_TOKEN, GOOGL
+PASS: T126 Retry keeps history (attempt 2) - 200 {"run_id":7,"provider":"google_ads","result":"failed","error":"Not configured: missing GOOGLE_ADS_DE
+PASS: T127 IT sees technical health - 200
+PASS: T128 IT health view carries no budgets or strategy
+PASS: T129 IT cannot approve budgets - 403
+PASS: T130 Super Admin sets a manual data source with reason - 200 
+PASS: T131 Executive blocked: customer export - 403
+PASS: T131 Executive blocked: quotation export - 403
+PASS: T131 Executive blocked: payments export - 403
+PASS: T131 Executive blocked: finance receivables - 403
+PASS: T131 Executive blocked: quotations list - 403
+PASS: T131 Executive blocked: marketing audit - 403
+PASS: T132 Manager blocked: customer export - 403
+PASS: T132 Manager blocked: payments export - 403
+PASS: T132 Manager blocked: finance receivables - 403
+PASS: T133 No margin or purchase-cost fields reach marketing
+
+marketing-hub-verification: 175/175 passed

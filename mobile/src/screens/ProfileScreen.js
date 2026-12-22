@@ -71,7 +71,7 @@ export default function ProfileScreen({ navigation }) {
   }
 
   function handleLogout() {
-    Alert.alert('Sign Out', 'Are you sure you want to sign out from TechnoMart?', [
+    Alert.alert('Sign Out', 'Are you sure you want to sign out from BharathMart?', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Sign Out', style: 'destructive', onPress: logout },
     ]);
@@ -101,7 +101,7 @@ export default function ProfileScreen({ navigation }) {
               )}
             </View>
             <Text style={styles.greetingSub} numberOfLines={1}>
-              {user?.email || 'Logged in to TechnoMart'}
+              {user?.email || 'Logged in to BharathMart'}
             </Text>
           </View>
         </View>
@@ -316,7 +316,7 @@ export default function ProfileScreen({ navigation }) {
 
       {/* Footer Branding */}
       <View style={styles.footerNote}>
-        <Text style={styles.footerBrand}>TechnoMart | TECHNOPAC</Text>
+        <Text style={styles.footerBrand}>BharathMart | TECHNOPAC</Text>
         <Text style={styles.footerTagline}>Thinking Beyond Boundaries</Text>
         <Text style={styles.footerVersion}>Version 1.0.0 (Production Verified)</Text>
       </View>

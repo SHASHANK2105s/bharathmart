@@ -113,11 +113,11 @@ export default function BharathBot() {
           {
             id: "msg-welcome",
             sender: "bot",
-            text: `**Namaste! I am TechnoBot AI**, your 24/7 industrial machinery, packaging automation, and sourcing assistant.\n\n` +
-              `Have doubts about any item, bulk pricing, technical specifications, or factory FAT verification on TechnoMart? Ask me below!`,
+            text: `**Namaste! I am BharathBot AI**, your 24/7 industrial machinery, packaging automation, and sourcing assistant.\n\n` +
+              `Have doubts about any item, bulk pricing, technical specifications, or factory FAT verification on BharathMart? Ask me below!`,
             timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
             suggestedQuestions: [
-              "How does TechnoMart 100% Escrow protect my order?",
+              "How does BharathMart 100% Escrow protect my order?",
               "What is the difference between Wholesalers and Retailers?",
               "How do I request a custom bulk quote (RFQ)?",
               "When will my order be dispatched?",
@@ -199,7 +199,7 @@ export default function BharathBot() {
       const botMsg: ChatMessage = {
         id: `bot-${Date.now()}`,
         sender: "bot",
-        text: data.reply || "I am ready to help you with any questions regarding TechnoMart products.",
+        text: data.reply || "I am ready to help you with any questions regarding BharathMart products.",
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
         suggestedQuestions: data.suggestedQuestions,
         actions: data.actions,
@@ -213,7 +213,7 @@ export default function BharathBot() {
         {
           id: `bot-fallback-${Date.now()}`,
           sender: "bot",
-          text: `**TechnoMart Sourcing Assistance:**\n\n` +
+          text: `**BharathMart Sourcing Assistance:**\n\n` +
             `• **Requesting Bulk Quotes (RFQ):** Click **"Post Buy Requirement (RFQ)"** below to receive direct factory quotes within 15–30 minutes.\n` +
             `• **100% Escrow Protection:** All payments remain held in our neutral vault until you inspect the delivered goods.\n` +
             `• **Delivery & Tracking:** Orders qualify for express dispatch with live courier tracking under your Orders tab.`,
@@ -222,7 +222,7 @@ export default function BharathBot() {
             "How do I request a custom bulk quote (RFQ)?",
             "What is the difference between Wholesalers and Retailers?",
             "When will my order be dispatched?",
-            "How does TechnoMart 100% Escrow protect my order?",
+            "How does BharathMart 100% Escrow protect my order?",
           ],
           actions: [
             {
@@ -386,7 +386,7 @@ export default function BharathBot() {
               setHasUnread(false);
             }}
             className="relative w-14 h-14 rounded-full bg-gradient-to-tr from-[#0F172A] via-[#1E293B] to-[#0F172A] text-white flex items-center justify-center shadow-2xl border-2 border-amber-400/90 hover:scale-110 active:scale-95 transition-all duration-200 group"
-            aria-label="Open TechnoMart AI Assistant"
+            aria-label="Open BharathMart AI Assistant"
           >
             {/* Glowing Ring */}
             <span className="absolute -inset-1 rounded-full bg-amber-400/30 blur-sm group-hover:bg-amber-400/50 transition duration-300" />
@@ -612,7 +612,7 @@ export default function BharathBot() {
           {/* Escrow Trust Micro-Banner */}
           <div className="px-4 py-1.5 bg-emerald-50 border-t border-emerald-100 flex items-center justify-center gap-2 text-[11px] text-emerald-800 shrink-0">
             <ShieldCheck size={13} className="text-emerald-600 shrink-0" />
-            <span>All inquiries covered by TechnoMart 100% Escrow Protection</span>
+            <span>All inquiries covered by BharathMart 100% Escrow Protection</span>
           </div>
 
           {/* Chat Input Bar */}

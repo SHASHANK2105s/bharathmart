@@ -14,6 +14,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { TECHNOPAC_COMPANY } from "../data/technopacData";
+import { api } from "../api/client";
 
 interface JobOpening {
   id: string;
@@ -115,14 +116,34 @@ const JOBS: JobOpening[] = [
 export default function Careers() {
   const [selectedJob, setSelectedJob] = useState<JobOpening | null>(null);
   const [applied, setApplied] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [applyError, setApplyError] = useState("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [experienceYears, setExperienceYears] = useState("");
 
-  function handleApply(e: React.FormEvent) {
+  async function handleApply(e: React.FormEvent) {
     e.preventDefault();
-    setApplied(true);
+    setSubmitting(true);
+    setApplyError("");
+    try {
+      await api.post("/inquiries/public-intake", {
+        source: "CAREERS_APPLICATION",
+        name: name.trim(),
+        email: email.trim(),
+        phone: phone.trim(),
+        jobId: selectedJob?.id || "general",
+        subject: selectedJob?.title || "General Engineering Application",
+        experience: experienceYears.trim() || undefined,
+        message: `Application for ${selectedJob?.title || "Open Positions"}${experienceYears ? ` (Experience: ${experienceYears})` : ""}`,
+      });
+      setApplied(true);
+    } catch (err: any) {
+      setApplyError(err?.response?.data?.error || "Could not submit application. Please check all fields.");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -232,9 +253,30 @@ export default function Careers() {
           <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
             {selectedJob ? selectedJob.title : "Apply for Open Positions"}
           </h3>
+          {selectedJob && (
+            <div className="my-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs space-y-2">
+              <div>
+                <p className="font-bold text-slate-800 dark:text-slate-200 mb-1">Key Responsibilities</p>
+                <ul className="list-disc pl-4 space-y-0.5 text-slate-600 dark:text-slate-300">
+                  {selectedJob.responsibilities.map((r, idx) => <li key={idx}>{r}</li>)}
+                </ul>
+              </div>
+              <div>
+                <p className="font-bold text-slate-800 dark:text-slate-200 mb-1">Qualifications</p>
+                <ul className="list-disc pl-4 space-y-0.5 text-slate-600 dark:text-slate-300">
+                  {selectedJob.qualifications.map((q, idx) => <li key={idx}>{q}</li>)}
+                </ul>
+              </div>
+            </div>
+          )}
           <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-4">
             Submit your resume directly to Technopac Human Resources Desk.
           </p>
+          {applyError && (
+            <div className="mb-3 p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs">
+              {applyError}
+            </div>
+          )}
 
           {applied ? (
             <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-center animate-fadeIn">

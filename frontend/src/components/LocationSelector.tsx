@@ -80,14 +80,14 @@ export default function LocationSelector() {
     <div className="relative shrink-0">
       <button
         onClick={() => setOpen((o) => !o)}
-        className="hidden md:flex items-center gap-1.5 text-sm font-medium text-brand-text dark:text-dark-text hover:text-brand-blue px-2 py-1.5 rounded-lg hover:bg-white/50 transition"
+        className="hidden md:flex items-center gap-1.5 text-xs font-medium text-slate-100 hover:text-white px-2 py-1.5 rounded-lg hover:bg-white/10 transition"
       >
-        <MapPin size={16} className="text-brand-blue shrink-0" />
+        <MapPin size={15} className="text-[#F97316] shrink-0" />
         <span className="flex flex-col items-start leading-tight text-left">
-          <span className="text-[10px] text-gray-400 font-normal">{t("nav.delivering_to")}</span>
-          <span className="max-w-[6rem] truncate font-semibold">{city}</span>
+          <span className="text-[10px] text-slate-400 font-normal">{t("nav.delivering_to")}</span>
+          <span className="max-w-[6rem] truncate font-semibold text-white">{city}</span>
         </span>
-        <ChevronDown size={13} />
+        <ChevronDown size={13} className="text-slate-300" />
       </button>
 
       {open && (

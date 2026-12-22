@@ -23,6 +23,9 @@ export default function ReturnsTab() {
   const [filter, setFilter] = useState<(typeof statusFilters)[number]>("ALL");
   const [rejectDraftId, setRejectDraftId] = useState<string | null>(null);
   const [rejectNote, setRejectNote] = useState("");
+  const [inspectDraftId, setInspectDraftId] = useState<string | null>(null);
+  const [inspectOutcome, setInspectOutcome] = useState<"PASSED" | "FAILED" | "PARTIAL_PASS">("PASSED");
+  const [inspectNote, setInspectNote] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionErr, setActionErr] = useState("");
 
@@ -69,22 +72,40 @@ export default function ReturnsTab() {
   }
 
   async function inspectReturn(id: string) {
-    const inspectionStatus = prompt("Inspection outcome (PASSED, FAILED, PARTIAL_PASS):", "PASSED");
-    if (!inspectionStatus) return;
-    const inspectionNote = prompt("Inspection notes (optional):") || undefined;
-    await api.patch(`/returns/${id}/inspect`, { inspectionStatus: inspectionStatus.trim().toUpperCase(), inspectionNote });
-    load();
+    setInspectDraftId(inspectDraftId === id ? null : id);
+  }
+
+  async function submitInspection(id: string) {
+    setActionErr("");
+    try {
+      await api.patch(`/returns/${id}/inspect`, { inspectionStatus: inspectOutcome, inspectionNote: inspectNote.trim() || undefined });
+      setInspectDraftId(null);
+      setInspectNote("");
+      load();
+    } catch (err: any) {
+      setActionErr(err?.response?.data?.error || "Failed to record QC inspection.");
+    }
   }
 
   async function replaceReturn(id: string) {
     if (!confirm("Issue a 0-INR replacement/exchange order for this RMA?")) return;
-    await api.post(`/returns/${id}/replace`);
-    load();
+    setActionErr("");
+    try {
+      await api.post(`/returns/${id}/replace`);
+      load();
+    } catch (err: any) {
+      setActionErr(err?.response?.data?.error || "Failed to issue replacement order.");
+    }
   }
 
   async function updateWarrantyClaim(id: string, status: string) {
-    await api.patch(`/returns/warranty/claims/${id}`, { status });
-    load();
+    setActionErr("");
+    try {
+      await api.patch(`/returns/warranty/claims/${id}`, { status });
+      load();
+    } catch (err: any) {
+      setActionErr(err?.response?.data?.error || "Failed to update warranty claim.");
+    }
   }
 
   const filtered = filter === "ALL" ? returns : returns.filter((r) => r.status === filter);
@@ -115,7 +136,7 @@ export default function ReturnsTab() {
               <p className="text-xs text-gray-500 dark:text-dark-textMuted mt-0.5">
                 {r.buyer?.name ?? "Buyer"} · Requested {new Date(r.requestedAt).toLocaleDateString("en-IN")}
               </p>
-              <p className="text-xs text-brand-text/80 mt-1">Reason: {r.reason}</p>
+              <p className="text-xs text-slate-700 dark:text-slate-300 mt-1">Reason: {r.reason}</p>
               {r.sellerNote && <p className="text-xs text-gray-400 mt-0.5">Note: {r.sellerNote}</p>}
               {r.refundAmount != null && (
                 <p className="text-xs text-brand-blue font-semibold mt-0.5">
@@ -141,7 +162,7 @@ export default function ReturnsTab() {
                     placeholder="Reason for rejecting"
                     className="input-glass text-xs flex-1 min-w-[160px]"
                   />
-                  <button onClick={() => reject(r.id)} className="text-xs py-1.5 px-3 rounded-xl bg-white/50 border border-brand-red/50 text-brand-red font-semibold hover:bg-brand-red hover:text-white transition-all">
+                  <button onClick={() => reject(r.id)} className="text-xs py-1.5 px-3 rounded-xl bg-white dark:bg-slate-800 border border-brand-red/50 text-brand-red font-semibold hover:bg-brand-red hover:text-white transition-all">
                     Confirm reject
                   </button>
                   <button onClick={() => setRejectDraftId(null)} className="text-xs text-gray-400">
@@ -149,7 +170,7 @@ export default function ReturnsTab() {
                   </button>
                 </>
               ) : (
-                <button onClick={() => setRejectDraftId(r.id)} className="text-xs py-1.5 px-3 rounded-xl bg-white/50 border border-brand-red/50 text-brand-red font-semibold hover:bg-brand-red hover:text-white transition-all">
+                <button onClick={() => setRejectDraftId(r.id)} className="text-xs py-1.5 px-3 rounded-xl bg-white dark:bg-slate-800 border border-brand-red/50 text-brand-red font-semibold hover:bg-brand-red hover:text-white transition-all">
                   Reject
                 </button>
               )}
@@ -163,16 +184,39 @@ export default function ReturnsTab() {
             </div>
           )}
           {r.status === "PICKED_UP" && (
-            <div className="flex gap-2 mt-3 flex-wrap">
-              <button onClick={() => inspectReturn(r.id)} className="tab-glass text-xs py-1.5 px-3">
-                Record QC Inspection
-              </button>
-              <button onClick={() => replaceReturn(r.id)} className="tab-glass text-xs py-1.5 px-3">
-                Issue Replacement Order
-              </button>
-              <button disabled={busyId === r.id} onClick={() => refund(r.id)} className="btn-blue text-xs py-1.5 px-3 disabled:opacity-50">
-                {busyId === r.id ? "Refunding…" : "Process refund"}
-              </button>
+            <div className="mt-3 space-y-2">
+              <div className="flex gap-2 flex-wrap">
+                <button onClick={() => inspectReturn(r.id)} className="tab-glass text-xs py-1.5 px-3">
+                  Record QC Inspection
+                </button>
+                <button onClick={() => replaceReturn(r.id)} className="tab-glass text-xs py-1.5 px-3">
+                  Issue Replacement Order
+                </button>
+                <button disabled={busyId === r.id} onClick={() => refund(r.id)} className="btn-blue text-xs py-1.5 px-3 disabled:opacity-50">
+                  {busyId === r.id ? "Refunding…" : "Process refund"}
+                </button>
+              </div>
+              {inspectDraftId === r.id && (
+                <div className="flex flex-wrap gap-2 items-center p-2.5 rounded-xl bg-black/5 dark:bg-white/5 text-xs">
+                  <select value={inspectOutcome} onChange={(e) => setInspectOutcome(e.target.value as any)} className="input-glass text-xs">
+                    <option value="PASSED">PASSED</option>
+                    <option value="FAILED">FAILED</option>
+                    <option value="PARTIAL_PASS">PARTIAL_PASS</option>
+                  </select>
+                  <input
+                    value={inspectNote}
+                    onChange={(e) => setInspectNote(e.target.value)}
+                    placeholder="Inspection notes (optional)"
+                    className="input-glass text-xs flex-1 min-w-[160px]"
+                  />
+                  <button type="button" onClick={() => submitInspection(r.id)} className="btn-blue text-xs py-1.5 px-3">
+                    Save QC
+                  </button>
+                  <button type="button" onClick={() => setInspectDraftId(null)} className="text-xs text-gray-400">
+                    Cancel
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

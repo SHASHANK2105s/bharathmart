@@ -2,22 +2,25 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { palette } from '../theme/colors';
 
-const STORAGE_KEY = 'technomart-theme';
+const STORAGE_KEY = 'bharathmart-theme';
+const LEGACY_STORAGE_KEY = 'technomart-theme';
 
 const ThemeContext = createContext(undefined);
 
-// Dark is the fixed default here too — mirrors
-// frontend/src/context/ThemeContext.tsx's getInitialTheme(), which was
-// switched from "follow the OS" to "always dark unless the person has
-// explicitly chosen light" in the same pass as this file.
+// Enterprise light surface is the clean default across BharathMart;
+// users can switch to dark mode anytime and AsyncStorage preserves it.
 export function ThemeProvider({ children }) {
-  const [mode, setMode] = useState('dark');
+  const [mode, setMode] = useState('light');
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    AsyncStorage.getItem(STORAGE_KEY)
-      .then((stored) => {
-        if (stored === 'light' || stored === 'dark') setMode(stored);
+    Promise.all([
+      AsyncStorage.getItem(STORAGE_KEY),
+      AsyncStorage.getItem(LEGACY_STORAGE_KEY),
+    ])
+      .then(([stored, legacy]) => {
+        const val = stored || legacy;
+        if (val === 'light' || val === 'dark') setMode(val);
       })
       .finally(() => setReady(true));
   }, []);

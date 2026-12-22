@@ -4,7 +4,7 @@ import { Bell } from "lucide-react";
 import { api } from "../api/client";
 import { Notification } from "../types";
 
-export default function NotificationBell() {
+export default function NotificationBell({ buttonClassName }: { buttonClassName?: string } = {}) {
   const [open, setOpen] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -12,10 +12,15 @@ export default function NotificationBell() {
   const navigate = useNavigate();
 
   function load() {
-    api.get("/notifications").then((res) => {
-      setNotifications(res.data.notifications);
-      setUnreadCount(res.data.unreadCount);
-    });
+    api
+      .get("/notifications")
+      .then((res) => {
+        setNotifications(res.data?.notifications || []);
+        setUnreadCount(res.data?.unreadCount || 0);
+      })
+      .catch(() => {
+        /* ignore offline or unauthenticated bell poll errors */
+      });
   }
 
   useEffect(() => {
@@ -33,25 +38,35 @@ export default function NotificationBell() {
   }, []);
 
   async function openNotification(n: Notification) {
-    if (!n.read) {
-      await api.patch(`/notifications/${n.id}/read`);
-      load();
+    try {
+      if (!n.read) {
+        await api.patch(`/notifications/${n.id}/read`);
+        load();
+      }
+    } catch {
+      /* ignore transient notification read error */
     }
     setOpen(false);
     if (n.link) navigate(n.link);
   }
 
   async function markAllRead() {
-    await api.patch("/notifications/read-all");
-    load();
+    try {
+      await api.patch("/notifications/read-all");
+      load();
+    } catch {
+      /* ignore transient mark-all error */
+    }
   }
 
   return (
     <div className="relative" ref={ref}>
       <button
+        type="button"
         onClick={() => setOpen((v) => !v)}
-        className="icon-btn-glass relative text-gray-400 hover:text-brand-blue"
+        className={buttonClassName || "icon-btn-glass relative text-slate-500 hover:text-brand-blue"}
         title="Notifications"
+        aria-label="Notifications"
       >
         <Bell size={16} />
         {unreadCount > 0 && (

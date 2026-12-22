@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { requireAuth, requireRole } from "../middleware/auth";
 import { aiProduction } from "../lib/aiProductionClient";
+import { parseVernacularRequirement } from "../utils/vernacularNlp";
 
 const router = Router();
 
@@ -247,17 +248,20 @@ router.post("/voice/transcribe", requireAuth, async (req, res) => {
   try {
     return res.json(await aiProduction("/voice/transcribe", req.body));
   } catch {
-    if (typeof req.body?.transcript === "string" && req.body.transcript.trim()) {
+    const raw = typeof req.body?.transcript === "string" ? req.body.transcript.trim() : "";
+    if (raw) {
+      const parsed = parseVernacularRequirement(raw, req.body?.language);
       return res.json({
-        text: req.body.transcript.trim(),
-        language: req.body.language || "en",
-        provider: "client-transcript-fallback",
+        text: raw,
+        normalizedText: parsed.normalizedQuery,
+        parsed,
+        language: parsed.detectedLanguage,
+        provider: "vernacular-nlp-engine",
         fallback: true,
       });
     }
-    return res.status(503).json({
-      error: "Voice transcription service is temporarily unavailable.",
-      fallback: true,
+    return res.status(400).json({
+      error: "Supply transcript text or configure an external STT provider.",
     });
   }
 });
@@ -266,10 +270,16 @@ router.post("/translate", requireAuth, async (req, res) => {
   try {
     return res.json(await aiProduction("/translate", req.body));
   } catch {
+    const text = String(req.body?.text || "");
+    const targetLanguage = String(req.body?.targetLanguage || "en");
+    const parsed = parseVernacularRequirement(text, targetLanguage);
+    const changed = parsed.normalizedQuery.toLowerCase() !== text.trim().toLowerCase();
     return res.json({
-      text: String(req.body?.text || ""),
-      targetLanguage: String(req.body?.targetLanguage || "en"),
-      translated: false,
+      text: parsed.normalizedQuery || text,
+      originalText: text,
+      targetLanguage,
+      detectedLanguage: parsed.detectedLanguage,
+      translated: changed,
       fallback: true,
     });
   }

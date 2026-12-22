@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { Search, Check, Truck, PackageCheck, Clock, MapPinned, X, RotateCcw, PackageSearch } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { Search, Check, Truck, PackageCheck, Clock, MapPinned, X, RotateCcw, PackageSearch, Navigation, QrCode } from "lucide-react";
 import { api } from "../api/client";
 
 interface TrackingEvent {
@@ -37,11 +38,21 @@ const STEPS: { key: string; label: string; icon: typeof Clock }[] = [
 // Public guest order tracking (gap-analysis item — Amazon-style "track
 // your package with order number + email/phone", no account required).
 export default function TrackOrder() {
+  const [searchParams] = useSearchParams();
   const [orderId, setOrderId] = useState("");
   const [contact, setContact] = useState("");
   const [result, setResult] = useState<TrackedOrder | null>(null);
+  const [liveTelemetry, setLiveTelemetry] = useState<any>(null);
+  const [dppCode, setDppCode] = useState("");
+  const [dppInfo, setDppInfo] = useState<any>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const token = searchParams.get("token")?.trim();
+    if (!token) return;
+    api.get(`/edge/tracking/public/${encodeURIComponent(token)}`).then((r) => setLiveTelemetry(r.data)).catch(() => undefined);
+  }, [searchParams]);
 
   async function handleTrack(e: React.FormEvent) {
     e.preventDefault();
@@ -55,6 +66,18 @@ export default function TrackOrder() {
       setError(err?.response?.data?.error ?? "Couldn't find that order — check the order ID and contact details.");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleDppScan(e: React.FormEvent) {
+    e.preventDefault();
+    if (!dppCode.trim()) return;
+    setDppInfo(null);
+    try {
+      const res = await api.get(`/future/asset-passports/scan/${encodeURIComponent(dppCode.trim())}`);
+      setDppInfo(res.data);
+    } catch {
+      setError("Digital Asset Passport code not found.");
     }
   }
 
@@ -96,7 +119,46 @@ export default function TrackOrder() {
         </button>
       </form>
 
+      <form onSubmit={handleDppScan} className="card p-4 mb-6 flex flex-wrap gap-2 items-center">
+        <QrCode size={18} className="text-emerald-600 shrink-0" />
+        <input
+          value={dppCode}
+          onChange={(e) => setDppCode(e.target.value)}
+          placeholder="Or scan Machinery QR Passport Code (BM-DPP-...)"
+          className="input-glass flex-1 text-xs"
+        />
+        <button type="submit" className="btn-secondary text-xs">Scan Passport</button>
+      </form>
+
+      {dppInfo?.passport && (
+        <div className="card p-4 mb-6 border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/30 text-xs space-y-1">
+          <div className="font-bold text-sm text-brand-blue dark:text-blue-300">
+            {dppInfo.passport.productName} — {dppInfo.passport.passportCode}
+          </div>
+          <p className="text-slate-600 dark:text-slate-300">
+            Serial: {dppInfo.passport.serialNumber || "N/A"} • Compatible Spares: {dppInfo.compatibleSpares?.length || 0}
+          </p>
+        </div>
+      )}
+
       {error && <p className="text-brand-red text-sm text-center mb-6">{error}</p>}
+
+      {liveTelemetry && (
+        <div className="card p-4 mb-6 border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-bold text-sm text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+              <Navigation size={15} /> Live {liveTelemetry.entityType === "WORK_ORDER" ? "Engineer" : "Dispatch"} Telemetry
+            </span>
+            <span className="text-xs font-bold px-2 py-0.5 rounded bg-emerald-600 text-white">
+              ETA {liveTelemetry.etaMinutes} min
+            </span>
+          </div>
+          <p className="text-xs text-slate-700 dark:text-slate-300 mt-1">
+            Assigned: <strong>{liveTelemetry.courierOrTechName}</strong> • GPS {Number(liveTelemetry.lat).toFixed(4)}, {Number(liveTelemetry.lng).toFixed(4)}
+            {liveTelemetry.statusNote ? ` — ${liveTelemetry.statusNote}` : ""}
+          </p>
+        </div>
+      )}
 
       {result && (
         <div className="card p-5">

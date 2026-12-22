@@ -1,0 +1,140 @@
+/* Sales Engineer "Calls & Follow-ups" table page (12 Dec 2026). Colours reuse the se-flow.css navy theme. */
+#view-tasks.cf-on > :not(#cfPage) { display: none !important; }
+.cf { --cf-navy: #0b2a5b; --cf-line: #e3e8f0; --cf-muted: #5b6678; color: #1b2a41; font-size: 14px; }
+.cf-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin: 2px 0 16px; }
+.cf-title { display: flex; gap: 14px; align-items: center; }
+.cf-title-ico { width: 46px; height: 46px; border-radius: 12px; background: #eaf1fd; display: grid; place-items: center; font-size: 22px; }
+.cf-title h1 { margin: 0; font-size: 24px; color: var(--cf-navy); }
+.cf-title p { margin: 2px 0 0; color: var(--cf-muted); }
+.cf-head-acts { display: flex; gap: 10px; align-items: center; }
+.cf-btn { font: inherit; font-size: 13px; font-weight: 600; border-radius: 8px; padding: 8px 14px; cursor: pointer; border: 1px solid transparent; white-space: nowrap; }
+.cf-btn:focus-visible, .cf-tab:focus-visible, .cf-kpi:focus-visible { outline: 3px solid #8fb4f5; outline-offset: 2px; }
+.cf-ghost { background: #fff; border-color: #c9d3e3; color: var(--cf-navy); }
+.cf-ghost:hover { border-color: #1d5fd1; color: #1d5fd1; }
+.cf-primary { background: #0b2a5b; color: #fff; }
+.cf-primary:hover { background: #173f7a; }
+.cf-start { background: #0b2a5b; color: #fff; padding: 11px 20px; font-size: 14px; box-shadow: 0 2px 6px rgba(11, 42, 91, .25); }
+.cf-start:hover { background: #173f7a; }
+.cf-start[disabled] { opacity: .5; cursor: default; }
+
+.cf-filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; background: #fff; border: 1px solid var(--cf-line); border-radius: 12px; padding: 14px 16px; margin-bottom: 16px; }
+.cf-fld { display: flex; flex-direction: column; gap: 4px; flex: 1 1 130px; min-width: 118px; }
+.cf-fld span { font-size: 12px; font-weight: 600; color: var(--cf-muted); }
+.cf-fld select, .cf-fld input { font: inherit; font-size: 13px; height: 36px; padding: 0 10px; border: 1px solid #ccd5e3; border-radius: 8px; background: #fff; color: #1b2a41; }
+.cf-reset { height: 36px; }
+
+.cf-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
+.cf-kpi { display: flex; gap: 12px; align-items: flex-start; text-align: left; font: inherit; background: #fff; border: 1px solid var(--cf-line); border-radius: 12px; padding: 14px 16px; cursor: pointer; box-shadow: 0 1px 2px rgba(11, 42, 91, .05); }
+.cf-kpi:hover { border-color: #9db6e0; }
+.cf-kpi.on { box-shadow: 0 0 0 2px var(--cf-navy) inset; border-color: var(--cf-navy); }
+.cf-kpi-ico { width: 42px; height: 42px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 19px; font-weight: 700; }
+.cf-kpi-txt { display: flex; flex-direction: column; }
+.cf-kpi-l { font-size: 13px; font-weight: 600; color: #34425a; }
+.cf-kpi-n { font-size: 28px; font-weight: 700; line-height: 1.2; }
+.cf-kpi-s { font-size: 12px; color: var(--cf-muted); }
+.cf-kpi.t-blue .cf-kpi-ico { background: #eaf1fd; } .cf-kpi.t-blue .cf-kpi-n { color: #1d5fd1; }
+.cf-kpi.t-red .cf-kpi-ico { background: #fdecea; } .cf-kpi.t-red .cf-kpi-n { color: #b42318; }
+.cf-kpi.t-amber .cf-kpi-ico { background: #fff4dc; } .cf-kpi.t-amber .cf-kpi-n { color: #a86500; }
+.cf-kpi.t-teal .cf-kpi-ico { background: #e3f5f3; } .cf-kpi.t-teal .cf-kpi-n { color: #0f766e; }
+.cf-kpi.t-purple .cf-kpi-ico { background: #efeafd; color: #5b3cc4; } .cf-kpi.t-purple .cf-kpi-n { color: #5b3cc4; }
+
+.cf-table-card { background: #fff; border: 1px solid var(--cf-line); border-radius: 12px; overflow: hidden; }
+.cf-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 8px 14px 0; border-bottom: 1px solid var(--cf-line); }
+.cf-tab { font: inherit; font-size: 13px; font-weight: 600; color: var(--cf-muted); background: none; border: 0; border-bottom: 3px solid transparent; padding: 10px 12px; cursor: pointer; }
+.cf-tab.on { color: var(--cf-navy); border-bottom-color: var(--cf-navy); }
+.cf-export { margin-left: auto; margin-bottom: 6px; }
+.cf-scroll { overflow-x: auto; }
+.cf-table { width: 100%; border-collapse: collapse; }
+.cf-table th { text-align: left; font-size: 12px; font-weight: 700; color: var(--cf-muted); background: #f7f9fc; padding: 10px 12px; border-bottom: 1px solid var(--cf-line); white-space: nowrap; }
+.cf-table td { padding: 11px 12px; border-bottom: 1px solid #eef1f6; vertical-align: middle; }
+.cf-table tbody tr:hover { background: #f9fbff; }
+.cf-num { color: var(--cf-muted); width: 32px; }
+.cf-cust { display: flex; gap: 10px; align-items: center; min-width: 190px; }
+.cf-cust > span:last-child { display: flex; flex-direction: column; }
+.cf-av { width: 34px; height: 34px; flex: none; border-radius: 50%; background: #e4ecf9; color: #173f7a; font-weight: 700; font-size: 13px; display: grid; place-items: center; }
+.cf-name { font-weight: 600; color: #14223a; }
+.cf-co { font-size: 12px; color: var(--cf-muted); }
+.cf-hot { display: inline-block; font-size: 10px; font-weight: 700; color: #b42318; background: #fdecea; border-radius: 4px; padding: 1px 5px; margin-left: 4px; vertical-align: 1px; }
+.cf-chip { display: inline-block; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
+.c-blue { background: #eaf1fd; color: #1d5fd1; } .c-amber { background: #fff4dc; color: #8a5a00; } .c-teal { background: #e3f5f3; color: #0f766e; }
+.c-purple { background: #efeafd; color: #5b3cc4; } .c-grey { background: #eef1f5; color: #4a5566; }
+.cf-prev { max-width: 230px; color: #34425a; }
+.cf-when { white-space: nowrap; color: #34425a; }
+.cf-cal { margin-right: 6px; }
+.cf-st { display: inline-block; font-size: 12px; font-weight: 600; border-radius: 6px; padding: 3px 10px; }
+.s-red { background: #fdecea; color: #b42318; } .s-blue { background: #eaf1fd; color: #1d5fd1; } .s-green { background: #e7f6ec; color: #187a3c; } .s-amber { background: #fff4e0; color: #8a5300; } /* D4 13 Dec 2026 */
+.cf-acts { white-space: nowrap; } .cf-acts .cf-btn + .cf-btn { margin-left: 8px; }
+.cf-empty { text-align: center; color: var(--cf-muted); padding: 28px 12px !important; }
+.cf-err { color: #b42318; }
+.cf-switchbar { margin-bottom: 10px; }
+
+@media (max-width: 1180px) { .cf-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 720px) { .cf-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cf-start { width: 100%; } .cf-head-acts { width: 100%; flex-wrap: wrap; } }
+
+/* Keep both row buttons visible at laptop widths (1366–1440). */
+.cf-table th, .cf-table td { padding-left: 9px; padding-right: 9px; }
+.cf-table td:nth-child(3) { max-width: 120px; }
+.cf-prev { max-width: 170px; }
+.cf-acts .cf-btn { padding: 6px 10px; font-size: 12.5px; }
+.cf-acts .cf-btn + .cf-btn { margin-left: 6px; }
+.cf-cust { min-width: 170px; }
+@media (max-width: 1400px) { .cf-when { white-space: normal; min-width: 110px; } }
+
+/* 12 Dec 2026 (design v2): six counters, pill tabs, line icons, call-status chips. */
+.cf-i { width: 16px; height: 16px; flex: none; vertical-align: -3px; }
+.cf-btn .cf-i { margin-right: 6px; }
+.cf-title-ico { color: #0b2a5b; } .cf-title-ico .cf-i { width: 26px; height: 26px; }
+.cf-head-acts .cf-ghost { padding: 11px 18px; font-size: 14px; display: inline-flex; align-items: center; }
+.cf-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+.cf-kpi { padding: 14px 14px; gap: 12px; }
+.cf-kpi-ico { border-radius: 10px; width: 44px; height: 44px; }
+.cf-kpi-ico .cf-i { width: 22px; height: 22px; }
+.cf-kpi-l { font-size: 13.5px; font-weight: 700; color: #14223a; }
+.cf-kpi-n { font-size: 30px; }
+.cf-kpi.t-blue .cf-kpi-ico { background: #e6effd; color: #1d5fd1; }
+.cf-kpi.t-green .cf-kpi-ico { background: #e4f6e9; color: #187a3c; } .cf-kpi.t-green .cf-kpi-n { color: #187a3c; }
+.cf-kpi.t-red .cf-kpi-ico { background: #fde8e6; color: #c0261b; }
+.cf-kpi.t-amber .cf-kpi-ico { background: #fff1d6; color: #b26a00; } .cf-kpi.t-amber .cf-kpi-n { color: #c98100; }
+.cf-kpi.t-purple .cf-kpi-ico { background: #ece6fc; color: #4b2fb0; } .cf-kpi.t-purple .cf-kpi-n { color: #3b2a9a; }
+.cf-kpi.t-teal .cf-kpi-ico { background: #dff3f1; color: #0f766e; } .cf-kpi.t-teal .cf-kpi-n { color: #0f766e; }
+
+.cf-tabs { padding: 12px 14px; gap: 6px; }
+.cf-tab { border: 0; border-radius: 8px; padding: 9px 14px; font-size: 14px; color: #22314a; }
+.cf-tab:hover { background: #f0f4fa; }
+.cf-tab.on { background: #0b2a5b; color: #fff; border: 0; }
+.cf-export { margin-bottom: 0; padding: 9px 16px; font-size: 14px; display: inline-flex; align-items: center; }
+
+.cf-table th { background: #fff; color: #22314a; font-size: 13px; }
+.cf-table td { font-size: 13.5px; }
+.cf-mach { max-width: 150px; }
+.cf-src { white-space: nowrap; }
+.cf-cs { display: inline-block; font-size: 12px; font-weight: 700; border-radius: 6px; padding: 4px 10px; white-space: nowrap; }
+.cs-nc { background: #e8edf6; color: #22314a; } .cs-nr { background: #fff1d6; color: #8a5a00; } .cs-ok { background: #e4f6e9; color: #187a3c; }
+.cf-when .cf-cal { margin-right: 6px; color: #34425a; }
+.cf-st { border-radius: 999px; font-weight: 700; }
+.cf-acts .cf-btn { display: inline-flex; align-items: center; padding: 7px 12px; }
+.cf-acts .cf-btn .cf-i { width: 14px; height: 14px; }
+
+@media (max-width: 1280px) { .cf-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .cf-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.cf-acts .cf-btn { height: 34px; vertical-align: middle; box-sizing: border-box; }
+/* Laptops (below ~1560 px of screen): keep every column and both buttons visible without sideways scrolling. */
+@media (max-width: 1560px) {
+  .cf-kpi { padding: 12px 10px; gap: 9px; }
+  .cf-kpi-ico { width: 36px; height: 36px; }
+  .cf-kpi-ico .cf-i { width: 19px; height: 19px; }
+  .cf-kpi-l { font-size: 12.5px; }
+  .cf-kpi-n { font-size: 26px; }
+  .cf-kpi-s { font-size: 11.5px; }
+  .cf-tab { padding: 8px 10px; font-size: 13px; }
+  .cf-table th, .cf-table td { padding-left: 7px; padding-right: 7px; font-size: 12.5px; }
+  .cf-cust { min-width: 150px; }
+  .cf-mach { max-width: 115px; }
+  .cf-src { white-space: normal; }
+  .cf-prev { max-width: 130px; }
+  .cf-when { white-space: normal; min-width: 105px; }
+  .cf-acts { white-space: normal; width: 128px; }
+  .cf-acts .cf-btn { display: flex; width: 124px; justify-content: center; }
+  .cf-acts .cf-btn + .cf-btn { margin: 6px 0 0; }
+}

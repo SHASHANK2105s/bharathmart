@@ -16,20 +16,31 @@ const statusColors: Record<string, string> = {
 export default function AgentsTab() {
   const [agents, setAgents] = useState<AgentProfile[]>([]);
   const [status, setStatus] = useState<(typeof statusFilters)[number]>("PENDING");
+  const [errorMsg, setErrorMsg] = useState("");
 
   function load() {
-    api.get("/admin/agents", { params: { status } }).then((res) => setAgents(res.data));
+    setErrorMsg("");
+    api
+      .get("/admin/agents", { params: { status } })
+      .then((res) => setAgents(res.data || []))
+      .catch((err: any) => setErrorMsg(err?.response?.data?.error || "Failed to load field agents."));
   }
 
   useEffect(load, [status]);
 
   async function decide(id: string, next: "APPROVED" | "REJECTED" | "SUSPENDED") {
-    await api.patch(`/admin/agents/${id}/status`, { status: next });
-    load();
+    setErrorMsg("");
+    try {
+      await api.patch(`/admin/agents/${id}/status`, { status: next });
+      load();
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.error || "Failed to update agent status.");
+    }
   }
 
   return (
     <div>
+      {errorMsg && <div className="card p-3 mb-3 border-red-300 bg-red-50 text-red-700 text-xs">{errorMsg}</div>}
       <div className="flex gap-1.5 flex-wrap mb-4">
         {statusFilters.map((s) => (
           <button key={s} onClick={() => setStatus(s)} className={status === s ? "tab-glass-active" : "tab-glass"}>

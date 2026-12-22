@@ -1,0 +1,66 @@
+# Environment and Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Logs
+*.log
+logs/
+npm-debug.log*
+
+# Node modules
+node_modules/
+
+# SQLite databases & backups
+*.db
+technopac.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.db.bak*
+*.bak*
+db/backups/
+safe_checkpoint_backup*/
+
+# Local archives & packages
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
+*.rar
+
+# Uploads (preserve directory structure only, never customer/staff uploads)
+uploads/*
+!uploads/.gitkeep
+
+# Scratch, Browser Profiles, Playwright & Agent Artifacts
+db/chrome_*/
+chrome_*/
+scratch/
+.playwright-mcp/
+playwright-report/
+test-results/
+screenshots/
+.claude/
+.kilo/
+__pycache__/
+*.pyc
+test_out.txt
+
+
+# AI agent tool output (scripts/agent/)
+agent-shots/
+agent-test-results.json
+
+# Local browser profiles, screenshots and generated documents (25 Nov 2026: never commit these)
+.chrome-*/
+screenshots/
+_archive/
+/*.png
+/*.docx
+/*.pptx

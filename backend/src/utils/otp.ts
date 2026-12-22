@@ -91,8 +91,8 @@ export function checkLockout(identifier: string): { locked: boolean; remainingSe
  */
 export async function sendOtpEmail(email: string, code: string): Promise<EmailResult> {
   const target = email.trim().toLowerCase();
-  const subject = `Your BharathMart & TechnoMart Verification Code: ${code}`;
-  const text = `Hello,\n\nYour BharathMart verification code is: ${code}\nThis code expires in 5 minutes.\n\nUse this code to securely log in to your account (Buyer, Seller, or Service Agent).\nIf you didn't request this code, your account remains secure — you can safely ignore this email.\n\n— BharathMart & TechnoMart Security\nLeading Industrial Packaging Automation & Enterprise Marketplace`;
+  const subject = `Your BharathMart Verification Code: ${code}`;
+  const text = `Hello,\n\nYour BharathMart verification code is: ${code}\nThis code expires in 5 minutes.\n\nUse this code to securely log in to your account (Buyer, Seller, or Service Agent).\nIf you didn't request this code, your account remains secure — you can safely ignore this email.\n\n— BharathMart Security\nLeading Industrial Packaging Automation & Enterprise Marketplace`;
 
   const html = `<!DOCTYPE html>
 <html>
@@ -148,7 +148,7 @@ export async function sendOtpEmail(email: string, code: string): Promise<EmailRe
           </tr>
           <tr>
             <td style="background-color:#0f172a;padding:16px 32px;border-top:1px solid #334155;text-align:center;font-size:11px;color:#64748b;">
-              &copy; ${new Date().getFullYear()} BharathMart &amp; TechnoMart Industrial Platform
+              &copy; ${new Date().getFullYear()} BharathMart Industrial Marketplace Platform
             </td>
           </tr>
         </table>

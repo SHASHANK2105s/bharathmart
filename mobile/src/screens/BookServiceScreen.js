@@ -88,18 +88,21 @@ const AMC_TIERS = [
   },
 ];
 
-export default function BookServiceScreen({ navigation }) {
+export default function BookServiceScreen({ navigation, route }) {
   const { theme } = useTheme();
   const { token, user } = useAuth();
   const styles = getStyles(theme);
+  const linkedOrderId = route?.params?.orderId;
 
   const [selectedType, setSelectedType] = useState('breakdown');
   const [machineModel, setMachineModel] = useState('');
-  const [serialNo, setSerialNo] = useState('');
+  const [serialNo, setSerialNo] = useState(linkedOrderId ? `Order #${String(linkedOrderId).slice(-8)}` : '');
   const [plantLocation, setPlantLocation] = useState('');
   const [contactName, setContactName] = useState(user?.name || '');
   const [contactPhone, setContactPhone] = useState(user?.phone || '');
-  const [description, setDescription] = useState('');
+  const [description, setDescription] = useState(
+    linkedOrderId ? `Service / installation request for Order #${String(linkedOrderId).slice(-8)}: ` : ''
+  );
   const [submitting, setSubmitting] = useState(false);
   const [submittedTicket, setSubmittedTicket] = useState(null);
 

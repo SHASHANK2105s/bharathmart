@@ -1,0 +1,569 @@
+/*
+ * Sales Engineer workspace - UI/UX pass (17 Oct 2026)
+ * Scoped to body.se-workspace / .shell.se-workspace, so no other role's screens change.
+ * Goals: one obvious place for each job, no duplicate controls, calm consistent visuals
+ * (one primary colour, one type scale, one card/table style), and a usable phone layout.
+ */
+
+body.se-workspace {
+  --se-ink: #0f172a;
+  --se-ink-2: #334155;
+  --se-muted: #64748b;
+  --se-line: #e6eaf0;
+  --se-line-strong: #d5dbe4;
+  --se-bg: #f5f7fb;
+  --se-surface: #ffffff;
+  --se-brand: #1d4ed8;
+  --se-brand-hover: #1e40af;
+  --se-brand-50: #eef3ff;
+  --se-radius: 12px;
+  --se-radius-sm: 8px;
+  --se-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 1px 3px rgba(15, 23, 42, .06);
+  --se-shadow-hover: 0 4px 14px rgba(15, 23, 42, .08);
+  background: var(--se-bg);
+  color: var(--se-ink);
+  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+/* ---------- 1. Remove duplicate chrome ---------------------------------------------------- */
+/* App launcher and panel switcher: an engineer has exactly one workspace. */
+body.se-workspace #sldsAppLauncherBtn,
+body.se-workspace #crmAppSwitcherBtn,
+body.se-workspace #crmAppSwitcherDropdown,
+/* Setup gear: engineers have no setup screens. */
+body.se-workspace #headerSetupBtn,
+/* Footer utility bar repeated To Do (= My Day), Notifications (= bell) and status (= header). */
+body.se-workspace #sldsUtilityBar,
+/* Decorative eyebrow lines ("Stage 05", "Enterprise HRMS & ...") - titles now say what the page is. */
+body.se-workspace .main .topbar .eyebrow,
+body.se-workspace #view-attendance .eyebrow,
+body.se-workspace #view-dailytracker .eyebrow,
+body.se-workspace #view-expenses .eyebrow,
+/* Motivational quote card on Home: takes a third of the banner, no task value. */
+body.se-workspace .se-banner-quote-card {
+  display: none !important;
+}
+body.se-workspace .main { padding-bottom: 32px !important; }
+
+/* ---------- 2. Sidebar --------------------------------------------------------------------- */
+.shell.se-workspace .slds-nav-rail {
+  background: #0b1530;
+  border-right: 1px solid rgba(255, 255, 255, .04);
+}
+.shell.se-workspace #seNavList { gap: 2px !important; padding: 6px 10px 16px; }
+.shell.se-workspace .se-nav-section {
+  margin: 14px 8px 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: rgba(226, 232, 240, .45);
+}
+.shell.se-workspace .se-rail-nav .slds-rail-btn {
+  border-radius: 10px !important;
+  padding: 9px 12px !important;
+  color: #cbd5e1 !important;
+  font-weight: 500 !important;
+  font-size: 13.5px !important;
+  transition: background .15s ease, color .15s ease;
+}
+.shell.se-workspace .se-rail-nav .slds-rail-btn:hover { background: rgba(255, 255, 255, .06) !important; color: #fff !important; }
+.shell.se-workspace .se-rail-nav .slds-rail-btn.active {
+  background: var(--se-brand) !important;
+  color: #fff !important;
+  box-shadow: 0 6px 16px rgba(29, 78, 216, .35);
+}
+.shell.se-workspace .se-rail-nav .slds-rail-icon { font-size: 16px; width: 22px; text-align: center; }
+
+/* ---------- 3. Header ---------------------------------------------------------------------- */
+.shell.se-workspace .slds-global-header {
+  background: rgba(255, 255, 255, .92);
+  backdrop-filter: saturate(160%) blur(8px);
+  border-bottom: 1px solid var(--se-line);
+  box-shadow: none;
+}
+.shell.se-workspace .slds-search-box {
+  background: #f1f4f9 !important;
+  border: 1px solid transparent !important;
+  border-radius: 10px !important;
+}
+.shell.se-workspace .slds-search-box:focus { background: #fff !important; border-color: var(--se-brand) !important; box-shadow: 0 0 0 3px var(--se-brand-50) !important; }
+.shell.se-workspace .slds-header-icon-btn { border-radius: 10px; }
+
+/* ---------- 4. Page header: title + one sentence ------------------------------------------- */
+body.se-workspace .main .topbar { align-items: flex-end; gap: 16px; margin-bottom: 18px; }
+body.se-workspace .main .view h1 {
+  font-size: 24px !important;
+  line-height: 1.2 !important;
+  font-weight: 700 !important;
+  letter-spacing: -.01em;
+  color: var(--se-ink) !important;
+  margin: 0 !important;
+}
+body.se-workspace .se-page-sub { margin: 6px 0 0; font-size: 13.5px; color: var(--se-muted); font-weight: 400; }
+/* The old long descriptions under some titles are replaced by .se-page-sub. */
+body.se-workspace #view-enquiries .topbar .sub { display: none; }
+
+/* ---------- 5. Buttons: one primary colour ------------------------------------------------- */
+body.se-workspace .main .btn-amber,
+body.se-workspace .main .slds-btn-brand,
+body.se-workspace .main .btn-primary,
+body.se-workspace .se-header-primary-btn {
+  background: var(--se-brand) !important;
+  border: 1px solid var(--se-brand) !important;
+  color: #fff !important;
+  border-radius: 10px !important;
+  font-weight: 600 !important;
+  box-shadow: 0 1px 2px rgba(29, 78, 216, .25);
+}
+body.se-workspace .main .btn-amber:hover,
+body.se-workspace .main .slds-btn-brand:hover,
+body.se-workspace .main .btn-primary:hover { background: var(--se-brand-hover) !important; border-color: var(--se-brand-hover) !important; }
+body.se-workspace .main .btn-ghost,
+body.se-workspace .main .btn-outline,
+body.se-workspace .main .slds-btn-neutral {
+  border-radius: 10px !important;
+  border-color: var(--se-line-strong) !important;
+  color: var(--se-ink-2) !important;
+  background: #fff !important;
+}
+body.se-workspace .main .btn-ghost:hover,
+body.se-workspace .main .btn-outline:hover,
+body.se-workspace .main .slds-btn-neutral:hover { background: #f8fafc !important; border-color: #c3ccd8 !important; }
+
+/* ---------- 6. Cards & KPI tiles ----------------------------------------------------------- */
+body.se-workspace .main .card,
+body.se-workspace .main .exec-stage-card,
+body.se-workspace .se-kpi-card,
+body.se-workspace .se-dash-banner,
+body.se-workspace .main .slds-card {
+  background: var(--se-surface);
+  border: 1px solid var(--se-line) !important;
+  border-radius: var(--se-radius) !important;
+  box-shadow: var(--se-shadow) !important;
+}
+body.se-workspace .main .exec-stage-card,
+body.se-workspace .se-kpi-card { transition: box-shadow .15s ease, border-color .15s ease, transform .15s ease; cursor: pointer; }
+body.se-workspace .main .exec-stage-card:hover,
+body.se-workspace .se-kpi-card:hover { box-shadow: var(--se-shadow-hover) !important; transform: translateY(-1px); }
+body.se-workspace .main .exec-stage-card.active { border-color: var(--se-brand) !important; box-shadow: 0 0 0 3px var(--se-brand-50), var(--se-shadow) !important; }
+body.se-workspace .se-kpi-value { font-size: 28px !important; font-weight: 700 !important; letter-spacing: -.02em; }
+body.se-workspace .se-kpi-title { color: var(--se-muted) !important; font-weight: 500 !important; }
+
+/* Compact Home banner: greeting + date only. */
+body.se-workspace .se-dash-banner { padding: 16px 20px !important; }
+
+/* ---------- 7. Tables ---------------------------------------------------------------------- */
+body.se-workspace .main table thead th {
+  font-family: inherit !important;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: .04em !important;
+  text-transform: uppercase;
+  color: var(--se-muted) !important;
+  background: #f8fafc !important;
+  border-bottom: 1px solid var(--se-line) !important;
+  padding-top: 11px !important;
+  padding-bottom: 11px !important;
+}
+body.se-workspace .main table tbody td { border-bottom: 1px solid #eef1f5 !important; color: var(--se-ink-2); }
+body.se-workspace .main table tbody tr:hover td { background: #fafbfe !important; }
+body.se-workspace .main table tbody td code,
+body.se-workspace .main table tbody td .mono { font-family: inherit !important; font-weight: 600; color: var(--se-ink); }
+
+/* Form controls in filter rows */
+body.se-workspace .main select,
+body.se-workspace .main input[type="text"],
+body.se-workspace .main input[type="search"],
+body.se-workspace .main input[type="date"] {
+  border-radius: 10px !important;
+  border-color: var(--se-line-strong) !important;
+}
+body.se-workspace .main select:focus,
+body.se-workspace .main input:focus { outline: none; border-color: var(--se-brand) !important; box-shadow: 0 0 0 3px var(--se-brand-50) !important; }
+
+/* ---------- 8. Phones & small tablets ------------------------------------------------------ */
+@media (max-width: 900px) {
+  body.se-workspace .main .view h1 { font-size: 20px !important; }
+  body.se-workspace .se-page-sub { font-size: 13px; }
+  /* Header: keep logo, status, bell, profile and the one quick action. */
+  body.se-workspace .slds-global-header { gap: 6px !important; padding: 0 10px !important; }
+  body.se-workspace #headerWhatsAppBtn,
+  body.se-workspace #headerHelpBtn { display: none !important; }
+  body.se-workspace .se-header-primary-btn {
+    padding: 8px 12px !important;
+    font-size: 13px !important;
+    white-space: nowrap;
+    line-height: 1.1 !important;
+  }
+  /* Bottom bar: every destination with a readable label, scrolls sideways. */
+  .shell.se-workspace #seNavList { padding: 6px 6px calc(6px + env(safe-area-inset-bottom)) !important; gap: 2px !important; }
+  .shell.se-workspace .se-nav-section { display: none !important; }
+  .shell.se-workspace .se-rail-nav .slds-rail-btn {
+    flex: 0 0 auto !important;
+    flex-direction: column !important;
+    min-width: 66px !important;
+    padding: 6px 8px !important;
+    gap: 2px !important;
+    font-size: 10.5px !important;
+    box-shadow: none !important;
+  }
+  .shell.se-workspace .se-rail-nav .slds-rail-label {
+    display: block !important;
+    font-size: 10.5px !important;
+    line-height: 1.1;
+    white-space: nowrap;
+  }
+  .shell.se-workspace .se-rail-nav .slds-rail-icon { font-size: 18px; width: auto; }
+  body.se-workspace .main { padding-bottom: 96px !important; }
+}
+
+/* ---------- 9. Header quick action and profile chip --------------------------------------- */
+body.se-workspace .se-header-primary-btn { white-space: nowrap; padding: 8px 14px !important; line-height: 1.2 !important; }
+/* On Enquiries the page already has "+ New Enquiry": do not show the same action twice. */
+body.se-workspace:has(#view-enquiries.active) .se-header-primary-btn { display: none !important; }
+body.se-workspace .se-header-user-chip { padding: 4px 10px 4px 4px !important; border-radius: 999px !important; border: 1px solid var(--se-line) !important; background: #fff !important; gap: 8px !important; }
+body.se-workspace .se-header-user-meta { display: flex !important; flex-direction: column; line-height: 1.15; white-space: nowrap; }
+body.se-workspace .se-header-user-meta > * { white-space: nowrap; }
+
+/* ---------- 10. Enquiries table: only what an engineer needs ------------------------------ */
+/* Cells are built in renderLeads() in LEAD_COLUMNS order: 1 checkbox, 2 ID, 3 Customer, 4 Contact,
+   5 Source, 6 Product, 7 State, 8 Country, 9 Owner, 10 Export, 11 SLA, 12 Stage, 13 Next action,
+   14 Callback, 15 Actions. For an engineer every row is their own lead in their own state, and
+   Country/Export are blank for domestic enquiries, so 7-10 are hidden; this brings Next action,
+   Callback and Actions back on screen. */
+body.se-workspace #leadsTable tr > :nth-child(7),
+body.se-workspace #leadsTable tr > :nth-child(8),
+body.se-workspace #leadsTable tr > :nth-child(9),
+body.se-workspace #leadsTable tr > :nth-child(10) { display: none; }
+body.se-workspace #leadsTable tr > td[colspan] { display: table-cell; }
+body.se-workspace #leadsTable .id-cell { white-space: nowrap; font-weight: 600; color: var(--se-ink); font-family: inherit !important; }
+body.se-workspace #leadsTable th,
+body.se-workspace #leadsTable td { padding-left: 10px !important; padding-right: 10px !important; }
+body.se-workspace #leadsTable td .sub { font-size: 12px; }
+/* Enquiries, combined (owner, 30 Oct 2026: too many columns). For an engineer the ID sits under the customer,
+   the source under the product, an SLA warning under the stage (only when at risk) and the call-back time under
+   the next action, so the ID, Source, SLA and Callback columns go; the row checkboxes go too (bulk tools are a
+   manager's). Visible columns: Customer, Contact, Product, Stage, Next action, Actions. */
+.lead-merged { display: none; }
+body.se-workspace #leadsTable .lead-merged { display: block; margin-top: 3px; }
+body.se-workspace #leadsTable .lead-merged.is-late { color: #b91c1c; font-weight: 600; }
+body.se-workspace #leadsTable tr > :nth-child(1),
+body.se-workspace #leadsTable tr > :nth-child(2),
+body.se-workspace #leadsTable tr > :nth-child(5),
+body.se-workspace #leadsTable tr > :nth-child(11),
+body.se-workspace #leadsTable tr > :nth-child(14) { display: none; }
+body.se-workspace #leadsTable tr.slds-listview-row { background: none !important; }
+body.se-workspace #leadsTable .sp-action-cell { white-space: nowrap; text-align: right; }
+body.se-workspace #leadsTable .sp-action-cell .btn-ghost { border: 0 !important; background: none !important; box-shadow: none !important; color: #475569 !important; padding: 3px 6px !important; font-weight: 600; }
+body.se-workspace #leadsTable .sp-action-cell .btn-ghost:hover { color: #1a6fe0 !important; text-decoration: underline; }
+/* The Softphone in the header is the dialer; importing Meta / Google Ads exports is a marketing job. */
+body.se-workspace #view-enquiries #phoneCallPanelBtn2,
+body.se-workspace #view-enquiries #importLeadsBtn,
+body.se-workspace #leadsBulkBar { display: none !important; }
+body.se-workspace #leadsDesktopFilters #leadSearch { flex: 1 1 320px; max-width: 460px; min-width: 200px; height: 38px; box-sizing: border-box; padding: 0 12px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; font: inherit; font-size: 13.5px; color: #0f172a; }
+body.se-workspace #leadsDesktopFilters #leadSearch:focus { outline: 2px solid #9cc3ff; border-color: #1a6fe0; }
+body.se-workspace #leadsTable .id-cell, body.se-workspace #leadsTable .lead-merged { letter-spacing: 0; }
+
+/* ---------- 11. Phone: KPI tiles two per row, compact ------------------------------------- */
+@media (max-width: 900px) {
+  body.se-workspace .se-kpi-cards-grid { display: grid !important; grid-template-columns: 1fr 1fr !important; gap: 10px !important; }
+  body.se-workspace .se-kpi-card { padding: 12px !important; min-height: 0 !important; }
+  body.se-workspace .se-kpi-icon-wrap { width: 30px !important; height: 30px !important; }
+  body.se-workspace .se-kpi-value { font-size: 22px !important; }
+  body.se-workspace .se-kpi-title { font-size: 12px !important; }
+  body.se-workspace .se-kpi-chevron { display: none !important; }
+  body.se-workspace .se-dash-banner { padding: 14px !important; }
+  body.se-workspace .se-banner-date-card { display: none !important; }
+}
+
+/* ---------- 12. One typeface for the whole work area ------------------------------------- */
+body.se-workspace .main,
+body.se-workspace .main *:not(code):not(pre):not(kbd) {
+  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif !important;
+}
+body.se-workspace .slds-global-header { padding-right: 16px !important; }
+/* Visits page repeated the signed-in name/role already shown in the header chip. */
+body.se-workspace #view-attendance #hrmsUserChip { display: none !important; }
+
+/* ---------- 13. My Day: no shortcuts that repeat the sidebar ------------------------------ */
+/* "Daily Sales Tracker" = Targets in the sidebar; "Back to Cockpit" = Home in the sidebar. */
+body.se-workspace #view-tasks button[onclick*="dailytracker"],
+body.se-workspace #view-tasks button[onclick*="data-view=\'dashboard\'"] { display: none !important; }
+/* Owner is always the engineer. */
+body.se-workspace #tasksTable .mday-owner { display: none; }
+/* My Day (owner, 30 Oct 2026: too busy). The calling banner repeats the Softphone button in the header, and the
+   filter dropdown repeats the four count cards above the list, which already filter it. */
+body.se-workspace #ctiBanner,
+body.se-workspace #tasksToolbar { display: none !important; }
+body.se-workspace #tasksStageRibbon { margin-bottom: 14px !important; }
+/* Header: keep the quick action off the window edge. */
+body.se-workspace .se-header-primary-btn { margin-right: 12px !important; }
+body.se-workspace #view-tasks button[onclick*="dashboard"] { display: none !important; }
+/* The header is offset by the sidebar; size it to the remaining width so its right end is on screen. */
+.shell.se-workspace .slds-global-header { right: 0 !important; width: auto !important; max-width: none !important; box-sizing: border-box; }
+/* Header measured 1213px of content in 1200px: let the search box take the remaining space only. */
+.shell.se-workspace .slds-search-box-wrap { flex: 1 1 auto !important; min-width: 160px !important; max-width: 460px !important; width: auto !important; }
+.shell.se-workspace .slds-header-right { flex: 0 0 auto !important; }
+
+/* ---------- 14. Phone list cards and filter chips (classes had no styles before) ---------- */
+body.se-workspace .slds-mobile-card {
+  background: var(--se-surface);
+  border: 1px solid var(--se-line);
+  border-radius: var(--se-radius);
+  box-shadow: var(--se-shadow);
+  padding: 14px;
+  margin: 0 0 10px;
+  font-size: 13.5px;
+  color: var(--se-ink-2);
+}
+body.se-workspace .slds-mobile-card.is-due { border-left: 3px solid #dc2626; }
+body.se-workspace .smc-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+body.se-workspace .smc-title { font-size: 15px; font-weight: 600; color: var(--se-ink); line-height: 1.3; }
+body.se-workspace .smc-sub { font-size: 12.5px; color: var(--se-muted); margin-top: 2px; }
+body.se-workspace .smc-sub .id-cell { font-weight: 600; color: var(--se-ink-2); }
+body.se-workspace .smc-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 !important; }
+body.se-workspace .smc-pill {
+  display: inline-flex; gap: 4px; align-items: baseline;
+  background: #f4f6fa; border-radius: 8px; padding: 5px 9px;
+  font-size: 12.5px; color: var(--se-ink-2);
+}
+body.se-workspace .smc-pill b { font-weight: 600; }
+body.se-workspace .smc-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+body.se-workspace .smc-actions .btn { flex: 1 1 auto; justify-content: center; min-height: 38px; }
+body.se-workspace .smfb-chip {
+  appearance: none;
+  border: 1px solid var(--se-line-strong);
+  background: #fff;
+  color: var(--se-ink-2);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  font-weight: 500;
+  margin: 0 6px 6px 0;
+  cursor: pointer;
+}
+body.se-workspace .smfb-chip.active,
+body.se-workspace .smfb-chip[aria-pressed="true"] { background: var(--se-brand); border-color: var(--se-brand); color: #fff; }
+
+/* ---------- 15. Notice when later-callback enquiries are hidden --------------------------- */
+.leads-scheduled-notice {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin: 0 0 12px; padding: 10px 14px;
+  background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px;
+  font-size: 13px; color: #1e3a8a;
+}
+.leads-scheduled-notice .btn { margin-left: auto; }
+
+
+/* ---------- 16. Collections: Payments window (all roles that open it) --------------------- */
+.col-modal .col-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 6px 0 16px; }
+.col-modal .col-tile { border: 1px solid #e6eaf0; border-radius: 12px; padding: 12px 14px; background: #fff; }
+.col-modal .col-tile span { display: block; font-size: 12px; color: #64748b; margin-bottom: 4px; }
+.col-modal .col-tile b { font-size: 20px; color: #0f172a; letter-spacing: -.01em; }
+.col-modal .col-tile.ok b { color: #047857; } .col-modal .col-tile.warn b { color: #b45309; } .col-modal .col-tile.due b { color: #1d4ed8; }
+.col-modal .col-section { border-top: 1px solid #eef1f5; padding-top: 12px; margin-top: 12px; }
+.col-modal .col-section-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.col-modal .col-section-head h3 { margin: 0; font-size: 15px; }
+.col-table { width: 100%; font-size: 13px; border-collapse: collapse; }
+.col-table th { text-align: left; font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; color: #64748b; padding: 8px; border-bottom: 1px solid #e6eaf0; background: #f8fafc; }
+.col-table td { padding: 9px 8px; border-bottom: 1px solid #f1f4f8; vertical-align: top; }
+.col-modal .col-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.col-modal .col-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: #334155; }
+.col-modal .col-form .wide { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; }
+.col-modal .col-form input, .col-modal .col-form select, .col-editor input, .col-editor select { border: 1px solid #d5dbe4; border-radius: 8px; padding: 7px 9px; font-size: 13px; }
+.col-editor { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; background: #f8fafc; border: 1px solid #e6eaf0; border-radius: 12px; padding: 12px; }
+.col-editor-row { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1.2fr auto; gap: 8px; align-items: center; }
+.col-due-time-label { display: flex; flex-direction: column; gap: 3px; font-size: 10px; color: #64748b; }
+.col-plan-error { color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 8px 10px; font-size: 12px; }
+#colPlanReason[aria-invalid="true"] { border-color: #dc2626 !important; outline: 2px solid #fee2e2; }
+.col-amt { display: flex; gap: 4px; } .col-amt input { width: 100%; }
+.col-editor-foot { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+#colPlanTotals.ok { color: #047857; font-weight: 600; } #colPlanTotals.bad { color: #b91c1c; font-weight: 600; }
+body.se-workspace .se-kpi-cards-grid { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)) !important; }
+@media (max-width: 900px) {
+  .col-modal .col-tiles { grid-template-columns: 1fr 1fr; }
+  .col-modal .col-form { grid-template-columns: 1fr; }
+  .col-editor-row { grid-template-columns: 1fr 1fr; }
+  .col-due-time-label { grid-column: 1 / -1; }
+}
+
+
+/* ---------- 17. FT-2 standard-deal mark (all roles) -------------------------------------- */
+.sd-mark { margin-top: 4px; font-size: 11.5px; line-height: 1.35; }
+.sd-badge { display: inline-block; background: #dcfce7; color: #166534; border: 1px solid #86efac; border-radius: 999px; padding: 2px 9px; font-weight: 600; font-size: 11px; }
+.sd-not { color: #64748b; max-width: 260px; }
+
+/* ---------- 18. Payments per instalment: record + proof on the instalment row ---------- */
+.col-modal .col-inst-pay { margin-top: 6px; font-size: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.col-modal .col-proof img { height: 40px; width: 40px; object-fit: cover; border-radius: 6px; border: 1px solid #d5dbe4; vertical-align: middle; }
+.col-modal .col-pay-row > td { background: #f8fafc; border-top: 0; padding: 10px 12px 14px; }
+.col-modal .col-pay-title { font-size: 13px; color: #0f172a; }
+.col-modal .col-proof-pick { grid-column: 1 / -1; }
+.col-modal .col-proof-preview img { margin-top: 6px; max-height: 120px; max-width: 220px; border-radius: 8px; border: 1px solid #d5dbe4; }
+@media (max-width: 700px) {
+  .col-modal .col-form { grid-template-columns: 1fr; }
+  .col-modal .col-form .wide { flex-direction: column; align-items: stretch; }
+}
+
+/* ---------- 19. Quotations list: one status badge + one quiet detail line ---------------- */
+.q-status { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; max-width: 240px; }
+.q-status .q-sub { font-size: 11.5px; line-height: 1.35; color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
+.q-status .sd-mark { margin-top: 1px; }
+.q-status .sd-not { font-size: 11px; color: #94a3b8; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 240px; }
+
+/* ---------- 20. Quotations list actions: one main button + "More" menu -------------------- */
+.q-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.q-actions .btn { margin: 0; }
+.q-more { position: relative; }
+.q-more > summary { list-style: none; cursor: pointer; }
+.q-more > summary::-webkit-details-marker { display: none; }
+.q-more .q-more-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 170px; display: flex; flex-direction: column; gap: 2px; padding: 6px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; box-shadow: 0 10px 24px rgba(15, 23, 42, .12); }
+.q-more .q-more-menu .btn { justify-content: flex-start; text-align: left; width: 100%; border-color: transparent; }
+.q-actions { flex-wrap: nowrap; }
+.q-actions .btn, .q-more > summary { white-space: nowrap; }
+#quotesBody td:nth-child(3) { min-width: 150px; }
+
+/* ---------- 21. Orders: waiting for a verified advance before production (D-E) -------- */
+.order-advance-wait { margin-top: 4px; font-size: 11.5px; font-weight: 600; color: #b45309; }
+
+/* Payment window made simple (22 Nov 2026): "Still to pay" first, progress bar, full / part choice, left-after line. */
+.col-modal .col-tile.big { border-color: #bfdbfe; background: #eff6ff; }
+.col-modal .col-tile.big b { font-size: 24px; }
+.col-modal .col-progress { display: flex; height: 8px; border-radius: 99px; background: #eef1f5; overflow: hidden; margin: -6px 0 6px; }
+.col-modal .col-progress i { display: block; background: #059669; }
+.col-modal .col-progress i.wait { background: #f59e0b; }
+.col-modal .col-progress-text { margin: 0 0 4px; font-size: 13px; color: #334155; }
+.col-modal .col-progress-text .ok { color: #047857; }
+.col-modal .col-q { font-size: 13px; font-weight: 700; color: #0f172a; margin-bottom: 6px; }
+.col-modal .col-form > .wide:has(.col-q) { flex-direction: column; align-items: flex-start; gap: 0; }
+.col-modal .col-choice { display: flex; flex-wrap: wrap; gap: 8px; }
+.col-modal .col-choice-btn { border: 1px solid #cbd5e1; background: #fff; color: #0f172a; border-radius: 999px; padding: 7px 14px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.col-modal .col-choice-btn:hover { border-color: #1d4ed8; }
+.col-modal .col-choice-btn.on { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
+.col-modal .col-choice-btn:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px; }
+.col-modal .col-after { grid-column: span 2; align-self: end; font-size: 13px; color: #334155; background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 8px; padding: 8px 10px; }
+.col-modal .col-after.ok { color: #047857; background: #ecfdf5; border-color: #a7f3d0; font-weight: 600; }
+.col-modal .col-after.bad { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
+.col-modal .col-form label[hidden] { display: none; }
+/* full-width fields stack label over input, left-aligned (were centred side by side) */
+.col-modal .col-form label.wide { flex-direction: column; align-items: stretch; gap: 4px; }
+.col-modal .col-form .col-submit { justify-content: flex-start; flex-wrap: wrap; }
+.col-modal details.col-plan > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.col-modal details.col-plan > summary::-webkit-details-marker { display: none; }
+.col-modal details.col-plan > summary h3 { margin: 0; font-size: 15px; }
+.col-modal details.col-plan > summary::before { content: '▸'; color: #64748b; font-size: 12px; }
+.col-modal details.col-plan[open] > summary::before { content: '▾'; }
+@media (max-width: 720px) { .col-modal .col-after { grid-column: 1 / -1; } }
+/* "When will the rest come?" + quick splits (22 Nov 2026) */
+.col-modal .col-form > .col-rest { flex-direction: column; align-items: stretch; gap: 8px; background: #f8fafc; border: 1px solid #e6eaf0; border-radius: 12px; padding: 12px; }
+.col-modal .col-form > .col-rest[hidden] { display: none; }
+.col-modal .col-rest .col-q { margin-bottom: 0; }
+.col-modal .col-rest-fields { display: flex; flex-wrap: wrap; gap: 10px; }
+.col-modal .col-rest-fields[hidden] { display: none; }
+.col-modal .col-rest-fields label { min-width: 160px; }
+.col-modal .col-rest-preview .col-table { margin-bottom: 4px; background: #fff; }
+.col-quick-split { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+/* Clear payment entry (9 Dec 2026): amount first, then only the payment details Accounts needs. */
+.col-modal { max-width: 860px !important; max-height: calc(100vh - 24px); overflow-y: auto; }
+.col-modal .col-form { gap: 12px 14px; }
+.col-modal .col-form-heading { justify-content: space-between; flex-wrap: wrap; padding-bottom: 9px; border-bottom: 1px solid #e6eaf0; }
+.col-modal .col-form-heading b, .col-modal .col-pay-block > b { color: #0f172a; font-size: 13px; }
+.col-modal .col-form-heading span { color: #64748b; font-size: 12px; }
+.col-modal .col-form .col-pay-block { display: grid; justify-items: stretch; align-items: stretch; gap: 8px; }
+.col-modal .col-pay-inputs { display: grid; grid-template-columns: minmax(180px, .8fr) minmax(0, 1.2fr); align-items: end; gap: 10px; }
+.col-modal .col-pay-inputs .col-after { grid-column: auto; align-self: end; min-height: 18px; }
+.col-modal .col-details-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.col-modal .col-proof-pick { display: flex !important; flex-direction: column; align-items: stretch !important; gap: 5px !important; color: #334155; font-size: 12px; font-weight: 600; }
+.col-modal .col-proof-pick small { color: #64748b; font-size: 11px; font-weight: 500; }
+.col-modal .col-submit { align-items: center; gap: 10px; }
+.col-modal .col-submit .sub { max-width: 320px; line-height: 1.4; }
+.col-modal .col-plan .col-table { min-width: 700px; }
+.col-modal .col-plan .col-table td:first-child b { white-space: nowrap; }
+.col-modal .col-tiles.col-summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 12px; align-items: stretch; }
+.col-modal .col-sum-lines { display: flex; flex-direction: column; gap: 4px; justify-content: center; border: 1px solid #e6eaf0; border-radius: 12px; padding: 8px 14px; }
+.col-modal .col-sum-lines .col-tile { border: 0; padding: 2px 0; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; background: transparent; }
+.col-modal .col-sum-lines .col-tile span { margin: 0; font-size: 13px; }
+.col-modal .col-sum-lines .col-tile b { font-size: 15px; }
+.col-modal .col-tile.big b { font-size: 28px; }
+.col-modal .col-step { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.col-modal .col-step-n { width: 22px; height: 22px; border-radius: 50%; background: #1d4ed8; color: #fff; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+.col-modal .col-step .col-q { margin: 0; }
+.col-modal .col-form > .col-choice { display: flex; flex-wrap: wrap; gap: 8px; }
+.col-modal .col-note { display: block; }
+.col-modal .col-note summary { cursor: pointer; color: #1d4ed8; font-size: 13px; font-weight: 600; list-style: none; }
+.col-modal .col-note summary::-webkit-details-marker { display: none; }
+.col-modal .col-note input { margin-top: 6px; width: 100%; box-sizing: border-box; }
+.col-modal .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 720px) { .col-modal .col-tiles.col-summary { grid-template-columns: 1fr; } }
+@media (max-width: 700px) {
+  .col-modal { width: calc(100vw - 16px) !important; max-height: calc(100dvh - 16px); padding: 14px !important; }
+  .col-modal .col-pay-inputs, .col-modal .col-details-grid { grid-template-columns: 1fr; }
+  .col-modal .col-submit { align-items: stretch; }
+  .col-modal .col-submit .btn { width: 100%; justify-content: center; }
+  .col-modal .col-choice-btn { padding: 6px 9px; font-size: 12px; }
+  .col-modal .col-plan .col-table { display: block; min-width: 0; }
+  .col-modal .col-plan .col-table thead { display: none; }
+  .col-modal .col-plan .col-table tbody { display: grid; gap: 8px; }
+  .col-modal .col-plan .col-table tbody tr:not(.col-pay-row) { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 12px; padding: 10px; border: 1px solid #e6eaf0; border-radius: 10px; background: #fff; }
+  .col-modal .col-plan .col-table tbody tr:not(.col-pay-row) td { display: block; min-width: 0; padding: 3px 0; border: 0; font-size: 12px; white-space: normal !important; }
+  .col-modal .col-plan .col-table tbody tr:not(.col-pay-row) td:first-child,
+  .col-modal .col-plan .col-table tbody tr:not(.col-pay-row) td:last-child { grid-column: 1 / -1; }
+  .col-modal .col-plan .col-table tbody tr:not(.col-pay-row) td:first-child b { white-space: normal; font-size: 13px; }
+  .col-modal .col-plan .col-table tbody tr:not(.col-pay-row) td:nth-child(2)::before { content: 'Amount'; display: block; color: #64748b; font-size: 10px; }
+  .col-modal .col-plan .col-table tbody tr:not(.col-pay-row) td:nth-child(3)::before { content: 'Due'; display: block; color: #64748b; font-size: 10px; }
+  .col-modal .col-plan .col-table tbody tr:not(.col-pay-row) td:nth-child(4)::before { content: 'Status'; display: block; color: #64748b; font-size: 10px; }
+  .col-modal .col-plan .col-table tbody tr:not(.col-pay-row) td:nth-child(5)::before { content: 'Left to pay'; display: block; color: #64748b; font-size: 10px; }
+  .col-modal .col-plan .col-table tbody tr:not(.col-pay-row) td:last-child { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-start !important; }
+  .col-modal .col-plan .col-table tbody tr.col-pay-row { display: block; }
+  .col-modal .col-plan .col-table tbody tr.col-pay-row > td { display: block; width: auto; padding: 8px; }
+}
+/* Orders: money under the Payment badge + "Record a payment" picker (23 Nov 2026) */
+.ord-pay-due { font-size: 11.5px; font-weight: 700; color: #1d4ed8; margin-top: 3px; white-space: nowrap; }
+.ord-pay-btn { display: flex; flex-direction: column; align-items: flex-start; gap: 0; background: none; border: 1px solid transparent; border-radius: 8px; padding: 4px 6px; margin: -4px -6px; text-align: left; cursor: pointer; font: inherit; }
+.ord-pay-btn:hover, .ord-pay-btn:focus-visible { background: #f5f9ff; border-color: #c7dbfb; outline: none; }
+.ord-pay-view { font-size: 11.5px; font-weight: 600; color: #1a56db; margin-top: 3px; text-decoration: underline; text-underline-offset: 2px; }
+.ord-pay-wait { font-size: 11px; color: #b45309; white-space: nowrap; }
+#view-orders .topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ord-pick-search { width: 100%; box-sizing: border-box; border: 1px solid #d5dbe4; border-radius: 10px; padding: 9px 12px; font-size: 14px; margin-bottom: 10px; }
+.ord-pick-list { display: flex; flex-direction: column; gap: 6px; max-height: 60vh; overflow: auto; }
+.ord-pick-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left; width: 100%; border: 1px solid #e6eaf0; border-radius: 10px; background: #fff; padding: 10px 12px; cursor: pointer; font: inherit; color: #0f172a; }
+.ord-pick-row:hover, .ord-pick-row:focus-visible { border-color: #1d4ed8; background: #eff6ff; outline: none; }
+.ord-pick-row .sub { display: block; font-size: 12px; color: #64748b; font-weight: 400; }
+.ord-pick-amt { text-align: right; font-weight: 700; color: #1d4ed8; white-space: nowrap; }
+
+/* Machine type chips + call-card pill (se-machine-ui.js, 24 Nov 2026) */
+.smt-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 12px; }
+.smt-bar[hidden] { display: none; }
+.smt-l { font-size: 12px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: .04em; margin-right: 2px; }
+.smt-chip { border: 1px solid #d0d7e2; background: #fff; color: #1f2a44; border-radius: 999px; padding: 5px 12px; font: 600 13px/1.2 inherit; cursor: pointer; }
+.smt-chip b { font-weight: 700; color: #64748b; margin-left: 2px; }
+.smt-chip:hover { border-color: #94a3b8; }
+.smt-chip.on { background: #1e4fd8; border-color: #1e4fd8; color: #fff; }
+.smt-chip.on b { color: #dbe6ff; }
+.smt-chip:focus-visible, .smt-pill:focus-visible { outline: 2px solid #1e4fd8; outline-offset: 2px; }
+.smt-pill { border: 1px solid #c7d7fe; background: #eef4ff; color: #1e4fd8; border-radius: 999px; padding: 1px 9px; font: 600 12px/1.6 inherit; cursor: pointer; vertical-align: 1px; }
+.smt-select { font-size: 13px; padding: 3px 6px; border-radius: 6px; border: 1px solid #94a3b8; max-width: 240px; }
+@media (max-width: 640px) { .smt-bar { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; } .smt-chip { flex: 0 0 auto; } }
+
+/* Payment status view (1 Dec 2026). */
+.col-status .col-section-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.col-st-state { color: #1a56db; }
+.col-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 8px; }
+.col-st { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
+.col-st-dot { flex: none; width: 12px; height: 12px; margin-top: 3px; border-radius: 999px; background: #cbd5e1; }
+.col-st.done .col-st-dot { background: #16a34a; } .col-st.wait .col-st-dot { background: #f59e0b; } .col-st.due .col-st-dot { background: #dc2626; }
+.col-st b { font-size: 12.5px; color: #475569; } .col-st-amt { font-size: 17px; font-weight: 700; color: #0f172a; }
+@media (max-width: 700px) { .col-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* 1 Dec 2026: an open More menu floats above the whole page (placed by app.js), so no row or footer covers it. */
+.q-more-menu.q-more-float { position: fixed; z-index: 3000; min-width: 170px; display: flex; flex-direction: column; gap: 2px; padding: 6px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; box-shadow: 0 10px 28px rgba(15, 23, 42, .16); }
+
+/* 1 Dec 2026 (UI pass): the Orders list fits a 1366 screen without sideways scrolling - order numbers on one line,
+   a narrower machine column, compact pills and action buttons. */
+#ordersTable th, #ordersTable td { padding-left: 6px; padding-right: 6px; }
+#ordersTable td.id-cell { white-space: nowrap; font-size: 12px; }
+#ordersTable td:nth-child(3) { max-width: 120px; } #ordersTable td:nth-child(4) { max-width: 105px; } #ordersTable td:nth-child(6) { max-width: 170px; }
+#ordersTable td:nth-child(7) { white-space: nowrap; font-size: 12px; }
+#ordersTable td:nth-child(8) .slds-badge, #ordersTable td:nth-child(8) [class*="badge"] { font-size: 10.5px; padding: 1px 6px; }
+#ordersTable td:last-child { white-space: nowrap; }
+#ordersTable td:last-child .btn { padding: 4px 10px; font-size: 12px; }

@@ -278,29 +278,47 @@ export default function OrdersScreen({ navigation }) {
                 </View>
               </View>
 
-              {/* Client Operational Shortcuts */}
+              {/* Role-Aware Operational Shortcuts */}
               <View style={styles.shortcutsRow}>
-                {isDelivered ? (
-                  <TouchableOpacity
-                    style={styles.serviceShortcut}
-                    onPress={() => navigation.navigate('BookService', { orderId: item.id })}
-                  >
-                    <Text style={styles.serviceShortcutText}>🔧 Request Coimbatore On-Site Engineer</Text>
-                  </TouchableOpacity>
+                {isSeller ? (
+                  <>
+                    <TouchableOpacity
+                      style={styles.serviceShortcut}
+                      onPress={() => navigation.navigate('SellerOperations')}
+                    >
+                      <Text style={styles.serviceShortcutText}>📦 Manage &amp; Fulfill Order</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => navigation.navigate('OrderDetail', { order: item })}
+                    >
+                      <Text style={styles.disputeText}>Track / Update Status</Text>
+                    </TouchableOpacity>
+                  </>
                 ) : (
-                  <TouchableOpacity
-                    style={styles.serviceShortcut}
-                    onPress={() => navigation.navigate('TurnkeyLine')}
-                  >
-                    <Text style={styles.serviceShortcutText}>📹 Request Live Factory FAT Inspection</Text>
-                  </TouchableOpacity>
-                )}
+                  <>
+                    {isDelivered ? (
+                      <TouchableOpacity
+                        style={styles.serviceShortcut}
+                        onPress={() => navigation.navigate('BookService', { orderId: item.id })}
+                      >
+                        <Text style={styles.serviceShortcutText}>🔧 Request Installation / Engineer</Text>
+                      </TouchableOpacity>
+                    ) : (
+                      <TouchableOpacity
+                        style={styles.serviceShortcut}
+                        onPress={() => navigation.navigate('TurnkeyLine')}
+                      >
+                        <Text style={styles.serviceShortcutText}>📹 Schedule Inspection / Service</Text>
+                      </TouchableOpacity>
+                    )}
 
-                <TouchableOpacity
-                  onPress={() => navigation.navigate('DisputeDetail', { orderId: item.id })}
-                >
-                  <Text style={styles.disputeText}>Report Concern</Text>
-                </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => navigation.navigate('DisputeDetail', { orderId: item.id })}
+                    >
+                      <Text style={styles.disputeText}>Report Concern</Text>
+                    </TouchableOpacity>
+                  </>
+                )}
               </View>
             </View>
           );

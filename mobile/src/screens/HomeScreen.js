@@ -14,10 +14,15 @@ import {
   Alert,
   Linking,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as ImagePicker from 'expo-image-picker';
 import { api } from '../api/client';
+import { resolveMediaUrl } from '../utils/productImage';
+import { getRecentlyViewed } from '../lib/compareAndRecents';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useCart } from '../context/CartContext';
+import { useGstMode, computeGstBreakdown } from '../context/BusinessGstContext';
 import {
   TECHNOPAC_COMPANY,
   PACKAGING_SUBSTRATES,
@@ -25,7 +30,7 @@ import {
   TECHNOPAC_PRODUCTS,
 } from '../data/technopacData';
 import {
-  TechnoMartLogoMobile,
+  BharathMartLogoMobile,
   SearchIcon,
   CameraIcon,
   MicIcon,
@@ -37,6 +42,9 @@ import {
   PrimeCrownIcon,
   TruckIcon,
   RfqIcon,
+  YouIcon,
+  ChatIcon,
+  CartIcon,
 } from '../components/AppIcons';
 
 const CATEGORIES = [
@@ -44,11 +52,11 @@ const CATEGORIES = [
   { id: 'packing-machines', name: 'VFFS & Packing', icon: '📦' },
   { id: 'filling-machines', name: 'Auger & Fillers', icon: '🧪' },
   { id: 'processing-machines', name: 'Ribbon Blenders', icon: '⚙️' },
-  { id: 'secondary-packing', name: 'Case Packers', icon: '🤖' },
-  { id: 'bagging-machines', name: '10-50kg Bagging', icon: '🌾' },
-  { id: 'industrial-conveyors', name: 'Z-Elevators', icon: '🔄' },
+  { id: 'secondary-packaging-machines', name: 'Case Packers', icon: '🤖' },
+  { id: 'bagging-mc', name: '10-50kg Bagging', icon: '🌾' },
+  { id: 'conveyors', name: 'Z-Elevators', icon: '🔄' },
   { id: 'inspection-qc', name: 'Checkweighers', icon: '🛡️' },
-  { id: 'turnkey-projects', name: 'Turnkey Plants', icon: '🏭' },
+  { id: 'turnkey', name: 'Turnkey Plants', icon: '🏭' },
   { id: 'machinery', name: 'General Machines', icon: '⚙️' },
   { id: 'electronics', name: 'Electronics & IT', icon: '💻' },
   { id: 'raw', name: 'Raw Materials', icon: '🧱' },
@@ -81,12 +89,15 @@ const HERO_BANNERS = [
   },
 ];
 
-export default function HomeScreen({ navigation }) {
+export default function HomeScreen({ navigation, route }) {
   const { user, token, switchRole } = useAuth();
   const { theme } = useTheme();
-  const { addToCart } = useCart();
+  const { items: cartItems = [], addToCart } = useCart();
+  const { businessMode, toggleBusinessMode } = useGstMode();
+  const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const styles = getStyles(theme, width);
+  const styles = getStyles(theme, width, insets);
+  const cartCount = cartItems.reduce((sum, i) => sum + (i.qty || 1), 0);
 
   const [query, setQuery] = useState('');
   const [selectedCat, setSelectedCat] = useState('all');
@@ -94,6 +105,28 @@ export default function HomeScreen({ navigation }) {
   const [deals, setDeals] = useState([]);
   const [loading, setLoading] = useState(false);
   const [activeBannerIdx, setActiveBannerIdx] = useState(0);
+  const [recentItems, setRecentItems] = useState([]);
+  const [deliveryLabel, setDeliveryLabel] = useState(user?.preferredCity || 'All India');
+
+  useEffect(() => {
+    getRecentlyViewed().then(setRecentItems);
+  }, []);
+
+  useEffect(() => {
+    if (user?.preferredCity) {
+      setDeliveryLabel(user.preferredCity);
+    }
+    if (!token) return;
+    api.getAddresses(token)
+      .then((list) => {
+        const arr = Array.isArray(list) ? list : [];
+        const def = arr.find((a) => a.isDefault) || arr[0];
+        if (def?.city || def?.pincode) {
+          setDeliveryLabel(`${def.city || user?.preferredCity || 'India'}${def.pincode ? ` ${def.pincode}` : ''}`);
+        }
+      })
+      .catch(() => {});
+  }, [token, user?.preferredCity]);
 
   // Quick RFQ state for IndiaMART box
   const [rfqProduct, setRfqProduct] = useState('');
@@ -111,8 +144,8 @@ export default function HomeScreen({ navigation }) {
         api.getDeals().catch(() => []),
       ]);
       let prodsList = prods || [];
-      if (prodsList.length === 0) {
-        // Fallback to Technopac synthetic packaging machinery dataset
+      if (prodsList.length === 0 && !(q && q.trim())) {
+        // Offline / unseeded preview fallback when browsing without a search query
         const filtered = cat && cat !== 'all'
           ? TECHNOPAC_PRODUCTS.filter((tp) => tp.categorySlug === cat)
           : TECHNOPAC_PRODUCTS;
@@ -148,6 +181,22 @@ export default function HomeScreen({ navigation }) {
     loadData(query, selectedCat);
   }, [loadData, selectedCat]);
 
+  useEffect(() => {
+    const incomingCat = route?.params?.category;
+    if (!incomingCat) return;
+    const norm = String(incomingCat).trim().toLowerCase();
+    const matched = CATEGORIES.find(
+      (c) => c.id.toLowerCase() === norm || c.name.toLowerCase() === norm
+    );
+    if (matched) {
+      setSelectedCat(matched.id);
+    } else {
+      setSelectedCat('all');
+      setQuery(String(incomingCat));
+      loadData(String(incomingCat), 'all');
+    }
+  }, [route?.params?.category, loadData]);
+
   async function handleQuickRfq() {
     if (!rfqProduct.trim()) {
       Alert.alert('RFQ Requirement', 'Please enter what product or machinery you are looking for.');
@@ -161,12 +210,52 @@ export default function HomeScreen({ navigation }) {
     setRfqQty('');
   }
 
-  function handleVoiceSearch() {
-    Alert.alert('Voice Search', 'Listening for your search terms... (Say e.g. "Industrial CNC Lathe" or "Packaging Boxes")');
+  async function handleVoiceSearch() {
+    if (query.trim()) {
+      try {
+        const res = await api.post('/api/edge/ai/parse-vernacular', { text: query });
+        const norm = res?.data?.normalizedQuery;
+        if (norm) {
+          setQuery(norm);
+          loadData(norm, selectedCat);
+          return;
+        }
+      } catch {
+        // fallback to normal search
+      }
+      loadData(query, selectedCat);
+      return;
+    }
+    Alert.alert(
+      'Vernacular Voice & Smart Search',
+      'Type or dictate in English, Hindi, Hinglish, Tamil, Telugu, or Bengali (e.g., "500 kg masala packing machine chahiye").'
+    );
   }
 
-  function handleCameraSearch() {
-    Alert.alert('TechnoMart Lens', 'Point camera at any product or equipment to find verified suppliers on TechnoMart.');
+  async function handleCameraSearch() {
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm?.granted) {
+        Alert.alert('Permission Needed', 'Allow photo library access to match industrial spares & machinery via Visual Lens.');
+        return;
+      }
+      const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.7 });
+      if (picked.canceled || !picked.assets?.[0]) return;
+      setLoading(true);
+      const asset = picked.assets[0];
+      const res = await api.visualSearchUpload({ uri: asset.uri, name: asset.fileName || 'lens.jpg', mimeType: asset.mimeType || 'image/jpeg' });
+      const matched = res?.products || res?.items || [];
+      if (matched.length > 0) {
+        setProducts(matched);
+        Alert.alert('Visual Lens Match', `Found ${matched.length} visually matching listing(s).`);
+      } else {
+        Alert.alert('Visual Lens', 'No exact visual match yet — try keyword or HSN search.');
+      }
+    } catch (err) {
+      Alert.alert('Visual Lens', err.message || 'Could not analyze image.');
+    } finally {
+      setLoading(false);
+    }
   }
 
   const renderHeader = () => (
@@ -179,7 +268,7 @@ export default function HomeScreen({ navigation }) {
       >
         <PinIcon size={14} color="#FF9900" />
         <Text style={styles.locationText} numberOfLines={1}>
-          Deliver to {user?.name?.split(' ')[0] || 'Guest'} - Mumbai 400001
+          Deliver to {user?.name?.split(' ')[0] || 'Guest'} - {deliveryLabel}
         </Text>
         <View style={styles.primePill}>
           <PrimeCrownIcon size={11} color="#FF9900" />
@@ -473,7 +562,7 @@ export default function HomeScreen({ navigation }) {
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
               <Text style={styles.sectionTitle}>⚡ Lightning Deals</Text>
               <View style={styles.timerPill}>
-                <Text style={styles.timerText}>Ends in 03h 48m</Text>
+                <Text style={styles.timerText}>Active Offers</Text>
               </View>
             </View>
             <TouchableOpacity onPress={() => navigation.navigate('Deals')}>
@@ -482,33 +571,73 @@ export default function HomeScreen({ navigation }) {
           </View>
 
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.dealsScroll}>
-            {deals.map((item) => (
+            {deals.map((item) => {
+              const offerPct = item.offerPercent || item.discountPercent;
+              const dealImg = resolveMediaUrl(item.images?.[0]);
+              return (
               <TouchableOpacity
                 key={item.id}
                 style={styles.dealCard}
                 onPress={() => navigation.navigate('ProductDetail', { productId: item.id })}
               >
-                {item.images?.[0] ? (
-                  <Image source={{ uri: item.images[0] }} style={styles.dealImage} />
+                {dealImg ? (
+                  <Image source={{ uri: dealImg }} style={styles.dealImage} />
                 ) : (
                   <View style={[styles.dealImage, { backgroundColor: theme.surface2 }]} />
                 )}
-                <View style={styles.dealBadge}>
-                  <Text style={styles.dealBadgeText}>UP TO 35% OFF</Text>
-                </View>
+                {offerPct ? (
+                  <View style={styles.dealBadge}>
+                    <Text style={styles.dealBadgeText}>{offerPct}% OFF</Text>
+                  </View>
+                ) : (
+                  <View style={styles.dealBadge}>
+                    <Text style={styles.dealBadgeText}>SPECIAL OFFER</Text>
+                  </View>
+                )}
                 <Text style={styles.dealTitle} numberOfLines={1}>
                   {item.name}
                 </Text>
                 <Text style={styles.dealPrice}>
-                  ₹{(item.priceFixed || item.priceMin || 999).toLocaleString('en-IN')}
+                  ₹{(item.priceFixed || item.priceMin || 0).toLocaleString('en-IN')}
                 </Text>
-                {/* Visual Claimed Bar */}
-                <View style={styles.claimedBarBg}>
-                  <View style={[styles.claimedBarFill, { width: '74%' }]} />
-                </View>
-                <Text style={styles.claimedText}>74% Claimed</Text>
+                <Text style={styles.claimedText}>
+                  {item.stock != null ? `${item.stock} in stock` : `MOQ ${item.moq || 1}`}
+                </Text>
               </TouchableOpacity>
-            ))}
+              );
+            })}
+          </ScrollView>
+        </View>
+      )}
+
+      {/* Recently Viewed (Amazon Keep Shopping Rail) */}
+      {recentItems.length > 0 && (
+        <View style={{ marginBottom: 14 }}>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Recently Viewed</Text>
+            <TouchableOpacity onPress={() => navigation.navigate('Compare')}>
+              <Text style={{ fontSize: 12, fontWeight: '700', color: theme.blue }}>Compare Queue ›</Text>
+            </TouchableOpacity>
+          </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            {recentItems.map((rp) => {
+              const rpImg = resolveMediaUrl(rp.images?.[0]);
+              return (
+              <TouchableOpacity
+                key={rp.id}
+                onPress={() => navigation.navigate('ProductDetail', { productId: rp.id })}
+                style={{ width: 128, marginRight: 10, backgroundColor: theme.surface, borderRadius: 10, padding: 8, borderWidth: 1, borderColor: theme.border }}
+              >
+                {rpImg ? (
+                  <Image source={{ uri: rpImg }} style={{ width: '100%', height: 68, borderRadius: 6 }} resizeMode="cover" />
+                ) : (
+                  <View style={{ width: '100%', height: 68, borderRadius: 6, backgroundColor: theme.surface2 }} />
+                )}
+                <Text numberOfLines={1} style={{ fontSize: 11, fontWeight: '700', color: theme.text, marginTop: 4 }}>{rp.name}</Text>
+                <Text style={{ fontSize: 11, fontWeight: '800', color: theme.blue }}>₹{Number(rp.priceFixed ?? rp.priceMin ?? 0).toLocaleString('en-IN')}</Text>
+              </TouchableOpacity>
+              );
+            })}
           </ScrollView>
         </View>
       )}
@@ -525,51 +654,92 @@ export default function HomeScreen({ navigation }) {
 
   return (
     <View style={styles.container}>
-      {/* Amazon-Style Top Bar */}
+      {/* Mobile-Native Deep Navy Header Bar with Safe Area Notch Support */}
       <View style={styles.topBar}>
         <View style={styles.topRow}>
-          <TechnoMartLogoMobile size={18} color="#FFFFFF" />
+          <BharathMartLogoMobile size={19} color="#FFFFFF" />
           <View style={styles.topActions}>
             <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Toggle Business GST Mode"
+              style={[
+                styles.gstChip,
+                businessMode && { backgroundColor: 'rgba(16,185,129,0.22)', borderColor: '#34D399' },
+              ]}
+              onPress={toggleBusinessMode}
+            >
+              <Text style={[styles.gstChipText, businessMode && { color: '#6EE7B7' }]}>
+                {businessMode ? 'GST ITC ON' : 'GST Mode'}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              accessibilityLabel="Account"
               style={styles.iconBtn}
               onPress={() => navigation.navigate('Profile')}
             >
-              <Text style={{ fontSize: 18 }}>👤</Text>
+              <YouIcon size={18} color="#FFFFFF" />
             </TouchableOpacity>
             <TouchableOpacity
+              accessibilityLabel="Messages"
               style={styles.iconBtn}
               onPress={() => navigation.navigate('Chats')}
             >
-              <Text style={{ fontSize: 18 }}>💬</Text>
+              <ChatIcon size={18} color="#FFFFFF" />
             </TouchableOpacity>
             <TouchableOpacity
+              accessibilityLabel="Cart"
               style={styles.iconBtn}
               onPress={() => navigation.navigate('Cart')}
             >
-              <Text style={{ fontSize: 18 }}>🛒</Text>
+              <CartIcon size={18} color="#FFFFFF" count={cartCount} />
             </TouchableOpacity>
           </View>
         </View>
 
-        {/* Amazon Global Search Bar */}
+        {/* Universal Marketplace Search Bar */}
         <View style={styles.searchBar}>
-          <SearchIcon size={16} color="#6B7280" />
+          <SearchIcon size={16} color="#64748B" />
           <TextInput
             style={styles.searchInput}
-            placeholder="Search products, machinery, suppliers, HSN..."
-            placeholderTextColor="#9CA3AF"
+            placeholder="Search products, machinery, services, HSN..."
+            placeholderTextColor="#94A3B8"
             value={query}
             onChangeText={setQuery}
             onSubmitEditing={() => loadData(query, selectedCat)}
             returnKeyType="search"
           />
-          <TouchableOpacity onPress={handleCameraSearch} style={styles.searchToolBtn}>
-            <CameraIcon size={16} color="#1A3FA0" />
+          <TouchableOpacity onPress={handleCameraSearch} style={styles.searchToolBtn} accessibilityLabel="Visual Search">
+            <CameraIcon size={16} color="#1D4ED8" />
           </TouchableOpacity>
-          <TouchableOpacity onPress={handleVoiceSearch} style={styles.searchToolBtn}>
-            <MicIcon size={16} color="#6B7280" />
+          <TouchableOpacity onPress={handleVoiceSearch} style={styles.searchToolBtn} accessibilityLabel="Voice Search">
+            <MicIcon size={16} color="#64748B" />
           </TouchableOpacity>
         </View>
+
+        {/* Mobile Channel Shortcuts Strip */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.channelStrip}>
+          <TouchableOpacity style={styles.channelChip} onPress={() => navigation.navigate('Suppliers')}>
+            <Text style={styles.channelChipText}>Verified Suppliers</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.channelChip} onPress={() => navigation.navigate('ServiceMarketplace')}>
+            <Text style={styles.channelChipText}>Commercial Services</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.channelChip} onPress={() => navigation.navigate('EdgeHub')}>
+            <Text style={styles.channelChipText}>Auctions & BOM</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.channelChip} onPress={() => navigation.navigate('Wishlist')}>
+            <Text style={styles.channelChipText}>Wishlist</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.channelChip} onPress={() => navigation.navigate('Compare')}>
+            <Text style={styles.channelChipText}>Compare</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.channelChip} onPress={() => navigation.navigate('Deals')}>
+            <Text style={styles.channelChipText}>Deals</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.channelChip} onPress={() => navigation.navigate('Menu')}>
+            <Text style={styles.channelChipText}>All Departments</Text>
+          </TouchableOpacity>
+        </ScrollView>
       </View>
 
       {/* Main Content Product Feed */}
@@ -586,7 +756,9 @@ export default function HomeScreen({ navigation }) {
             tintColor={theme.blue}
           />
         }
-        renderItem={({ item }) => (
+        renderItem={({ item }) => {
+          const cardImg = resolveMediaUrl(item.images?.[0]);
+          return (
           <TouchableOpacity
             style={styles.productCard}
             onPress={() => navigation.navigate('ProductDetail', { productId: item.id })}
@@ -594,8 +766,8 @@ export default function HomeScreen({ navigation }) {
           >
             {/* Product Thumbnail */}
             <View style={styles.imageWrap}>
-              {item.images?.[0] ? (
-                <Image source={{ uri: item.images[0] }} style={styles.productImage} resizeMode="cover" />
+              {cardImg ? (
+                <Image source={{ uri: cardImg }} style={styles.productImage} resizeMode="cover" />
               ) : (
                 <View style={[styles.productImage, { backgroundColor: theme.surface2 }]} />
               )}
@@ -617,21 +789,45 @@ export default function HomeScreen({ navigation }) {
                 {item.name}
               </Text>
 
-              {/* Star Rating */}
-              <View style={styles.ratingRow}>
-                <StarIcon size={11} color="#F59E0B" />
-                <Text style={styles.ratingText}>4.5 (86)</Text>
-              </View>
+              {/* Star Rating / Seller Trust (only show actual data) */}
+              {Number(item.rating || item.seller?.rating || 0) > 0 ? (
+                <View style={styles.ratingRow}>
+                  <StarIcon size={11} color="#F59E0B" />
+                  <Text style={styles.ratingText}>
+                    {Number(item.rating || item.seller?.rating).toFixed(1)}
+                    {item.reviewCount ? ` (${item.reviewCount})` : ''}
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.ratingRow}>
+                  <Text style={styles.ratingText}>
+                    {item.seller?.verificationStatus === 'VERIFIED' ? 'Verified Seller' : 'Catalog Item'}
+                  </Text>
+                </View>
+              )}
 
               {/* Price & MOQ */}
-              <View style={styles.priceRow}>
-                <Text style={styles.productPrice}>
-                  ₹{(item.priceFixed || item.priceMin || 0).toLocaleString('en-IN')}
-                </Text>
-                {item.priceMax && item.priceMax > item.priceMin && (
-                  <Text style={styles.priceMaxText}>- ₹{item.priceMax.toLocaleString('en-IN')}</Text>
-                )}
-              </View>
+              {(() => {
+                const gross = Number(item.priceFixed || item.priceMin || 0);
+                const gst = computeGstBreakdown(gross, item.gstRatePercent);
+                return (
+                  <View>
+                    <View style={styles.priceRow}>
+                      <Text style={styles.productPrice}>
+                        ₹{(businessMode && item.priceFixed != null ? gst.exclGst : gross).toLocaleString('en-IN')}
+                      </Text>
+                      {!businessMode && item.priceMax && item.priceMax > item.priceMin && (
+                        <Text style={styles.priceMaxText}>- ₹{item.priceMax.toLocaleString('en-IN')}</Text>
+                      )}
+                    </View>
+                    {businessMode && gross > 0 && (
+                      <Text style={{ fontSize: 10, fontWeight: '700', color: '#059669', marginTop: 1 }}>
+                        Excl. GST • Save ₹{gst.gstAmount.toLocaleString('en-IN')} ITC
+                      </Text>
+                    )}
+                  </View>
+                );
+              })()}
 
               <Text style={styles.moqText}>MOQ: {item.moq || 1} units</Text>
 
@@ -648,7 +844,8 @@ export default function HomeScreen({ navigation }) {
               </View>
             </View>
           </TouchableOpacity>
-        )}
+          );
+        }}
         ListEmptyComponent={
           !loading && (
             <View style={styles.emptyWrap}>
@@ -665,12 +862,12 @@ export default function HomeScreen({ navigation }) {
   );
 }
 
-function getStyles(theme, width = Dimensions.get('window').width) {
+function getStyles(theme, width = Dimensions.get('window').width, insets = { top: 0, bottom: 0 }) {
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: theme.bg },
     topBar: {
-      backgroundColor: '#1A3FA0',
-      paddingTop: 12,
+      backgroundColor: theme.headerBg || '#0F172A',
+      paddingTop: Math.max((insets?.top || 0) + 8, 16),
       paddingBottom: 10,
       paddingHorizontal: 12,
     },
@@ -683,12 +880,43 @@ function getStyles(theme, width = Dimensions.get('window').width) {
     topActions: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 12,
+      gap: 8,
+    },
+    gstChip: {
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.22)',
+      backgroundColor: 'rgba(255,255,255,0.08)',
+    },
+    gstChipText: {
+      color: '#E2E8F0',
+      fontSize: 10,
+      fontWeight: '800',
     },
     iconBtn: {
-      padding: 6,
-      backgroundColor: 'rgba(255,255,255,0.15)',
-      borderRadius: 20,
+      padding: 7,
+      backgroundColor: 'rgba(255,255,255,0.12)',
+      borderRadius: 18,
+    },
+    channelStrip: {
+      marginTop: 8,
+      flexDirection: 'row',
+    },
+    channelChip: {
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 999,
+      backgroundColor: 'rgba(255,255,255,0.1)',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.15)',
+      marginRight: 8,
+    },
+    channelChipText: {
+      color: '#F1F5F9',
+      fontSize: 11,
+      fontWeight: '700',
     },
     searchBar: {
       flexDirection: 'row',

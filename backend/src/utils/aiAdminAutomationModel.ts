@@ -777,7 +777,7 @@ export class AutonomousAdminEngine {
         notify({
           userId: seller.userId,
           type: "TRUST_BADGE_STATUS",
-          message: `Congratulations — your ${req.tier === "TRUSTSEAL" ? "TrustSEAL" : "Verified Exporter"} badge has been autonomously approved by BharathMart AI!`,
+          message: `Congratulations — your ${req.tier === "TRUSTSEAL" ? "BharathAssure™" : "Global Exporter"} seal has been autonomously approved by BharathMart AI!`,
           link: "/dashboard/seller",
         });
 

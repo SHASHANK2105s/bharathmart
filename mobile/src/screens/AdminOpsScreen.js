@@ -1,11 +1,27 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, Alert } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, Alert, RefreshControl } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { api, rawRequest } from '../api/client';
 import { enqueueOfflineAction, flushOfflineQueue } from '../lib/offlineQueue';
 
-const ALLOWED_ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN', 'FINANCE_ADMIN', 'DEVOPS_ENGINEER', 'SECURITY_OFFICER', 'COMPLIANCE_OFFICER'];
+const ALLOWED_ADMIN_ROLES = [
+  'ADMIN',
+  'SUPER_ADMIN',
+  'FINANCE_ADMIN',
+  'FINANCE_OFFICER',
+  'DEVOPS_ENGINEER',
+  'SECURITY_OFFICER',
+  'COMPLIANCE_OFFICER',
+  'SUPPORT_AGENT',
+  'CATALOGUE_MANAGER',
+  'LOGISTICS_MANAGER',
+  'WAREHOUSE_MANAGER',
+  'PROCUREMENT_MANAGER',
+  'INTEGRATION_MANAGER',
+  'CUSTOMER_SUCCESS_MANAGER',
+  'MARKETING_MANAGER',
+];
 
 export default function AdminOpsScreen() {
   const { user, token } = useAuth();
@@ -13,6 +29,7 @@ export default function AdminOpsScreen() {
   const [snapshot, setSnapshot] = useState(null);
   const [approvals, setApprovals] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const isAuthorizedAdmin = ALLOWED_ADMIN_ROLES.includes(user?.role);
 
   async function load() {
@@ -25,7 +42,7 @@ export default function AdminOpsScreen() {
       await flushOfflineQueue(rawRequest, token);
       const [cc, appRes] = await Promise.all([
         api.getCommandCenter(token),
-        api.getTeamApprovals(token, 'PENDING'),
+        api.getTeamApprovals(token, 'PENDING').catch(() => []),
       ]);
       setSnapshot(cc);
       setApprovals(appRes || []);
@@ -33,6 +50,7 @@ export default function AdminOpsScreen() {
       Alert.alert('Load Notice', e?.message || 'Unable to load admin operations');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }
 
@@ -100,7 +118,19 @@ export default function AdminOpsScreen() {
   const m = snapshot?.metrics;
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ padding: 16 }}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={{ padding: 16 }}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => {
+            setRefreshing(true);
+            load();
+          }}
+        />
+      }
+    >
       {m && (
         <View style={styles.card}>
           <Text style={styles.heading}>Platform Health Snapshot</Text>

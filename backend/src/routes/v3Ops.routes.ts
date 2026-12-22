@@ -30,7 +30,7 @@ import { runDataQualityScan } from "../services/securityQuality.service";
 import { auditLogger } from "../services/auditLogger.service";
 
 const router = Router();
-router.use(requireAuth, requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"));
+router.use(requireAuth, requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN", "DEVOPS_ENGINEER", "INTEGRATION_MANAGER"));
 
 // --- Phase 4: Background Jobs, Outbox & Dead-Letter Replay ---
 
@@ -43,7 +43,7 @@ router.get("/jobs", async (_req, res, next) => {
   }
 });
 
-router.post("/jobs/drain", requireRole("ADMIN", "SUPER_ADMIN"), async (_req, res, next) => {
+router.post("/jobs/drain", requireRole("ADMIN", "SUPER_ADMIN", "DEVOPS_ENGINEER"), async (_req, res, next) => {
   try {
     const processed = await drainPendingJobs(30);
     res.json({ ok: true, processed });
@@ -52,7 +52,7 @@ router.post("/jobs/drain", requireRole("ADMIN", "SUPER_ADMIN"), async (_req, res
   }
 });
 
-router.post("/jobs/:dlqId/replay", requireRole("ADMIN", "SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {
+router.post("/jobs/:dlqId/replay", requireRole("ADMIN", "SUPER_ADMIN", "DEVOPS_ENGINEER"), async (req: AuthedRequest, res, next) => {
   try {
     const result = await replayDeadLetterJob(req.params.dlqId, req.user?.id);
     await auditLogger.log({
@@ -84,7 +84,7 @@ router.get("/outbox", async (_req, res, next) => {
   }
 });
 
-router.post("/outbox/dispatch", requireRole("ADMIN", "SUPER_ADMIN"), async (_req, res, next) => {
+router.post("/outbox/dispatch", requireRole("ADMIN", "SUPER_ADMIN", "DEVOPS_ENGINEER", "INTEGRATION_MANAGER"), async (_req, res, next) => {
   try {
     const result = await dispatchPendingOutboxEvents(50);
     res.json({ ok: true, ...result });
@@ -324,7 +324,7 @@ router.patch("/data-quality/:id", requireRole("ADMIN", "SUPER_ADMIN"), async (re
 
 // --- V7 Module 1: SRE, SLO Error Budgets, Synthetic Journeys & Capacity ---
 
-router.get("/sre/overview", async (_req, res, next) => {
+router.get("/sre/overview", requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN", "DEVOPS_ENGINEER"), async (_req, res, next) => {
   try {
     const overview = await getSreOverview();
     res.json(overview);
@@ -352,7 +352,7 @@ router.put("/sre/slos/:sloKey", requireRole("ADMIN", "SUPER_ADMIN"), async (req,
   }
 });
 
-router.post("/sre/slos/evaluate", async (_req, res, next) => {
+router.post("/sre/slos/evaluate", requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN", "DEVOPS_ENGINEER"), async (_req, res, next) => {
   try {
     const snapshots = await evaluateAndSnapshotSlos();
     res.json({ count: snapshots.length, snapshots });
@@ -361,7 +361,7 @@ router.post("/sre/slos/evaluate", async (_req, res, next) => {
   }
 });
 
-router.post("/sre/synthetics/run", async (_req, res, next) => {
+router.post("/sre/synthetics/run", requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN", "DEVOPS_ENGINEER"), async (_req, res, next) => {
   try {
     const runs = await runSyntheticJourneys();
     res.json({ count: runs.length, runs });
@@ -370,7 +370,7 @@ router.post("/sre/synthetics/run", async (_req, res, next) => {
   }
 });
 
-router.post("/sre/capacity/capture", async (_req, res, next) => {
+router.post("/sre/capacity/capture", requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN", "DEVOPS_ENGINEER"), async (_req, res, next) => {
   try {
     const snap = await collectCapacitySnapshot();
     res.status(201).json(snap);
@@ -451,7 +451,7 @@ router.patch("/sre/incidents/:id", requireRole("ADMIN", "SUPER_ADMIN"), async (r
 });
 
 // --- V7 Module 10: Final Launch Assurance Checklist ---
-router.get("/launch-assurance", async (_req, res, next) => {
+router.get("/launch-assurance", requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"), async (_req, res, next) => {
   try {
     const [
       migrations,

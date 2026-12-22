@@ -1,0 +1,89 @@
+/* Sales Engineer Home, widget layout (30 Oct 2026). Scoped to .seh-home (set by public/js/se-home-ui.js). */
+.seh-home { display: flex; flex-direction: column; gap: 14px; }
+
+/* Welcome bar */
+.seh-home .se-dash-banner { display: flex !important; align-items: center; gap: 14px; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 16px !important; box-shadow: none !important; min-height: 0 !important; grid-template-columns: none !important; }
+.seh-home .se-banner-quote-card, .seh-home .se-greeting-icon-wrap { display: none !important; }
+.seh-home .se-banner-greeting { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
+.seh-initials { width: 44px; height: 44px; border-radius: 10px; background: linear-gradient(135deg, #0f2b5c, #1a6fe0); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; flex: 0 0 auto; }
+.seh-home .se-greeting-title { font-size: 19px !important; margin: 0 !important; }
+.seh-home .se-greeting-subtitle { margin: 2px 0 0 !important; font-size: 12.5px !important; }
+.seh-home .se-banner-date-card { background: #f8fafc !important; border: 1px solid #e2e8f0 !important; border-radius: 10px !important; padding: 6px 12px !important; box-shadow: none !important; }
+.seh-home .se-date-icon { display: none !important; }
+.seh-refresh { flex: 0 0 auto; width: 38px; height: 38px; border-radius: 10px; border: 1px solid #e2e8f0; background: #fff; color: #334155; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.seh-refresh:hover { border-color: #9cc3ff; color: #1a6fe0; }
+.seh-refresh:focus-visible { outline: 2px solid #1a6fe0; outline-offset: 2px; }
+.seh-refresh.spin svg { animation: sehspin 0.8s linear infinite; }
+@keyframes sehspin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .seh-refresh.spin svg { animation: none; } }
+
+/* KPI strip: compact */
+.seh-home .se-kpi-cards-grid { gap: 10px !important; margin: 14px 0 0 !important; }
+.seh-home .se-kpi-card { padding: 10px 12px !important; min-height: 0 !important; }
+.seh-home .se-kpi-card .se-kpi-value { font-size: 22px !important; line-height: 1.15 !important; }
+.seh-home .se-kpi-card .se-kpi-icon-wrap { width: 28px !important; height: 28px !important; }
+
+/* Cards (widgets and tables) */
+.seh-home .seh-card { background: #fff; border: 1px solid #e2e8f0 !important; border-radius: 12px !important; box-shadow: none !important; display: flex; flex-direction: column; min-width: 0; overflow: hidden; margin: 0 !important; }
+.seh-home .seh-card .se-card-header-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 14px !important; border-bottom: 1px solid #f1f5f9; }
+.seh-home .seh-card .se-card-title { font-size: 14px !important; font-weight: 700 !important; color: #0f172a !important; margin: 0 !important; }
+.seh-count { color: #64748b; font-weight: 600; }
+.seh-viewall { border: 0; background: none; cursor: pointer; font: inherit; }
+.seh-body, .seh-home .seh-card .se-table-container { overflow: auto; }
+
+.seh-widgets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.seh-widgets > .seh-card { height: 300px; }
+.seh-widgets > .seh-card .se-table-container, .seh-widgets > .seh-card .seh-body { flex: 1; min-height: 0; }
+.seh-widgets .se-dashboard-table { font-size: 12.5px; }
+/* Narrow widgets keep the columns that matter: customer, value / product, status. */
+#seBottomRecentLeadsBody td:nth-child(2), .seh-widgets .seh-card:has(#seBottomRecentLeadsBody) th:nth-child(2) { display: none; }
+#seBottomRecentQuotesBody td:nth-child(3), .seh-widgets .seh-card:has(#seBottomRecentQuotesBody) th:nth-child(3),
+#seBottomRecentOrdersBody td:nth-child(3), .seh-widgets .seh-card:has(#seBottomRecentOrdersBody) th:nth-child(3) { display: none; }
+
+.seh-two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 14px; align-items: stretch; }
+.seh-two > .seh-card { max-height: 460px; }
+.seh-two .se-filter-pills-wrap { flex-wrap: wrap; }
+.seh-progress { margin: 0 !important; }
+
+/* Lists in the widgets */
+.seh-list { list-style: none; margin: 0; padding: 0; }
+.seh-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 14px; border-bottom: 1px solid #f1f5f9; }
+.seh-li-main { display: flex; flex-direction: column; min-width: 0; }
+.seh-li-main b { font-size: 13px; color: #0f172a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seh-li-main span { font-size: 12px; color: #64748b; }
+.seh-late { color: #b91c1c; font-style: normal; font-weight: 600; }
+.seh-mini { flex: 0 0 auto; border: 1px solid #c7d7f5; background: #eef4ff; color: #1a3f8f; border-radius: 8px; padding: 5px 9px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.seh-mini:hover { background: #e0ebff; }
+.seh-empty { margin: 0; padding: 18px 14px; color: #64748b; font-size: 13px; }
+.seh-today { background: #dbeafe; color: #1e3a8a; border-radius: 999px; padding: 1px 7px; font-size: 11px; font-weight: 600; }
+.seh-status { border-radius: 999px; padding: 2px 8px; font-size: 11.5px; font-weight: 600; background: #f1f5f9; color: #334155; white-space: nowrap; }
+.seh-status.s-in_progress { background: #fef3c7; color: #92400e; }
+.seh-status.s-completed { background: #dcfce7; color: #166534; }
+.seh-status.s-scheduled { background: #dbeafe; color: #1e3a8a; }
+
+@media (max-width: 1280px) { .seh-widgets { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 900px) {
+  .seh-two { grid-template-columns: minmax(0, 1fr); }
+  .seh-home .se-banner-date-card { display: none !important; }
+}
+@media (max-width: 600px) {
+  .seh-widgets { grid-template-columns: minmax(0, 1fr); }
+  .seh-widgets > .seh-card { height: auto; max-height: 340px; }
+}
+
+/* Fixes after the first screenshots (30 Oct 2026). The app sets display:block inline on the dashboard, so spacing uses margins. */
+.seh-home > * + * { margin-top: 14px !important; }
+.seh-viewall { font-size: 12px !important; font-weight: 600 !important; color: #1a6fe0 !important; padding: 0 !important; text-decoration: none; }
+.seh-widgets .se-dashboard-table td, .seh-widgets .se-dashboard-table th { white-space: normal !important; }
+.seh-widgets .se-dashboard-table td span[class*="badge"], .seh-widgets .se-dashboard-table td .se-pill-status { white-space: normal !important; display: inline-block; line-height: 1.2; }
+.seh-two { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.seh-two .se-priorities-card .se-dashboard-table td, .seh-two .se-priorities-card .se-dashboard-table th { padding-left: 10px !important; padding-right: 10px !important; }
+@media (max-width: 1280px) { .seh-two { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) {
+  /* Phones: KPI tiles two per row and compact, so the widgets start on the first screen. */
+  body.se-workspace .seh-home .se-kpi-cards-grid, .shell.se-workspace .seh-home .se-kpi-cards-grid { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .seh-home .se-kpi-card .se-kpi-header { display: none !important; }
+  .seh-home .se-kpi-card .se-kpi-title { font-size: 11.5px !important; white-space: normal !important; }
+  .seh-home .se-kpi-card .se-kpi-value { font-size: 20px !important; }
+  .seh-home .se-kpi-card .se-kpi-footer { font-size: 11px !important; }
+}

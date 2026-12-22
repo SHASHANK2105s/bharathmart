@@ -57,8 +57,28 @@ export interface LeadUsageSummary {
   resetsAt: Date | null;
 }
 
+export async function getMonthlyBonusLeadCredits(sellerId: string): Promise<number> {
+  const seller = await prisma.sellerProfile
+    .findUnique({ where: { id: sellerId }, select: { userId: true } })
+    .catch(() => null);
+  if (!seller?.userId) return 0;
+  const rows = await prisma.couponRedemption
+    .findMany({
+      where: {
+        userId: seller.userId,
+        subscriptionId: { not: null },
+        createdAt: { gte: startOfCurrentMonth() },
+      },
+      include: { coupon: { select: { bonusLeadCredits: true } } },
+    })
+    .catch(() => []);
+  return rows.reduce((s, r) => s + (r.coupon?.bonusLeadCredits || 0), 0);
+}
+
 export async function getLeadUsageSummary(sellerId: string, plan: MembershipTier): Promise<LeadUsageSummary> {
-  const limit = getLeadLimit(plan);
+  const baseLimit = getLeadLimit(plan);
+  const bonus = baseLimit === null ? 0 : await getMonthlyBonusLeadCredits(sellerId);
+  const limit = baseLimit === null ? null : baseLimit + bonus;
   const used = await getMonthlyLeadUsage(sellerId);
   return {
     plan,
@@ -79,11 +99,12 @@ export async function canUnlockLead(
   leadType: LeadCreditType,
   leadId: string
 ): Promise<boolean> {
-  const limit = getLeadLimit(plan);
-  if (limit === null) return true; // unlimited plan
+  const baseLimit = getLeadLimit(plan);
+  if (baseLimit === null) return true; // unlimited plan
   if (await isLeadUnlocked(sellerId, leadType, leadId)) return true;
+  const bonus = await getMonthlyBonusLeadCredits(sellerId);
   const used = await getMonthlyLeadUsage(sellerId);
-  return used < limit;
+  return used < baseLimit + bonus;
 }
 
 // Idempotent: calling this more than once for the same (seller, lead) is a

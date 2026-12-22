@@ -18,11 +18,20 @@ export default function InquiriesScreen({ navigation }) {
   const [inquiries, setInquiries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
   const load = useCallback(async () => {
+    if (!token) {
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
+    setErrorMsg('');
     try {
       const data = await api.myInquiries(token);
-      setInquiries(data);
+      setInquiries(Array.isArray(data) ? data : []);
+    } catch (err) {
+      setErrorMsg(err?.message || 'Unable to load inquiries.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -33,7 +42,9 @@ export default function InquiriesScreen({ navigation }) {
     load();
   }, [load]);
 
+  if (!token) return <Text style={[styles.empty, { marginTop: 40 }]}>Please sign in to view your B2B inquiries.</Text>;
   if (loading) return <Text style={[styles.empty, { marginTop: 40 }]}>Loading…</Text>;
+  if (errorMsg) return <Text style={[styles.empty, { marginTop: 40, color: '#DC2626' }]}>{errorMsg}</Text>;
 
   return (
     <FlatList

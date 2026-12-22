@@ -1,5 +1,5 @@
 import { Sun, Moon } from "lucide-react";
-import { useTheme } from "../context/ThemeContext";
+import { useOptionalTheme } from "../context/ThemeContext";
 
 interface ThemeToggleProps {
   /** Use on dark/video header chrome where a plain icon button reads better
@@ -9,7 +9,9 @@ interface ThemeToggleProps {
 }
 
 export default function ThemeToggle({ variant = "pill", className = "" }: ThemeToggleProps) {
-  const { theme, toggleTheme } = useTheme();
+  const ctx = useOptionalTheme();
+  const theme = ctx?.theme ?? "light";
+  const toggleTheme = ctx?.toggleTheme ?? (() => {});
   const isDark = theme === "dark";
 
   if (variant === "icon") {

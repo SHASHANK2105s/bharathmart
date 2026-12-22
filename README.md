@@ -1,4 +1,4 @@
-# TechnoMart — Combined Project
+# BharathMart — Unified Commercial Marketplace + Operations CRM
 
 This is the **one project to run** — Phase 4's backend and frontend (which
 already unify everything from Phases 1–3: auth, products, cart, chat, bulk
@@ -9,11 +9,13 @@ included here — they're superseded, keeping them around would just be
 confusing dead code.
 
 ```
-technomart/
+bharathmart/
   backend/    Node/Express/TypeScript/Prisma/Postgres API   (port 4000 native / 14000 via Docker)
   frontend/   React/Vite/TypeScript web app                  (port 5173 native dev / 15173 Docker dev / 18080 Docker prod)
   mobile/     React Native/Expo app                          (via Expo Go)
-  docker-compose.yml   Postgres + Redis + backend + frontend, all containerized
+  crm/        Technopac Operations CRM sidecar               (port 5000 native / 15000 via Docker)
+  ai-services/ Four AI microservices (internal compose network)
+  docker-compose.yml   Postgres + Redis + ClamAV + Backend + Frontend + CRM + AI services
 ```
 
 **Port map:** Docker's host-side ports are all offset (+1000ish) from the
@@ -44,9 +46,15 @@ the UI as a "Shopping for" filter (Everyone / My business / Personal) on
 the search results page.
 
 Demo logins after seeding (see below):
-- Wholesale (B2B) seller — `seller@technomart.local` / `Seller@123`
-- Retail (B2C) seller — `retail.seller@technomart.local` / `Seller@123`
-- Business (B2B) buyer — `buyer@technomart.local` / `Buyer@123`
+- Platform Admin — `admin@bharathmart.local` / `Admin@123`
+- Finance Admin — `finance@bharathmart.local` / `Finance@123`
+- Wholesale (B2B) seller — `seller@bharathmart.local` / `Seller@123`
+- Retail (B2C) seller — `retail.seller@bharathmart.local` / `Seller@123`
+- Business (B2B) buyer — `buyer@bharathmart.local` / `Buyer@123`
+- Retail (B2C) buyer — `retail.buyer@bharathmart.local` / `Buyer@123`
+- Inspection/Sourcing Agent — `agent@bharathmart.local` / `Agent@123`
+- Affiliate Associate — `affiliate@bharathmart.local` / `Affiliate@123`
+- Delivery Partner — `delivery@bharathmart.local` / `Delivery@123`
 
 ## OTP delivery
 

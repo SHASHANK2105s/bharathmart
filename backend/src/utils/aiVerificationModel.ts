@@ -995,7 +995,7 @@ export async function verifyAndPromoteSellerDocAI(
     notify({
       userId: seller.userId,
       type: "TRUST_BADGE_STATUS",
-      message: `🎉 Document Verified! TechnoMart AI has verified your business documents with 0% fraud risk. Your ✔ GST and ✔ TrustSEAL badges are now active!`,
+      message: `🎉 Document Verified! BharathMart AI has verified your business documents with 0% fraud risk. Your KYC Verified and BharathAssure™ seals are now active!`,
       link: "/seller/profile",
     }).catch(() => {});
   } else {

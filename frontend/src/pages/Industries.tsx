@@ -28,6 +28,7 @@ import {
   PROJECT_EXECUTION_LIFECYCLE,
   EngineeringCapability
 } from "../data/technopacData";
+import { IndustrialBackground } from "../components/backgrounds/MarketplaceBackgrounds";
 
 const iconMap: Record<string, any> = {
   process: Cog,
@@ -54,13 +55,14 @@ export default function Industries() {
   return (
     <div className="w-full min-w-full">
       {/* Hero Banner matching Technopac /industry-we-serve */}
-      <section className="relative overflow-hidden bg-gradient-to-br from-[#0B0F1A] via-[#101C38] to-[#1A3FA0] text-white py-16 md:py-24 px-4 sm:px-6 lg:px-8">
+      <section className="relative overflow-hidden bg-[#0F172A] text-white py-16 md:py-24 px-4 sm:px-6 lg:px-8">
+        <IndustrialBackground priority="high" overlay="navy" />
         <div className="max-w-7xl mx-auto relative z-10 text-center md:text-left">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-cyan-500/20 backdrop-blur-md border border-cyan-500/40 text-cyan-300 text-xs sm:text-sm font-medium mb-4">
             <Sparkles size={16} className="text-cyan-400" />
             <span>Comprehensive Engineering Solutions • 25+ Years Experience</span>
           </div>
-          <h1 className="font-display font-extrabold text-3xl sm:text-4xl md:text-6xl tracking-tight mb-6">
+          <h1 className="font-display font-extrabold text-3xl sm:text-4xl md:text-6xl tracking-tight text-white mb-6">
             Our Engineering Services & <br />
             <span className="bg-gradient-to-r from-blue-400 via-cyan-200 to-white bg-clip-text text-transparent">
               Turnkey Industrial Solutions

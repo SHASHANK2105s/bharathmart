@@ -1,0 +1,8 @@
+OK   exit=0 10s admin-control-centre-verification.js | Admin control-centre verification: 27 passed, 0 failed. | fail-lines=0
+OK   exit=0 11s marketing-collab-verification.js | TOTAL: 17 | PASSED: 17 | FAILED: 0 | fail-lines=0
+OK   exit=0 10s marketing-lifecycle-verification.js | TOTAL TESTS: 94 | PASSED: 94 | FAILED: 0 | fail-lines=0
+OK   exit=0 11s marketing-team-verification.js | TOTAL: 16 | PASSED: 16 | FAILED: 0 | fail-lines=0
+OK   exit=0 8s marketing-workplan-verification.js | Marketing workplan verification: 23 passed, 0 failed. | fail-lines=0
+OK   exit=0 9s permission-matrix-enforcement-verification.js | TOTAL: 25 | PASSED: 25 | FAILED: 0 | fail-lines=0
+OK   exit=0 7s sa-console-verification.js | TOTAL: 48, PASSED: 48, FAILED: 0 | fail-lines=0
+FAIL exit=1 8s super-admin-command-centre-verification.js | TOTAL: 29 | PASSED: 28 | FAILED: 1 | fail-lines=1

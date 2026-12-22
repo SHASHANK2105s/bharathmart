@@ -1,0 +1,111 @@
+/* Sales Engineer My Day, simple version (public/js/se-myday-ui.js), 18 Nov 2026. */
+#view-tasks.smd-on .smd-old { display: none !important; }
+#view-tasks.smd-on.smd-show-old .smd-old { display: block !important; }
+#view-tasks.smd-on.smd-show-old #tasksStageRibbon.smd-old, #view-tasks.smd-on.smd-show-old #tasksToolbar.smd-old, #view-tasks.smd-on.smd-show-old #ctiBanner.smd-old { display: flex !important; }
+#view-tasks.smd-on .topbar .eyebrow:empty, #view-tasks.smd-on .topbar .se-page-sub { display: none; } /* the summary line says it */
+
+.smd { display: flex; flex-direction: column; gap: 14px; margin-bottom: 16px; } /* 1 Dec 2026: full width, same edges as the table below */
+/* 1 Dec 2026 (owner: "make them uniform"): in the full table the main button (Log call / Payment call / Call) sits in the
+   same place on every row; the smaller buttons (Open / Reschedule · Done / Payment) go in a fixed slot after it. */
+#tasksTable td.mday-act { white-space: nowrap; text-align: right; }
+#tasksTable td.mday-act .mday-sec { display: inline-flex; align-items: center; justify-content: flex-start; gap: 2px; width: 118px; margin-left: 4px; vertical-align: middle; }
+#tasksTable td.mday-act > .btn-primary, #tasksTable td.mday-act > button:first-child { min-width: 112px; justify-content: center; }
+#tasksTable td.mday-phone { white-space: nowrap; }
+#tasksTable td.mday-who .mday-sub { max-width: 360px; }
+.smd-sum { margin: -6px 0 0; font-size: 15px; color: #334155; }
+.smd-sum b { color: #0f172a; }
+.smd-sum b.late { color: #b91c1c; }
+
+/* tabs */
+.smd-tabs { display: flex; gap: 6px; border-bottom: 1px solid #e2e8f0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.smd-tabs::-webkit-scrollbar { display: none; }
+.smd-tab { flex: none; background: none; border: 0; border-bottom: 2px solid transparent; padding: 9px 12px; margin-bottom: -1px; font: inherit; font-size: 14px; font-weight: 600; color: #64748b; cursor: pointer; white-space: nowrap; }
+.smd-tab span { display: inline-block; min-width: 22px; padding: 1px 7px; margin-left: 4px; border-radius: 999px; background: #eef2f7; color: #475569; font-size: 12px; text-align: center; }
+.smd-tab:hover { color: #0f172a; }
+.smd-tab.on { color: #1a56db; border-bottom-color: #1a56db; }
+.smd-tab.on span { background: #1a56db; color: #fff; }
+
+/* sections */
+.smd-body { display: flex; flex-direction: column; gap: 18px; }
+.smd-sec h3 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; font-size: 13px; font-weight: 700; color: #334155; text-transform: uppercase; letter-spacing: .04em; }
+.smd-sec h3 span { font-size: 12px; color: #64748b; font-weight: 600; }
+.smd-sec h3 small { font-size: 12px; font-weight: 500; color: #94a3b8; text-transform: none; letter-spacing: 0; }
+.smd-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.smd-empty { background: #fff; border: 1px dashed #cbd5e1; border-radius: 12px; padding: 22px; text-align: center; color: #64748b; font-size: 13.5px; }
+.smd-empty b { display: block; color: #0f172a; font-size: 15px; margin-bottom: 4px; }
+
+/* card */
+.smd-card { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto auto; align-items: center; gap: 14px; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 14px; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); transition: border-color .12s, box-shadow .12s; }
+.smd-card:hover { border-color: #c7d6ee; box-shadow: 0 2px 8px rgba(15, 23, 42, .06); }
+.smd-card.is-late { border-left: 3px solid #ef4444; padding-left: 12px; }
+.smd-av { width: 40px; height: 40px; border-radius: 999px; display: grid; place-items: center; background: #eef4ff; color: #1a56db; font-weight: 700; font-size: 15px; }
+.smd-main-col { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.smd-who { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.smd-who b { font-size: 14.5px; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.smd-who span { font-size: 13px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.smd-why { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.smd-tag { flex: none; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #eef2f7; color: #475569; }
+.smd-tag-new-enquiry { background: #e0f2fe; color: #075985; }
+.smd-tag-call-back { background: #ede9fe; color: #5b21b6; }
+.smd-tag-quotation { background: #fef3c7; color: #92400e; }
+.smd-tag-payment { background: #dcfce7; color: #166534; }
+.smd-tag-no-next-step { background: #ffedd5; color: #9a3412; }
+.smd-text { font-size: 13px; color: #475569; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.smd-when { font-size: 12.5px; font-weight: 600; color: #334155; white-space: nowrap; padding: 3px 10px; border-radius: 999px; background: #f1f5f9; }
+.smd-when.red { color: #b91c1c; background: #fef2f2; }
+.smd-when.blue { color: #1a56db; background: #eff6ff; }
+.smd-when.amber { color: #9a3412; background: #fff7ed; }
+
+/* actions: always the same buttons in the same place */
+.smd-acts { display: flex; align-items: center; gap: 6px; }
+.smd-main { height: 36px; min-width: 104px; padding: 0 16px; border: 0; border-radius: 9px; background: #1a56db; color: #fff; font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; }
+.smd-main:hover { background: #1747b8; }
+.smd-icon { width: 36px; height: 36px; border: 1px solid #dbe3ee; border-radius: 9px; background: #fff; font-size: 15px; line-height: 1; cursor: pointer; color: #334155; }
+.smd-icon:hover { border-color: #1a56db; background: #f5f9ff; }
+.smd-more { position: relative; }
+.smd-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 170px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; box-shadow: 0 10px 28px rgba(15, 23, 42, .14); padding: 6px; display: flex; flex-direction: column; }
+.smd-menu[hidden] { display: none; }
+.smd-menu button { text-align: left; background: none; border: 0; border-radius: 7px; padding: 9px 10px; font: inherit; font-size: 13.5px; color: #0f172a; cursor: pointer; }
+.smd-menu button:hover, .smd-menu button:focus-visible { background: #f1f5f9; outline: none; }
+.smd-main:focus-visible, .smd-icon:focus-visible, .smd-tab:focus-visible, .smd-oldbtn:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
+
+.smd-oldbtn { align-self: center; background: none; border: 1px dashed #cbd5e1; border-radius: 999px; padding: 7px 16px; font: inherit; font-size: 13px; color: #475569; cursor: pointer; }
+.smd-oldbtn:hover { border-color: #94a3b8; color: #0f172a; }
+
+/* phone */
+@media (max-width: 700px) {
+  .smd-card { grid-template-columns: 36px minmax(0, 1fr) auto; grid-template-areas: "av main when" "acts acts acts"; gap: 10px 10px; padding: 12px; }
+  .smd-av { grid-area: av; width: 36px; height: 36px; }
+  .smd-main-col { grid-area: main; }
+  .smd-when { grid-area: when; align-self: start; font-size: 11.5px; padding: 2px 8px; }
+  .smd-acts { grid-area: acts; }
+  .smd-acts .smd-main { flex: 1; height: 40px; }
+  .smd-icon { width: 40px; height: 40px; }
+  .smd-who { flex-direction: column; gap: 0; }
+  .smd-why { flex-wrap: wrap; gap: 4px 8px; }
+  .smd-text { white-space: normal; }
+  .smd-tabs { gap: 0; }
+  .smd-tab { flex: 1 1 0; padding: 9px 4px; font-size: 13px; }
+  .smd-tab span { margin-left: 2px; padding: 1px 6px; min-width: 18px; }
+}
+
+/* 1 Dec 2026: requirement already taken, Start calling and the "next customer" bar. */
+.smd-req { font-size: 12.5px; color: #1e3a8a; background: #eff6ff; border-radius: 6px; padding: 2px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.smd-sum { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.smd-start { margin-left: auto; height: 38px; padding: 0 18px; border: 0; border-radius: 10px; background: #16a34a; color: #fff; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; box-shadow: 0 2px 8px rgba(22, 163, 74, .25); }
+.smd-start:hover { background: #15803d; } .smd-start:focus-visible { outline: 3px solid #86efac; outline-offset: 2px; }
+.smd-runbar { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 3900; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; max-width: calc(100vw - 32px);
+  background: #0f172a; color: #e2e8f0; border-radius: 14px; padding: 10px 14px 10px 18px; box-shadow: 0 12px 32px rgba(15, 23, 42, .35); font-size: 14px; }
+.smd-runbar[hidden] { display: none; } .smd-runbar b { color: #fff; } .smd-run-next { color: #cbd5e1; }
+.smd-runbar .smd-main { background: #16a34a; } .smd-runbar .smd-main:hover { background: #15803d; }
+.smd-runbar .smd-run-stop { width: auto; padding: 0 12px; color: #0f172a; }
+@media (max-width: 700px) { .smd-start { margin-left: 0; width: 100%; } }
+/* Step cards in the Enquiries style (1 Dec 2026). */
+.smd-ribbon { margin: 0; flex-wrap: wrap; }
+.smd-ribbon .exec-stage-card { min-width: 150px; }
+.smd-rc .exec-stage-label { display: flex; align-items: center; gap: 6px; }
+.smd-rc-n { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 999px; background: #1a56db; color: #fff; font-size: 10.5px; }
+.smd-rc-empty { opacity: .6; } .smd-rc-empty .smd-rc-n { background: #94a3b8; }
+.smd-rc-pay .exec-stage-val { color: #15803d; } .smd-rc:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
+@media (max-width: 700px) { .smd-ribbon .exec-stage-card { min-width: calc(50% - 6px); } }
+.smd-step-n.late { background: #dc2626; }

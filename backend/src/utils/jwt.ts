@@ -25,7 +25,9 @@ export type AppRole =
   | "CLIENT"
   | "ENGINEER"
   | "SUPPLIER"
-  | "DISTRIBUTOR";
+  | "DISTRIBUTOR"
+  | "AFFILIATE"
+  | "DELIVERY_PARTNER";
 
 export interface AccessTokenPayload {
   sub: string; // user id

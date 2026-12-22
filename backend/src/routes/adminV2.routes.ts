@@ -283,7 +283,30 @@ router.patch("/rfqs/:id/moderate", async (req: AuthedRequest, res, next) => {
 
 // Super Admin User Role Assignment (RBAC Governance)
 const roleUpdateSchema = z.object({
-  role: z.enum(["BUYER", "SELLER", "AGENT", "FINANCE_ADMIN", "ADMIN", "SUPER_ADMIN", "CLIENT", "ENGINEER", "SUPPLIER", "DISTRIBUTOR"]),
+  role: z.enum([
+    "BUYER",
+    "SELLER",
+    "AGENT",
+    "FINANCE_ADMIN",
+    "FINANCE_OFFICER",
+    "ADMIN",
+    "SUPER_ADMIN",
+    "MARKETING_MANAGER",
+    "DEVOPS_ENGINEER",
+    "SECURITY_OFFICER",
+    "COMPLIANCE_OFFICER",
+    "CATALOGUE_MANAGER",
+    "CUSTOMER_SUCCESS_MANAGER",
+    "LOGISTICS_MANAGER",
+    "WAREHOUSE_MANAGER",
+    "PROCUREMENT_MANAGER",
+    "INTEGRATION_MANAGER",
+    "SUPPORT_AGENT",
+    "CLIENT",
+    "ENGINEER",
+    "SUPPLIER",
+    "DISTRIBUTOR",
+  ]),
 });
 
 router.patch("/users/:id/role", requireRole("SUPER_ADMIN"), async (req: AuthedRequest, res, next) => {

@@ -1,0 +1,789 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Technopac CRM — Master Demonstration Deck</title>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <style>
+    :root {
+      --primary: #0176D3;
+      --primary-dark: #014486;
+      --navy: #0F172A;
+      --slate: #334155;
+      --light-bg: #F8FAFC;
+      --card-bg: #FFFFFF;
+      --border: #E2E8F0;
+      --success: #15803D;
+      --warning: #B45309;
+      --danger: #B91C1C;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    body { background: #0B1120; color: #F1F5F9; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+    
+    header { background: #0F172A; padding: 12px 24px; border-bottom: 1px solid #1E293B; display: flex; justify-content: space-between; align-items: center; z-index: 10; }
+    .brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 16px; color: #fff; letter-spacing: 0.5px; }
+    .brand-badge { background: var(--primary); color: #fff; padding: 2px 8px; border-radius: 4px; font-size: 11px; text-transform: uppercase; }
+    .deck-meta { font-size: 13px; color: #94A3B8; }
+    
+    .presentation-container { flex: 1; display: flex; position: relative; overflow: hidden; background: #0F172A; }
+    .slide { display: none; flex-direction: column; width: 100%; height: 100%; padding: 40px 60px; overflow-y: auto; }
+    .slide.active { display: flex; animation: fadeIn 0.25s ease-in-out; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+    
+    .slide-header { margin-bottom: 24px; }
+    .slide-num { font-size: 12px; font-weight: 700; color: var(--primary); text-transform: uppercase; letter-spacing: 1.5px; margin-bottom: 4px; }
+    .slide-title { font-size: 28px; font-weight: 800; color: #FFFFFF; }
+    .slide-subtitle { font-size: 15px; color: #94A3B8; margin-top: 4px; }
+    
+    .slide-content { flex: 1; color: #E2E8F0; line-height: 1.6; font-size: 15px; }
+    .card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; margin-top: 16px; }
+    .card { background: #1E293B; border: 1px solid #334155; border-radius: 8px; padding: 20px; }
+    .card-title { font-size: 16px; font-weight: 700; color: #38BDF8; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
+    
+    table { width: 100%; border-collapse: collapse; margin-top: 16px; background: #1E293B; border-radius: 8px; overflow: hidden; }
+    th, td { padding: 12px 16px; text-align: left; border-bottom: 1px solid #334155; font-size: 13.5px; }
+    th { background: #0F172A; color: #38BDF8; font-weight: 600; text-transform: uppercase; font-size: 11.5px; letter-spacing: 0.5px; }
+    tr:last-child td { border-bottom: none; }
+    
+    .mermaid-box { background: #1E293B; border: 1px solid #334155; border-radius: 8px; padding: 20px; display: flex; justify-content: center; align-items: center; margin: 16px 0; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: 600; }
+    .pill-live { background: rgba(34, 197, 94, 0.2); color: #4ADE80; border: 1px solid rgba(34, 197, 94, 0.4); }
+    .pill-scaffold { background: rgba(245, 158, 11, 0.2); color: #FBBF24; border: 1px solid rgba(245, 158, 11, 0.4); }
+    .pill-danger { background: rgba(239, 68, 68, 0.2); color: #F87171; border: 1px solid rgba(239, 68, 68, 0.4); }
+    
+    .callout { background: rgba(1, 118, 211, 0.15); border-left: 4px solid var(--primary); padding: 14px 18px; border-radius: 4px; margin: 16px 0; font-size: 14px; color: #BAE6FD; }
+    .callout-warning { background: rgba(245, 158, 11, 0.15); border-left: 4px solid #F59E0B; color: #FDE68A; }
+    
+    footer { background: #0F172A; padding: 14px 24px; border-top: 1px solid #1E293B; display: flex; justify-content: space-between; align-items: center; z-index: 10; }
+    .controls { display: flex; gap: 12px; align-items: center; }
+    .btn { background: #1E293B; border: 1px solid #334155; color: #F1F5F9; padding: 8px 18px; border-radius: 6px; font-weight: 600; font-size: 13px; cursor: pointer; transition: all 0.15s; }
+    .btn:hover { background: #334155; color: #fff; }
+    .btn-primary { background: var(--primary); border-color: var(--primary-dark); }
+    .btn-primary:hover { background: var(--primary-dark); }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    
+    .progress-bar { flex: 1; max-width: 300px; height: 6px; background: #334155; border-radius: 3px; overflow: hidden; margin: 0 20px; }
+    .progress-fill { height: 100%; background: var(--primary); width: 0%; transition: width 0.2s ease; }
+    .slide-counter { font-size: 13px; font-weight: 600; color: #94A3B8; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="brand">
+      <span>TECHNOPAC INDUSTRIAL CRM</span>
+      <span class="brand-badge">Executive Master Deck</span>
+    </div>
+    <div class="deck-meta">Architecture Blueprint Verification • September 2026</div>
+  </header>
+
+  <div class="presentation-container">
+
+    <!-- SLIDE 1 -->
+    <div class="slide active" data-index="1">
+      <div class="slide-header">
+        <div class="slide-num">Slide 01 of 16</div>
+        <h1 class="slide-title">Business Context & Mission Overview</h1>
+        <div class="slide-subtitle">A Unified Industrial Operations Engine for Packaging Machinery Manufacturing</div>
+      </div>
+      <div class="slide-content">
+        <div class="callout">
+          <b>Platform Purpose:</b> Technopac CRM is a purpose-built industrial operations platform engineered specifically for Technopac's high-ticket packaging machinery business (₹5L to ₹50L+ per installation). It connects raw enquiry capture, pre-sales technical sizing, commercial quoting, factory production gates, and multi-year aftermarket AMC servicing into one seamless, leak-proof system.
+        </div>
+        <div class="card-grid">
+          <div class="card">
+            <div class="card-title">🚨 The Pre-CRM Problems</div>
+            <ul style="padding-left:18px; line-height:1.7;">
+              <li><b>Lead Leakage:</b> Inbound inquiries lost across personal WhatsApps and regional branch boundaries.</li>
+              <li><b>Technical Spec Mismatch:</b> Misaligned plant dimensions and utility specs delaying manufacturing.</li>
+              <li><b>Unapproved Price Cuts:</b> Sales reps giving steep discounts that eroded machinery margins.</li>
+              <li><b>Forgotten AMC Renewals:</b> Post-warranty contracts falling through the cracks, losing aftermarket revenue.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <div class="card-title">✅ The Technopac Solution</div>
+            <ul style="padding-left:18px; line-height:1.7;">
+              <li><b>Central Ingestion:</b> 16 integrated channels feeding into a 30-day deduplication engine.</li>
+              <li><b>Pre-Sales TIDS:</b> Mandatory Technical Input Data Sheet before quotation generation.</li>
+              <li><b>Commercial Governance:</b> Discount limits enforced by Branch Heads & Super Admin.</li>
+              <li><b>Stage 6A Technical Freeze:</b> 7 mandatory factory checkpoints before machine assembly begins.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SLIDE 2 -->
+    <div class="slide" data-index="2">
+      <div class="slide-header">
+        <div class="slide-num">Slide 02 of 16</div>
+        <h1 class="slide-title">End-to-End Deal Flow Architecture</h1>
+        <div class="slide-subtitle">Visual Overview of the Complete Commercial and Operational Lifecycle</div>
+      </div>
+      <div class="slide-content">
+        <div class="mermaid-box">
+          <pre class="mermaid">
+          flowchart LR
+            A[1. Inbound Ingestion] --> B[2. Smart Territory Routing]
+            B --> C[3. Pre-Sales TIDS Spec Sheet]
+            C --> D[4. Quotation & Discount Approval]
+            D --> E[5. Order Conversion]
+            E --> F[6. Stage 6A Technical Freeze]
+            F --> G[7. Manufacturing & Payment]
+            G --> H[8. Field Commissioning]
+            H --> I[9. AMC Warranty & PM Visits]
+            I --> J[10. Emergency Breakdown Desk]
+          </pre>
+        </div>
+        <div class="card-grid">
+          <div class="card">
+            <div class="card-title">1. Intake & Engineering</div>
+            <p>16 channels feed into deduplication; automated territory assignment routes to local reps; reps capture physical product speed, bag size, and factory utilities on the TIDS form.</p>
+          </div>
+          <div class="card">
+            <div class="card-title">2. Order & Production</div>
+            <p>Approved quotes convert to orders; Stage 6A enforces 7 engineering sign-offs before manufacturing starts; Accounts verifies milestone payment clearance before dispatch.</p>
+          </div>
+          <div class="card">
+            <div class="card-title">3. Aftermarket & Lifetime Value</div>
+            <p>Commissioning automatically spins up an AMC contract with 4 quarterly maintenance visits; 4-hour breakdown SLA protects customer plant uptime; 30-day renewal ladder drives repeat revenue.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SLIDE 3 -->
+    <div class="slide" data-index="3">
+      <div class="slide-header">
+        <div class="slide-num">Slide 03 of 16</div>
+        <h1 class="slide-title">Where Enquiries Come From (16 Lead Channels)</h1>
+        <div class="slide-subtitle">Transparent Status of All Inbound Acquisition Channels</div>
+      </div>
+      <div class="slide-content">
+        <table>
+          <thead>
+            <tr>
+              <th>Channel Category</th>
+              <th>Supported Sources</th>
+              <th>Status</th>
+              <th>Operational Mechanism</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><b>Digital Direct</b></td>
+              <td>Website Enquiry Form, Website Sizing Wizard, Chatbot</td>
+              <td><span class="pill pill-live">LIVE (100%)</span></td>
+              <td>Instant JSON webhook ingestion with technical machinery requirement mapping.</td>
+            </tr>
+            <tr>
+              <td><b>Social & Paid Ads</b></td>
+              <td>Meta Lead Ads (Facebook & Instagram), Google Ads Webhook</td>
+              <td><span class="pill pill-live">LIVE (100%)</span></td>
+              <td>Webhook receiver extracts campaign, ad name, form ID; assigns territory instantly.</td>
+            </tr>
+            <tr>
+              <td><b>Branch & Field</b></td>
+              <td>Walk-in / Manual Entry, Inbound Phone Calls (CTI), Expos, Referrals</td>
+              <td><span class="pill pill-live">LIVE (100%)</span></td>
+              <td>Fast frontline quick-capture modal with 30-day duplicate phone check.</td>
+            </tr>
+            <tr>
+              <td><b>B2B Trade Portals</b></td>
+              <td>IndiaMART, JustDial, Alibaba RFQ, LinkedIn Lead Gen</td>
+              <td><span class="pill pill-scaffold">SCAFFOLDED (60%)</span></td>
+              <td>Code complete and tested. Awaiting management vendor API keys in Admin Settings.</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="callout" style="margin-top:20px;">
+          <b>30-Day Anti-Collision Deduplication:</b> Any inbound lead matching a phone number submitted within the last 30 days is recognized automatically. The system updates existing notes and alerts the current owner, preventing internal sales territory disputes.
+        </div>
+      </div>
+    </div>
+
+    <!-- SLIDE 4 -->
+    <div class="slide" data-index="4">
+      <div class="slide-header">
+        <div class="slide-num">Slide 04 of 16</div>
+        <h1 class="slide-title">Intelligent Automatic Lead Assignment</h1>
+        <div class="slide-subtitle">Zero-Delay Routing with Active Workload Balancing</div>
+      </div>
+      <div class="slide-content">
+        <div class="card-grid">
+          <div class="card">
+            <div class="card-title">1. State-Territory Mapping</div>
+            <p>Customer state is normalized to Technopac's branch registry (e.g., Karnataka leads route exclusively to Bangalore branch sales engineers).</p>
+          </div>
+          <div class="card">
+            <div class="card-title">2. Workload Balancing (Cap: 8)</div>
+            <p>Reps with <b>8 or more pending uncontacted leads or overdue callbacks</b> are automatically bypassed to prevent lead stagnation and burnout.</p>
+          </div>
+          <div class="card">
+            <div class="card-title">3. Least-Loaded Distribution</div>
+            <p>Among eligible reps in that branch, the lead is assigned to whoever currently carries the lowest active lead volume.</p>
+          </div>
+          <div class="card">
+            <div class="card-title">4. No-Connect Rotation Engine</div>
+            <p>If a customer cannot be reached (No Answer / Switched Off), the system cycles the lead across up to <b>4 distinct reps</b> before closing it as lost.</p>
+          </div>
+        </div>
+        <div class="callout callout-warning">
+          <b>Unmapped & International Triage:</b> Leads without a recognized Indian branch state (such as international export leads from Alibaba) land in the Super Admin Triage Queue for manual assignment rather than getting dropped or misrouted.
+        </div>
+      </div>
+    </div>
+
+    <!-- SLIDE 5 -->
+    <div class="slide" data-index="5">
+      <div class="slide-header">
+        <div class="slide-num">Slide 05 of 16</div>
+        <h1 class="slide-title">Role Architecture: Leadership Governance</h1>
+        <div class="slide-subtitle">Curated Executive Command Centers without Frontline Noise</div>
+      </div>
+      <div class="slide-content">
+        <table>
+          <thead>
+            <tr>
+              <th>Role Tier</th>
+              <th>Access Scope</th>
+              <th>Primary Command Center</th>
+              <th>Core Permissions & Executive Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><b>Super Admin</b></td>
+              <td>All India (National)</td>
+              <td><b>Control Tower</b> (<code>#view-admintower</code>)</td>
+              <td>National KPI visibility, override 6A factory blocks, commercial approval, user IAM, branch geofencing, system audit trail. Tactical IC dialers suppressed.</td>
+            </tr>
+            <tr>
+              <td><b>State Head</b></td>
+              <td>State-Wise (Regional)</td>
+              <td><b>State Panel</b> (<code>#view-statepanel</code>)</td>
+              <td>Oversight of all branches within state. Reassign leads between reps, approve regional quotation discounts, review state team performance. Frontline calling buttons hidden.</td>
+            </tr>
+            <tr>
+              <td><b>Branch Head</b></td>
+              <td>Branch-Wise (City Office)</td>
+              <td><b>Sales Dashboard</b> (<code>#view-dashboard</code>)</td>
+              <td>Direct management of local sales engineers. Approve quotation discounts, sign off branch Stage 6A checklists, review rep GPS attendance and field expenses.</td>
+            </tr>
+            <tr>
+              <td><b>Sales Manager</b></td>
+              <td>Branch-Wise (Territory)</td>
+              <td><b>Sales Dashboard</b> (<code>#view-dashboard</code>)</td>
+              <td>Day-to-day sales quota driver. Balances rep call queues, reviews quotation drafts, intervenes on overdue callbacks.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- SLIDE 6 -->
+    <div class="slide" data-index="6">
+      <div class="slide-header">
+        <div class="slide-num">Slide 06 of 16</div>
+        <h1 class="slide-title">Role Architecture: Frontline Operations</h1>
+        <div class="slide-subtitle">Task-Focused Workspaces with Strict Departmental Boundaries</div>
+      </div>
+      <div class="slide-content">
+        <div class="card-grid">
+          <div class="card">
+            <div class="card-title">👨‍💼 Sales Engineer</div>
+            <p><b>Scope:</b> Self Leads Only</p>
+            <p>Executes calls via the dual-split Action Queue, fills TIDS technical sheets, creates quotes, tracks won orders, submits travel expenses, and checks in via GPS.</p>
+            <p style="margin-top:8px; font-size:12.5px; color:#94A3B8;"><b>Customer Care Access:</b> Can view active AMC contracts and read-only service breakdown tickets inside Lead 360 to stay informed.</p>
+          </div>
+          <div class="card">
+            <div class="card-title">🔧 Service Engineer</div>
+            <p><b>Scope:</b> Self Assigned Tickets Only</p>
+            <p>Mobile-optimized portal for on-site commissioning, quarterly PM visits, breakdown repairs, GPS check-in, and warehouse spare part requests.</p>
+            <p style="margin-top:8px; font-size:12.5px; color:#F87171;"><b>Data Shield:</b> Strictly blocked from seeing machine sales margins, quotation pricing, and company revenues.</p>
+          </div>
+          <div class="card">
+            <div class="card-title">🏭 Production Team</div>
+            <p><b>Scope:</b> Factory & Engineering Floor</p>
+            <p>Reviews customer TIDS specifications, approves the 7 Stage 6A technical checkpoints, advances fabrication milestones, and controls spare part inventory.</p>
+          </div>
+          <div class="card">
+            <div class="card-title">💳 Accounts & Finance</div>
+            <p><b>Scope:</b> All India (Financial)</p>
+            <p>Logs advance, progress, and balance payments against orders; grants mandatory financial clearance before machine dispatch; exports records to Tally.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SLIDE 7 -->
+    <div class="slide" data-index="7">
+      <div class="slide-header">
+        <div class="slide-num">Slide 07 of 16</div>
+        <h1 class="slide-title">Automation Boundaries: Robot vs. Human</h1>
+        <div class="slide-subtitle">What Runs on Autopilot vs. What Strictly Requires a Human Click</div>
+      </div>
+      <div class="slide-content">
+        <div class="card-grid" style="grid-template-columns: 1fr 1fr;">
+          <div class="card" style="border-left: 4px solid #38BDF8;">
+            <div class="card-title" style="color:#38BDF8;">⚡ Happens Automatically (System)</div>
+            <ul style="padding-left:18px; line-height:1.8;">
+              <li><b>Lead Ingestion & Deduplication:</b> Normalizes phone & checks 30-day collision.</li>
+              <li><b>Smart Territory Assignment:</b> Routes to least-loaded rep in customer's state.</li>
+              <li><b>Workload Throttling:</b> Skips reps with 8+ pending calls.</li>
+              <li><b>SLA Response Clock:</b> Starts visual countdown timer instantly.</li>
+              <li><b>Notification Delivery:</b> In-app alerts and sweep ladder reminders.</li>
+              <li><b>No-Connect Rotation:</b> Reassigns lead after repeated failed contact.</li>
+              <li><b>AMC Generation:</b> Auto-creates contract & 4 PM visits upon installation.</li>
+              <li><b>Gamification Points:</b> Awards points on deal won or 4+ star review.</li>
+            </ul>
+          </div>
+          <div class="card" style="border-left: 4px solid #F59E0B;">
+            <div class="card-title" style="color:#F59E0B;">👤 Always Requires a Human Click (Zero Autopilot)</div>
+            <ul style="padding-left:18px; line-height:1.8;">
+              <li><b>PLACING ANY PHONE CALL:</b> Zero robocalls. Rep must click "Call".</li>
+              <li><b>Sending Commercial Quotes:</b> Rep reviews PDF before emailing/texting client.</li>
+              <li><b>Approving Discounts:</b> Branch Head / Super Admin must authorize price cuts.</li>
+              <li><b>Stage 6A Technical Freeze:</b> Production Engineers must inspect & sign all 7 checkpoints.</li>
+              <li><b>Financial Dispatch Clearance:</b> Accounts must verify bank deposit.</li>
+              <li><b>Closing Service Complaints:</b> Field tech must capture customer signature.</li>
+              <li><b>Discretionary Bonuses:</b> Managers must log reasons for spot point awards.</li>
+            </ul>
+          </div>
+        </div>
+        <div class="callout" style="margin-top:16px;">
+          <b>The Zero-Robocall Guarantee:</b> When a lead arrives from Meta Ads or the website, the CRM <b>never</b> calls them automatically. It assigns the lead to a human engineer and places it at the top of their work queue with a 1-click dialer button.
+        </div>
+      </div>
+    </div>
+
+    <!-- SLIDE 8 -->
+    <div class="slide" data-index="8">
+      <div class="slide-header">
+        <div class="slide-num">Slide 08 of 16</div>
+        <h1 class="slide-title">Sales Rep Cockpit & Daily Action Queue</h1>
+        <div class="slide-subtitle">Dual-Split Focus Engine for Maximum Conversion Velocity</div>
+      </div>
+      <div class="slide-content">
+        <div class="card">
+          <div style="font-weight:700; color:#38BDF8; margin-bottom:12px;">The Dual-Split Structure (Eliminating Task Confusion)</div>
+          <div style="background:#0F172A; padding:16px; border-radius:6px; border:1px solid #334155; font-family:monospace; font-size:13px; line-height:1.6;">
+            <div style="color:#38BDF8; font-weight:700;">[●] SECTION 1: New Leads to Call (Sorted by Strict SLA Urgency)</div>
+            <div style="color:#94A3B8;">Fresh inbound leads with zero contact • Breached leads pinned to top in RED • Sorted by remaining deadline.</div>
+            <br>
+            <div style="color:#F59E0B; font-weight:700;">[●] SECTION 2: Follow-ups & Callbacks Due Today (Sorted Overdue First)</div>
+            <div style="color:#94A3B8;">Deliberately scheduled appointments due today • Past-due calls listed first • Chronological order.</div>
+          </div>
+        </div>
+        <div class="card-grid" style="margin-top:16px;">
+          <div class="card">
+            <div class="card-title">5-Row Anti-Paralysis Cap</div>
+            <p>Each queue displays a maximum of 5 priority items with a clean <code>+N more — view all</code> link, preventing reps from being overwhelmed by large lead backlogs.</p>
+          </div>
+          <div class="card">
+            <div class="card-title">Timeframe Filters</div>
+            <p>Reps can instantly pivot their work horizon between <b>All (Default)</b>, <b>Overdue Only</b>, <b>Tomorrow</b>, and <b>This Week</b>.</p>
+          </div>
+          <div class="card">
+            <div class="card-title">1-Click Call Dispositions</div>
+            <p>Post-call popup captures outcomes in seconds (Interested, Quote Required, Callback, No Answer). Non-connect outcomes have optional, not forced, callbacks.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SLIDE 9 -->
+    <div class="slide" data-index="9">
+      <div class="slide-header">
+        <div class="slide-num">Slide 09 of 16</div>
+        <h1 class="slide-title">Commercial Quotations & Approval Gating</h1>
+        <div class="slide-subtitle">Precision Engineering Sizing with Strict Discount Safeguards</div>
+      </div>
+      <div class="slide-content">
+        <div class="card-grid">
+          <div class="card">
+            <div class="card-title">1. Technical Data Sheet (TIDS)</div>
+            <p>Quotes are built on verified technical requirements: machine model, packaging speed (bags/min), product material, roll dimensions, and plant electrical/pneumatic utilities.</p>
+          </div>
+          <div class="card">
+            <div class="card-title">2. Machine Catalog & Costing</div>
+            <p>Standard machinery base pricing with modular add-ons (nitrogen flushing, batch coders, conveyors, AMC tiers) eliminating pricing miscalculations.</p>
+          </div>
+          <div class="card">
+            <div class="card-title">3. Discount Approval Gating</div>
+            <p>If a salesperson offers a discount exceeding authorized policy (>10%), the proposal <b>locks automatically</b> until approved by the Branch Head or Super Admin.</p>
+          </div>
+          <div class="card">
+            <div class="card-title">4. Branded Native PDF</div>
+            <p>Server-side PDF generator produces professional, branded commercial proposals with terms, specs, and payment schedules ready for WhatsApp or Email dispatch.</p>
+          </div>
+        </div>
+        <div class="callout" style="margin-top:20px;">
+          <b>Commercial Dispatch Audit:</b> Every proposal dispatch is logged with timestamps, tracking whether it was shared via email or WhatsApp to maintain full commercial transparency.
+        </div>
+      </div>
+    </div>
+
+    <!-- SLIDE 10 -->
+    <div class="slide" data-index="10">
+      <div class="slide-header">
+        <div class="slide-num">Slide 10 of 16</div>
+        <h1 class="slide-title">Order Execution: The Stage 6A Freeze</h1>
+        <div class="slide-subtitle">7 Mandatory Engineering Checkpoints Before Machine Fabrication Begins</div>
+      </div>
+      <div class="slide-content">
+        <p style="margin-bottom:14px;">In industrial equipment, manufacturing an incorrectly sized machine costs lakhs in rework. Technopac enforces a strict engineering gate:</p>
+        <table>
+          <thead>
+            <tr>
+              <th>Checkpoint</th>
+              <th>Authorized Team</th>
+              <th>What is Verified Before Approval</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><b>1. Technical Questionnaire</b></td>
+              <td>Production Engineering</td>
+              <td>Customer packaging material, density, pouch dimensions, and sealing specifications.</td>
+            </tr>
+            <tr>
+              <td><b>2. Machine Approval Sheet</b></td>
+              <td>Plant Lead Engineer</td>
+              <td>Verification of base chassis, motor ratings, and specialized tooling components.</td>
+            </tr>
+            <tr>
+              <td><b>3. Plant Layout Approval</b></td>
+              <td>Factory Layout Team</td>
+              <td>Floor space, ceiling height clearances, and feed/discharge conveyor alignments.</td>
+            </tr>
+            <tr>
+              <td><b>4. Utility Confirmation</b></td>
+              <td>Electrical / Pneumatics</td>
+              <td>Customer electrical power readiness (kW, 3-phase, voltage) and compressed air (bar, CFM).</td>
+            </tr>
+            <tr>
+              <td><b>5. Certified Drawing Approval</b></td>
+              <td>Design Engineering</td>
+              <td>Fabrication drawings and custom former assembly blueprints signed off.</td>
+            </tr>
+            <tr>
+              <td><b>6. Customer Written Sign-Off</b></td>
+              <td>Commercial Operations</td>
+              <td>Customer counter-signature confirming final machinery specifications.</td>
+            </tr>
+            <tr>
+              <td><b>7. Final Engineering Freeze</b></td>
+              <td>Chief Technical Officer</td>
+              <td>Complete bill of materials locked against unapproved shop-floor changes.</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="callout callout-warning" style="margin-top:14px;">
+          <b>The Database Barrier:</b> The backend strictly rejects advancing an order to "Manufacturing" until all 7 items are formally approved by Production.
+        </div>
+      </div>
+    </div>
+
+    <!-- SLIDE 11 -->
+    <div class="slide" data-index="11">
+      <div class="slide-header">
+        <div class="slide-num">Slide 11 of 16</div>
+        <h1 class="slide-title">Aftermarket AMC & Breakdown Service</h1>
+        <div class="slide-subtitle">Securing High-Margin Recurring Revenue & Customer Uptime</div>
+      </div>
+      <div class="slide-content">
+        <div class="card-grid">
+          <div class="card">
+            <div class="card-title">🔄 Automated AMC Creation</div>
+            <p>When an order is commissioned, the system automatically creates an active AMC contract record with warranty dates and schedules <b>4 quarterly preventive maintenance visits</b>.</p>
+          </div>
+          <div class="card">
+            <div class="card-title">🚨 4-Hour Breakdown SLA</div>
+            <p>Emergency breakdown tickets route immediately to local service engineers. Breaching the 4-hour initial response threshold triggers manager alerts.</p>
+          </div>
+          <div class="card">
+            <div class="card-title">📍 GPS Field Verification</div>
+            <p>Technicians verify on-site customer presence using browser GPS capture before starting repairs, preventing fake service visits.</p>
+          </div>
+          <div class="card">
+            <div class="card-title">📅 30-Day Renewal Ladder</div>
+            <p>Automated reminders at <b>30, 15, 7, 3, and 1 days</b> before warranty expiration notify both the customer and the sales rep to secure renewal contracts.</p>
+          </div>
+        </div>
+        <div class="callout" style="margin-top:16px;">
+          <b>Sales Rep Relationship Preservation:</b> Sales Engineers retain active visibility into customer AMC contracts and breakdown tickets inside Lead 360 so they know the exact machine health before speaking with clients.
+        </div>
+      </div>
+    </div>
+
+    <!-- SLIDE 12 -->
+    <div class="slide" data-index="12">
+      <div class="slide-header">
+        <div class="slide-num">Slide 12 of 16</div>
+        <h1 class="slide-title">Automated Reminders & Multi-Tier Escalations</h1>
+        <div class="slide-subtitle">Proactive Background Sweep Engine Keeping Pipelines in Motion</div>
+      </div>
+      <div class="slide-content">
+        <table>
+          <thead>
+            <tr>
+              <th>Workflow Domain</th>
+              <th>Trigger & Cadence Ladder</th>
+              <th>Automated Action & Escalation Hierarchy</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><b>New Leads</b></td>
+              <td>4h, 6h, 8h, 24h SLA</td>
+              <td>Visual badge on rep cockpit $\to$ Alert to Branch Head upon breach $\to$ Super Admin flag.</td>
+            </tr>
+            <tr>
+              <td><b>Uncontacted Leads</b></td>
+              <td>Day 3, 7, 14</td>
+              <td>Day 3 & 7 alert to salesperson $\to$ Day 14 automatic escalation to manager for reassignment.</td>
+            </tr>
+            <tr>
+              <td><b>Quotations</b></td>
+              <td>Day 7, 3, 1 (Pre-Expiry)</td>
+              <td>Reminds rep to push for deal closing before commercial validity expires.</td>
+            </tr>
+            <tr>
+              <td><b>Quotations Unresponded</b></td>
+              <td>Day 7 Post-Dispatch</td>
+              <td>Alerts Branch Head to assist salesperson with commercial negotiations.</td>
+            </tr>
+            <tr>
+              <td><b>Milestone Payments</b></td>
+              <td>Day 7, 15, 30 Overdue</td>
+              <td>Payment notices to Accounts & Sales $\to$ Day 30 commercial escalation to State Head.</td>
+            </tr>
+            <tr>
+              <td><b>AMC Renewals</b></td>
+              <td>Day 30, 15, 7, 3, 1</td>
+              <td>Multi-rung renewal notices to client and sales engineer to prevent warranty lapses.</td>
+            </tr>
+            <tr>
+              <td><b>Service Complaints</b></td>
+              <td>Day 1 Overdue</td>
+              <td>Immediate emergency escalation to Service Manager to resolve plant stoppage.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- SLIDE 13 -->
+    <div class="slide" data-index="13">
+      <div class="slide-header">
+        <div class="slide-num">Slide 13 of 16</div>
+        <h1 class="slide-title">Security & Enterprise Data Boundaries</h1>
+        <div class="slide-subtitle">Strict Server-Side Row-Level Security in Backend SQL Builders</div>
+      </div>
+      <div class="slide-content">
+        <div class="card-grid">
+          <div class="card">
+            <div class="card-title">🔒 Sales Rep Isolation</div>
+            <p>Backend enforces <code>WHERE owner_id = req.user.id</code> on lead queries. Frontline reps cannot view, edit, or search leads owned by their colleagues.</p>
+          </div>
+          <div class="card">
+            <div class="card-title">🏛️ State-Wise Isolation</div>
+            <p>Regional management is constrained by <code>WHERE state = req.user.state</code>. State Heads can never inspect, reassign, or alter records in other states.</p>
+          </div>
+          <div class="card">
+            <div class="card-title">🛡️ Service Margin Shield</div>
+            <p>Service portal queries completely exclude quotation pricing, profit margins, and sales stats, protecting sensitive commercial financial data.</p>
+          </div>
+          <div class="card">
+            <div class="card-title">🛑 IDOR URL Tamper Resistance</div>
+            <p>All endpoints validate record ownership. Manually modifying an ID in a URL returns an immediate <code>403 Forbidden</code>.</p>
+          </div>
+        </div>
+        <div class="callout" style="margin-top:20px;">
+          <b>Audit Trail Compliance:</b> Every administrative setting modification, role change, lead assignment, quotation approval, and record update is immutably logged with timestamps in the <code>audit_logs</code> table.
+        </div>
+      </div>
+    </div>
+
+    <!-- SLIDE 14 -->
+    <div class="slide" data-index="14">
+      <div class="slide-header">
+        <div class="slide-num">Slide 14 of 16</div>
+        <h1 class="slide-title">Gamification, Attendance & Field HR</h1>
+        <div class="slide-subtitle">Driving Daily Commercial Discipline & Field Accountability</div>
+      </div>
+      <div class="slide-content">
+        <div class="card-grid">
+          <div class="card">
+            <div class="card-title">🏆 Performance Rewards System</div>
+            <p>Automated points for operational milestones:</p>
+            <ul style="padding-left:18px; margin-top:8px; line-height:1.7;">
+              <li><b>+20 Points:</b> Converted Won Order</li>
+              <li><b>+10 Points:</b> Service Visit Completed</li>
+              <li><b>+15 Points:</b> Positive Customer Review (4+ Stars)</li>
+            </ul>
+            <p style="margin-top:8px; font-size:12.5px; color:#94A3B8;">Rolling 30-day and all-time leaderboards drive healthy branch competition.</p>
+          </div>
+          <div class="card">
+            <div class="card-title">📍 GPS Geofenced Attendance</div>
+            <p>Field staff check in and out via mobile browser with live GPS verification.</p>
+            <ul style="padding-left:18px; margin-top:8px; line-height:1.7;">
+              <li>Enforces <b>5km geofence radius</b> around assigned branch offices.</li>
+              <li>Captures punch timestamps and live stopwatch duration.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <div class="card-title">🧾 Field Expense Vouchers</div>
+            <p>Sales reps submit customer travel and client meeting expense claims directly against specific lead IDs with receipt photo uploads, routed to Branch Heads for approval.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SLIDE 15 -->
+    <div class="slide" data-index="15">
+      <div class="slide-header">
+        <div class="slide-num">Slide 15 of 16</div>
+        <h1 class="slide-title">Current Development Status: 92% Operational</h1>
+        <div class="slide-subtitle">Comprehensive Codebase & Database Verification Summary</div>
+      </div>
+      <div class="slide-content">
+        <table>
+          <thead>
+            <tr>
+              <th>Functional Pillar</th>
+              <th>Code Status</th>
+              <th>Completion</th>
+              <th>Current Operational Health</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><b>Core Sales Pipeline (Capture to Win)</b></td>
+              <td><span class="pill pill-live">LIVE</span></td>
+              <td>100%</td>
+              <td>Deduplication, territory routing, and Action Queue fully verified.</td>
+            </tr>
+            <tr>
+              <td><b>Quotations & Discount Approvals</b></td>
+              <td><span class="pill pill-live">LIVE</span></td>
+              <td>95%</td>
+              <td>Machine catalog costing, discount approval gates, and native PDF ready.</td>
+            </tr>
+            <tr>
+              <td><b>Orders & Stage 6A Technical Freeze</b></td>
+              <td><span class="pill pill-live">LIVE</span></td>
+              <td>100%</td>
+              <td>7 engineering checkpoints hard-locking production floor.</td>
+            </tr>
+            <tr>
+              <td><b>AMC & Breakdown Service Desk</b></td>
+              <td><span class="pill pill-live">LIVE</span></td>
+              <td>96%</td>
+              <td>Auto-visit scheduling, 4-hour breakdown SLA, and 30-day renewal ladder.</td>
+            </tr>
+            <tr>
+              <td><b>Workforce HRMS & Geofencing</b></td>
+              <td><span class="pill pill-live">LIVE</span></td>
+              <td>92%</td>
+              <td>GPS check-in/out, live roster, and expense voucher approvals.</td>
+            </tr>
+            <tr>
+              <td><b>Third-Party B2B Portals (IndiaMART, JustDial, etc.)</b></td>
+              <td><span class="pill pill-scaffold">SCAFFOLDED</span></td>
+              <td>60%</td>
+              <td>Code complete and tested. Awaits live vendor credentials in Settings.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- SLIDE 16 -->
+    <div class="slide" data-index="16">
+      <div class="slide-header">
+        <div class="slide-num">Slide 16 of 16</div>
+        <h1 class="slide-title">Management Decisions & Go-Live Roadmap</h1>
+        <div class="slide-subtitle">The 5 Final Executive Decisions to Complete 100% Deployment</div>
+      </div>
+      <div class="slide-content">
+        <div class="card-grid" style="grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));">
+          <div class="card">
+            <div class="card-title">1. B2B Portal API Credentials</div>
+            <p>Provide production API keys for IndiaMART, JustDial, Alibaba, and LinkedIn to activate automated digital ingestion in Admin Settings.</p>
+          </div>
+          <div class="card">
+            <div class="card-title">2. Rewards Redemption Model</div>
+            <p>Decide whether accrued employee reward points convert into merchandise gift cards, monthly payroll cash bonuses, or recognition only.</p>
+          </div>
+          <div class="card">
+            <div class="card-title">3. Admin Setup UI Sign-Off</div>
+            <p>Confirm the Salesforce Setup Console-style navigation tree as the permanent administrative layout.</p>
+          </div>
+          <div class="card">
+            <div class="card-title">4. International / Alibaba Lead SLA</div>
+            <p>Establish response-time SLA policy and designate an Export Manager to triage foreign leads.</p>
+          </div>
+          <div class="card">
+            <div class="card-title">5. Production JWT Key Rotation</div>
+            <p>Rotate the development JWT secret key in the production <code>.env</code> file prior to public deployment.</p>
+          </div>
+        </div>
+        <div class="callout" style="margin-top:20px;">
+          <b>Recommended 4-Week Rollout:</b> Week 1: Open decisions sign-off • Week 2: Pilot onboarding in KA & TN • Week 3: Factory & Service rollout • Week 4: Nationwide company-wide deployment.
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <footer>
+    <div class="controls">
+      <button class="btn" id="prevBtn" onclick="prevSlide()">← Previous</button>
+      <button class="btn btn-primary" id="nextBtn" onclick="nextSlide()">Next Slide →</button>
+    </div>
+    <div style="display:flex; align-items:center;">
+      <div class="slide-counter" id="slideCounter">Slide 1 of 16</div>
+      <div class="progress-bar">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+    </div>
+    <div style="font-size:12px; color:#64748B;">Use Left / Right arrow keys to navigate</div>
+  </footer>
+
+  <script>
+    mermaid.initialize({ startOnLoad: true, theme: 'dark' });
+
+    let currentSlide = 1;
+    const totalSlides = document.querySelectorAll('.slide').length;
+
+    function showSlide(index) {
+      if (index < 1) index = 1;
+      if (index > totalSlides) index = totalSlides;
+      currentSlide = index;
+
+      document.querySelectorAll('.slide').forEach((s, idx) => {
+        s.classList.toggle('active', (idx + 1) === currentSlide);
+      });
+
+      document.getElementById('slideCounter').textContent = `Slide ${currentSlide} of ${totalSlides}`;
+      document.getElementById('progressFill').style.width = `${(currentSlide / totalSlides) * 100}%`;
+
+      document.getElementById('prevBtn').disabled = (currentSlide === 1);
+      document.getElementById('nextBtn').disabled = (currentSlide === totalSlides);
+    }
+
+    function nextSlide() { showSlide(currentSlide + 1); }
+    function prevSlide() { showSlide(currentSlide - 1); }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === ' ') { nextSlide(); }
+      else if (e.key === 'ArrowLeft') { prevSlide(); }
+    });
+
+    showSlide(1);
+  </script>
+</body>
+</html>

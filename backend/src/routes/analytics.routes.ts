@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AuthedRequest, requireAuth, requireRole } from "../middleware/auth";
 import { getMaskedNumber } from "../utils/callMaskingAdapter";
+import { resolveSellerAccess } from "../utils/sellerAccess";
 
 const router = Router();
 
@@ -108,10 +109,14 @@ router.get("/seller/:sellerId/response-rate", async (req, res, next) => {
   }
 });
 
-router.get("/seller/me", requireAuth, requireRole("SELLER"), async (req: AuthedRequest, res, next) => {
+router.get("/seller/me", requireAuth, async (req: AuthedRequest, res, next) => {
   try {
-    const sellerProfile = await prisma.sellerProfile.findUnique({ where: { userId: req.user!.id } });
-    if (!sellerProfile) return res.status(404).json({ error: "Seller profile not found" });
+    const access = await resolveSellerAccess(req.user!.id);
+    if (!access) return res.status(403).json({ error: "Seller access required" });
+    if (!access.isOwner && !access.permissions.analytics) {
+      return res.status(403).json({ error: "Analytics permission required" });
+    }
+    const sellerProfile = access.seller;
     const sellerId = sellerProfile.id;
 
     const since30 = daysAgo(30);

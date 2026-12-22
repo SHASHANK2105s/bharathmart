@@ -1,4 +1,4 @@
-﻿# Single-command startup for BharathMart's full Docker stack.
+# Single-command startup for BharathMart's full Docker stack.
 #
 # Usage (from the repo root, in PowerShell):
 #   .\start.ps1
@@ -33,6 +33,7 @@ $bharathmartPorts = @{
     15432 = "postgres"
     16379 = "redis"
     14000 = "backend"
+    15000 = "crm"
     15173 = "frontend (dev, via docker-compose.override.yml)"
 }
 
@@ -98,6 +99,7 @@ Write-Host ""
 Write-Host "==> BharathMart is up." -ForegroundColor Green
 Write-Host "    Frontend:  http://localhost:15173  (dev, hot-reload -- auto-loaded via docker-compose.override.yml)"
 Write-Host "    Backend:   http://localhost:14000/api/health"
+Write-Host "    Operations CRM: http://localhost:15000/api/health"
 Write-Host ""
 Write-Host "Logs:   docker compose logs -f backend"
 Write-Host "Stop:   docker compose down"

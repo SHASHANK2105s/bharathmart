@@ -3,9 +3,13 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AuthedRequest, requireAuth, requireRole } from "../middleware/auth";
+import { authLimiter } from "../middleware/rateLimit";
+import { auditLogger } from "../services/auditLogger.service";
 import { notify } from "../lib/notify";
 import { canUnlockLead, consumeLeadCredit, getLeadUsageSummary, isLeadUnlocked } from "../utils/leadCredits";
 import { computeQuotationSummary, quotationExtendedFieldsSchema } from "../utils/quotationTotals";
+import { syncBuyRequirementToCrm, syncInquiryToCrm } from "../utils/crmBridge";
+import { isSafeMediaOrUploadUrl } from "../utils/urlValidator";
 
 const router = Router();
 
@@ -23,6 +27,26 @@ router.post("/", requireAuth, requireRole("BUYER"), async (req: AuthedRequest, r
     const data = inquirySchema.parse(req.body);
     const inquiry = await prisma.inquiry.create({
       data: { ...data, buyerId: req.user!.id },
+      include: {
+        product: { select: { name: true } },
+        seller: { select: { id: true, companyName: true, user: { select: { email: true } } } },
+        buyer: { select: { email: true, preferredCity: true, buyerProfile: { select: { businessName: true } } } },
+      },
+    });
+    void syncInquiryToCrm({
+      id: inquiry.id,
+      sellerId: inquiry.sellerId,
+      sellerUserEmail: inquiry.seller?.user?.email ?? null,
+      name: inquiry.name,
+      phone: inquiry.phone,
+      message: inquiry.message,
+      productId: inquiry.productId,
+      productName: inquiry.product?.name ?? null,
+      sellerCompany: inquiry.seller?.companyName ?? null,
+      buyerCompany: inquiry.buyer?.buyerProfile?.businessName ?? null,
+      buyerEmail: inquiry.buyer?.email ?? null,
+      buyerCity: inquiry.buyer?.preferredCity ?? null,
+      createdAt: inquiry.createdAt,
     });
     res.status(201).json(inquiry);
   } catch (err) {
@@ -353,7 +377,10 @@ const buyReqSchema = z.object({
   deliveryTimeline: z.string().max(120).optional(),
   isRecurring: z.boolean().default(false),
   endUseApplication: z.string().max(500).optional(),
-  attachments: z.array(z.string()).max(10).optional(),
+  attachments: z
+    .array(z.string().refine((v) => isSafeMediaOrUploadUrl(v), "Invalid or unsafe attachment URL"))
+    .max(10)
+    .optional(),
   preferredSupplierLocation: z.string().max(120).optional(),
   expiresAt: z.coerce.date().optional(),
 });
@@ -369,8 +396,35 @@ router.post("/buy-requirements", requireAuth, requireRole("BUYER"), async (req: 
         expiresAt: defaultExpiry,
         buyerId: req.user!.id,
       },
-      include: { category: true },
+      include: {
+        category: true,
+        buyer: {
+          select: {
+            name: true,
+            email: true,
+            phone: true,
+            buyerProfile: { select: { businessName: true } },
+          },
+        },
+      },
     });
+    if (requirement.status === "OPEN") {
+      void syncBuyRequirementToCrm({
+        id: requirement.id,
+        description: requirement.description,
+        quantity: requirement.quantity,
+        budget: requirement.budget,
+        deliveryCity: requirement.deliveryCity,
+        deliveryState: requirement.deliveryState,
+        deliveryTimeline: requirement.deliveryTimeline,
+        endUseApplication: requirement.endUseApplication,
+        categoryName: requirement.category?.name ?? null,
+        buyerName: requirement.buyer?.name ?? null,
+        buyerEmail: requirement.buyer?.email ?? null,
+        buyerPhone: requirement.buyer?.phone ?? null,
+        companyName: requirement.buyer?.buyerProfile?.businessName ?? null,
+      });
+    }
     res.status(201).json(requirement);
   } catch (err) {
     next(err);
@@ -460,13 +514,99 @@ router.post("/buy-requirements/:id/dispatch", requireAuth, requireRole("BUYER"),
   }
 });
 
-router.get("/buy-requirements", async (req, res, next) => {
+const publicContactSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  company: z.string().trim().max(150).optional(),
+  email: z.string().trim().email(),
+  phone: z.string().trim().min(6).max(25),
+  subject: z.string().trim().max(150).optional(),
+  city: z.string().trim().max(120).optional(),
+  message: z.string().trim().min(5).max(3000),
+  source: z.enum(["CONTACT_US", "CAREERS_APPLICATION"]).default("CONTACT_US"),
+  jobId: z.string().trim().max(80).optional(),
+  experience: z.string().trim().max(80).optional(),
+  currentLocation: z.string().trim().max(120).optional(),
+});
+
+// Public rate-limited contact & careers intake backed by AuditLog, Admin alerts, and CRM bridge sync
+router.post("/public-intake", authLimiter, async (req, res, next) => {
+  try {
+    const data = publicContactSchema.parse(req.body);
+    const intakeRef = `${data.source === "CAREERS_APPLICATION" ? "CAR" : "CON"}-${Date.now().toString(36).toUpperCase()}`;
+
+    await auditLogger.log({
+      action: data.source === "CAREERS_APPLICATION" ? "CAREER_APPLICATION_SUBMITTED" : "PUBLIC_CONTACT_SUBMITTED",
+      severity: "INFO",
+      resource: data.source === "CAREERS_APPLICATION" ? "CareersIntake" : "ContactIntake",
+      resourceId: intakeRef,
+      details: {
+        name: data.name,
+        company: data.company,
+        email: data.email,
+        phone: data.phone,
+        subject: data.subject,
+        city: data.city,
+        jobId: data.jobId,
+        experience: data.experience,
+        currentLocation: data.currentLocation,
+      },
+      status: "SUCCESS",
+    });
+
+    if (data.source === "CONTACT_US") {
+      void syncInquiryToCrm({
+        id: intakeRef,
+        name: data.name,
+        phone: data.phone,
+        message: `[${data.subject || "Contact Form"}] ${data.message}`,
+        productName: data.subject || "General Engineering Inquiry",
+        sellerCompany: data.company || "BharathMart Direct",
+        buyerEmail: data.email,
+        buyerCity: data.city || null,
+      });
+    }
+
+    const admins = await prisma.user.findMany({
+      where: { role: { in: ["ADMIN", "SUPER_ADMIN", "SUPPORT_AGENT"] } },
+      select: { id: true },
+      take: 10,
+    });
+    if (admins.length > 0) {
+      await Promise.allSettled(
+        admins.map((a) =>
+          notify({
+            userId: a.id,
+            message:
+              (data.source === "CAREERS_APPLICATION"
+                ? `New Career Application (${data.jobId || "General"})`
+                : `New Contact Inquiry: ${data.subject || "Machinery Desk"}`) +
+              `: ${data.name}${data.company ? ` (${data.company})` : ""} — ${data.email}, ${data.phone}`,
+            type: "INQUIRY_REPLY",
+            link: "/admin",
+          })
+        )
+      );
+    }
+
+    return res.status(201).json({
+      success: true,
+      referenceId: intakeRef,
+      message: "Submission recorded and routed to the BharathMart team.",
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/buy-requirements", requireAuth, async (req: AuthedRequest, res, next) => {
   try {
     const { category } = req.query as Record<string, string | undefined>;
+    const canSeeBuyerName = ["ADMIN", "SUPER_ADMIN", "SELLER", "AGENT"].includes(req.user!.role);
     const requirements = await prisma.buyRequirement.findMany({
       where: {
         status: { not: "DRAFT" },
         ...(category ? { category: { slug: category } } : {}),
+        ...(!canSeeBuyerName ? { buyerId: req.user!.id } : {}),
       },
       include: { category: true, buyer: { select: { name: true } } },
       orderBy: { createdAt: "desc" },

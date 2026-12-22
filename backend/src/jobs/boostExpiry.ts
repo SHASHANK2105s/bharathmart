@@ -51,11 +51,22 @@ export async function runBoostExpirySweep() {
   });
 }
 
+export async function resetDailyAdCampaignBudgets() {
+  await prisma.adCampaign.updateMany({
+    where: { spentToday: { gt: 0 } },
+    data: { spentToday: 0 },
+  });
+}
+
 export function startBoostExpiryJob() {
   // Every hour, on the hour, protected by a distributed CronLease lock.
   withCronLease("boost_expiry_sweep", 10 * 60 * 1000, runBoostExpirySweep).catch(() => undefined);
   cron.schedule("0 * * * *", () => {
     withCronLease("boost_expiry_sweep", 10 * 60 * 1000, runBoostExpirySweep).catch(() => undefined);
+  });
+  // Reset daily AdCampaign spend counters each midnight so campaigns aren't permanently capped.
+  cron.schedule("0 0 * * *", () => {
+    withCronLease("ad_daily_budget_reset", 10 * 60 * 1000, resetDailyAdCampaignBudgets).catch(() => undefined);
   });
 }
 

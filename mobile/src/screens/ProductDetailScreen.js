@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, Image, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, Alert, Linking, TextInput } from 'react-native';
+import { View, Text, Image, ScrollView, FlatList, useWindowDimensions, TouchableOpacity, StyleSheet, ActivityIndicator, Alert, Linking, TextInput } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, WEB_BASE_URL } from '../api/client';
+import { resolveMediaUrl } from '../utils/productImage';
 import { useAuth } from '../context/AuthContext';
 import ProductQnA from '../components/ProductQnA';
 import ProductReviews from '../components/ProductReviews';
@@ -9,16 +11,22 @@ import PincodeEstimator from '../components/PincodeEstimator';
 import ZoomableImageViewer from '../components/ZoomableImageViewer';
 import { useCart } from '../context/CartContext';
 import { useTheme } from '../context/ThemeContext';
+import { useGstMode, computeGstBreakdown } from '../context/BusinessGstContext';
+import { recordRecentlyViewed, toggleCompareProduct } from '../lib/compareAndRecents';
 import { TECHNOPAC_PRODUCTS } from '../data/technopacData';
+import { getCompareIds } from '../lib/compareAndRecents';
 
-const trustBadgeLabel = { TRUSTSEAL: 'TrustSEAL', VERIFIED_EXPORTER: 'Verified Exporter' };
+const trustBadgeLabel = { TRUSTSEAL: 'BharathAssure', VERIFIED_EXPORTER: 'Global Exporter' };
 
 export default function ProductDetailScreen({ route, navigation }) {
-  const { productId } = route.params;
+  const { productId } = route?.params || {};
   const { user, token } = useAuth();
   const { addToCart } = useCart();
   const { theme } = useTheme();
-  const styles = getStyles(theme);
+  const { businessMode, toggleBusinessMode } = useGstMode();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const styles = getStyles(theme, width, insets);
 
   const [product, setProduct] = useState(null);
   const [related, setRelated] = useState([]);
@@ -26,6 +34,10 @@ export default function ProductDetailScreen({ route, navigation }) {
   const [loading, setLoading] = useState(true);
   const [callBusy, setCallBusy] = useState(false);
   const [viewerVisible, setViewerVisible] = useState(false);
+  const [activeSlide, setActiveSlide] = useState(0);
+  const [wishlisted, setWishlisted] = useState(false);
+  const [compared, setCompared] = useState(false);
+  const [buyBoxWinner, setBuyBoxWinner] = useState(null);
   // Mobile parity catch-up (deployment-readiness gap-analysis item): the
   // web app has had variant selection since Amazon-parity Phase 3;
   // mobile never did, meaning a variant product could only ever be added
@@ -45,27 +57,45 @@ export default function ProductDetailScreen({ route, navigation }) {
   const [inquirySending, setInquirySending] = useState(false);
 
   useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setProduct(null);
+    setBuyBoxWinner(null);
     (async () => {
       try {
-        const [p, rel, viewed] = await Promise.all([
+        const [p, rel, viewed, wishRes, cmpList] = await Promise.all([
           api.getProduct(productId),
-          api.relatedProducts(productId),
-          token ? api.forMeRecommendations(token) : Promise.resolve([]),
+          api.relatedProducts(productId).catch(() => []),
+          token ? api.forMeRecommendations(token).catch(() => []) : Promise.resolve([]),
+          token ? api.getWishlist(token).catch(() => []) : Promise.resolve([]),
+          getCompareIds().catch(() => []),
         ]);
+        if (!active) return;
         setProduct(p);
+        recordRecentlyViewed(p);
         setRelated(rel);
         setAlsoViewed(viewed);
+        const wishRows = Array.isArray(wishRes) ? wishRes : wishRes?.items || [];
+        setWishlisted(wishRows.some((w) => (w.product?.id || w.productId) === productId));
+        setCompared((cmpList || []).some((c) => c.id === productId));
         const defaultVariant = (p.variants || []).find((v) => v.isDefault);
-        if (defaultVariant) setSelectedAttrs(defaultVariant.attributes || {});
+        setSelectedAttrs(defaultVariant?.attributes || {});
       } catch (err) {
-        Alert.alert('Product Unavailable', err?.message || 'Could not load product details from server.');
+        if (active) Alert.alert('Product Unavailable', err?.message || 'Could not load product details from server.');
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     })();
-  }, [productId]);
+    return () => {
+      active = false;
+    };
+  }, [productId, token]);
 
   async function handleChat() {
+    if (!token) {
+      navigation.navigate('Login');
+      return;
+    }
     try {
       const convo = await api.startConversation(token, product.sellerId, product.id);
       navigation.navigate('Chat', { conversationId: convo.id, title: product.seller?.companyName || 'Seller' });
@@ -78,7 +108,7 @@ export default function ProductDetailScreen({ route, navigation }) {
     const number = product.seller?.whatsappNumber;
     if (!number) return;
     const productUrl = `${WEB_BASE_URL}/products/${product.id}`;
-    const message = `Hi, I'm interested in ${product.name} on TechnoMart (link: ${productUrl})`;
+    const message = `Hi, I'm interested in ${product.name} on BharathMart (link: ${productUrl})`;
     const url = `https://wa.me/91${number}?text=${encodeURIComponent(message)}`;
 
     api.logWhatsappClick(product.sellerId, product.id).catch(() => undefined);
@@ -168,7 +198,8 @@ export default function ProductDetailScreen({ route, navigation }) {
       return;
     }
     try {
-      await addToCart(product, product.moq || 1, selectedVariant?.id);
+      const winnerOfferId = buyBoxWinner && !buyBoxWinner.isListingCreator ? buyBoxWinner.id : undefined;
+      await addToCart(product, product.moq || 1, selectedVariant?.id, winnerOfferId);
       Alert.alert('Added to cart', `${product.name} (qty ${product.moq || 1})`);
     } catch (err) {
       Alert.alert('Error', err.message);
@@ -190,7 +221,7 @@ export default function ProductDetailScreen({ route, navigation }) {
     }
   }
 
-  if (loading || !product) {
+  if (loading) {
     return (
       <View style={styles.center}>
         <ActivityIndicator size="large" color={theme.blue} />
@@ -198,18 +229,66 @@ export default function ProductDetailScreen({ route, navigation }) {
     );
   }
 
-  return (
-    <ScrollView style={styles.container}>
-      {product.images?.[0] && (
-        <TouchableOpacity activeOpacity={0.9} onPress={() => setViewerVisible(true)}>
-          <Image source={{ uri: product.images[0] }} style={styles.hero} />
+  if (!product) {
+    return (
+      <View style={[styles.center, { padding: 24 }]}>
+        <Text style={{ fontSize: 17, fontWeight: '700', color: theme.text, marginBottom: 6 }}>
+          Product unavailable
+        </Text>
+        <Text style={{ fontSize: 13, color: theme.textMuted, textAlign: 'center', marginBottom: 16 }}>
+          We couldn't load this catalog item right now.
+        </Text>
+        <TouchableOpacity
+          style={{ backgroundColor: theme.blue, paddingHorizontal: 18, paddingVertical: 10, borderRadius: 10 }}
+          onPress={() => navigation.goBack()}
+        >
+          <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Go Back</Text>
         </TouchableOpacity>
+      </View>
+    );
+  }
+
+  const images = (Array.isArray(product.images) ? product.images : [])
+    .map((u) => resolveMediaUrl(u))
+    .filter(Boolean);
+  const effectiveWinnerPrice =
+    buyBoxWinner && typeof buyBoxWinner.price === 'number' ? buyBoxWinner.price : null;
+  const grossUnit = Number(selectedVariant?.priceFixed ?? effectiveWinnerPrice ?? product.priceFixed ?? product.priceMin ?? 0);
+  const gstInfo = computeGstBreakdown(grossUnit, product.gstRatePercent);
+
+  return (
+    <View style={styles.container}>
+    <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: 92 + (insets?.bottom || 0) }}>
+      {images.length > 0 && (
+        <View style={{ position: 'relative' }}>
+          <FlatList
+            data={images}
+            horizontal
+            pagingEnabled
+            showsHorizontalScrollIndicator={false}
+            keyExtractor={(u, idx) => `${u}-${idx}`}
+            onMomentumScrollEnd={(e) => {
+              const idx = Math.round(e.nativeEvent.contentOffset.x / Math.max(1, width));
+              setActiveSlide(idx);
+            }}
+            renderItem={({ item: imgUrl }) => (
+              <TouchableOpacity activeOpacity={0.92} onPress={() => setViewerVisible(true)} style={{ width }}>
+                <Image source={{ uri: imgUrl }} style={styles.hero} resizeMode="cover" />
+              </TouchableOpacity>
+            )}
+          />
+          {images.length > 1 && (
+            <View style={styles.slideCounter}>
+              <Text style={styles.slideCounterText}>{activeSlide + 1} / {images.length}</Text>
+            </View>
+          )}
+        </View>
       )}
 
       <View style={styles.section}>
         <Text style={styles.title}>{product.name}</Text>
         {selectedVariant ? (
-          <Text style={styles.price}>₹{selectedVariant.priceFixed}</Text>
+          <Text style={styles.price}>₹{Number(selectedVariant.priceFixed || 0).toLocaleString('en-IN')}</Text>
         ) : product.priceFixed != null ? (
           <Text style={styles.price}>₹{Number(product.priceFixed).toLocaleString('en-IN')}</Text>
         ) : (
@@ -218,6 +297,47 @@ export default function ProductDetailScreen({ route, navigation }) {
             {product.priceMax ? ` - ₹${Number(product.priceMax).toLocaleString('en-IN')}` : ''}
           </Text>
         )}
+        <TouchableOpacity onPress={toggleBusinessMode} style={styles.businessGstPill}>
+          <Text style={styles.businessGstText}>
+            {businessMode ? 'GST ITC ON: ' : 'Business Price: '}
+            ₹{gstInfo.exclGst.toLocaleString('en-IN')} Excl. {gstInfo.gstRate}% GST (Save ₹{gstInfo.gstAmount.toLocaleString('en-IN')} ITC)
+          </Text>
+        </TouchableOpacity>
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 6, marginBottom: 6 }}>
+          <TouchableOpacity
+            style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: theme.border, backgroundColor: theme.surface2 }}
+            onPress={async () => {
+              if (!token) return navigation.navigate('Login');
+              try {
+                if (wishlisted) {
+                  await api.removeWishlist(token, product.id);
+                  setWishlisted(false);
+                } else {
+                  await api.addWishlist(token, product.id);
+                  setWishlisted(true);
+                }
+              } catch (err) {
+                Alert.alert('Wishlist', err.message || 'Sign in as Buyer to save items.');
+              }
+            }}
+          >
+            <Text style={{ fontSize: 12, fontWeight: '700', color: wishlisted ? '#DC2626' : theme.text }}>
+              {wishlisted ? '♥ Saved in Wishlist' : '♡ Save to Wishlist'}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: compared ? theme.blue : theme.border, backgroundColor: compared ? '#EFF6FF' : theme.surface2 }}
+            onPress={async () => {
+              const res = await toggleCompareProduct(product);
+              setCompared(res.added);
+              if (res.added) Alert.alert('Compare Queue', `${product.name} added (${res.items.length}/4).`);
+            }}
+          >
+            <Text style={{ fontSize: 12, fontWeight: '700', color: compared ? theme.blue : theme.text }}>
+              {compared ? '✓ Added to Compare' : '⇄ Compare'}
+            </Text>
+          </TouchableOpacity>
+        </View>
         <Text style={styles.moq}>MOQ: {product.moq} units</Text>
         <Text style={styles.description}>{product.description}</Text>
 
@@ -274,8 +394,12 @@ export default function ProductDetailScreen({ route, navigation }) {
         )}
 
         {product.seller && (
-          <View style={styles.sellerCard}>
-            <Text style={styles.sellerName}>{product.seller.companyName}</Text>
+          <TouchableOpacity
+            style={styles.sellerCard}
+            onPress={() => navigation.navigate('SellerStorefront', { sellerId: product.sellerId })}
+            activeOpacity={0.88}
+          >
+            <Text style={styles.sellerName}>{product.seller.companyName} ›</Text>
             <Text style={styles.sellerBadge}>
               {product.seller.membershipTier === 'FREE' ? 'Standard Seller' : `${product.seller.membershipTier.toUpperCase()} Verified Seller`}
             </Text>
@@ -289,7 +413,7 @@ export default function ProductDetailScreen({ route, navigation }) {
                 )}
               </View>
             )}
-          </View>
+          </TouchableOpacity>
         )}
 
         <View style={styles.actionRow}>
@@ -336,7 +460,7 @@ export default function ProductDetailScreen({ route, navigation }) {
         <PincodeEstimator />
 
         {/* Dynamic Amazon-Style Buy Box & Multi-Seller Catalog */}
-        <MobileBuyBox product={product} />
+        <MobileBuyBox product={product} onWinnerLoaded={setBuyBoxWinner} />
 
         {user?.role === 'BUYER' && (
           <TouchableOpacity
@@ -359,11 +483,34 @@ export default function ProductDetailScreen({ route, navigation }) {
 
       <ZoomableImageViewer
         visible={viewerVisible}
-        images={product.images || []}
+        images={images}
         onClose={() => setViewerVisible(false)}
         productName={product.name}
       />
     </ScrollView>
+
+    {/* Sticky Mobile Bottom Conversion Bar */}
+    <View style={[styles.stickyDock, { paddingBottom: Math.max(insets?.bottom || 0, 12) }]}>
+      <TouchableOpacity style={styles.dockSecondaryBtn} onPress={() => setShowInquiryForm(true)}>
+        <Text style={styles.dockSecondaryText}>Request Quote</Text>
+      </TouchableOpacity>
+      {product.priceFixed != null && user?.role !== 'SELLER' ? (
+        <TouchableOpacity
+          style={[styles.dockPrimaryBtn, hasVariants && !!selectedVariant && selectedVariant.stock <= 0 && { opacity: 0.5 }]}
+          onPress={handleAddToCart}
+          disabled={hasVariants && !!selectedVariant && selectedVariant.stock <= 0}
+        >
+          <Text style={styles.dockPrimaryText}>
+            Add to Cart • ₹{(businessMode ? gstInfo.exclGst : grossUnit).toLocaleString('en-IN')}
+          </Text>
+        </TouchableOpacity>
+      ) : (
+        <TouchableOpacity style={styles.dockPrimaryBtn} onPress={handleChat}>
+          <Text style={styles.dockPrimaryText}>Chat with Supplier</Text>
+        </TouchableOpacity>
+      )}
+    </View>
+    </View>
   );
 }
 
@@ -379,7 +526,10 @@ function RecommendationRow({ title, items, navigation, styles }) {
             style={styles.recCard}
             onPress={() => navigation.push('ProductDetail', { productId: item.id })}
           >
-            {item.images?.[0] && <Image source={{ uri: item.images[0] }} style={styles.recImage} />}
+            {(() => {
+              const recImg = resolveMediaUrl(item.images?.[0]);
+              return recImg ? <Image source={{ uri: recImg }} style={styles.recImage} /> : null;
+            })()}
             <Text numberOfLines={2} style={styles.recCardTitle}>{item.name}</Text>
             <Text style={styles.recCardPrice}>₹{item.priceMin}+</Text>
           </TouchableOpacity>
@@ -389,11 +539,63 @@ function RecommendationRow({ title, items, navigation, styles }) {
   );
 }
 
-function getStyles(theme) {
+function getStyles(theme, width = 390, insets = { top: 0, bottom: 0 }) {
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: theme.bg },
     center: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: theme.bg },
-    hero: { width: '100%', height: 220 },
+    hero: { width, height: 260 },
+    slideCounter: {
+      position: 'absolute',
+      right: 12,
+      bottom: 12,
+      backgroundColor: 'rgba(15,23,42,0.78)',
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 999,
+    },
+    slideCounterText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
+    businessGstPill: {
+      marginTop: 6,
+      marginBottom: 4,
+      backgroundColor: theme.mode === 'dark' ? '#064E3B' : '#ECFDF5',
+      borderWidth: 1,
+      borderColor: '#10B981',
+      borderRadius: 8,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+    },
+    businessGstText: { fontSize: 12, fontWeight: '700', color: theme.mode === 'dark' ? '#6EE7B7' : '#047857' },
+    stickyDock: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      bottom: 0,
+      flexDirection: 'row',
+      gap: 10,
+      paddingHorizontal: 14,
+      paddingTop: 10,
+      backgroundColor: theme.surface,
+      borderTopWidth: 1,
+      borderTopColor: theme.border,
+    },
+    dockSecondaryBtn: {
+      flex: 1,
+      borderWidth: 1.5,
+      borderColor: theme.blue,
+      borderRadius: 12,
+      paddingVertical: 13,
+      alignItems: 'center',
+      backgroundColor: theme.surface,
+    },
+    dockSecondaryText: { color: theme.blue, fontWeight: '800', fontSize: 13 },
+    dockPrimaryBtn: {
+      flex: 1.3,
+      backgroundColor: theme.accentOrange || '#F97316',
+      borderRadius: 12,
+      paddingVertical: 13,
+      alignItems: 'center',
+    },
+    dockPrimaryText: { color: '#FFFFFF', fontWeight: '900', fontSize: 13 },
     section: { padding: 16, backgroundColor: theme.surface },
     title: { fontSize: 20, fontWeight: '800', color: theme.text, marginBottom: 6 },
     price: { fontSize: 18, fontWeight: '700', color: theme.blue },

@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { CheckCircle2, ArrowRight, Factory, Globe2, Award, Users, PhoneCall, Sparkles } from "lucide-react";
 import { TECHNOPAC_COMPANY } from "../data/technopacData";
+import { LogisticsBackground } from "../components/backgrounds/MarketplaceBackgrounds";
 
 export default function About() {
   const coreValues = [
@@ -25,13 +26,14 @@ export default function About() {
   return (
     <div className="w-full min-w-full">
       {/* Hero Banner */}
-      <section className="relative overflow-hidden bg-gradient-to-br from-[#0B0F1A] via-[#101C38] to-[#1A3FA0] text-white py-16 md:py-24 px-4 sm:px-6 lg:px-8">
+      <section className="relative overflow-hidden bg-[#091426] text-white py-16 md:py-24 px-4 sm:px-6 lg:px-8">
+        <LogisticsBackground priority="high" overlay="navy" />
         <div className="max-w-7xl mx-auto relative z-10 text-center md:text-left">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 backdrop-blur-md border border-white/20 text-blue-200 text-xs sm:text-sm font-medium mb-4">
             <Sparkles size={16} className="text-yellow-400" />
             <span>Over 25 Years of Engineering Excellence • Est. 1999</span>
           </div>
-          <h1 className="font-display font-extrabold text-3xl sm:text-4xl md:text-6xl tracking-tight mb-6">
+          <h1 className="font-display font-extrabold text-3xl sm:text-4xl md:text-6xl tracking-tight text-white mb-6">
             Leading Packaging & Processing <br />
             <span className="bg-gradient-to-r from-blue-400 via-indigo-200 to-white bg-clip-text text-transparent">
               Automation Solutions

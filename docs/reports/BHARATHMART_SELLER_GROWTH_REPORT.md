@@ -1,0 +1,8 @@
+# BHARATHMART — SELLER & SERVICE PROVIDER GROWTH REPORT
+
+- **Unified Growth Console ([SellerDashboard.tsx](file:///C:/samp/frontend/src/pages/SellerDashboard.tsx) `?tab=services` -> [ServiceProviderTab.tsx](file:///C:/samp/frontend/src/components/seller/ServiceProviderTab.tsx)):** Allows any approved merchant to operate both B2C/B2B product catalogues and service operations from a single login.
+- **Service Operations Built for Sellers/Providers:** Provider capability onboarding (`PUT /api/services/providers/me`), multi-model service catalogue CRUD, technician roster (`POST /api/services/technicians`), service quote issuance & revision, work order scheduling/technician assignment/progress/completion/settlement, and incoming B2B `BuyerPurchaseOrder` acceptance & partial shipment dispatch.
+- **Commercial Growth, Plans & Sponsorship:**
+  - `GET /api/commerce/monetisation/plans` includes configurable `SERVICE_PROVIDER` tiers (`PROVIDER_FREE`, `PROVIDER_PROFESSIONAL`, `PROVIDER_ENTERPRISE`) alongside `SELLER` and `BUYER` tiers with `CommercialEntitlementSubscription` usage tracking (`listingsUsed`, `bookingsUsed`, `leadCreditsUsed`) and 7-day cancellation grace periods.
+  - `POST /api/commerce/monetisation/sponsored-services` enables paid boost visibility strictly paired with `disclosureLabel: "Sponsored Service"` so paid listings are never disguised as organic search results.
+- **Preserved Existing Seller Tools:** `LeadManagerCrmTab`, `ListingIqTab`, `PricingIntelligenceTab`, `InventoryIntelligenceTab`, `WarehouseExpansionTab`, `AdsManagerTab`, `BrandStoreTab`, `FinancialStatementsTab`, `SubscriptionTab`, and `BulkUploadPanel` remain intact and verified.

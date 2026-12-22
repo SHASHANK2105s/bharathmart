@@ -1,0 +1,152 @@
+PASS: MKM: lands on the Manager dashboard
+PASS: MKM: sidebar has the 14 modules of the brief, in order - mkm>dashboard=Dashboard | mkm>strategy=Strategy & Master Plan | mkm>campaigns=Campaign Management | mkm>content=Content & Approvals | mkm>calendar=Content Calendar | mkm>channels=Channel Management | mkm>publishing=Publishing & CRM | mkm>leads=Leads & Sales Attribution | mkm>budget=Budget & Financial Control | mkm>optimisation=Feedback & Optimisation | mkm>team=Team & Task Management | mkm>assets=Assets & Templates | mkm>reports=Reports & Analytics | mkm>settings=Notifications & Settings
+PASS: MKM: attendance and leave kept in the sidebar - attendance=My Attendance,myhr=Leave & Attendance History
+PASS: MKM dashboard: no console errors, uncaught exceptions or failed API calls
+PASS: MKM: Dashboard opens with content
+PASS: MKM Dashboard: no console errors, uncaught exceptions or failed API calls
+PASS: MKM: Strategy & Master Plan opens with content
+PASS: MKM Strategy & Master Plan: no console errors, uncaught exceptions or failed API calls
+PASS: MKM: Campaign Management opens with content
+PASS: MKM Campaign Management: no console errors, uncaught exceptions or failed API calls
+PASS: MKM: Content & Approvals opens with content
+PASS: MKM Content & Approvals: no console errors, uncaught exceptions or failed API calls
+PASS: MKM: Content Calendar opens with content
+PASS: MKM Content Calendar: no console errors, uncaught exceptions or failed API calls
+PASS: MKM: Channel Management opens with content
+PASS: MKM Channel Management: no console errors, uncaught exceptions or failed API calls
+PASS: MKM: Publishing & CRM opens with content
+PASS: MKM Publishing & CRM: no console errors, uncaught exceptions or failed API calls
+PASS: MKM: Leads & Sales Attribution opens with content
+PASS: MKM Leads & Sales Attribution: no console errors, uncaught exceptions or failed API calls
+PASS: MKM: Budget & Financial Control opens with content
+PASS: MKM Budget & Financial Control: no console errors, uncaught exceptions or failed API calls
+PASS: MKM: Feedback & Optimisation opens with content
+PASS: MKM Feedback & Optimisation: no console errors, uncaught exceptions or failed API calls
+PASS: MKM: Team & Task Management opens with content
+PASS: MKM Team & Task Management: no console errors, uncaught exceptions or failed API calls
+PASS: MKM: Assets & Templates opens with content
+PASS: MKM Assets & Templates: no console errors, uncaught exceptions or failed API calls
+PASS: MKM: Reports & Analytics opens with content
+PASS: MKM Reports & Analytics: no console errors, uncaught exceptions or failed API calls
+PASS: MKM: Notifications & Settings opens with content
+PASS: MKM Notifications & Settings: no console errors, uncaught exceptions or failed API calls
+PASS: MKM: main screens at 1280px fit without sideways page scroll
+PASS: MKM: main screens at 1366px fit without sideways page scroll
+PASS: MKM: main screens at 1440px fit without sideways page scroll
+PASS: MKM: main screens at 1600px fit without sideways page scroll
+PASS: MKM: main screens at 1920px fit without sideways page scroll
+PASS: MKM widths: no console errors, uncaught exceptions or failed API calls
+PASS: MKE: lands on the Executive dashboard
+PASS: MKE: sidebar has the 14 modules of the brief, in order - mke>dashboard=Dashboard | mke>tasks=My Tasks (Content) | mke>calendar=Content Calendar | mke>campaigns=Campaigns | mke>library=Content Library | mke>channels=Channel Execution | mke>publishing=Publishing & CRM | mke>leads=Leads & Enquiries | mke>analytics=Analytics & Performance | mke>reports=Reports | mke>team=Team & Collaboration | mke>assets=Assets & Templates | mke>notifications=Notifications | mke>profile=Profile & Settings
+PASS: MKE: attendance and leave kept in the sidebar - attendance=My Attendance,myhr=Leave & Attendance History
+PASS: MKE dashboard: no console errors, uncaught exceptions or failed API calls
+PASS: MKE: Dashboard opens with content
+PASS: MKE: Dashboard shows no manager money figures
+PASS: MKE Dashboard: no console errors, uncaught exceptions or failed API calls
+PASS: MKE: My Tasks (Content) opens with content
+PASS: MKE: My Tasks (Content) shows no manager money figures
+PASS: MKE My Tasks (Content): no console errors, uncaught exceptions or failed API calls
+PASS: MKE: Content Calendar opens with content
+PASS: MKE: Content Calendar shows no manager money figures
+PASS: MKE Content Calendar: no console errors, uncaught exceptions or failed API calls
+PASS: MKE: Campaigns opens with content
+PASS: MKE: Campaigns shows no manager money figures
+PASS: MKE Campaigns: no console errors, uncaught exceptions or failed API calls
+PASS: MKE: Content Library opens with content
+PASS: MKE: Content Library shows no manager money figures
+PASS: MKE Content Library: no console errors, uncaught exceptions or failed API calls
+PASS: MKE: Channel Execution opens with content
+PASS: MKE: Channel Execution shows no manager money figures
+PASS: MKE Channel Execution: no console errors, uncaught exceptions or failed API calls
+PASS: MKE: Publishing & CRM opens with content
+PASS: MKE: Publishing & CRM shows no manager money figures
+PASS: MKE Publishing & CRM: no console errors, uncaught exceptions or failed API calls
+PASS: MKE: Leads & Enquiries opens with content
+PASS: MKE: Leads & Enquiries shows no manager money figures
+PASS: MKE Leads & Enquiries: no console errors, uncaught exceptions or failed API calls
+PASS: MKE: Analytics & Performance opens with content
+PASS: MKE: Analytics & Performance shows no manager money figures
+PASS: MKE Analytics & Performance: no console errors, uncaught exceptions or failed API calls
+PASS: MKE: Reports opens with content
+PASS: MKE: Reports shows no manager money figures
+PASS: MKE Reports: no console errors, uncaught exceptions or failed API calls
+PASS: MKE: Team & Collaboration opens with content
+PASS: MKE: Team & Collaboration shows no manager money figures
+PASS: MKE Team & Collaboration: no console errors, uncaught exceptions or failed API calls
+PASS: MKE: Assets & Templates opens with content
+PASS: MKE: Assets & Templates shows no manager money figures
+PASS: MKE Assets & Templates: no console errors, uncaught exceptions or failed API calls
+PASS: MKE: Notifications opens with content
+PASS: MKE: Notifications shows no manager money figures
+PASS: MKE Notifications: no console errors, uncaught exceptions or failed API calls
+PASS: MKE: Profile & Settings opens with content
+PASS: MKE: Profile & Settings shows no manager money figures
+PASS: MKE Profile & Settings: no console errors, uncaught exceptions or failed API calls
+PASS: MKE: main screens at 1280px fit without sideways page scroll
+PASS: MKE: main screens at 1366px fit without sideways page scroll
+PASS: MKE: main screens at 1440px fit without sideways page scroll
+PASS: MKE: main screens at 1600px fit without sideways page scroll
+PASS: MKE: main screens at 1920px fit without sideways page scroll
+PASS: MKE widths: no console errors, uncaught exceptions or failed API calls
+PASS: MKE-SEO: lands on the Executive dashboard
+PASS: MKE-SEO: sidebar has the 14 modules of the brief, in order - mke>dashboard=Dashboard | mke>tasks=My Tasks (Content) | mke>calendar=Content Calendar | mke>campaigns=Campaigns | mke>library=Content Library | mke>channels=Channel Execution | mke>publishing=Publishing & CRM | mke>leads=Leads & Enquiries | mke>analytics=Analytics & Performance | mke>reports=Reports | mke>team=Team & Collaboration | mke>assets=Assets & Templates | mke>notifications=Notifications | mke>profile=Profile & Settings
+PASS: MKE-SEO: attendance and leave kept in the sidebar - attendance=My Attendance,myhr=Leave & Attendance History
+PASS: MKE-SEO dashboard: no console errors, uncaught exceptions or failed API calls
+PASS: MKE-SEO: Dashboard opens with content
+PASS: MKE-SEO: Dashboard shows no manager money figures
+PASS: MKE-SEO Dashboard: no console errors, uncaught exceptions or failed API calls
+PASS: MKE-SEO: My Tasks (Content) opens with content
+PASS: MKE-SEO: My Tasks (Content) shows no manager money figures
+PASS: MKE-SEO My Tasks (Content): no console errors, uncaught exceptions or failed API calls
+PASS: MKE-SEO: Content Calendar opens with content
+PASS: MKE-SEO: Content Calendar shows no manager money figures
+PASS: MKE-SEO Content Calendar: no console errors, uncaught exceptions or failed API calls
+PASS: MKE-SEO: Campaigns opens with content
+PASS: MKE-SEO: Campaigns shows no manager money figures
+PASS: MKE-SEO Campaigns: no console errors, uncaught exceptions or failed API calls
+PASS: MKE-SEO: Content Library opens with content
+PASS: MKE-SEO: Content Library shows no manager money figures
+PASS: MKE-SEO Content Library: no console errors, uncaught exceptions or failed API calls
+PASS: MKE-SEO: Channel Execution opens with content
+PASS: MKE-SEO: Channel Execution shows no manager money figures
+PASS: MKE-SEO Channel Execution: no console errors, uncaught exceptions or failed API calls
+PASS: MKE-SEO: Publishing & CRM opens with content
+PASS: MKE-SEO: Publishing & CRM shows no manager money figures
+PASS: MKE-SEO Publishing & CRM: no console errors, uncaught exceptions or failed API calls
+PASS: MKE-SEO: Leads & Enquiries opens with content
+PASS: MKE-SEO: Leads & Enquiries shows no manager money figures
+PASS: MKE-SEO Leads & Enquiries: no console errors, uncaught exceptions or failed API calls
+PASS: MKE-SEO: Analytics & Performance opens with content
+PASS: MKE-SEO: Analytics & Performance shows no manager money figures
+PASS: MKE-SEO Analytics & Performance: no console errors, uncaught exceptions or failed API calls
+PASS: MKE-SEO: Reports opens with content
+PASS: MKE-SEO: Reports shows no manager money figures
+PASS: MKE-SEO Reports: no console errors, uncaught exceptions or failed API calls
+PASS: MKE-SEO: Team & Collaboration opens with content
+PASS: MKE-SEO: Team & Collaboration shows no manager money figures
+PASS: MKE-SEO Team & Collaboration: no console errors, uncaught exceptions or failed API calls
+PASS: MKE-SEO: Assets & Templates opens with content
+PASS: MKE-SEO: Assets & Templates shows no manager money figures
+PASS: MKE-SEO Assets & Templates: no console errors, uncaught exceptions or failed API calls
+PASS: MKE-SEO: Notifications opens with content
+PASS: MKE-SEO: Notifications shows no manager money figures
+PASS: MKE-SEO Notifications: no console errors, uncaught exceptions or failed API calls
+PASS: MKE-SEO: Profile & Settings opens with content
+PASS: MKE-SEO: Profile & Settings shows no manager money figures
+PASS: MKE-SEO Profile & Settings: no console errors, uncaught exceptions or failed API calls
+PASS: MKE-SEO: main screens at 1280px fit without sideways page scroll
+PASS: MKE-SEO: main screens at 1366px fit without sideways page scroll
+PASS: MKE-SEO: main screens at 1440px fit without sideways page scroll
+PASS: MKE-SEO: main screens at 1600px fit without sideways page scroll
+PASS: MKE-SEO: main screens at 1920px fit without sideways page scroll
+PASS: MKE-SEO widths: no console errors, uncaught exceptions or failed API calls
+PASS: SA: Control Centre 2-16 has 10 marketing pages that load - overview,roles,strategy,content,budget,leads,automation,integrations,access,audit
+PASS: SA: Control Centre 2-17 has 6 marketing pages that load - overview,roles,content,leads,access,audit
+PASS: SA Control Centre marketing pages: no console errors, uncaught exceptions or failed API calls
+PASS: SA: changes the delegation cap from the Control Centre with a reason; audited with old and new value - {"changes":[{"key":"delegation_max_amount","old":20000,"new":25000}],"reason":"Raise the cap for the January expo campaign","change_source":"Super Admin Control
+PASS: SA: adds a recurring marketing task from Automation & Reports (reason asked, listed)
+PASS: SA: opens the Marketing Manager panel from the Control Centre
+PASS: SE: no marketing workspace in the sidebar
+PASS: SE: marketing hub API refuses - 403
+
+150/150 passed

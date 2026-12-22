@@ -271,8 +271,13 @@ export default function B2BProcurementTab() {
       {msg && <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 text-xs">{msg}</div>}
       {err && <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-700 text-xs">{err}</div>}
 
-      {sub === "requisitions" && (
+      {sub === "requisitions" && (() => {
+        const myRole = ctx?.currentUserRole || (ctx?.membership ? ctx.membership.procurementRole : "PROCUREMENT_ADMIN");
+        const canCreateReq = myRole !== "VIEWER";
+        const canApproveReq = myRole === "APPROVER" || myRole === "PROCUREMENT_ADMIN";
+        return (
         <div className="space-y-4">
+          {canCreateReq && (
           <form onSubmit={createRequisition} className="card p-4 space-y-3 text-xs">
             <h4 className="font-bold text-sm">New Purchase Requisition</h4>
             <div className="grid sm:grid-cols-4 gap-2">
@@ -304,6 +309,7 @@ export default function B2BProcurementTab() {
               <button type="submit" className="btn-primary text-xs">Create Requisition</button>
             </div>
           </form>
+          )}
 
           <div className="space-y-3">
             {requisitions.map((r) => (
@@ -321,13 +327,13 @@ export default function B2BProcurementTab() {
                   )}
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {r.status === "PENDING_APPROVAL" && (
+                  {canApproveReq && r.status === "PENDING_APPROVAL" && (
                     <>
                       <button type="button" onClick={() => decideReq(r.id, "APPROVED")} className="btn-primary text-xs inline-flex items-center gap-1"><CheckCircle2 size={13} /> Approve</button>
                       <button type="button" onClick={() => decideReq(r.id, "REJECTED")} className="btn-secondary text-xs text-red-600 inline-flex items-center gap-1"><XCircle size={13} /> Reject</button>
                     </>
                   )}
-                  {r.status === "APPROVED" && (
+                  {canApproveReq && r.status === "APPROVED" && (
                     <button type="button" onClick={() => convertReqToPo(r.id)} className="btn-primary text-xs">Convert to PO</button>
                   )}
                 </div>
@@ -336,9 +342,13 @@ export default function B2BProcurementTab() {
             {requisitions.length === 0 && <p className="text-xs text-gray-400">No purchase requisitions created yet.</p>}
           </div>
         </div>
-      )}
+        );
+      })()}
 
-      {sub === "purchaseOrders" && (
+      {sub === "purchaseOrders" && (() => {
+        const myRole = ctx?.currentUserRole || (ctx?.membership ? ctx.membership.procurementRole : "PROCUREMENT_ADMIN");
+        const canApprovePo = myRole === "APPROVER" || myRole === "PROCUREMENT_ADMIN";
+        return (
         <div className="space-y-3">
           {purchaseOrders.map((po) => (
             <div key={po.id} className="card p-4 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -353,13 +363,13 @@ export default function B2BProcurementTab() {
                 <button type="button" onClick={() => downloadPoPdf(po.id, po.poNumber)} className="btn-glass text-xs inline-flex items-center gap-1">
                   <Download size={13} /> PO PDF
                 </button>
-                {po.status === "PENDING_APPROVAL" && (
+                {canApprovePo && po.status === "PENDING_APPROVAL" && (
                   <>
                     <button type="button" onClick={() => decidePo(po.id, "APPROVED")} className="btn-primary text-xs">Approve PO</button>
                     <button type="button" onClick={() => decidePo(po.id, "REJECTED")} className="btn-secondary text-xs text-red-600">Reject PO</button>
                   </>
                 )}
-                {po.status === "APPROVED" && (
+                {canApprovePo && po.status === "APPROVED" && (
                   <button type="button" onClick={() => issuePo(po.id)} className="btn-primary text-xs">Issue to Supplier</button>
                 )}
               </div>
@@ -367,7 +377,8 @@ export default function B2BProcurementTab() {
           ))}
           {purchaseOrders.length === 0 && <p className="text-xs text-gray-400">No purchase orders yet. Approve a requisition and convert it to a PO.</p>}
         </div>
-      )}
+        );
+      })()}
 
       {sub === "lists" && (
         <div className="space-y-4">
@@ -427,10 +438,14 @@ export default function B2BProcurementTab() {
         </div>
       )}
 
-      {sub === "team" && (
+      {sub === "team" && (() => {
+        const myRole = ctx?.currentUserRole || (ctx?.membership ? ctx.membership.procurementRole : "PROCUREMENT_ADMIN");
+        const isProcAdmin = myRole === "PROCUREMENT_ADMIN";
+        return (
         <div className="grid lg:grid-cols-2 gap-4 text-xs">
           <div className="card p-4 space-y-3">
             <h4 className="font-bold text-sm">Departments &amp; Spending Caps</h4>
+            {isProcAdmin && (
             <form onSubmit={createDept} className="grid grid-cols-2 gap-2">
               <input required placeholder="Dept Name" value={deptForm.name} onChange={(e) => setDeptForm({ ...deptForm, name: e.target.value })} className="input-glass" />
               <input required placeholder="Code (e.g. MAINT)" value={deptForm.code} onChange={(e) => setDeptForm({ ...deptForm, code: e.target.value })} className="input-glass" />
@@ -438,6 +453,7 @@ export default function B2BProcurementTab() {
               <input required type="number" placeholder="Monthly Budget INR" value={deptForm.monthlyBudgetInr} onChange={(e) => setDeptForm({ ...deptForm, monthlyBudgetInr: e.target.value })} className="input-glass" />
               <button type="submit" className="btn-primary col-span-2 text-xs">Add Department</button>
             </form>
+            )}
             {(ctx?.departments || []).map((d: any) => (
               <div key={d.id} className="p-2.5 rounded-lg bg-black/5 dark:bg-white/5 flex justify-between">
                 <span><strong>{d.name}</strong> ({d.code})</span>
@@ -448,6 +464,7 @@ export default function B2BProcurementTab() {
 
           <div className="card p-4 space-y-3">
             <h4 className="font-bold text-sm">Company Employees &amp; Roles</h4>
+            {isProcAdmin && (
             <form onSubmit={addMember} className="grid grid-cols-2 gap-2">
               <input required type="email" placeholder="Buyer User Email" value={memberForm.email} onChange={(e) => setMemberForm({ ...memberForm, email: e.target.value })} className="input-glass" />
               <select value={memberForm.procurementRole} onChange={(e) => setMemberForm({ ...memberForm, procurementRole: e.target.value })} className="input-glass">
@@ -463,6 +480,7 @@ export default function B2BProcurementTab() {
               <input type="number" placeholder="Approval Cap (INR)" value={memberForm.approvalLimitInr} onChange={(e) => setMemberForm({ ...memberForm, approvalLimitInr: e.target.value })} className="input-glass" />
               <button type="submit" className="btn-primary col-span-2 text-xs">Add / Update Employee</button>
             </form>
+            )}
             {(ctx?.members || []).map((m: any) => (
               <div key={m.id} className="p-2.5 rounded-lg bg-black/5 dark:bg-white/5 flex justify-between">
                 <span>{m.user?.name} ({m.user?.email})</span>
@@ -471,7 +489,8 @@ export default function B2BProcurementTab() {
             ))}
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {sub === "reports" && (
         <div className="grid lg:grid-cols-2 gap-4 text-xs">

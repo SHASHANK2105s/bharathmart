@@ -336,7 +336,7 @@ export default function InstantBuyDrawer({
 
                 <div className="flex items-center justify-center gap-2 mt-2.5 text-[11px] text-gray-500">
                   <ShieldCheck size={13} className="text-emerald-600" />
-                  <span>Protected by TechnoMart 100% Escrow & Return Guarantee</span>
+                  <span>Protected by BharathMart 100% Escrow & Return Guarantee</span>
                 </div>
               </div>
             </>

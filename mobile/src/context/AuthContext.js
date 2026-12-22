@@ -52,15 +52,29 @@ export function AuthProvider({ children }) {
     return await api.identify(identifier);
   }
 
-  async function verifyOtp(email, otp) {
-    const { token: newToken, refreshToken: newRefreshToken, user: newUser } = await api.verifyOtp(email, otp);
+  async function completeSession(res) {
+    const { token: newToken, refreshToken: newRefreshToken, user: newUser } = res;
     setToken(newToken);
     setUser(newUser);
     await AsyncStorage.setItem('token', newToken);
-    await AsyncStorage.setItem('refreshToken', newRefreshToken);
+    if (newRefreshToken) await AsyncStorage.setItem('refreshToken', newRefreshToken);
     await AsyncStorage.setItem('user', JSON.stringify(newUser));
     connectSocket(newToken);
     registerForPushNotificationsAsync(newToken).then(setPushToken);
+    return res;
+  }
+
+  async function verifyOtp(email, otp, agreedToTerms = true) {
+    const res = await api.verifyOtp(email, otp, agreedToTerms);
+    if (res?.mfaRequired && res?.mfaToken) {
+      return { mfaRequired: true, mfaToken: res.mfaToken };
+    }
+    return await completeSession(res);
+  }
+
+  async function verifyMfaChallenge(mfaToken, code) {
+    const res = await api.verifyMfaLogin(mfaToken, code);
+    return await completeSession(res);
   }
 
   async function switchRole(role, companyName) {
@@ -83,7 +97,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ token, user, loading, requestOtp, verifyOtp, identifyUser, switchRole, logout }}>
+    <AuthContext.Provider value={{ token, user, loading, requestOtp, verifyOtp, verifyMfaChallenge, identifyUser, switchRole, logout }}>
       {children}
     </AuthContext.Provider>
   );

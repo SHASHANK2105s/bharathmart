@@ -318,29 +318,31 @@ const styles = StyleSheet.create({
 });
 
 /**
- * Mobile Brand Logo with the Dynamic Golden Factory-to-Doorstep Arc
+ * Mobile Brand Logo with the Dynamic Saffron/Amber Industrial Smile Arc
  */
-export function TechnoMartLogoMobile({ color = '#FFFFFF', size = 20, showTagline = false }) {
+export function BharathMartLogoMobile({ color = '#FFFFFF', size = 20, showTagline = false }) {
   return (
     <View style={{ alignItems: 'flex-start' }}>
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
         <Text style={{ fontSize: size, fontWeight: '900', color, letterSpacing: -0.5 }}>
-          Techno<Text style={{ color: '#FF9900' }}>Mart</Text>
+          Bharath<Text style={{ color: '#F97316' }}>Mart</Text>
         </Text>
         <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#10B981', marginLeft: 4, marginBottom: 8 }} />
       </View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: -2, width: size * 4.4 }}>
-        <View style={{ height: 2.5, backgroundColor: '#FF9900', flex: 1, borderBottomLeftRadius: 4, borderBottomRightRadius: 2 }} />
-        <Text style={{ color: '#FF9900', fontSize: 9, fontWeight: '900', marginLeft: -2, marginTop: -3 }}>▶</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: -2, width: size * 5.2 }}>
+        <View style={{ height: 2.5, backgroundColor: '#F97316', flex: 1, borderBottomLeftRadius: 4, borderBottomRightRadius: 2 }} />
+        <Text style={{ color: '#F97316', fontSize: 9, fontWeight: '900', marginLeft: -2, marginTop: -3 }}>▶</Text>
       </View>
       {showTagline && (
         <Text style={{ fontSize: 8.5, fontWeight: '700', color: '#CBD5E1', letterSpacing: 0.6, textTransform: 'uppercase', marginTop: 2 }}>
-          India Manufactures • Techno Connects
+          India Manufactures • Bharat Connects
         </Text>
       )}
     </View>
   );
 }
+
+export const TechnoMartLogoMobile = BharathMartLogoMobile;
 
 
 

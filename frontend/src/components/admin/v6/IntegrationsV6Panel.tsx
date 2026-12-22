@@ -8,7 +8,8 @@ export default function IntegrationsV6Panel() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
-  const [subTab, setSubTab] = useState<"providers" | "webhooks" | "incidents" | "changes">("providers");
+  const [subTab, setSubTab] = useState<"providers" | "webhooks" | "incidents" | "changes" | "devApps">("providers");
+  const [devApps, setDevApps] = useState<any[]>([]);
   const [incForm, setIncForm] = useState({ serviceKey: "razorpay", title: "", severity: "HIGH", impactSummary: "" });
   const [cfgForm, setCfgForm] = useState({ serviceKey: "razorpay", title: "", description: "", slaTargetPct: "", operationalOwner: "", recoveryInstructions: "" });
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
@@ -17,12 +18,32 @@ export default function IntegrationsV6Panel() {
     setLoading(true);
     setError("");
     try {
-      const res = await api.get("/v6/integrations/overview");
+      const [res, appsRes] = await Promise.all([
+        api.get("/v6/integrations/overview"),
+        api.get("/panels/admin/developer-apps").catch(() => ({ data: { apps: [] } })),
+      ]);
       setData(res.data);
+      setDevApps(appsRes.data?.apps || []);
     } catch (e: any) {
       setError(e?.response?.data?.error || "Failed to load Partner & Integration workspace.");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function reviewDevApp(id: string, reviewStatus: "APPROVED" | "REJECTED" | "SUSPENDED") {
+    setError("");
+    setMsg("");
+    try {
+      await api.patch(`/panels/admin/developer-apps/${id}/review`, {
+        reviewStatus,
+        reviewNote: reviewStatus === "APPROVED" ? "Security & scope verification passed." : `Marked ${reviewStatus} by Integrations reviewer.`,
+        promoteProduction: reviewStatus === "APPROVED",
+      });
+      setMsg(`Developer App marked ${reviewStatus}.`);
+      await loadAll();
+    } catch (e: any) {
+      setError(e?.response?.data?.error || "Could not review Developer App.");
     }
   }
 
@@ -120,6 +141,7 @@ export default function IntegrationsV6Panel() {
           { k: "webhooks", label: `Webhooks (${data?.webhooks?.length || 0})` },
           { k: "incidents", label: `Incidents (${data?.incidents?.length || 0})` },
           { k: "changes", label: `Config Approvals (${data?.configApprovals?.length || 0})` },
+          { k: "devApps", label: `SP-API Developer Apps (${devApps.length})` },
         ].map((t) => (
           <button key={t.k} type="button" onClick={() => setSubTab(t.k as any)} className={subTab === t.k ? "tab-glass-active text-xs" : "tab-glass text-xs"}>
             {t.label}
@@ -242,6 +264,30 @@ export default function IntegrationsV6Panel() {
               <V6StatusChip label={c.status} tone={toneForStatus(c.status)} />
             </div>
           ))}
+        </div>
+      )}
+
+      {data && subTab === "devApps" && (
+        <div className="space-y-3">
+          {devApps.length === 0 ? (
+            <V6EmptyState message="No SP-API Developer Apps submitted yet." />
+          ) : (
+            devApps.map((app: any) => (
+              <div key={app.id} className="card p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div>
+                  <p className="font-bold">{app.appName} · {app.organizationName} ({app.appType})</p>
+                  <p className="text-gray-500">
+                    Client ID: <span className="font-mono">{app.clientId}</span> · Env: {app.environment} · Scopes: {(app.scopes || []).join(", ")}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <V6StatusChip label={app.reviewStatus} tone={toneForStatus(app.reviewStatus)} />
+                  <button type="button" onClick={() => reviewDevApp(app.id, "APPROVED")} className="btn-primary px-2.5 py-1 text-[11px]">Approve Prod</button>
+                  <button type="button" onClick={() => reviewDevApp(app.id, "REJECTED")} className="tab-glass px-2.5 py-1 text-[11px]">Reject</button>
+                </div>
+              </div>
+            ))
+          )}
         </div>
       )}
     </V6PanelShell>

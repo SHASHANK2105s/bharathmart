@@ -1,241 +1,191 @@
 import { Link } from "react-router-dom";
-import { Mail, Phone, MapPin, ShieldCheck, ArrowRight, Globe2, Award, Heart } from "lucide-react";
-import { TECHNOPAC_COMPANY, MACHINERY_CATEGORIES } from "../data/technopacData";
+import { Mail, MapPin, ArrowRight, Phone, ShieldCheck, Receipt, Truck, CheckCircle2 } from "lucide-react";
+import { TECHNOPAC_COMPANY, MACHINERY_CATEGORIES } from "../data/technopacCompany";
 import BharathMartLogo from "./BharathMartLogo";
 
 export default function Footer() {
   return (
-    <footer className="relative bg-[#0B0F1A] text-gray-300 mt-20 border-t border-gray-800 w-full min-w-full overflow-hidden">
-      {/* Top Banner: Quick Contact & Certification Strip */}
-      <div className="bg-gradient-to-r from-blue-950 via-gray-900 to-indigo-950 border-b border-gray-800/80 py-6 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4 text-xs sm:text-sm">
-          <div className="flex flex-wrap items-center justify-center md:justify-start gap-4 sm:gap-8">
-            <div className="flex items-center gap-2">
-              <ShieldCheck size={18} className="text-emerald-400" />
-              <span>ISO 9001:2015 & CE Certified Manufacturing</span>
+    <footer className="relative bg-[#0B1220] text-slate-300 mt-14 border-t border-slate-800 w-full min-w-full overflow-hidden">
+      {/* Institutional Commerce Assurance Bar */}
+      <div className="border-b border-slate-800/90 bg-[#0F172A]/80">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          {[
+            { Icon: ShieldCheck, title: "Verified KYB & TrustSeal", sub: "GSTIN & OEM factory audits", color: "text-emerald-400" },
+            { Icon: Receipt, title: "100% GST Input Tax Ready", sub: "Automated tax invoices & B2B POs", color: "text-blue-400" },
+            { Icon: CheckCircle2, title: "Milestone Escrow & SLA", sub: "Protected product & service payments", color: "text-orange-400" },
+            { Icon: Truck, title: "Pan-India Dispatch Grid", sub: "Live courier & export port tracking", color: "text-cyan-400" },
+          ].map(({ Icon, title, sub, color }) => (
+            <div key={title} className="flex items-center gap-3 rounded-xl bg-white/[0.03] border border-slate-800/80 px-3.5 py-2.5">
+              <span className={`w-8 h-8 rounded-lg bg-slate-900 border border-slate-700/80 flex items-center justify-center shrink-0 ${color}`}>
+                <Icon size={16} />
+              </span>
+              <div className="min-w-0">
+                <p className="font-semibold text-white truncate">{title}</p>
+                <p className="text-[11px] text-slate-400 truncate">{sub}</p>
+              </div>
             </div>
-            <div className="flex items-center gap-2">
-              <Award size={18} className="text-yellow-400" />
-              <span>25+ Years Engineering Heritage (Est. 1999)</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <Globe2 size={18} className="text-blue-400" />
-              <span>500+ Automated Plants in 10+ Countries</span>
-            </div>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="text-gray-400">Head Office Hotline:</span>
-            <a href={`tel:${TECHNOPAC_COMPANY.contact.phonePrimary}`} className="font-bold text-white hover:text-blue-400 transition">
-              {TECHNOPAC_COMPANY.contact.phonePrimary}
-            </a>
-          </div>
+          ))}
         </div>
       </div>
 
       {/* Main Footer Directory */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-10 text-xs sm:text-sm">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-8 text-xs sm:text-sm">
         {/* Brand & Corporate Summary (Col 1-4) */}
         <div className="lg:col-span-4 space-y-4">
           <Link to="/" className="inline-flex items-center gap-3 group">
-            <BharathMartLogo
-              variant="icon"
-              height={42}
-              className="transition-transform duration-300 group-hover:scale-105"
-            />
-            <BharathMartLogo variant="full" theme="dark" height={38} />
+            <BharathMartLogo variant="icon" height={38} />
+            <BharathMartLogo variant="full" theme="dark" height={34} />
           </Link>
 
-          <p className="text-gray-400 text-xs sm:text-sm leading-relaxed">
-            {TECHNOPAC_COMPANY.subTagline}. Leading manufacturer and exporter of industrial processing machinery, servo filling lines, Vertical Form Fill Seal (VFFS) packing, secondary carton automation, and custom Special Purpose Machines (SPMs).
+          <p className="text-slate-400 text-xs leading-relaxed">
+            India&apos;s unified commercial marketplace for B2C retail, bulk B2B industrial procurement, machinery OEMs, and certified technical services.
           </p>
 
-          <div className="p-4 rounded-2xl bg-white/5 border border-white/10 space-y-2 text-xs">
-            <div className="font-bold text-white flex items-center gap-1.5">
-              <MapPin size={14} className="text-blue-400" /> Coimbatore Headquarters & Works:
+          <div className="p-3.5 rounded-xl bg-white/5 border border-slate-800 space-y-1.5 text-xs">
+            <div className="font-semibold text-white flex items-center gap-1.5">
+              <MapPin size={14} className="text-orange-400 shrink-0" />
+              <span>Coimbatore Headquarters</span>
             </div>
-            <p className="text-gray-400">
-              {TECHNOPAC_COMPANY.headquarters.address}, Saravanampatti Post, {TECHNOPAC_COMPANY.headquarters.city} – {TECHNOPAC_COMPANY.headquarters.pincode}, Tamil Nadu, India.
+            <p className="text-slate-400 leading-relaxed">
+              {TECHNOPAC_COMPANY.headquarters.address}, {TECHNOPAC_COMPANY.headquarters.city} – {TECHNOPAC_COMPANY.headquarters.pincode}, Tamil Nadu, India.
             </p>
           </div>
 
-          <div className="pt-2 text-xs text-gray-400 space-y-1">
-            <div>
-              <strong>Email:</strong>{" "}
-              <a href={`mailto:${TECHNOPAC_COMPANY.contact.emailPrimary}`} className="hover:text-white text-blue-400">
-                {TECHNOPAC_COMPANY.contact.emailPrimary}
-              </a>
-            </div>
-            <div>
-              <strong>Regional Hubs:</strong> Coimbatore | Hyderabad | Mysuru
-            </div>
-            <div>
-              <strong>Global Network:</strong> China | Sri Lanka | Hong Kong | Kenya
-            </div>
+          <div className="flex flex-wrap items-center gap-4 text-xs text-slate-400 pt-1">
+            <a href={`tel:${TECHNOPAC_COMPANY.contact.phonePrimary}`} className="inline-flex items-center gap-1.5 hover:text-white text-slate-200 font-medium">
+              <Phone size={13} className="text-orange-400" /> {TECHNOPAC_COMPANY.contact.phonePrimary}
+            </a>
+            <a href={`mailto:${TECHNOPAC_COMPANY.contact.emailPrimary}`} className="inline-flex items-center gap-1.5 hover:text-white text-blue-400">
+              <Mail size={13} /> {TECHNOPAC_COMPANY.contact.emailPrimary}
+            </a>
           </div>
         </div>
 
-        {/* Machinery Categories (Col 5-7) */}
+        {/* Marketplace Destinations (Col 5-7) */}
         <div className="lg:col-span-3 space-y-3">
-          <h4 className="text-white font-display font-bold text-sm tracking-wider uppercase border-b border-gray-800 pb-2">
-            Machinery Portfolio
+          <h4 className="text-white font-display font-bold text-xs tracking-wider uppercase border-b border-slate-800 pb-2">
+            Marketplace
           </h4>
-          <ul className="space-y-2 text-xs text-gray-400">
-            {MACHINERY_CATEGORIES.map((cat) => (
+          <ul className="space-y-2 text-xs text-slate-400">
+            <li>
+              <Link to="/products?mode=B2C" className="hover:text-white transition">Shop Retail Products (B2C)</Link>
+            </li>
+            <li>
+              <Link to="/products?mode=B2B" className="hover:text-white transition">Buy in Bulk &amp; Machinery (B2B)</Link>
+            </li>
+            <li>
+              <Link to="/suppliers" className="hover:text-white transition">Verified Suppliers Directory</Link>
+            </li>
+            <li>
+              <Link to="/services" className="hover:text-orange-400 text-orange-300 font-medium transition">Engineering &amp; Installation Services</Link>
+            </li>
+            <li>
+              <Link to="/deals" className="hover:text-white transition">Today&apos;s Deals &amp; Clearance</Link>
+            </li>
+            <li>
+              <Link to="/compare" className="hover:text-white transition">Product Comparison Matrix</Link>
+            </li>
+            <li>
+              <Link to="/sell" className="hover:text-white transition">Sell Products &amp; Services</Link>
+            </li>
+            <li>
+              <Link to="/associates" className="hover:text-white transition">Associates &amp; Creators Program</Link>
+            </li>
+            <li>
+              <Link to="/fleet-portal" className="hover:text-white transition">Delivery Fleet &amp; Relay Carriers</Link>
+            </li>
+            <li>
+              <Link to="/developer-portal" className="hover:text-white transition">SP-API &amp; Developer Portal</Link>
+            </li>
+            <li>
+              <Link to="/track-order" className="hover:text-white transition">Track Shipment / Order</Link>
+            </li>
+          </ul>
+        </div>
+
+        {/* Categories & Turnkey (Col 8-10) */}
+        <div className="lg:col-span-3 space-y-3">
+          <h4 className="text-white font-display font-bold text-xs tracking-wider uppercase border-b border-slate-800 pb-2">
+            Categories &amp; Solutions
+          </h4>
+          <ul className="space-y-2 text-xs text-slate-400">
+            {MACHINERY_CATEGORIES.slice(0, 5).map((cat) => (
               <li key={cat.id}>
-                <Link
-                  to={`/category/${cat.slug}`}
-                  className="hover:text-blue-400 flex items-center justify-between group py-0.5 transition"
-                >
-                  <span className="group-hover:translate-x-1 transition-transform">{cat.name}</span>
-                  <span className="text-gray-600 group-hover:text-blue-400 text-[10px]">{cat.itemCount} machines</span>
+                <Link to={`/category/${cat.slug}`} className="hover:text-white flex items-center justify-between transition">
+                  <span className="truncate">{cat.name}</span>
+                  <span className="text-slate-500 text-[11px]">{cat.itemCount}</span>
                 </Link>
               </li>
             ))}
-          </ul>
-        </div>
-
-        {/* Turnkey Solutions & Industries (Col 8-10) */}
-        <div className="lg:col-span-3 space-y-3">
-          <h4 className="text-white font-display font-bold text-sm tracking-wider uppercase border-b border-gray-800 pb-2">
-            Turnkey & Industries
-          </h4>
-          <ul className="space-y-2 text-xs text-gray-400">
             <li>
-              <Link to="/turnkey-solutions" className="hover:text-blue-400 block py-0.5 transition font-semibold text-gray-300">
-                Complete Turnkey Plants →
+              <Link to="/turnkey-solutions" className="hover:text-blue-400 font-medium text-slate-300 transition">
+                Turnkey Plants &amp; Lines →
               </Link>
             </li>
             <li>
-              <Link to="/roi-calculator" className="hover:text-emerald-400 block py-0.5 transition font-semibold text-emerald-400">
-                📊 Automation ROI & Payback Calculator →
+              <Link to="/roi-calculator" className="hover:text-emerald-400 font-medium text-slate-300 transition">
+                Automation ROI Calculator →
               </Link>
             </li>
             <li>
-              <Link to="/industries" className="hover:text-blue-400 block py-0.5 transition font-semibold text-gray-300">
-                Industry Sectors Served →
-              </Link>
-            </li>
-            <li>
-              <Link to="/testimonials" className="hover:text-blue-400 block py-0.5 transition font-semibold text-cyan-300">
-                Client Testimonials & Case Studies →
-              </Link>
-            </li>
-            <li>
-              <Link to="/products?mode=wizard" className="hover:text-cyan-400 block py-0.5 transition font-semibold text-cyan-300">
-                ⚙️ 8-Step Machine Finder Wizard →
-              </Link>
-            </li>
-            <li className="pt-2 border-t border-gray-800/60 text-gray-500 text-[11px] uppercase font-bold tracking-wider">
-              Specialized Lines:
-            </li>
-            <li>
-              <Link to="/turnkey-solutions" className="hover:text-blue-400 block py-0.5 transition">
-                Spices & Food Processing Plants
-              </Link>
-            </li>
-            <li>
-              <Link to="/turnkey-solutions" className="hover:text-blue-400 block py-0.5 transition">
-                WHO-GMP Pharma Liquid Formulations
-              </Link>
-            </li>
-            <li>
-              <Link to="/turnkey-solutions" className="hover:text-blue-400 block py-0.5 transition">
-                Chemical & Fertilizer 50kg Bagging
-              </Link>
-            </li>
-            <li>
-              <Link to="/turnkey-solutions" className="hover:text-blue-400 block py-0.5 transition">
-                Coir Pith & Agro Baling Automation
-              </Link>
-            </li>
-            <li>
-              <Link to="/quality-infrastructure" className="hover:text-blue-400 block py-0.5 transition">
-                Coimbatore Plant & CNC Infrastructure
+              <Link to="/industries" className="hover:text-white transition">
+                Industries Served
               </Link>
             </li>
           </ul>
         </div>
 
-        {/* Quick Links & Quotations (Col 11-12) */}
+        {/* Support & Company (Col 11-12) */}
         <div className="lg:col-span-2 space-y-3">
-          <h4 className="text-white font-display font-bold text-sm tracking-wider uppercase border-b border-gray-800 pb-2">
-            Company & Inquiry
+          <h4 className="text-white font-display font-bold text-xs tracking-wider uppercase border-b border-slate-800 pb-2">
+            Support &amp; Legal
           </h4>
-          <ul className="space-y-2 text-xs text-gray-400">
+          <ul className="space-y-2 text-xs text-slate-400">
             <li>
-              <Link to="/about" className="hover:text-blue-400 block py-0.5 transition">
-                About Technopac
-              </Link>
+              <Link to="/book-service" className="hover:text-white transition">OEM Service &amp; AMC Desk</Link>
             </li>
             <li>
-              <Link to="/book-service" className="text-cyan-400 hover:text-cyan-300 block py-0.5 transition font-semibold">
-                Book Service & AMC Support
-              </Link>
+              <Link to="/support" className="hover:text-white transition">Buyer &amp; Seller Support</Link>
             </li>
             <li>
-              <Link to="/careers" className="hover:text-blue-400 block py-0.5 transition">
-                Careers & Engineering Openings
-              </Link>
+              <Link to="/faq" className="hover:text-white transition">Marketplace FAQ</Link>
             </li>
             <li>
-              <Link to="/quality-infrastructure" className="hover:text-blue-400 block py-0.5 transition">
-                Quality Policy & FAT
-              </Link>
+              <Link to="/about" className="hover:text-white transition">About BharathMart</Link>
             </li>
             <li>
-              <Link to="/app" className="text-cyan-400 hover:text-cyan-300 block py-0.5 transition font-semibold">
-                📱 Download Mobile App (APK)
-              </Link>
+              <Link to="/quality-infrastructure" className="hover:text-white transition">Quality &amp; Infrastructure</Link>
             </li>
             <li>
-              <Link to="/contact" className="hover:text-blue-400 block py-0.5 transition">
-                Contact & Regional Hubs
-              </Link>
+              <Link to="/app" className="hover:text-blue-400 font-medium text-blue-300 transition">Download Mobile App</Link>
             </li>
             <li>
-              <Link to="/post-requirement" className="hover:text-blue-400 block py-0.5 transition font-bold text-blue-400">
-                Request a Custom Quote
-              </Link>
+              <Link to="/terms" className="hover:text-white transition">Terms &amp; Disclosures</Link>
             </li>
             <li>
-              <Link to="/faq" className="hover:text-blue-400 block py-0.5 transition">
-                Engineering FAQ
-              </Link>
-            </li>
-            <li>
-              <Link to="/terms" className="hover:text-blue-400 block py-0.5 transition">
-                Warranty & Terms
-              </Link>
-            </li>
-            <li>
-              <Link to="/privacy" className="hover:text-blue-400 block py-0.5 transition">
-                Privacy Policy
-              </Link>
+              <Link to="/privacy" className="hover:text-white transition">Privacy Policy</Link>
             </li>
           </ul>
 
-          <div className="pt-4">
+          <div className="pt-2">
             <Link
               to="/post-requirement"
-              className="w-full py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs flex items-center justify-center gap-1.5 shadow-md transition"
+              className="w-full py-2.5 px-3 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white font-semibold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-colors"
             >
-              Get Instant RFQ <ArrowRight size={14} />
+              Post B2B RFQ <ArrowRight size={14} />
             </Link>
           </div>
         </div>
       </div>
 
-      {/* Bottom Copyright Strip */}
-      <div className="border-t border-gray-900 bg-black/60 py-6 px-4 text-center text-xs text-gray-500">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
+      {/* Bottom Copyright Strip with mobile-bottom-nav safe clearance */}
+      <div className="border-t border-slate-800/80 bg-black/40 py-5 pb-20 md:pb-6 px-4 text-xs text-slate-400">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left">
           <div>
-            © {new Date().getFullYear()} <strong>BharathMart</strong> • Powered by{" "}
-            <strong>Technopac SP Automation & Packaging Machines</strong>. All rights reserved.
+            © {new Date().getFullYear()} <strong className="text-white">BharathMart</strong> • Powered by Technopac SP Automation. All rights reserved.
           </div>
-          <div className="flex items-center gap-2 text-gray-400">
-            <span className="text-[#FF9900] font-semibold">India Manufactures • Bharat Connects</span>
-            <span>•</span>
-            <span>Coimbatore, India</span>
+          <div className="flex items-center gap-2">
+            <span className="text-orange-400 font-semibold">India Manufactures • Bharat Connects</span>
           </div>
         </div>
       </div>

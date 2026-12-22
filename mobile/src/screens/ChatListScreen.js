@@ -13,10 +13,16 @@ export default function ChatListScreen({ navigation }) {
   const [loading, setLoading] = useState(false);
 
   const load = useCallback(async () => {
+    if (!token) {
+      setConversations([]);
+      return;
+    }
     setLoading(true);
     try {
       const data = await api.listConversations(token);
-      setConversations(data);
+      setConversations(Array.isArray(data) ? data : []);
+    } catch {
+      setConversations([]);
     } finally {
       setLoading(false);
     }
@@ -35,7 +41,7 @@ export default function ChatListScreen({ navigation }) {
         keyExtractor={(item) => item.id}
         refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}
         renderItem={({ item }) => {
-          const otherParty = user.role === 'BUYER' ? item.seller : item.buyer;
+          const otherParty = user?.role === 'BUYER' ? item.seller : item.buyer;
           return (
             <TouchableOpacity
               style={styles.row}

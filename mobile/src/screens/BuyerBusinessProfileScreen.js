@@ -98,8 +98,9 @@ export default function BuyerBusinessProfileScreen() {
           preferredPaymentTerms: preferredPaymentTerms.trim() || undefined,
         },
       });
-      setGstStatus(updated.gstVerificationStatus || gstStatus);
-      setGstSource(updated.gstVerificationSource || gstSource);
+      const savedProfile = updated?.profile || updated;
+      setGstStatus(savedProfile?.gstVerificationStatus || gstStatus);
+      setGstSource(savedProfile?.gstVerificationSource || gstSource);
       Alert.alert('Saved', 'Your B2B buyer profile has been updated.');
     } catch (err) {
       Alert.alert('Save Error', err.message || 'Failed to save business profile');

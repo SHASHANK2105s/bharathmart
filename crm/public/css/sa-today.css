@@ -1,0 +1,159 @@
+/* Super Admin "Today" command centre on the Control Tower (public/js/sa-today-ui.js). CRM tokens from style.css. */
+.sat { background: var(--card, #fff); border: 1px solid var(--line, #e2e8f0); border-radius: 12px; padding: 16px 18px; margin: 0 0 16px; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
+.sat h2 { margin: 0; font-size: 18px; color: var(--ink, #0f172a); }
+.sat h3 { margin: 0 0 8px; font-size: 13px; font-weight: 700; color: #334155; }
+.sat h3 span { font-weight: 500; font-size: 11px; color: #64748b; text-transform: uppercase; letter-spacing: .05em; margin-left: 6px; }
+.sat-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.sat-head p { margin: 4px 0 0; font-size: 12.5px; color: #64748b; max-width: 640px; }
+.sat-period { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-size: 12.5px; color: #475569; }
+.sat-period select, .sat-period input { font: inherit; border: 1px solid #cbd5e1; border-radius: 8px; padding: 6px 8px; background: #fff; }
+.sat-custom { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.sat-custom[hidden] { display: none; }
+.sat-groups { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 18px; }
+.sat-group.sat-narrow { grid-column: 1 / -1; }
+.sat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.sat-narrow .sat-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.sat-tile { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; cursor: pointer; min-width: 0; }
+.sat-tile:hover { border-color: #1a6fe0; background: #fff; }
+.sat-tile:focus-visible { outline: 2px solid #1a6fe0; outline-offset: 2px; }
+.sat-label { font-size: 12px; color: #475569; line-height: 1.25; }
+.sat-value { font-size: 22px; font-weight: 700; color: #0f172a; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.sat-sub { font-size: 11.5px; color: #64748b; }
+.sat-warn { border-color: #fcd34d; background: #fffbeb; }
+.sat-warn .sat-value { color: #92400e; }
+.sat-bad { border-color: #fca5a5; background: #fef2f2; }
+.sat-bad .sat-value { color: #b91c1c; }
+.sat-good .sat-value { color: #15803d; }
+.sat-queue { margin-top: 16px; border-top: 1px solid #e2e8f0; padding-top: 14px; }
+.sat-queue-head { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.sat-queue-head h3 { margin: 0; font-size: 14px; color: #0f172a; }
+.sat h3 .sat-count, .sat-count { display: inline-block; color: #fff; font-weight: 700; text-transform: none; letter-spacing: 0; min-width: 22px; padding: 1px 8px; border-radius: 999px; background: #1a6fe0; color: #fff; font-size: 12px; text-align: center; margin-left: 4px; }
+.sat-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sat-chip { font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid #cbd5e1; background: #fff; color: #334155; cursor: pointer; }
+.sat-chip.on { background: #0b2147; border-color: #0b2147; color: #fff; }
+.sat-table-wrap { overflow-x: auto; }
+.sat-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.sat-table th { text-align: left; font-size: 11.5px; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: .04em; padding: 6px 8px; border-bottom: 1px solid #e2e8f0; }
+.sat-table td { padding: 8px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
+.sat-table .r { text-align: right; white-space: nowrap; }
+.sat-muted { font-size: 12px; color: #64748b; }
+.sat-late { color: #b91c1c; font-weight: 600; }
+.sat-empty { margin: 6px 0 0; font-size: 13px; color: #64748b; }
+.sat-error { padding: 12px; border-radius: 8px; background: #fef2f2; color: #991b1b; font-size: 13px; }
+.sat-asof { margin: 10px 0 0; font-size: 11.5px; color: #94a3b8; text-align: right; }
+.sat-skeleton { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.sat-skeleton span { height: 62px; border-radius: 10px; background: linear-gradient(90deg, #f1f5f9, #e2e8f0, #f1f5f9); background-size: 200% 100%; animation: satShimmer 1.2s infinite; }
+@keyframes satShimmer { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .sat-skeleton span { animation: none; } }
+@media (max-width: 1100px) { .sat-groups { grid-template-columns: 1fr; } .sat-narrow .sat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) {
+  .sat { padding: 12px; }
+  .sat-grid, .sat-narrow .sat-grid, .sat-skeleton { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sat-value { font-size: 19px; }
+  .sat-table thead { display: none; }
+  .sat-table tr { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 8px 0; border-bottom: 1px solid #e2e8f0; }
+  .sat-table td { border: 0; padding: 0; }
+  .sat-table td.r { text-align: left; }
+}
+
+/* 2 Nov 2026: business graphs, Sales Engineer table and the "More detail" fold. */
+.sat .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.sat-graphs, .sat-team { margin-top: 18px; border-top: 1px solid #e2e8f0; padding-top: 14px; }
+.sat-graphs h3, .sat-team h3 { font-size: 14px; color: #0f172a; }
+.sat-chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.sat-chart-card { margin: 0; padding: 12px 14px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; min-width: 0; }
+.sat-chart-card figcaption { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
+.sat-chart-card figcaption b { font-size: 13px; color: #0f172a; }
+.sat-chart-card figcaption span { font-size: 12px; color: #475569; }
+.sat-chart { position: relative; height: 220px; }
+.sat-skeleton-charts { grid-template-columns: repeat(2, 1fr); }
+.sat-skeleton-charts span { height: 220px; }
+.sat-person { all: unset; cursor: pointer; font-weight: 600; color: #1a6fe0; }
+.sat-person:hover { text-decoration: underline; }
+.sat-person:focus-visible { outline: 2px solid #1a6fe0; outline-offset: 2px; border-radius: 4px; }
+.sat-more { margin: 0 0 16px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
+.sat-more > summary { cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 12px 18px; }
+.sat-more > summary::-webkit-details-marker { display: none; }
+.sat-more > summary::before { content: '▸'; color: #1a6fe0; margin-right: 2px; }
+.sat-more[open] > summary::before { content: '▾'; }
+.sat-more > summary b { color: #0f172a; font-size: 14px; }
+.sat-more > summary span { color: #64748b; font-size: 12.5px; }
+.sat-more-body { padding: 4px 14px 14px; }
+@media (max-width: 900px) { .sat-chart-grid { grid-template-columns: 1fr; } .sat-skeleton-charts { grid-template-columns: 1fr; } }
+.sat-chart-empty { height: 100%; display: flex; align-items: center; justify-content: center; text-align: center; padding: 0 24px; color: #64748b; font-size: 13px; border: 1px dashed #d8dee8; border-radius: 8px; background: #f8fafc; }
+.sat-link { all: unset; cursor: pointer; color: #1a6fe0; font-weight: 600; margin-left: 6px; }
+.sat-link:hover { text-decoration: underline; }
+/* Deciding from the list. */
+.sat-acts { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+.sat-acts .btn { white-space: nowrap; }
+.sat-acts .sat-no { color: #b91c1c !important; }
+.sat-table tr.sat-deciding td { background: #eff6ff; }
+.sat-decide-row td { background: #eff6ff; border-bottom: 1px solid #bfdbfe; padding: 4px 12px 12px; }
+.sat-decide { display: flex; flex-direction: column; gap: 8px; }
+.sat-reason { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 600; color: #1e293b; max-width: 640px; }
+.sat-reason textarea { font: inherit; font-weight: 400; border: 1px solid #cbd5e1; border-radius: 8px; padding: 7px 9px; resize: vertical; }
+.sat-req { color: #b45309; font-weight: 600; font-size: 11px; }
+.sat-decide-btns { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.sat-decide-msg { font-size: 12.5px; color: #b91c1c; font-weight: 600; }
+@media (max-width: 640px) { .sat-decide-row td { display: block; } .sat-acts { justify-content: flex-start; } }
+.sat .btn-danger { background: #b91c1c; border-color: #b91c1c; color: #fff; } .sat .btn-danger:hover { background: #991b1b; }
+.sat-target { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 3px; font-size: 11.5px; color: #475569; white-space: nowrap; }
+.sat-bar { display: inline-block; width: 60px; height: 6px; border-radius: 999px; background: #e2e8f0; overflow: hidden; }
+.sat-bar i { display: block; height: 100%; background: #2a78d6; border-radius: 999px; }
+
+.sat-reason .sat-req { margin-left: 6px; }
+.sat-reason { display: grid; grid-template-columns: auto; }
+.sat-brief { margin: 0 0 14px; padding: 12px 14px; border: 1px solid #bfdbfe; background: #eff6ff; border-radius: 10px; }
+.sat-brief-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin-bottom: 8px; }
+.sat-brief-head b { color: #0b2147; }
+.sat-brief-head span { font-size: 12px; color: #475569; }
+.sat-brief pre { margin: 0; white-space: pre-wrap; font: 13px/1.55 inherit; font-family: inherit; color: #0f172a; }
+/* Important updates (4 Nov 2026, services/sa-updates.js) */
+.sat-updates { margin-top: 16px; border-top: 1px solid #e2e8f0; padding-top: 14px; }
+.sat-upd-list { list-style: none; margin: 8px 0 0; padding: 0; max-height: 360px; overflow-y: auto; }
+.sat-upd-list li { display: flex; align-items: center; gap: 12px; padding: 8px 6px; border-bottom: 1px solid #f1f5f9; font-size: 13px; }
+.sat-upd-list li.imp b { color: #0b5ea8; }
+.sat-upd-time { flex: none; width: 92px; color: #64748b; font-size: 12px; }
+.sat-upd-main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sat-upd-who { display: block; color: #64748b; font-size: 12px; }
+
+/* Approvals queue on a phone (18 Nov 2026 end-to-end check): the 7 columns were squeezed into a 2-column grid sized by
+   the longest name, so references were cut ("SPR-000…") and each card was tall and ragged. Each request is now a clear
+   card: type + waiting on top, reference + amount, details, who asked, then full-width buttons. */
+.sat-queue .q-by { display: none; }
+@media (max-width: 640px) {
+  .sat-queue .sat-table tbody tr:not(.sat-decide-row) { display: grid; grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "type wait" "ref amt" "det det" "who who" "acts acts"; gap: 4px 10px; padding: 12px; margin: 0 0 10px;
+    border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
+  .sat-queue .sat-table tbody tr.sat-deciding { border-color: #93c5fd; }
+  .sat-queue .sat-table tbody tr.sat-decide-row { display: block; margin: -6px 0 10px; }
+  .sat-queue .sat-table tbody tr.sat-decide-row td { display: block; }
+  #view-admintower[data-satab] #saToday .sat-queue .sat-table tbody tr:not(.sat-decide-row) td,
+  .sat-queue .sat-table tbody tr:not(.sat-decide-row) td { padding: 0 !important; border: 0 !important; background: none !important; box-shadow: none !important; }
+  .sat-queue .sat-table tbody tr.sat-deciding:not(.sat-decide-row) { background: #f5f9ff; }
+  .sat-queue .sat-table td { padding: 0 !important; border: 0; min-width: 0; overflow-wrap: anywhere; background: none; }
+  .sat-queue .q-type { grid-area: type; font-size: 11.5px; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: .03em; }
+  .sat-queue .q-wait { grid-area: wait; text-align: right !important; font-size: 12px; font-weight: 600; color: #64748b; }
+  .sat-queue .q-wait.sat-late { color: #b91c1c; }
+  .sat-queue .q-ref { grid-area: ref; font-size: 14px; }
+  .sat-queue .q-amt { grid-area: amt; text-align: right !important; font-weight: 700; font-size: 14px; }
+  .sat-queue .q-amt .q-none { display: none; }
+  .sat-queue .q-det { grid-area: det; font-size: 13px; color: #334155; }
+  .sat-queue .q-who { grid-area: who; font-size: 12px; color: #64748b; }
+  .sat-queue .q-who:empty { display: none; }
+  .sat-queue .q-by { display: inline; }
+  .sat-queue .q-acts { grid-area: acts; display: flex; gap: 8px; margin-top: 6px; text-align: left !important; white-space: normal !important; }
+  .sat-queue .q-acts .btn { flex: 1 1 0; min-height: 38px; justify-content: center; margin: 0 !important; }
+  .sat-queue .sat-chips { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding-bottom: 4px; }
+  .sat-queue .sat-chips .sat-chip { flex: none; }
+}
+
+/* 28 Nov 2026: Super Admin customer-price decision */
+.sat-price-t { width: 100%; border-collapse: collapse; font-size: 13px; background: #fff; border: 1px solid #dbe4f0; border-radius: 6px; }
+.sat-price-t th, .sat-price-t td { padding: 6px 8px; border-bottom: 1px solid #e6ecf4; text-align: left; vertical-align: top; }
+.sat-price-t .r { text-align: right; }
+.sat-price-t tfoot td { font-weight: 600; background: #f8fafc; }
+.sat-price-in { width: 120px; padding: 5px 7px; border: 1px solid #93c5fd; border-radius: 6px; text-align: right; font-size: 13px; }
+
+/* 28 Nov 2026: custom machine line in the price panel */
+.sat-custom { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: #eef2ff; color: #4338ca; font-size: 11px; font-weight: 600; }

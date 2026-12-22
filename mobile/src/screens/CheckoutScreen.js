@@ -15,7 +15,7 @@ import * as Sharing from 'expo-sharing';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { api } from '../api/client';
+import { api, API_BASE_URL } from '../api/client';
 import {
   TruckIcon,
   ShieldIcon,
@@ -40,19 +40,21 @@ const MOBILE_UPI_APPS = [
 
 const MOBILE_UPI_HANDLES = ['@okicici', '@okaxis', '@oksbi', '@ybl', '@paytm', '@upi'];
 
-const DELIVERY_SPEEDS = [
+const DEFAULT_DELIVERY_SPEEDS = [
   { id: 'STANDARD', name: 'Standard Delivery', time: '2-3 Business Days', cost: 0, prime: true },
   { id: 'EXPRESS', name: 'Express 1-Day Delivery', time: 'Tomorrow by 2 PM', cost: 99, prime: true },
   { id: 'SAME_DAY', name: 'Priority Same-Day Dispatch', time: 'Today by 9 PM', cost: 199, prime: false },
 ];
 
 export default function CheckoutScreen({ navigation }) {
-  const { items, checkout } = useCart();
+  const { items, checkout, refresh } = useCart();
   const { token, user } = useAuth();
   const { theme } = useTheme();
   const styles = getStyles(theme);
 
+  const [deliverySpeeds, setDeliverySpeeds] = useState(DEFAULT_DELIVERY_SPEEDS);
   const [deliverySpeed, setDeliverySpeed] = useState('STANDARD');
+  const [pendingOnlineCheckoutUrl, setPendingOnlineCheckoutUrl] = useState(null);
   const [redeemPoints, setRedeemPoints] = useState(false);
   const [availablePoints, setAvailablePoints] = useState(0);
   const [buyerGstin, setBuyerGstin] = useState('');
@@ -77,6 +79,7 @@ export default function CheckoutScreen({ navigation }) {
 
   // Shipping address form
   const [selectedAddressId, setSelectedAddressId] = useState(null);
+  const [addressDirty, setAddressDirty] = useState(false);
   const [addressLine, setAddressLine] = useState('');
   const [city, setCity] = useState('');
   const [state, setState] = useState('');
@@ -88,6 +91,8 @@ export default function CheckoutScreen({ navigation }) {
   const [placedOrderId, setPlacedOrderId] = useState(null);
   const [placedOrder, setPlacedOrder] = useState(null);
   const [invoiceBusy, setInvoiceBusy] = useState(false);
+  const [creditLines, setCreditLines] = useState([]);
+  const [selectedCreditLineId, setSelectedCreditLineId] = useState(null);
 
   useEffect(() => {
     if (token) {
@@ -124,21 +129,60 @@ export default function CheckoutScreen({ navigation }) {
           }
         })
         .catch(() => {});
+      api.getMyCreditLines(token)
+        .then((res) => {
+          const active = (res?.creditLines || []).filter((c) => c.status === 'ACTIVE');
+          setCreditLines(active);
+        })
+        .catch(() => {});
     }
     api.getPaymentConfig().then(setPaymentConfig).catch(() => {});
   }, [token]);
 
-  // Auto-check UPI payment status when returning from Google Pay / PhonePe / Paytm
   useEffect(() => {
-    if (!pendingUpiPayment || !placedOrderId || !token || done) return;
+    if (!token || !selectedAddressId) return;
+    api.getDeliveryOptions(token, selectedAddressId)
+      .then((res) => {
+        const opts = Array.isArray(res?.options) ? res.options : [];
+        if (opts.length === 0) return;
+        setDeliverySpeeds(
+          opts.map((o) => ({
+            id: o.speed || 'STANDARD',
+            name: o.label || o.speed || 'Standard Delivery',
+            time: o.etaDate
+              ? `ETA ${new Date(o.etaDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`
+              : 'Estimated 2-3 days',
+            cost: Number(o.charge ?? 0),
+            prime: Number(o.charge ?? 0) === 0,
+          }))
+        );
+      })
+      .catch(() => {});
+  }, [token, selectedAddressId]);
+
+  // Auto-check UPI & Online Razorpay payment status when returning to app
+  useEffect(() => {
+    if ((!pendingUpiPayment && !pendingOnlineCheckoutUrl) || !placedOrderId || !token || done) return;
 
     let active = true;
     const checkStatus = async () => {
       try {
-        const res = await api.getUpiOrderStatus(token, placedOrderId);
-        if (active && res?.verified) {
-          if (res.upiUtr) setUpiUtr(res.upiUtr);
-          setPendingUpiPayment(null);
+        if (pendingUpiPayment) {
+          const res = await api.getUpiOrderStatus(token, placedOrderId);
+          if (active && res?.verified) {
+            if (res.upiUtr) setUpiUtr(res.upiUtr);
+            setPendingUpiPayment(null);
+            await api.clearCart(token).catch(() => {});
+            await refresh().catch(() => {});
+            setDone(true);
+          }
+          return;
+        }
+        const st = await api.getOrderPaymentStatus(token, placedOrderId);
+        if (active && st?.paymentStatus === 'PAID') {
+          setPendingOnlineCheckoutUrl(null);
+          await api.clearCart(token).catch(() => {});
+          await refresh().catch(() => {});
           setDone(true);
         }
       } catch {
@@ -156,7 +200,7 @@ export default function CheckoutScreen({ navigation }) {
       clearInterval(pollId);
       sub?.remove?.();
     };
-  }, [pendingUpiPayment, placedOrderId, token, done]);
+  }, [pendingUpiPayment, pendingOnlineCheckoutUrl, placedOrderId, token, done, refresh]);
 
   const itemPrice = (item) =>
     item.offer?.price != null
@@ -164,13 +208,15 @@ export default function CheckoutScreen({ navigation }) {
       : (item.Product?.priceFixed ?? item.Product?.priceMin ?? 0);
 
   const subtotal = items.reduce((sum, item) => sum + item.qty * itemPrice(item), 0);
-  const speedObj = DELIVERY_SPEEDS.find((d) => d.id === deliverySpeed) || DELIVERY_SPEEDS[0];
+  const speedObj = deliverySpeeds.find((d) => d.id === deliverySpeed) || deliverySpeeds[0];
   const shippingCharge = speedObj.cost;
   const pointsDiscount = redeemPoints ? Math.min(availablePoints, subtotal) : 0;
   const couponDiscount = (() => {
     if (!appliedCoupon || !couponDetails) return 0;
     if (couponDetails.discountType === 'PERCENT') {
-      return Math.round((subtotal * Number(couponDetails.discountValue || 0)) / 100);
+      const raw = Math.round((subtotal * Number(couponDetails.discountValue || 0)) / 100);
+      const cap = couponDetails.maxDiscountAmount != null ? Number(couponDetails.maxDiscountAmount) : null;
+      return Math.min(subtotal, cap != null && cap > 0 ? Math.min(raw, cap) : raw);
     }
     return Math.min(subtotal, Number(couponDetails.discountValue || 0));
   })();
@@ -242,7 +288,7 @@ export default function CheckoutScreen({ navigation }) {
     const code = couponCode.trim().toUpperCase();
     if (!code) return;
     try {
-      const res = await api.validateCoupon(code);
+      const res = await api.validateCoupon(code, token);
       if (res.minOrderAmount && subtotal < res.minOrderAmount) {
         Alert.alert('Minimum Order Not Met', `This coupon requires a minimum order of ₹${res.minOrderAmount}.`);
         return;
@@ -287,7 +333,12 @@ export default function CheckoutScreen({ navigation }) {
     setBusy(true);
     try {
       let addressId = selectedAddressId;
-      if (!addressId && addressLine.trim() && city.trim() && pincode.trim()) {
+      if (!addressId || addressDirty) {
+        if (!addressLine.trim() || !city.trim() || !pincode.trim()) {
+          Alert.alert('Delivery Address Required', 'Please enter a full delivery address, city, and pincode.');
+          setBusy(false);
+          return;
+        }
         try {
           const createdAddr = await api.createAddress(token, {
             label: 'Mobile Checkout',
@@ -301,19 +352,31 @@ export default function CheckoutScreen({ navigation }) {
           if (createdAddr?.id) {
             addressId = createdAddr.id;
             setSelectedAddressId(createdAddr.id);
+            setAddressDirty(false);
           }
-        } catch {
-          // non-fatal fallback to backend default address
+        } catch (addrErr) {
+          if (!addressId) {
+            Alert.alert('Address Error', addrErr?.message || 'Could not save delivery address.');
+            setBusy(false);
+            return;
+          }
         }
       }
 
+      if (!addressId) {
+        Alert.alert('Delivery Address Required', 'Please save a valid delivery address before placing your order.');
+        setBusy(false);
+        return;
+      }
+
       const order = await checkout({
-        addressId: addressId || undefined,
+        addressId,
         buyerGstin: gstin || undefined,
         deliverySpeed,
         redeemPoints: redeemPoints ? pointsDiscount : undefined,
         couponCode: appliedCoupon || undefined,
-        paymentMethod,
+        paymentMethod: paymentMethod === 'CREDIT_LINE' ? 'ONLINE' : paymentMethod,
+        ...(paymentMethod === 'CREDIT_LINE' && selectedCreditLineId ? { creditLineId: selectedCreditLineId } : {}),
         ...(paymentMethod === 'UPI_DIRECT'
           ? {
               upiApp: upiMode === 'vpa' ? 'vpa' : selectedUpiApp,
@@ -337,11 +400,24 @@ export default function CheckoutScreen({ navigation }) {
       }
 
       if (order?._payment?.requiresAction || order?._payment?.provider === 'razorpay') {
-        Alert.alert(
-          'Online Payment Required',
-          `Order #${String(order?.id || '').slice(-8)} was created and requires payment completion via Razorpay on the web checkout before confirmation.`
-        );
-        navigation.navigate('Orders');
+        try {
+          const session = await api.createMobileRazorpaySession(token, order.id);
+          if (session?.paid) {
+            await api.clearCart(token).catch(() => {});
+            await refresh().catch(() => {});
+            setDone(true);
+            return;
+          }
+          const fullUrl = `${API_BASE_URL}${session.checkoutPath}`;
+          setPendingOnlineCheckoutUrl(fullUrl);
+          Linking.openURL(fullUrl).catch(() => {});
+        } catch (bridgeErr) {
+          Alert.alert(
+            'Online Payment Required',
+            bridgeErr?.message || `Order #${String(order?.id || '').slice(-8)} created. Complete payment in Orders.`
+          );
+          navigation.navigate('Orders');
+        }
         return;
       }
 
@@ -466,6 +542,58 @@ export default function CheckoutScreen({ navigation }) {
     );
   }
 
+  if (pendingOnlineCheckoutUrl && !done) {
+    return (
+      <ScrollView style={styles.container} contentContainerStyle={styles.centerContainer}>
+        <View style={styles.successCard}>
+          <ShieldIcon size={54} color="#1A3FA0" />
+          <Text style={styles.successTitle}>Complete Online Payment</Text>
+          <Text style={styles.successOrderId}>
+            Order #{placedOrderId?.slice(-8)} · ₹{Number(totalAmount || 0).toLocaleString('en-IN')}
+          </Text>
+          <Text style={styles.successSub}>
+            Razorpay secure checkout has been launched. Complete card/netbanking/UPI payment in your browser, then return here.
+          </Text>
+          <TouchableOpacity
+            style={[styles.upiLaunchBtn, { width: '100%' }]}
+            onPress={() => Linking.openURL(pendingOnlineCheckoutUrl).catch(() => {})}
+          >
+            <Text style={styles.upiLaunchBtnText}>💳 Re-open Razorpay Checkout</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.submitUtrBtn, { width: '100%', marginTop: 10, paddingVertical: 12 }]}
+            onPress={async () => {
+              try {
+                const st = await api.getOrderPaymentStatus(token, placedOrderId);
+                if (st?.paymentStatus === 'PAID') {
+                  setPendingOnlineCheckoutUrl(null);
+                  await api.clearCart(token).catch(() => {});
+                  await refresh().catch(() => {});
+                  setDone(true);
+                } else {
+                  Alert.alert('Payment Pending', 'Payment not confirmed yet. Complete checkout or tap Orders to check later.');
+                }
+              } catch (err) {
+                Alert.alert('Status Check', err?.message || 'Unable to verify payment status yet.');
+              }
+            }}
+          >
+            <Text style={styles.submitUtrBtnText}>Refresh Payment Confirmation</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.homeBtn}
+            onPress={() => {
+              setPendingOnlineCheckoutUrl(null);
+              navigation.navigate('Orders');
+            }}
+          >
+            <Text style={styles.homeBtnText}>View in My Orders</Text>
+          </TouchableOpacity>
+        </View>
+      </ScrollView>
+    );
+  }
+
   if (done) {
     return (
       <ScrollView style={styles.container} contentContainerStyle={styles.centerContainer}>
@@ -583,7 +711,7 @@ export default function CheckoutScreen({ navigation }) {
           placeholder="Address line (building, street, area)"
           placeholderTextColor={theme.textMuted}
           value={addressLine}
-          onChangeText={setAddressLine}
+          onChangeText={(v) => { setAddressLine(v); setAddressDirty(true); }}
         />
         <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
           <TextInput
@@ -591,14 +719,21 @@ export default function CheckoutScreen({ navigation }) {
             placeholder="City"
             placeholderTextColor={theme.textMuted}
             value={city}
-            onChangeText={setCity}
+            onChangeText={(v) => { setCity(v); setAddressDirty(true); }}
+          />
+          <TextInput
+            style={[styles.input, { flex: 1 }]}
+            placeholder="State"
+            placeholderTextColor={theme.textMuted}
+            value={state}
+            onChangeText={(v) => { setState(v); setAddressDirty(true); }}
           />
           <TextInput
             style={[styles.input, { flex: 1 }]}
             placeholder="Pincode"
             placeholderTextColor={theme.textMuted}
             value={pincode}
-            onChangeText={setPincode}
+            onChangeText={(v) => { setPincode(v); setAddressDirty(true); }}
             keyboardType="numeric"
           />
         </View>
@@ -607,7 +742,7 @@ export default function CheckoutScreen({ navigation }) {
           placeholder="Mobile phone for delivery updates"
           placeholderTextColor={theme.textMuted}
           value={phone}
-          onChangeText={setPhone}
+          onChangeText={(v) => { setPhone(v); setAddressDirty(true); }}
           keyboardType="phone-pad"
         />
       </View>
@@ -619,7 +754,7 @@ export default function CheckoutScreen({ navigation }) {
           <Text style={styles.cardHeading}>2. Delivery Speed Options</Text>
         </View>
 
-        {DELIVERY_SPEEDS.map((speed) => {
+        {deliverySpeeds.map((speed) => {
           const isSelected = deliverySpeed === speed.id;
           return (
             <TouchableOpacity
@@ -717,6 +852,26 @@ export default function CheckoutScreen({ navigation }) {
             <Text style={styles.secureBadgeText}>100% Free & Secure</Text>
           </View>
         </View>
+
+        {creditLines.length > 0 && (
+          <TouchableOpacity
+            style={[styles.paymentMethod, paymentMethod === 'CREDIT_LINE' && styles.paymentMethodSelectedUpi]}
+            onPress={() => {
+              setPaymentMethod('CREDIT_LINE');
+              if (!selectedCreditLineId) setSelectedCreditLineId(creditLines[0].id);
+            }}
+          >
+            <View style={[styles.radioCircle, paymentMethod === 'CREDIT_LINE' && styles.radioCircleSelectedUpi]}>
+              {paymentMethod === 'CREDIT_LINE' && <View style={[styles.radioInner, { backgroundColor: '#059669' }]} />}
+            </View>
+            <View style={{ marginLeft: 10, flex: 1 }}>
+              <Text style={styles.paymentName}>🏦 B2B Net-{creditLines[0].netDays} Trade Credit</Text>
+              <Text style={styles.paymentSub}>
+                {creditLines[0].buyerCompany} • Available ₹{Math.round(creditLines[0].availableLimitInr || 0).toLocaleString('en-IN')}
+              </Text>
+            </View>
+          </TouchableOpacity>
+        )}
 
         {/* Option 1: All UPI Apps (Amazon-style 0% Fee) */}
         <TouchableOpacity

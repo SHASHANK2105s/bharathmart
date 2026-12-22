@@ -10,6 +10,7 @@ import { checkAndPersistGstin } from "../utils/gstinAdapter";
 import { PLAN_ORDER } from "../utils/plans";
 import { isSafeMediaOrUploadUrl } from "../utils/urlValidator";
 import { toClean10Digit } from "../utils/smsAdapter";
+import { resolveSellerAccess } from "../utils/sellerAccess";
 
 const safeUrlString = z
   .string()
@@ -167,16 +168,23 @@ router.get("/:id", async (req, res, next) => {
   }
 });
 
-router.get("/me/profile", requireAuth, requireRole("SELLER"), async (req: AuthedRequest, res, next) => {
+router.get("/me/profile", requireAuth, async (req: AuthedRequest, res, next) => {
   try {
+    const access = await resolveSellerAccess(req.user!.id);
+    if (!access) return res.status(403).json({ error: "Seller profile or active team membership required" });
     const seller = await prisma.sellerProfile.findUnique({
-      where: { userId: req.user!.id },
+      where: { id: access.seller.id },
       include: { user: { select: { phone: true, email: true } } },
     });
     if (!seller) return res.status(404).json({ error: "Seller profile not found" });
     res.json({
       ...seller,
       contactPhone: seller.user?.phone ?? seller.whatsappNumber ?? null,
+      teamAccess: {
+        isOwner: access.isOwner,
+        staffRole: access.staffRole,
+        permissions: access.permissions,
+      },
     });
   } catch (err) {
     next(err);
@@ -373,7 +381,11 @@ router.get("/me/certifications", requireAuth, requireRole("SELLER"), async (req:
 // admin.routes.ts's trust-badge-requests queue.
 const requestTrustBadgeSchema = z.object({
   tier: z.enum(["TRUSTSEAL", "VERIFIED_EXPORTER"]),
-  docUrl: z.string().min(1).optional(),
+  docUrl: z
+    .string()
+    .min(1)
+    .refine((v) => isSafeMediaOrUploadUrl(v), "Invalid or unsafe verification document URL")
+    .optional(),
   iecCode: z.string().trim().min(3).max(20).optional(),
 });
 
@@ -385,14 +397,14 @@ router.post("/me/trust-badge-requests", requireAuth, requireRole("SELLER"), asyn
 
     if (tier === "TRUSTSEAL") {
       if (sellerProfile.verificationStatus !== "VERIFIED") {
-        return res.status(400).json({ error: "Complete GST/KYC verification before requesting TrustSEAL." });
+        return res.status(400).json({ error: "Complete GST/KYC verification before requesting BharathAssure." });
       }
       if (PLAN_ORDER.indexOf(sellerProfile.membershipTier) < PLAN_ORDER.indexOf("GOLD")) {
-        return res.status(400).json({ error: "TrustSEAL is available on the Gold and Platinum plans — upgrade to request it." });
+        return res.status(400).json({ error: "BharathAssure™ is available on the Gold and Platinum plans — upgrade to request it." });
       }
     } else {
       if (sellerProfile.trustBadgeTier !== "TRUSTSEAL") {
-        return res.status(400).json({ error: "TrustSEAL approval is required before requesting Verified Exporter." });
+        return res.status(400).json({ error: "BharathAssure™ approval is required before requesting Global Exporter." });
       }
       if (!iecCode) {
         return res.status(400).json({ error: "An Import Export Code (IEC) is required for Verified Exporter." });

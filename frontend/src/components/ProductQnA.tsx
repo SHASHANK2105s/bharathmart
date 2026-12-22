@@ -14,9 +14,13 @@ export default function ProductQnA({ productId, isOwner }: { productId: string; 
   // Which answer ids the current user has already up-voted, so the button
   // can render as toggled-on without waiting on a fresh page load.
   const [votedAnswers, setVotedAnswers] = useState<Set<string>>(new Set());
+  const [qaError, setQaError] = useState("");
 
   function load() {
-    api.get(`/questions/product/${productId}`).then((res) => setQuestions(res.data));
+    api
+      .get(`/questions/product/${productId}`)
+      .then((res) => setQuestions(res.data))
+      .catch(() => undefined);
   }
 
   useEffect(() => {
@@ -28,10 +32,13 @@ export default function ProductQnA({ productId, isOwner }: { productId: string; 
     e.preventDefault();
     if (!newQuestion.trim()) return;
     setPosting(true);
+    setQaError("");
     try {
       await api.post(`/questions/product/${productId}`, { question: newQuestion });
       setNewQuestion("");
       load();
+    } catch (err: any) {
+      setQaError(err?.response?.data?.error || "Could not post your question.");
     } finally {
       setPosting(false);
     }
@@ -43,9 +50,14 @@ export default function ProductQnA({ productId, isOwner }: { productId: string; 
   async function answer(questionId: string) {
     const answer = answerDrafts[questionId];
     if (!answer?.trim()) return;
-    await api.patch(`/questions/${questionId}/answer`, { answer });
-    setAnswerDrafts((prev) => ({ ...prev, [questionId]: "" }));
-    load();
+    setQaError("");
+    try {
+      await api.patch(`/questions/${questionId}/answer`, { answer });
+      setAnswerDrafts((prev) => ({ ...prev, [questionId]: "" }));
+      load();
+    } catch (err: any) {
+      setQaError(err?.response?.data?.error || "Could not submit answer.");
+    }
   }
 
   // Community answer path — any signed-in user (including the seller,
@@ -55,10 +67,13 @@ export default function ProductQnA({ productId, isOwner }: { productId: string; 
     const body = answerDrafts[questionId];
     if (!body?.trim()) return;
     setAnswering(questionId);
+    setQaError("");
     try {
       await api.post(`/questions/${questionId}/answers`, { body });
       setAnswerDrafts((prev) => ({ ...prev, [questionId]: "" }));
       load();
+    } catch (err: any) {
+      setQaError(err?.response?.data?.error || "Could not post answer.");
     } finally {
       setAnswering(null);
     }
@@ -66,14 +81,18 @@ export default function ProductQnA({ productId, isOwner }: { productId: string; 
 
   async function toggleHelpful(answerId: string) {
     if (!user) return;
-    const res = await api.post(`/questions/answers/${answerId}/helpful`);
-    setVotedAnswers((prev) => {
-      const next = new Set(prev);
-      if (res.data.voted) next.add(answerId);
-      else next.delete(answerId);
-      return next;
-    });
-    load();
+    try {
+      const res = await api.post(`/questions/answers/${answerId}/helpful`);
+      setVotedAnswers((prev) => {
+        const next = new Set(prev);
+        if (res.data.voted) next.add(answerId);
+        else next.delete(answerId);
+        return next;
+      });
+      load();
+    } catch {
+      // non-blocking
+    }
   }
 
   return (
@@ -81,6 +100,7 @@ export default function ProductQnA({ productId, isOwner }: { productId: string; 
       <h2 className="font-display font-bold text-xl mb-4 flex items-center gap-2">
         <HelpCircle size={20} /> Customer Questions & Answers
       </h2>
+      {qaError && <p className="text-xs text-red-600 mb-3">{qaError}</p>}
 
       {user && (
         <form onSubmit={askQuestion} className="card p-4 mb-6 flex gap-2">

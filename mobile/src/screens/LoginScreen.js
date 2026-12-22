@@ -1,15 +1,20 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, KeyboardAvoidingView, ScrollView, Platform } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 
-export default function LoginScreen() {
-  const { requestOtp, verifyOtp, identifyUser } = useAuth();
+export default function LoginScreen({ navigation }) {
+  const { requestOtp, verifyOtp, verifyMfaChallenge, identifyUser } = useAuth();
   const { theme } = useTheme();
-  const styles = getStyles(theme);
+  const insets = useSafeAreaInsets();
+  const styles = getStyles(theme, insets);
   const [email, setEmail] = useState('');
   const [otp, setOtp] = useState('');
   const [otpSent, setOtpSent] = useState(false);
+  const [mfaToken, setMfaToken] = useState(null);
+  const [mfaCode, setMfaCode] = useState('');
+  const [agreedToTerms, setAgreedToTerms] = useState(true);
   const [devCode, setDevCode] = useState(null);
   const [busy, setBusy] = useState(false);
   const [detectedAccount, setDetectedAccount] = useState(null);
@@ -69,9 +74,27 @@ export default function LoginScreen() {
   }
 
   async function handleVerify() {
+    if (!agreedToTerms && !detectedAccount?.exists) {
+      Alert.alert('Terms Required', 'Please accept the Terms of Service & Privacy Policy to create your account.');
+      return;
+    }
     setBusy(true);
     try {
-      await verifyOtp(email.trim().toLowerCase(), otp);
+      if (mfaToken) {
+        await verifyMfaChallenge(mfaToken, mfaCode.trim());
+      } else {
+        const res = await verifyOtp(email.trim().toLowerCase(), otp, agreedToTerms);
+        if (res?.mfaRequired && res?.mfaToken) {
+          setMfaToken(res.mfaToken);
+          setBusy(false);
+          return;
+        }
+      }
+      if (navigation?.canGoBack?.()) {
+        navigation.goBack();
+      } else {
+        navigation?.navigate?.('Main');
+      }
     } catch (err) {
       Alert.alert('Error', err.message);
     } finally {
@@ -80,9 +103,17 @@ export default function LoginScreen() {
   }
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.brand}>Bharath<Text style={{ color: theme.blue }}>Mart</Text></Text>
-      <Text style={styles.tagline}>India Manufactures. BharathMart Connects.</Text>
+    <KeyboardAvoidingView
+      style={styles.flexContainer}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
+      <ScrollView
+        contentContainerStyle={styles.container}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <Text style={styles.brand}>Bharath<Text style={{ color: theme.accentOrange || '#F97316' }}>Mart</Text></Text>
+        <Text style={styles.tagline}>India Manufactures • Bharat Connects</Text>
 
       {/* Real-time Account Role Rectification Card */}
       {detectedAccount && detectedAccount.exists && (
@@ -145,7 +176,7 @@ export default function LoginScreen() {
         </View>
       )}
 
-      {otpSent && (
+      {otpSent && !mfaToken && (
         <TextInput
           style={[styles.input, styles.otpInput]}
           placeholder="Enter 6-digit OTP"
@@ -157,14 +188,40 @@ export default function LoginScreen() {
         />
       )}
 
+      {mfaToken && (
+        <TextInput
+          style={[styles.input, styles.otpInput]}
+          placeholder="Enter 6-digit Authenticator Code"
+          placeholderTextColor={theme.textMuted}
+          keyboardType="number-pad"
+          maxLength={8}
+          value={mfaCode}
+          onChangeText={setMfaCode}
+        />
+      )}
+
+      {otpSent && !detectedAccount?.exists && !mfaToken && (
+        <TouchableOpacity
+          onPress={() => setAgreedToTerms((v) => !v)}
+          style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12, gap: 8 }}
+        >
+          <Text style={{ fontSize: 16 }}>{agreedToTerms ? '☑️' : '⬜'}</Text>
+          <Text style={{ color: theme.textMuted, fontSize: 12, flex: 1 }}>
+            I agree to BharathMart&apos;s Terms of Service &amp; Privacy Policy.
+          </Text>
+        </TouchableOpacity>
+      )}
+
       <TouchableOpacity
         style={styles.button}
-        onPress={otpSent ? handleVerify : handleRequestOtp}
+        onPress={otpSent || mfaToken ? handleVerify : handleRequestOtp}
         disabled={busy}
       >
         <Text style={styles.buttonText}>
           {busy
             ? 'Please wait...'
+            : mfaToken
+            ? 'Verify 2FA & Sign In'
             : otpSent
             ? 'Verify & Sign In'
             : detectedAccount
@@ -172,13 +229,22 @@ export default function LoginScreen() {
             : 'Send Verification OTP'}
         </Text>
       </TouchableOpacity>
-    </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
-function getStyles(theme) {
+function getStyles(theme, insets = { top: 0, bottom: 0 }) {
   return StyleSheet.create({
-    container: { flex: 1, justifyContent: 'center', padding: 24, backgroundColor: theme.bg },
+    flexContainer: { flex: 1, backgroundColor: theme.bg },
+    container: {
+      flexGrow: 1,
+      justifyContent: 'center',
+      paddingHorizontal: 24,
+      paddingTop: Math.max((insets?.top || 0) + 16, 24),
+      paddingBottom: Math.max((insets?.bottom || 0) + 24, 32),
+      backgroundColor: theme.bg,
+    },
     brand: { fontSize: 32, fontWeight: '800', color: theme.text, textAlign: 'center', marginBottom: 4 },
     tagline: { textAlign: 'center', color: theme.textMuted, marginBottom: 24, fontSize: 13 },
     roleBadgeContainer: {
@@ -215,7 +281,7 @@ function getStyles(theme) {
     devTitle: { fontSize: 12, fontWeight: '700', color: '#92400E', textAlign: 'center', marginBottom: 6 },
     devButton: { backgroundColor: '#D97706', paddingVertical: 6, borderRadius: 6, alignItems: 'center' },
     devButtonText: { color: '#FFFFFF', fontWeight: 'bold', fontSize: 11 },
-    button: { backgroundColor: theme.red, borderRadius: 12, padding: 16, alignItems: 'center', marginTop: 8 },
+    button: { backgroundColor: theme.accentOrange || '#F97316', borderRadius: 12, padding: 16, alignItems: 'center', marginTop: 8 },
     buttonText: { color: '#fff', fontWeight: '700', fontSize: 16 },
   });
 }

@@ -1,0 +1,76 @@
+{
+ "rows": [
+  {
+   "width": "1440",
+   "folder": "10-errors-and-edge-cases",
+   "file": "10-errors-and-edge-cases/08-before-successful-save-call-me-later-1440.png",
+   "full": "10-errors-and-edge-cases/08-before-successful-save-call-me-later-1440-full.png",
+   "screen": "Call me later with \"Tomorrow 10 am\" chosen, ready to save",
+   "purpose": "New enquiry",
+   "outcome": "Call me later",
+   "lead": "ENQ-DEMO-21",
+   "note": "",
+   "metrics": {
+    "interactive": 11,
+    "small": 9,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 46,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "10-errors-and-edge-cases",
+   "file": "10-errors-and-edge-cases/09-successful-call-submission-1440.png",
+   "full": "10-errors-and-edge-cases/09-successful-call-submission-1440-full.png",
+   "screen": "After a successful save (messages and next step)",
+   "purpose": "New enquiry",
+   "outcome": "Call me later",
+   "lead": "ENQ-DEMO-21",
+   "note": "Saved on the isolated preview copy only; customer messages are logged, never sent",
+   "metrics": {
+    "interactive": 40,
+    "small": 6,
+    "fields": [],
+    "tiles": 0,
+    "extraScroll": 1792,
+    "dialogs": 0,
+    "nameRepeats": 0,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "10-errors-and-edge-cases",
+   "file": "10-errors-and-edge-cases/10-my-day-after-save-1440.png",
+   "full": "10-errors-and-edge-cases/10-my-day-after-save-1440-full.png",
+   "screen": "My Day after the save (next call moved)",
+   "purpose": "-",
+   "outcome": "-",
+   "metrics": {
+    "interactive": 40,
+    "small": 6,
+    "fields": [],
+    "tiles": 0,
+    "extraScroll": 1792,
+    "dialogs": 0,
+    "nameRepeats": 0,
+    "hscroll": false,
+    "errors": []
+   }
+  }
+ ],
+ "missed": [],
+ "errs": []
+}

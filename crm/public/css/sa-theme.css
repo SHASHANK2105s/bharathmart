@@ -1,0 +1,235 @@
+/* Super Admin design system (10 Nov 2026): one consistent, calm look across every Super Admin screen, in the style of
+ * enterprise admin consoles. Scoped to body.sa-theme (set by public/js/sh-nav-ui.js for the Super Admin only), so no
+ * other role's screens change. Tokens first; components below. */
+body.sa-theme {
+  --sa-bg: #f5f7fb; --sa-surface: #ffffff; --sa-border: #e6eaf0; --sa-border-strong: #d5dbe4;
+  --sa-ink: #0f172a; --sa-ink-2: #334155; --sa-muted: #64748b; --sa-faint: #94a3b8;
+  --sa-primary: #2563eb; --sa-primary-hover: #1d4ed8; --sa-primary-soft: #eff4ff;
+  --sa-nav: #0f172a; --sa-nav-2: #1e293b; --sa-nav-ink: #cbd5e1; --sa-nav-head: #64748b;
+  --sa-radius: 12px; --sa-radius-sm: 8px;
+  --sa-shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 1px 3px rgba(16, 24, 40, .03);
+  --sa-shadow-hover: 0 6px 16px rgba(16, 24, 40, .08);
+  --shd-rail-w: 236px;
+  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  background: var(--sa-bg) !important; color: var(--sa-ink);
+  -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+}
+body.sa-theme .main, body.sa-theme .view { background: transparent; }
+body.sa-theme h1, body.sa-theme h2, body.sa-theme h3, body.sa-theme h4 { font-family: 'Inter', system-ui, sans-serif !important; letter-spacing: -0.01em; color: var(--sa-ink); }
+
+/* ---- Sidebar */
+body.sa-theme .slds-nav-rail { background: var(--sa-nav) !important; border-right: 1px solid #0b1220; }
+body.sa-theme .shd-nav-list { padding: 6px 10px 12px; gap: 1px; }
+body.sa-theme .shd-nav-group + .shd-nav-group { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(148, 163, 184, .12); }
+body.sa-theme .shd-nav-heading { color: var(--sa-nav-head) !important; font-size: 11px !important; font-weight: 600 !important; letter-spacing: .06em !important; padding: 4px 10px 6px !important; }
+body.sa-theme .shd-nav-item { color: var(--sa-nav-ink); font-size: 13.5px; font-weight: 500; padding: 8px 10px; border-radius: 8px; gap: 11px; position: relative; transition: background .12s, color .12s; }
+body.sa-theme .shd-nav-item svg { color: #94a3b8; width: 18px; height: 18px; }
+body.sa-theme .shd-nav-item:hover { background: var(--sa-nav-2); color: #f1f5f9; }
+body.sa-theme .shd-nav-item:hover svg { color: #e2e8f0; }
+body.sa-theme .shd-nav-item.active { background: rgba(59, 130, 246, .16); color: #ffffff; box-shadow: none; }
+body.sa-theme .shd-nav-item.active svg { color: #60a5fa; }
+body.sa-theme .shd-nav-item.active::before { content: ""; position: absolute; left: -10px; top: 7px; bottom: 7px; width: 3px; border-radius: 0 3px 3px 0; background: #3b82f6; }
+body.sa-theme .shd-nav-collapse { color: var(--sa-nav-head); }
+
+/* ---- Header */
+body.sa-theme .slds-global-header { background: var(--sa-surface) !important; border-bottom: 1px solid var(--sa-border) !important; box-shadow: none !important; }
+body.sa-theme .slds-global-header input[type="search"], body.sa-theme .slds-global-header .slds-search-input, body.sa-theme .slds-global-header input[type="text"] {
+  background: #f1f5f9 !important; border: 1px solid transparent !important; border-radius: 10px !important; height: 38px; font-size: 13.5px; }
+body.sa-theme .slds-global-header input:focus { background: #fff !important; border-color: var(--sa-primary) !important; box-shadow: 0 0 0 3px rgba(37, 99, 235, .15) !important; outline: none; }
+
+/* ---- Page header */
+body.sa-theme .view > .topbar { padding: 4px 0 18px; margin-bottom: 4px; align-items: flex-end; }
+body.sa-theme .view > .topbar h1 { font-size: 26px !important; font-weight: 700 !important; line-height: 1.2; margin: 2px 0 0; }
+body.sa-theme .view > .topbar .eyebrow { font-size: 11.5px !important; font-weight: 600 !important; letter-spacing: .08em !important; text-transform: uppercase; color: var(--sa-muted) !important; margin: 0; }
+body.sa-theme .view > .topbar p, body.sa-theme .view .sub { color: var(--sa-muted); }
+
+/* ---- Cards */
+body.sa-theme .view .card, body.sa-theme .sat-card, body.sa-theme #saToday > div, body.sa-theme .setup-card, body.sa-theme .it-admin-card, body.sa-theme .it-kpi-tile {
+  background: var(--sa-surface); border: 1px solid var(--sa-border) !important; border-radius: var(--sa-radius) !important; box-shadow: var(--sa-shadow) !important; }
+body.sa-theme .view .card h3, body.sa-theme .view .card h2 { font-size: 15px; font-weight: 600; }
+body.sa-theme .stat-card { border-radius: var(--sa-radius) !important; border: 1px solid var(--sa-border) !important; box-shadow: var(--sa-shadow) !important; padding: 16px 18px !important; }
+body.sa-theme .stat-card .label { font-size: 12.5px !important; color: var(--sa-muted) !important; font-weight: 500 !important; text-transform: none !important; letter-spacing: 0 !important; }
+body.sa-theme .stat-card .value { font-size: 24px !important; font-weight: 700 !important; color: var(--sa-ink) !important; font-family: 'Inter', sans-serif !important; letter-spacing: -0.02em; }
+
+/* ---- Tables */
+body.sa-theme .view table { border-collapse: separate; border-spacing: 0; width: 100%; }
+body.sa-theme .view table thead th, body.sa-theme .view table th {
+  background: #f8fafc !important; color: var(--sa-muted) !important; font-size: 11.5px !important; font-weight: 600 !important; text-transform: uppercase; letter-spacing: .04em;
+  padding: 10px 14px !important; border-bottom: 1px solid var(--sa-border) !important; white-space: nowrap; }
+body.sa-theme .view table td { padding: 11px 14px !important; border-bottom: 1px solid #eef2f6 !important; font-size: 13.5px; color: var(--sa-ink-2); vertical-align: middle; }
+body.sa-theme .view table tbody tr:hover td { background: #f8fafc; }
+body.sa-theme .view table tbody tr:last-child td { border-bottom: 0 !important; }
+body.sa-theme .slds-listview-table { border: 1px solid var(--sa-border); border-radius: var(--sa-radius); overflow: hidden; background: #fff; }
+
+/* ---- Buttons */
+body.sa-theme .btn { font-family: 'Inter', sans-serif; font-weight: 600; border-radius: var(--sa-radius-sm) !important; font-size: 13.5px; transition: background .12s, border-color .12s, box-shadow .12s; }
+body.sa-theme .btn-primary, body.sa-theme .slds-btn-brand { background: var(--sa-primary) !important; border: 1px solid var(--sa-primary) !important; color: #fff !important; box-shadow: 0 1px 2px rgba(16, 24, 40, .08) !important; }
+body.sa-theme .btn-primary:hover, body.sa-theme .slds-btn-brand:hover { background: var(--sa-primary-hover) !important; border-color: var(--sa-primary-hover) !important; }
+body.sa-theme .btn-amber { background: var(--sa-primary) !important; border: 1px solid var(--sa-primary) !important; color: #fff !important; }
+body.sa-theme .btn-ghost, body.sa-theme .btn-outline, body.sa-theme .btn-secondary { background: #fff !important; border: 1px solid var(--sa-border-strong) !important; color: var(--sa-ink-2) !important; }
+body.sa-theme .btn-ghost:hover, body.sa-theme .btn-outline:hover, body.sa-theme .btn-secondary:hover { background: #f8fafc !important; border-color: #c3cad5 !important; }
+body.sa-theme .btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(37, 99, 235, .25) !important; }
+
+/* ---- Inputs */
+body.sa-theme .view input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), body.sa-theme .view select, body.sa-theme .view textarea,
+body.sa-theme .modal input:not([type="checkbox"]):not([type="radio"]), body.sa-theme .modal select, body.sa-theme .modal textarea {
+  border: 1px solid var(--sa-border-strong) !important; border-radius: var(--sa-radius-sm) !important; background: #fff; font-family: 'Inter', sans-serif; font-size: 13.5px; color: var(--sa-ink); }
+body.sa-theme .view input:focus, body.sa-theme .view select:focus, body.sa-theme .view textarea:focus, body.sa-theme .modal input:focus, body.sa-theme .modal select:focus, body.sa-theme .modal textarea:focus {
+  border-color: var(--sa-primary) !important; box-shadow: 0 0 0 3px rgba(37, 99, 235, .15) !important; outline: none; }
+
+/* ---- Chips, pills, badges */
+body.sa-theme .pill { border-radius: 999px; font-weight: 600; font-size: 12px; }
+body.sa-theme .sat-chip { border-radius: 999px !important; font-size: 12.5px !important; font-weight: 500 !important; border: 1px solid var(--sa-border-strong) !important; background: #fff !important; color: var(--sa-ink-2) !important; }
+body.sa-theme .sat-chip.on { background: var(--sa-ink) !important; color: #fff !important; border-color: var(--sa-ink) !important; }
+
+/* ---- Command centre (sa-today) and dashboard (sa-dashboard) */
+body.sa-theme .sat-tile { border-radius: 10px !important; border: 1px solid var(--sa-border) !important; box-shadow: none !important; }
+body.sa-theme .sat-table th { background: #f8fafc !important; }
+body.sa-theme .sad-card { border-color: var(--sa-border); box-shadow: var(--sa-shadow); }
+body.sa-theme .sad-kpi:hover { box-shadow: var(--sa-shadow-hover); }
+body.sa-theme .sad-welcome { background: linear-gradient(120deg, #0f2a6b 0%, #1d4ed8 60%, #3b82f6 100%); }
+
+/* ---- Modals */
+body.sa-theme .modal { border-radius: 14px !important; box-shadow: 0 24px 48px rgba(15, 23, 42, .18) !important; border: 1px solid var(--sa-border); }
+body.sa-theme .modal-head h2 { font-size: 18px !important; font-weight: 700 !important; }
+
+/* ---- Setup console */
+body.sa-theme .setup-sidebar { background: #fff; border-right: 1px solid var(--sa-border) !important; }
+body.sa-theme .setup-nav-item { border-radius: 8px; font-size: 13.5px; }
+body.sa-theme .setup-nav-item.active { background: var(--sa-primary-soft) !important; color: var(--sa-primary) !important; font-weight: 600; }
+body.sa-theme .setup-tile { border-radius: var(--sa-radius) !important; border: 1px solid var(--sa-border) !important; box-shadow: var(--sa-shadow) !important; }
+
+/* ---- Footer / utility bar */
+body.sa-theme .slds-utility-bar { background: #fff !important; border-top: 1px solid var(--sa-border) !important; }
+
+/* ---- Scrollbars */
+body.sa-theme .shd-nav-list::-webkit-scrollbar { width: 6px; }
+body.sa-theme .shd-nav-list::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+/* Welcome card keeps white text; hero cards share one height */
+body.sa-theme .sad-welcome h2, body.sa-theme .sad-welcome b { color: #ffffff !important; }
+body.sa-theme .sad-hero { align-items: stretch !important; }
+body.sa-theme .sad-welcome { justify-content: space-between; }
+/* Enquiry list: readable rows (10 Nov 2026) */
+body.sa-theme #leadsBody tr[style*="230,126,34"] { background: transparent !important; }
+body.sa-theme #leadsBody tr[style*="230,126,34"] td:first-child { box-shadow: inset 3px 0 0 #f59e0b; }
+body.sa-theme #leadsTable td:nth-child(2), body.sa-theme #leadsTable td:nth-child(4), body.sa-theme #leadsTable td:nth-child(5), body.sa-theme #leadsTable td:nth-child(7) { white-space: nowrap; }
+body.sa-theme #leadsTable td:nth-child(3) { min-width: 150px; }
+body.sa-theme #leadsTable td:nth-child(6) { min-width: 120px; max-width: 170px; }
+body.sa-theme #leadsTable td:nth-child(9) { min-width: 120px; }
+body.sa-theme #leadsTable td .sub { font-size: 12.5px; color: var(--sa-muted); margin-top: 2px; }
+body.sa-theme #leadsTable td b { color: var(--sa-ink); font-weight: 600; }
+body.sa-theme #leadSearch { min-width: 300px; height: 38px; }
+body.sa-theme .exec-stage, body.sa-theme .slds-path-stage { border-radius: var(--sa-radius) !important; }
+/* Quotation review window (10 Nov 2026): document left, decision right; also used by other approvers */
+.qdd-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr); gap: 16px; max-height: 74vh; }
+.qdd-doc { display: flex; flex-direction: column; min-height: 0; }
+.qdd-doc-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.qdd-doc-tabs button { border: 1px solid #d5dbe4; background: #fff; border-radius: 999px; padding: 5px 12px; font: 500 12.5px Inter, sans-serif; cursor: pointer; color: #334155; }
+.qdd-doc-tabs button.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+.qdd-doc-frame { flex: 1 1 auto; min-height: 420px; border: 1px solid #e6eaf0; border-radius: 10px; overflow: hidden; background: #f1f5f9; }
+.qdd-doc-frame iframe { width: 100%; height: 100%; min-height: 420px; border: 0; background: #fff; }
+.qdd-doc-foot { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; margin: 6px 0; }
+.qdd-side { overflow-y: auto; padding-right: 4px; }
+.qdd-lines { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 6px; }
+.qdd-lines th { text-align: left; color: #64748b; font-weight: 600; padding: 6px 8px; border-bottom: 1px solid #e6eaf0; background: #f8fafc; }
+.qdd-lines td { padding: 6px 8px; border-bottom: 1px solid #f1f5f9; }
+.qdd-rec { border-left: 3px solid #2563eb; background: #f5f8ff; border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; font-size: 12.5px; }
+.qdd-hist summary { cursor: pointer; font-weight: 600; font-size: 13px; color: #334155; margin-top: 10px; }
+@media (max-width: 900px) { .qdd-grid { grid-template-columns: minmax(0, 1fr); max-height: none; } .qdd-doc-frame, .qdd-doc-frame iframe { min-height: 320px; } }
+.qdd-edit { border: 1px solid #c7dcf7; background: #f8fbff; border-radius: 10px; padding: 10px 12px; margin-top: 6px; }
+.qdd-edit input[type="number"] { border: 1px solid #d5dbe4; border-radius: 6px; padding: 4px 6px; font: 13px Inter, sans-serif; }
+.qdd-sum { margin-top: 8px; font-size: 13px; color: #334155; }
+/* Quotation list: one-glance rows (10 Nov 2026) */
+#quotesTable .q-item-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 260px; line-height: 1.35; }
+#quotesTable .q-date-cell, #quotesTable .q-amount-cell b, #quotesTable .id-cell { white-space: nowrap; }
+body.sa-theme #quotesTable .q-status-cell .slds-badge, body.sa-theme #quotesTable .q-status-cell .badge { font-size: 12.5px !important; padding: 4px 10px !important; }
+body.sa-theme #quotesTable td { padding-top: 14px !important; padding-bottom: 14px !important; }
+/* Quotation list fits the screen: machine column wider, discount on one line, actions never cut off */
+body.sa-theme #quotesTable .q-item-cell { min-width: 170px; }
+body.sa-theme #quotesTable .q-item-text { max-width: 220px; }
+body.sa-theme #quotesTable .q-amount-cell .meta { white-space: nowrap; }
+body.sa-theme #quotesTable .sp-action-cell { white-space: nowrap; width: 1%; }
+body.sa-theme #quotesTable td:nth-child(6), body.sa-theme #quotesTable th:nth-child(6) { width: 1%; white-space: nowrap; }
+body.sa-theme #quotesTable td, body.sa-theme #quotesTable th { padding-left: 10px !important; padding-right: 10px !important; }
+/* Quotation list fits a laptop screen (10 Nov 2026): actions were cut off at the right */
+body.sa-theme .slds-listview-table { overflow: visible; }
+body.sa-theme #quotesTable td, body.sa-theme #quotesTable th { padding-left: 8px !important; padding-right: 8px !important; font-size: 13px; }
+body.sa-theme #quotesTable .q-item-cell { min-width: 140px; }
+body.sa-theme #quotesTable .q-item-text { max-width: 180px; }
+body.sa-theme #quotesTable .q-status-cell { min-width: 150px; max-width: 210px; }
+body.sa-theme #quotesTable .sp-action-cell .btn { padding: 5px 10px !important; font-size: 12.5px !important; }
+/* Quotations list: keep the row actions inside the screen on a 1440px laptop. */
+body.sa-theme #quotesTable .q-item-cell { min-width: 120px; }
+body.sa-theme #quotesTable .q-item-text { max-width: 150px; }
+body.sa-theme #quotesTable .q-status-cell { min-width: 130px; max-width: 190px; }
+body.sa-theme #quotesTable .sp-action-cell { white-space: nowrap; padding-right: 12px !important; }
+body.sa-theme #quotesTable .q-actions { gap: 6px; }
+/* Orders list: one-line order numbers, compact rows, row actions as next step + More. */
+body.sa-theme #ordersTable td, body.sa-theme #ordersTable th { padding-left: 8px !important; padding-right: 8px !important; font-size: 13px; }
+body.sa-theme #ordersTable .id-cell { white-space: nowrap; font-weight: 600; }
+body.sa-theme #ordersTable td:nth-child(4) { max-width: 200px; }
+body.sa-theme #ordersTable td:nth-child(7) { white-space: nowrap; }
+body.sa-theme #ordersTable .meta { font-size: 12px; color: var(--sa-muted, #64748b); margin-top: 4px; }
+body.sa-theme #ordersTable .sp-action-cell { white-space: nowrap; }
+/* Enquiries list (owner, 10 Nov 2026: "difficult to understand"). Same combined layout the Sales Engineer
+   already uses: the ID sits under the customer, the source under the product, an SLA warning under the stage
+   and the call-back time under the next action. Country and Export are dropped from the list (still on the
+   enquiry). Visible: tick box, Customer, Contact, Product, State, Owner, Stage, Next action, Actions. */
+body.sa-theme #leadsTable .lead-merged { display: block; margin-top: 3px; }
+body.sa-theme #leadsTable .lead-merged.is-late { color: #b91c1c; font-weight: 600; }
+body.sa-theme #leadsTable tr > :nth-child(2),
+body.sa-theme #leadsTable tr > :nth-child(5),
+body.sa-theme #leadsTable tr > :nth-child(8),
+body.sa-theme #leadsTable tr > :nth-child(10),
+body.sa-theme #leadsTable tr > :nth-child(11),
+body.sa-theme #leadsTable tr > :nth-child(14) { display: none; }
+body.sa-theme #leadsTable tr > td[colspan] { display: table-cell; }
+body.sa-theme #leadsTable th, body.sa-theme #leadsTable td { padding-left: 10px !important; padding-right: 10px !important; font-size: 13px; }
+body.sa-theme #leadsTable td .sub { font-size: 12px; }
+body.sa-theme #leadsTable td:nth-child(9) { white-space: nowrap; }
+body.sa-theme #leadsTable .sp-action-cell { white-space: nowrap; text-align: right; }
+body.sa-theme #leadsTable .sp-action-cell .btn-ghost { border: 0 !important; background: none !important; box-shadow: none !important; color: #475569 !important; padding: 3px 6px !important; font-weight: 600; }
+body.sa-theme #leadsTable .sp-action-cell .btn-ghost:hover { color: #1a6fe0 !important; text-decoration: underline; }
+body.sa-theme #leadsTable th, body.sa-theme #leadsTable td { padding-left: 8px !important; padding-right: 8px !important; }
+body.sa-theme #leadsTable td:nth-child(3) { max-width: 190px; }
+body.sa-theme #leadsTable td:nth-child(13) .sub { white-space: nowrap; }
+/* Simple quotation review for the Super Admin (10 Nov 2026): editable prices + three choices + one button. */
+.qdd-simple .qdd-legacy { display: none !important; }
+.qdd-choice { display: grid; gap: 8px; margin: 2px 0 4px; }
+.qdd-choice[hidden] { display: none !important; }
+.qdd-choice-h { font-weight: 600; font-size: 13.5px; color: #0f172a; }
+.qdd-opt { display: flex; gap: 10px; align-items: flex-start; border: 1.5px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; cursor: pointer; background: #fff; transition: border-color .12s, background .12s; }
+.qdd-opt input { margin-top: 3px; accent-color: #2563eb; width: 16px; height: 16px; flex: none; }
+.qdd-opt b { display: block; font-size: 14px; color: #0f172a; }
+.qdd-opt small { display: block; font-size: 12.5px; color: #64748b; margin-top: 2px; line-height: 1.35; }
+.qdd-opt.ok:has(input:checked) { border-color: #16a34a; background: #f0fdf4; }
+.qdd-opt.back:has(input:checked) { border-color: #d97706; background: #fffbeb; }
+.qdd-opt.no:has(input:checked) { border-color: #dc2626; background: #fef2f2; }
+.qdd-edit-h { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 6px; }
+.qdd-edit-h b { font-size: 14px; color: #0f172a; }
+.qdd-edit.simple input[data-k="your"] { border: 1.5px solid #2563eb; background: #fff; font-weight: 600; }
+.qdd-readonly { border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; font-size: 13px; background: #f1f5f9; color: #334155; border: 1px solid #e2e8f0; }
+.qdd-readonly.ok { background: #f0fdf4; border-color: #86efac; color: #14532d; font-weight: 500; }
+.qdd-readonly[hidden] { display: none; }
+#qdd_submit_btn.btn-danger { background: #dc2626 !important; border-color: #dc2626 !important; color: #fff !important; }
+.qdd-edit-h .sub, #qdd_comments_hint, #qdd_sub { font-size: 12.5px !important; color: #64748b; line-height: 1.4; }
+/* Review window fits any laptop screen (owner screenshot 10 Nov 2026: on a ~700px-high window the machines table
+   spilled out of the window and the buttons sat on top of the note). The window is never taller than the screen;
+   header and buttons stay put; each column scrolls inside it. */
+#modalQuoteDiscountDecision.overlay { align-items: center; padding: 12px; overflow: hidden; }
+#modalQuoteDiscountDecision .qdd-modal { display: flex; flex-direction: column; max-height: calc(100vh - 24px); height: calc(100vh - 24px); max-height: calc(100dvh - 24px); height: calc(100dvh - 24px); padding: 16px 20px 12px; overflow: hidden; }
+#modalQuoteDiscountDecision .modal-head { flex: none; margin-bottom: 10px; }
+#modalQuoteDiscountDecision .qdd-grid { flex: 1 1 auto; min-height: 0; max-height: none; align-items: stretch; }
+#modalQuoteDiscountDecision .qdd-doc, #modalQuoteDiscountDecision .qdd-side { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; }
+#modalQuoteDiscountDecision .qdd-doc-frame { flex: none; height: clamp(260px, 48vh, 620px); min-height: 0; }
+#modalQuoteDiscountDecision .qdd-doc-frame iframe { min-height: 0; height: 100%; }
+#modalQuoteDiscountDecision .modal-foot { flex: none; position: static; margin: 10px -20px 0; padding: 10px 20px 0; border-top: 1px solid #e6eaf0; background: #fff; }
+#modalQuoteDiscountDecision .qdd-edit { margin-bottom: 4px; }
+#modalQuoteDiscountDecision .qdd-lines td, #modalQuoteDiscountDecision .qdd-lines th { padding: 6px 6px; }
+#modalQuoteDiscountDecision .qdd-edit input[data-k="your"] { width: 110px !important; }
+@media (max-width: 900px) {
+  #modalQuoteDiscountDecision.overlay { align-items: flex-start; overflow: auto; }
+  #modalQuoteDiscountDecision .qdd-modal { height: auto; max-height: none; overflow: visible; }
+  #modalQuoteDiscountDecision .qdd-doc, #modalQuoteDiscountDecision .qdd-side { overflow: visible; }
+  #modalQuoteDiscountDecision .modal-foot { position: sticky; bottom: 0; padding-bottom: 10px; }
+}

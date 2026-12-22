@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 
 let runtimeMaintenanceActive = process.env.MAINTENANCE_MODE === "true" || process.env.MAINTENANCE_MODE === "1";
-let maintenanceMessage = "TechnoMart is currently undergoing scheduled platform upgrades. We will be back online shortly.";
+let maintenanceMessage = "BharathMart is currently undergoing scheduled platform upgrades. We will be back online shortly.";
 let maintenanceEstimatedEnd: string | null = null;
 
 export const maintenanceState = {

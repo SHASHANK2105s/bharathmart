@@ -1,0 +1,1410 @@
+{
+ "run_at": "2026-12-13T03:04:58.187Z",
+ "records": [
+  {
+   "id": "SA-01a",
+   "screen": "Dealers & Accounts (Dealers screen)",
+   "role": "Super Admin",
+   "scenario": "Create a dealer with territory state, products and preferred Sales Engineer",
+   "expected": "Dealer saved with the chosen state, products and preferred engineer",
+   "actual": "DLR-0001 state=Karnataka rep=23 products=Test VFFS 300, Test Band Sealer 10 status=active",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/sa/SA-01a-new-dealer-form.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/sa/SA-01a-dealer-created.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "SA-01b",
+   "screen": "Dealers & Accounts",
+   "role": "Super Admin",
+   "scenario": "Create a dealer portal login from the Control Centre (reason required)",
+   "expected": "Login created with a one-time password; audit entry carries the reason",
+   "actual": "user=32 must_change=1 audit={\"user_id\":32,\"email\":\"dealer.a2@accept.test\",\"reason\":\"Second staff member at A",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/sa/SA-01b-dealers-accounts.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/sa/SA-01b-login-created-one-time-password.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-01a",
+   "screen": "Login",
+   "role": "Dealer",
+   "scenario": "Valid dealer login through the login form",
+   "expected": "Lands on the dealer Dashboard with the 13-item sidebar",
+   "actual": "Dashboard shown, 13 menu items",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-01a-login-dashboard.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-01b",
+   "screen": "Login",
+   "role": "Dealer",
+   "scenario": "Wrong password",
+   "expected": "Error message, no session",
+   "actual": "Message: \"Invalid email or password\"",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-01b-wrong-password.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-01c",
+   "screen": "Login",
+   "role": "Dealer",
+   "scenario": "Login of an inactive (suspended) dealership",
+   "expected": "Sign-in refused or portal blocked with a clear message",
+   "actual": "screen: \"Your dealership is suspended. Sign-in is paused until it is active again; contact your Technopac sales manager. |\" api=403 DEALER_INACTIVE",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-01c-inactive-dealer.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-01d",
+   "screen": "Login",
+   "role": "Dealer",
+   "scenario": "Expired session",
+   "expected": "Back to the login screen; no data shown",
+   "actual": "Login form shown",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-01d-expired-session.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-01e",
+   "screen": "All 13 sections",
+   "role": "Dealer",
+   "scenario": "Open every sidebar item; check highlight, title, no blank screen, no clipped labels",
+   "expected": "Every section loads with its own title and the item highlighted; labels fully visible",
+   "actual": "13/13 sections, highlight correct, no clipped labels",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-01f",
+   "screen": "Navigation",
+   "role": "Dealer",
+   "scenario": "Browser refresh and Back keep the dealer inside the portal",
+   "expected": "After reload the portal opens again; Back returns to a dealer section",
+   "actual": "after reload: reports; after Back: quotations",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-01g",
+   "screen": "Restricted pages",
+   "role": "Dealer",
+   "scenario": "Dealer opens internal pages / APIs directly",
+   "expected": "Every internal API refuses (403 DEALER_SCOPE); internal screens not reachable",
+   "actual": "/leads=403 /quotations=403 /orders=403 /admin/audit-logs=403 /sa-console/registry=403 /dealer-admin/overview=403 /dealers=403 /auth/users=403 /enquiry-desk=403 | internal leads view shown=false",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "MT-01h",
+   "screen": "Header",
+   "role": "Dealer",
+   "scenario": "Header shows dealer name, bell and logout; logout ends the session",
+   "expected": "Profile chip and bell visible; after logout the API refuses the old screen",
+   "actual": "bell=true name=true /auth/me after logout=401",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-01h-header.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-03a",
+   "screen": "New Enquiry",
+   "role": "Dealer",
+   "scenario": "Valid customer with company name",
+   "expected": "Enquiry saved, source Dealer Referral, dealer from the login, reference shown, enquiry page opens",
+   "actual": "ENQ-0001 source=\"Dealer / Distributor\" dealer=DLR-0001 owner=23",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-03a-enquiry-registered.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-03b",
+   "screen": "New Enquiry",
+   "role": "Dealer",
+   "scenario": "Valid customer without company name",
+   "expected": "Saved with an empty company (no made-up name); shown under the customer name",
+   "actual": "ENQ-0002 company=null",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-03b-no-company.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-03c",
+   "screen": "New Enquiry",
+   "role": "Dealer",
+   "scenario": "Missing required details (no name, no requirement)",
+   "expected": "Form refuses with the required fields marked; nothing saved",
+   "actual": "invalid fields: rg_name,rg_description | API: 400 Fill in: name, product category, description",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-03d",
+   "screen": "New Enquiry",
+   "role": "Dealer",
+   "scenario": "Invalid phone number and invalid email",
+   "expected": "Clear validation messages; nothing saved",
+   "actual": "phone: \"Enter a 10-digit mobile number.\" | email: \"Enter a valid email address\"",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-03d-invalid-phone.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-03e",
+   "screen": "New Enquiry",
+   "role": "Dealer",
+   "scenario": "Misspelt city and city/state mismatch",
+   "expected": "Existing location rule applies (not assigned to a wrong engineer; sent for location check)",
+   "actual": "misspelt: ENQ-0003 owner=null city=Bengaluruuru | mismatch: ENQ-0004 owner=null city=Chennai",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-03f",
+   "screen": "New Enquiry",
+   "role": "Dealer",
+   "scenario": "PIN code left empty",
+   "expected": "Allowed (PIN is optional in the existing rule)",
+   "actual": "ENQ-0001 pincode=null",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "MT-03g",
+   "screen": "New Enquiry",
+   "role": "Dealer",
+   "scenario": "Same phone as one of my own enquiries",
+   "expected": "Refused with the existing enquiry number (no second enquiry)",
+   "actual": "\"\n        This customer is already one of your enquiries (ENQ-0001). Add the new requirement there. Open ENQ-0001\n        Customer DetailsCus\"",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-03g-own-duplicate.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-03h",
+   "screen": "New Enquiry",
+   "role": "Dealer",
+   "scenario": "Phone / email already registered by someone else (dealer B)",
+   "expected": "Warning without revealing the other customer; \"send for a Technopac check\" creates a duplicate check, not a new enquiry",
+   "actual": "warning=true leak=false claims=1",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-03h-possible-duplicate.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-03i",
+   "screen": "New Enquiry",
+   "role": "Dealer",
+   "scenario": "Double-click Submit",
+   "expected": "Only one enquiry is created",
+   "actual": "1 enquiry row(s)",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-03j",
+   "screen": "New Enquiry",
+   "role": "Dealer",
+   "scenario": "Refresh after submitting",
+   "expected": "No resubmission; the enquiry exists once",
+   "actual": "1 row(s) after reload",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-03k",
+   "screen": "New Enquiry",
+   "role": "Dealer",
+   "scenario": "Customer outside the dealer's state (Tamil Nadu)",
+   "expected": "Accepted as the existing rule allows; assigned by coverage to the Tamil Nadu engineer",
+   "actual": "ENQ-0007 state=Tamil Nadu owner=26 (TN SE=26)",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-03l",
+   "screen": "New Enquiry",
+   "role": "Dealer",
+   "scenario": "Requirement for an unrecognised product",
+   "expected": "Accepted; assignment follows product coverage (all-products engineers)",
+   "actual": "ENQ-0008 product=\"Special conveyor for coconut shells\" owner=23",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-03m",
+   "screen": "New Enquiry",
+   "role": "Dealer",
+   "scenario": "Dealer tries to choose the engineer / dealership / stage in the request",
+   "expected": "Refused 403 DEALER_FIELD_NOT_ALLOWED",
+   "actual": "403 DEALER_FIELD_NOT_ALLOWED",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "MT-03n",
+   "screen": "New Enquiry",
+   "role": "Inside Sales",
+   "scenario": "The dealer enquiry appears in Inside Sales records",
+   "expected": "Inside Sales sees it with source Dealer Referral and the dealership",
+   "actual": "GET /leads/ENQ-0001 as Inside Sales: 200; notices to Inside Sales: 0",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "MT-04A",
+   "screen": "Assignment",
+   "role": "Dealer",
+   "scenario": "A: preferred engineer eligible",
+   "expected": "Assigned to the preferred engineer",
+   "actual": "ENQ-0009 -> 23 (preferred 23)",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "MT-04B",
+   "screen": "Assignment",
+   "role": "Dealer",
+   "scenario": "B: preferred engineer has a higher workload but is eligible",
+   "expected": "Still the preferred engineer",
+   "actual": "ENQ-0010 -> 23",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "MT-04C",
+   "screen": "Assignment",
+   "role": "Dealer",
+   "scenario": "C: preferred engineer inactive",
+   "expected": "Normal rule: another eligible engineer",
+   "actual": "ENQ-0011 -> 25",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "MT-04D",
+   "screen": "Assignment",
+   "role": "Dealer",
+   "scenario": "D: preferred engineer not checked in",
+   "expected": "Normal rule",
+   "actual": "ENQ-0012 -> 24",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "MT-04E",
+   "screen": "Assignment",
+   "role": "Dealer",
+   "scenario": "E: preferred engineer unavailable (On Break)",
+   "expected": "Normal rule",
+   "actual": "ENQ-0013 -> 25",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "MT-04F",
+   "screen": "Assignment",
+   "role": "Dealer",
+   "scenario": "F: preferred engineer does not cover the customer's city",
+   "expected": "Normal rule",
+   "actual": "ENQ-0014 -> 24",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "MT-04G",
+   "screen": "Assignment",
+   "role": "Dealer",
+   "scenario": "G: preferred engineer does not handle the product",
+   "expected": "Normal rule",
+   "actual": "coverage save 200; ENQ-0015 -> 25",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "MT-04H",
+   "screen": "Assignment",
+   "role": "Dealer",
+   "scenario": "H: no preferred engineer (dealer B)",
+   "expected": "Existing automatic rule",
+   "actual": "ENQ-0016 -> 24",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "MT-04I",
+   "screen": "Assignment",
+   "role": "Dealer",
+   "scenario": "I: several eligible engineers - lowest workload",
+   "expected": "The engineer with the fewest open enquiries",
+   "actual": "loads before {\"23\":10,\"24\":4,\"25\":3}; ENQ-0017 -> 25",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "MT-04J",
+   "screen": "Assignment",
+   "role": "Dealer",
+   "scenario": "J: no eligible engineer (city nobody covers)",
+   "expected": "Stays unassigned and appears in the Inside Sales queues (unassigned / assignment exceptions)",
+   "actual": "ENQ-0018 owner=null; in queues: unassigned (desk 200)",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "MT-04K",
+   "screen": "Assignment",
+   "role": "System",
+   "scenario": "K: an engineer becomes eligible later - existing sweep assigns once",
+   "expected": "Assigned once; one assignment history row; no duplicate enquiry",
+   "actual": "owner=25 history=1 rows with this customer=1",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "MT-04L",
+   "screen": "Assignment / My Enquiries",
+   "role": "Inside Sales + Dealer",
+   "scenario": "L: Inside Sales reassigns; dealer sees the new engineer; history kept",
+   "expected": "Dealer screen shows the new engineer name; two history rows",
+   "actual": "assign 200 ; owner 23->24; name on dealer screen=true; history rows=2",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-04L-reassigned-engineer-shown.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-05a",
+   "screen": "My Enquiries",
+   "role": "Dealer",
+   "scenario": "List shows ID, customer, requirement, location, actual engineer, stage, last update; search; filters",
+   "expected": "Columns present; search narrows; stage filter works",
+   "actual": "columns Enquiry ID|Customer|Requirement|Location|Assigned To|Stage|Last Update|; search ok=true",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-05a-my-enquiries.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-05b",
+   "screen": "My Enquiries",
+   "role": "Sales Engineer + Dealer",
+   "scenario": "Engineer records contact and requirements; dealer timeline shows the real steps",
+   "expected": "Timeline: registered, assigned, contacted, requirements collected",
+   "actual": "contact 200, technical data 201; timeline: Enquiry registered13 Dec 2026Assigned to a Technopac Sales Engineer13 Dec 2026Customer contacted13 Dec 2026Requirements collected13 Dec 2026Quotation sentNext",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-05b-enquiry-timeline.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-05c",
+   "screen": "My Enquiries",
+   "role": "Dealer",
+   "scenario": "Dealer cannot change stage, owner or qualification",
+   "expected": "No such controls; API refuses",
+   "actual": "disposition 403, assign 403, controls=false",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "MT-07a",
+   "screen": "Quotations",
+   "role": "Sales Engineer",
+   "scenario": "Engineer prepares a quotation with a discount above the own limit (draft, waiting for approval)",
+   "expected": "Quotation created; approval pending; dealer does not see it",
+   "actual": "create 201 QT-0001 status=draft/pending; dealer list shows it=false; dealer API 404",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-07a-draft-not-visible.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-07b",
+   "screen": "Quotations",
+   "role": "State Head + Dealer",
+   "scenario": "Approved but not yet sent",
+   "expected": "Still invisible to the dealer",
+   "actual": "decision 200; draft/approved; dealer rows: none",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "MT-07c",
+   "screen": "Quotations",
+   "role": "Sales Engineer + Dealer",
+   "scenario": "Send fails (no e-mail provider configured - simulated failure)",
+   "expected": "Recorded as not sent; quotation stays unsent; dealer still cannot see it",
+   "actual": "send 201; delivery_status=not_sent; quotation status=draft; dealer sees=false",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "MT-07d",
+   "screen": "Quotations",
+   "role": "Sales Engineer + Dealer",
+   "scenario": "Send through the simulated delivery (recorded share)",
+   "expected": "Marked sent; the same quotation appears in the dealer panel with number, customer, machine, amount, sent date, validity",
+   "actual": "send 201; status=sent; list has id=true amount 5,54,600=true",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-07d-sent-quotation-visible.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-07e",
+   "screen": "Quotations",
+   "role": "Dealer",
+   "scenario": "Open the quotation and download its PDF",
+   "expected": "Detail shows the sent figures; PDF downloads (application/pdf) and matches the internal PDF of the same version",
+   "actual": "dealer PDF 200 application/pdf 99622 bytes; internal PDF 200 99622 bytes",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-07e-quotation-detail.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-07f",
+   "screen": "Dashboard",
+   "role": "Dealer",
+   "scenario": "Dashboard quotation count after sending",
+   "expected": "Quotations card = 1 (counted once)",
+   "actual": "quotations card 1",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "MT-07g",
+   "screen": "Quotations",
+   "role": "Sales Engineer + Dealer",
+   "scenario": "Revised quotation prepared but not sent",
+   "expected": "Dealer keeps seeing the sent version (old amount), marked \"revision being prepared\"; PDF withheld",
+   "actual": "revise 200 ; internal v2 578200 (sent); dealer sees v1 554600, in progress=true; PDF 409",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-07g-revision-prepared-not-sent.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-07h",
+   "screen": "Quotations",
+   "role": "Sales Engineer + Dealer",
+   "scenario": "Revised quotation officially sent",
+   "expected": "Dealer sees the new version and amount; earlier version listed",
+   "actual": "send 201; dealer v2 578200 (internal v2 578200); earlier versions 1",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-07h-revised-quotation-sent.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-07i",
+   "screen": "Quotations / Notifications",
+   "role": "Sales Engineer + Dealer",
+   "scenario": "Customer requests changes, then accepts",
+   "expected": "Dealer sees the response; \"Customer response updated\" notice once, no repeat",
+   "actual": "responses 200/200; dealer status accepted; notices 1",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "MT-07j",
+   "screen": "Quotations",
+   "role": "Dealer",
+   "scenario": "Dealer cannot create, edit, approve or see costs / drafts / pending approvals",
+   "expected": "All refused; no cost fields in dealer data",
+   "actual": "create 403, edit 403, approve 403; cost fields present=false",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "SA-02a",
+   "screen": "Portal Permissions",
+   "role": "Super Admin",
+   "scenario": "Turn off \"Show sent quotations\" for the company default with a reason",
+   "expected": "Saved after the reason dialog; audit entry has old/new and reason",
+   "actual": "whitespace refused=true; saved with audit",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/sa/SA-02-portal-permissions.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/sa/SA-07-reason-required-dialog.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/sa/SA-07-whitespace-reason-refused.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-07k",
+   "screen": "Quotations",
+   "role": "Dealer",
+   "scenario": "Quotation access switched off",
+   "expected": "Section explains it is not shared; list/detail/PDF refused by the server; dashboard count 0",
+   "actual": "screen \"Quotations are not shared with your dealership\"; list 403, detail 403, PDF 403; dealer B (same default) 403",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-07k-quotations-switched-off.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-07l",
+   "screen": "Quotations",
+   "role": "Dealer",
+   "scenario": "PDF download switched off for dealer A only; direct PDF URL afterwards",
+   "expected": "No PDF button; direct URL 403; dealer B unaffected",
+   "actual": "PDF link=false; direct URL 403; dealer B override=null",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-07l-pdf-switched-off.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-07m",
+   "screen": "Quotations",
+   "role": "Dealer B",
+   "scenario": "Dealer B opens dealer A's quotation and PDF",
+   "expected": "404 / refused",
+   "actual": "detail 404, PDF 404",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "MT-08a",
+   "screen": "Orders & Dispatch",
+   "role": "Sales Engineer + Dealer",
+   "scenario": "Customer PO recorded (order waiting for confirmation)",
+   "expected": "Order exists internally; dealer does not see it as confirmed yet",
+   "actual": "PO 201; order ORD-0001 pending; dealer rows 0",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "MT-08b",
+   "screen": "Orders & Dispatch",
+   "role": "State Head + Dealer",
+   "scenario": "Order confirmed by the State Head",
+   "expected": "Dealer sees \"Order Confirmed\"; dashboard Confirmed Orders = 1; notification",
+   "actual": "confirm 200 ; list true; card 1",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-08b-order-confirmed.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-08c",
+   "screen": "Orders & Dispatch",
+   "role": "Production + Accounts + Dealer",
+   "scenario": "Approvals, advance verified by Accounts, financial clearance, production released",
+   "expected": "Dealer sees \"In Production\" (no payment or cost figures)",
+   "actual": "payment 201 , verify 200, clearance 200, release 200 ; dealer status text: In Production",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-08c-in-production.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-08d",
+   "screen": "Orders & Dispatch",
+   "role": "Production + Dealer",
+   "scenario": "Order dispatched",
+   "expected": "Dealer sees \"Dispatched\", dispatch date, transporter and LR; notice",
+   "actual": "dispatch 200 ; list shows Dispatched=true; LR shown=true",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-08d-dispatched.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-08d-dispatch-details.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-08e",
+   "screen": "Orders & Dispatch",
+   "role": "Production + State Head + Dealer",
+   "scenario": "Installation scheduled (delivery reached)",
+   "expected": "Dealer sees \"Delivered\"",
+   "actual": "installation stage 200, assign 200; dealer shows Delivered=true",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-08e-delivered.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-08f",
+   "screen": "Orders & Dispatch",
+   "role": "Dealer",
+   "scenario": "Dealer cannot confirm, verify payment, release or change dispatch",
+   "expected": "All refused (403)",
+   "actual": "403,403,403,403",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "MT-09a",
+   "screen": "Service Requests",
+   "role": "Dealer",
+   "scenario": "Raise a breakdown request for my customer with serial number and description",
+   "expected": "Reference number shown; routed into service complaints; Service Coordinator notified",
+   "actual": "request DRQ-0001 -> ticket SC-0001 status=new",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-09a-service-form.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-09a-service-registered.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-09b",
+   "screen": "Service Requests",
+   "role": "Service Coordinator + Dealer",
+   "scenario": "Service Coordinator assigns an engineer; status visible to the dealer",
+   "expected": "Dealer sees the updated status",
+   "actual": "assign 200 ; dealer detail status \"Engineer assigned\"; list row shows it=true",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-09b-service-status.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-09c",
+   "screen": "Service Requests",
+   "role": "Dealer",
+   "scenario": "Missing description, unauthorised customer (dealer B's enquiry), bad attachment type",
+   "expected": "All refused",
+   "actual": "missing 400; other dealer's customer 404; .exe upload 400",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "MT-09d",
+   "screen": "Service Requests",
+   "role": "Dealer",
+   "scenario": "Dealer cannot assign engineers or close tickets",
+   "expected": "Refused",
+   "actual": "403,403",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "MT-11a",
+   "screen": "Spare Parts",
+   "role": "Dealer",
+   "scenario": "Request a spare part with serial, quantity, notes and a photo",
+   "expected": "Reference shown; routed to Stores + the dealer's Sales Engineer; status Submitted",
+   "actual": "DRQ-0002 qty=2 status=submitted; Stores notices 1",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-11a-spare-form.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-11a-spare-registered.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-11b",
+   "screen": "Spare Parts",
+   "role": "Dealer",
+   "scenario": "Quantity 0, -3 and 10,001 (existing limit is 1 to 10,000)",
+   "expected": "Refused with a message",
+   "actual": "0: 400 \"Quantity must be a whole number from 1 to 10,000\" / 10001: 400 / -3: 400 (existing limit 1 to 10,000 kept)",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "MT-11c",
+   "screen": "Spare Parts",
+   "role": "Stores + Dealer",
+   "scenario": "Stores updates the status; dealer sees it; dealer cannot change stock",
+   "expected": "Dealer list shows the new status; stock endpoints refused",
+   "actual": "stores update 200; dealer sees \"Stock checked\"; stock edit 403",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "MT-06",
+   "screen": "My Customers",
+   "role": "Dealer",
+   "scenario": "List, search, customer without company, detail with enquiries / quotations / orders",
+   "expected": "Own customers only; detail shows linked records",
+   "actual": "no-company customer listed=true; other dealer data=false",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-06-my-customers.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-06-customer-detail.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-12",
+   "screen": "Product Catalogue",
+   "role": "Dealer",
+   "scenario": "Cards, search, family filter, detail, Register Enquiry prefill, no prices, empty states",
+   "expected": "Only authorised products, no price; missing photo/spec shown honestly",
+   "actual": "machines listed; prices hidden=true; empty states=true; Register Enquiry prefilled \"Test Band Sealer 10\"",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-12-catalogue.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-13",
+   "screen": "Documents",
+   "role": "Dealer",
+   "scenario": "Sent quotation PDF listed; another dealer's document id refused; unknown id 404",
+   "expected": "Own documents only; server enforces",
+   "actual": "own quotation listed=true; B opens A's doc 404; unknown 404; traversal 404",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-13-documents.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-14a",
+   "screen": "Reports",
+   "role": "Dealer",
+   "scenario": "Open all 7 reports; totals match the dealer's own records",
+   "expected": "7 reports; enquiry report = dealer A's enquiries only",
+   "actual": "reports 7; enquiry rows 15 vs dealer A enquiries 15; conversion [[\"Enquiries registered in the period\",15],[\"... of these with a quotation sent\",1],[\"... of these converted to a confirmed order\",1]]",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-14-reports.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-14-conversion-report.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-14b",
+   "screen": "Reports",
+   "role": "Dealer",
+   "scenario": "CSV download is audited; switched off it is refused",
+   "expected": "CSV 200 + audit; with export off: 403 and no button",
+   "actual": "CSV 200 text/csv; charset=utf-8; audit rows 1; button when off=false; API when off 403",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-14-export-switched-off.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-15",
+   "screen": "Notifications & Announcements",
+   "role": "Dealer",
+   "scenario": "Bell count = unread; events received once; mark read; announcements",
+   "expected": "Bell matches unread; one notice per event",
+   "actual": "unread 33, bell 33; repeated titles []; received: Enquiry received: ENQ-0001 | Enquiry received: ENQ-0002 | Enquiry received: ENQ-0003 | Enquiry received: ENQ-0004 | Enquiry received for duplicate check: DCL-0001 | Enquiry received: ENQ-0006 | Enquiry received: ENQ-0007 | Enquiry received: ENQ-0008 | Enquiry received: ENQ-0009 | Enquiry received: ENQ-0010 | Enquiry received: ENQ-0011 | Enquiry received: ENQ-0012 | Enquiry received: ENQ-0013 | Enq",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-15-notifications.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "SA-05",
+   "screen": "Announcements",
+   "role": "Super Admin + Dealers",
+   "scenario": "Publish an announcement to dealer A only; dealer B must not see it",
+   "expected": "Only dealer A sees it",
+   "actual": "dealer A sees=true; dealer B sees=false",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/sa/SA-05-announcement-published.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-16",
+   "screen": "My Profile",
+   "role": "Dealer",
+   "scenario": "Change contact person (saved at once) and request a business-name change; try to change territory / engineer / status",
+   "expected": "Contact saved; name change waits for approval; protected fields refused or ignored",
+   "actual": "contact=Akash New Contact; pending requests 1; protected-field attempt 403; rep/territory/products unchanged=true",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-16-profile.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "SA-03",
+   "screen": "Sales Engineer Mapping (Dealers screen)",
+   "role": "Super Admin",
+   "scenario": "Change the preferred engineer; existing enquiries keep their engineer",
+   "expected": "Mapping saved; no silent reassignment",
+   "actual": "mapping -> 24; enquiries reassigned silently: 0 of 13",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/sa/SA-03-sales-engineer-mapping.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "SA-01c",
+   "screen": "Dealers & Accounts (Dealers screen)",
+   "role": "Super Admin + Dealer",
+   "scenario": "Suspend dealer B with a reason; history kept; portal blocked; reactivate",
+   "expected": "Suspended: dealer B refused (403), its records still exist; reactivated: works again",
+   "actual": "suspended -> 403; B's enquiries kept 3; reactivated -> 200",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/sa/SA-01c-dealer-suspended.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "SA-PAGES",
+   "screen": "All 7 Control Centre pages",
+   "role": "Super Admin",
+   "scenario": "Open every Dealer / Distributor page",
+   "expected": "Each loads without errors",
+   "actual": "7/7 pages load",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/sa/SA-page-dashboard.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/sa/SA-page-access.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/sa/SA-page-assignment.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/sa/SA-page-queues.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/sa/SA-page-announcements.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/sa/SA-page-rules.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/sa/SA-page-activity.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "SA-07",
+   "screen": "Audit",
+   "role": "Super Admin",
+   "scenario": "Audit shows each change with who, when, dealer, setting, old/new value, reason; search works; API refuses blank reasons and writes no audit for them",
+   "expected": "Entries complete; blank reason 400 with no audit row",
+   "actual": "blank reason 400, audit rows 6->6; visible filtered rows 7; last entry has old/new/reason=true; dealer delete attempt 403",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/sa/SA-07-audit-history.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "SEC-01",
+   "screen": "Cross-dealer security",
+   "role": "Dealer B",
+   "scenario": "B tries A's enquiry, customer, order, service, timeline, report rows and notifications by ID",
+   "expected": "Every attempt refused (404/403); nothing of A in B's lists",
+   "actual": "404,404,404,404; A's data in B's lists=false; B notices about A=0",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "SEC-02",
+   "screen": "Cross-dealer security",
+   "role": "Dealer B",
+   "scenario": "B opens A's enquiry page by URL in the browser",
+   "expected": "Not found message; no A data on screen",
+   "actual": "status 404",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/security/SEC-02-dealer-b-cannot-open-a.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "SEC-03",
+   "screen": "Cross-dealer security",
+   "role": "Dealer A",
+   "scenario": "Global header search as a dealer",
+   "expected": "Internal search refused; only the dealer's own lists can be searched",
+   "actual": "/search 403; /leads?search 403",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "SEC-04",
+   "screen": "Cross-dealer security",
+   "role": "Dealer A",
+   "scenario": "Shared / repeat customer: B's enquiry for the same phone is not exposed through A's customer page",
+   "expected": "A sees only its own enquiry for that customer",
+   "actual": "B registration 201 (DCL-0002); A's customer page enquiries ENQ-0001",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "AMC-01",
+   "screen": "Service Requests › AMC Enquiries",
+   "role": "Dealer",
+   "scenario": "Raise a NEW AMC enquiry for a customer machine (confirmed order) in the browser",
+   "expected": "Distinct AMC enquiry recorded; same AMC request the Sales Engineer uses (AMC Desk queue); AMC Coordinator notified; not a service complaint",
+   "actual": "DRQ-0003 -> AMR-0001 status=pending value=null coverage=comprehensive; coordinator notices 1; service complaints unchanged=true; AMC Desk API 200 lists it with Dealer label=true; on dealer screen=true",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/AMC-01-service-requests-with-amc-section.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/AMC-01-new-amc-form.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/AMC-01-amc-enquiry-tracked.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "AMC-02",
+   "screen": "Service Requests › AMC Enquiries",
+   "role": "Dealer",
+   "scenario": "Second NEW AMC enquiry for the same machine while one is open",
+   "expected": "Refused (409); machine shown as not available in the form",
+   "actual": "409 \"An AMC request for this machine is already with the AMC desk (AMR-0001)\"; option eligible=false (AMC request AMR-0001 is already with the AMC Coordinator)",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "AMC-03",
+   "screen": "AMC Enquiries (tracking)",
+   "role": "AMC Coordinator + Dealer",
+   "scenario": "Coordinator creates the contract from the request (existing AMC Desk action); dealer tracks it",
+   "expected": "Dealer sees \"AMC contract created\" with the contract number",
+   "actual": "convert 200 AMC-0001; card shows created=true",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/AMC-03-contract-created-tracked.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "AMC-04",
+   "screen": "Service Requests › AMC Enquiries",
+   "role": "Dealer",
+   "scenario": "Raise an AMC RENEWAL enquiry for the contract in the browser",
+   "expected": "Opens the contract's renewal follow-up for the AMC Coordinator with the dealer note; coordinator notified; dealer tracks it",
+   "actual": "DRQ-0004 -> ARN-0001 status=following_up note=\"Dealer Akash Test Dealers asked for renewal: Customer wants to renew early with the same visits\"; coordinator notices 1; dealer card lists renewal=true",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/AMC-04-renewal-form.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/AMC-04-renewal-tracked.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "AMC-05",
+   "screen": "AMC Enquiries",
+   "role": "Dealer / Dealer B",
+   "scenario": "Duplicate renewal; NEW AMC on a machine that has a contract; dealer B uses dealer A's contract / order",
+   "expected": "All refused (409 / 404); B sees none of A's AMC enquiries",
+   "actual": "dup renewal 409; new on contracted machine 409 (AMC_ACTIVE); B renewal 404; B new 404; B list leaks=false",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "AMC-06",
+   "screen": "Requests (Super Admin) + Service Requests",
+   "role": "Super Admin + Dealer",
+   "scenario": "Switch AMC enquiries off on the Requests page (reason required); dealer cannot raise one; switch back on",
+   "expected": "Saved with audit; no \"New AMC Enquiry\" button; API 403; tracking still visible",
+   "actual": "button=false; API 403 DEALER_FEATURE_OFF; existing enquiries still listed=true",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/sa/AMC-06-requests-page-permissions.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/AMC-06-amc-switched-off.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "SPEC-01",
+   "screen": "My Enquiries › Request Quotation",
+   "role": "Dealer",
+   "scenario": "Request a machine quotation from an authorised enquiry (no quotation yet)",
+   "expected": "Request recorded; the assigned Sales Engineer notified; status shown; timeline shows \"Quotation requested\"",
+   "actual": "DRQ-0005; engineer 23 notices 3; list shown=true; timeline step=true",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/SPEC-01-request-quotation-button.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/SPEC-01-quotation-requested.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "SPEC-02",
+   "screen": "My Enquiries › Request Quotation",
+   "role": "Dealer",
+   "scenario": "Second request while one is active; request on dealer B's enquiry; dealer tries to create a quotation directly",
+   "expected": "Refused 409 / 404 / 403",
+   "actual": "duplicate 409 QUOTE_REQUEST_OPEN; other dealer's enquiry ENQ-0005 404; direct create 403",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "SPEC-03",
+   "screen": "Enquiry timeline (approval progress)",
+   "role": "Sales Engineer + Dealer",
+   "scenario": "Engineer drafts a quotation (internal); then sends it",
+   "expected": "While internal: \"being prepared\", no quotation and no discount / approver details; after send: \"Quotation sent\" and the quotation visible",
+   "actual": "quotation QT-0002; while internal: \"Quotation being prepared\", shown=false, internal fields=none; send 201 ; after: \"Quotation sent\"",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/SPEC-03-quotation-being-prepared.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "SPEC-04",
+   "screen": "Enquiry timeline (approval progress)",
+   "role": "Dealer",
+   "scenario": "Purchase order received but not yet confirmed",
+   "expected": "Timeline shows \"Purchase order received\"; the unconfirmed order itself is not listed",
+   "actual": "step \"Purchase order received · awaiting Technopac confirmation\"; order listed=false",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "SPEC-05",
+   "screen": "Spare Parts › price quotation",
+   "role": "Dealer",
+   "scenario": "Spare request with \"Also ask for a price quotation\" ticked",
+   "expected": "Recorded as a quotation request; Sales Engineer notified; status \"Quotation requested\"",
+   "actual": "DRQ-0006; engineer 24 notices 6; row text \"DRQ-0006Kaveri Test FoodsTest Sealing Jaw Set Test VFFS 3002SubmittedPrice quotation: Quotation requested13 Dec 2026View\"",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/SPEC-05-spare-quotation-option.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/SPEC-05-spare-quotation-requested.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "SPEC-06",
+   "screen": "Spare Parts › price quotation",
+   "role": "Sales Engineer + Dealer",
+   "scenario": "Engineer prepares a spare parts quotation in the existing quotation workflow and sends it",
+   "expected": "Hidden until sent; then the spare request shows \"Quotation sent\" with the number, and it is in My Quotations",
+   "actual": "quotation QT-0003 (201); before send \"Quotation requested\"; send 201 ; after \"Quotation sent QT-0003\"; in My Quotations=true",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/SPEC-06-spare-quotation-sent.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "SPEC-07",
+   "screen": "Service Requests › Warranty claim",
+   "role": "Dealer",
+   "scenario": "Warranty claim for a registered machine: machine list and warranty shown, claim sent",
+   "expected": "Machine + \"In warranty until …\" shown; ticket in the Service Desk carries warranty and serial; dealer detail shows warranty",
+   "actual": "form shows \"WarrantyIn warranty until 2027-11-13 12 months parts and labour (test)Technopac \"; ticket SC-0002 category=warranty serial=SN-ACC-0001; dealer detail warranty=In warranty until 2027-11-13",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/SPEC-07-warranty-claim-form.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/SPEC-07-warranty-claim-detail.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "SPEC-08",
+   "screen": "Service Requests › Warranty claim",
+   "role": "Dealer",
+   "scenario": "Dealer tries to approve / resolve the claim; machine of another customer; warranty claims switched off",
+   "expected": "Approval/resolve refused (403); foreign machine refused; switched off: API 403 while ordinary service still allowed",
+   "actual": "resolve 403; edit 403; foreign machine 404; warranty off 403; ordinary service while warranty off 201",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "SPEC-09",
+   "screen": "Orders & Dispatch › Invoices & Payments",
+   "role": "Dealer",
+   "scenario": "Default (not authorised): tab explains invoices are not shared; API refuses",
+   "expected": "Off by default: message on screen, 403",
+   "actual": "billing settings 200 ; invoice issued 200 1; screen \"OrdersDispatch detailsInvoices & PaymentsInvoices are not shared with your dealership Ask your Technopac sales manager i\"; API 403 NO_INVOICES",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/SPEC-09-invoices-not-authorised.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "SPEC-10",
+   "screen": "Portal Permissions (Super Admin)",
+   "role": "Super Admin",
+   "scenario": "Authorise invoices, invoice copy, payment status and amounts for the company default (reason required)",
+   "expected": "Saved with audit (old/new/reason)",
+   "actual": "old show_invoices=false new=true; reason \"Acceptance test: dealers may see their invoices\"",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/sa/SPEC-10-financial-permissions.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "SPEC-11",
+   "screen": "Orders & Dispatch › Invoices & Payments",
+   "role": "Dealer",
+   "scenario": "Authorised: invoice list with number, date, customer, order, amount, status, received, outstanding, due date; View and Download",
+   "expected": "Figures equal the Accounts invoice and verified payments; copy opens; no bank / margin fields",
+   "actual": "TPT/2026-27/0001 amount 578200 (Accounts 578200); received 173460; outstanding 404740; status Partially Paid; due 2026-12-20; view 200 text/html; charset=utf-8; download 200 attachment; filename=\"TPT-2026-27-0001.html\"; internal fields none",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/SPEC-11-invoices-and-payments.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "SPEC-12",
+   "screen": "Invoices & Payments (security)",
+   "role": "Dealer A / Dealer B",
+   "scenario": "Invoice of a SHARED lead of the same customer (not the dealer's own enquiry); dealer B opens A's invoice; dealer creates invoices / changes payment plan / terms",
+   "expected": "Shared-customer invoice not listed and 404; B 404; finance endpoints refused",
+   "actual": "shared-customer invoice listed=false, view 404; dealer B 404; finance actions 403,403,403,403",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "SPEC-13",
+   "screen": "Invoices & Payments",
+   "role": "Super Admin + Dealer",
+   "scenario": "Amounts and invoice copy switched off for dealer A only",
+   "expected": "Received / outstanding hidden and null; Download refused 403; status still shown",
+   "actual": "received=null outstanding=null status=Partially Paid; download 403; columns Invoice No.|Invoice Date|Customer|Order|Amount (₹)|Payment Status|Due Date|",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/SPEC-13-amounts-hidden.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "SPEC-14",
+   "screen": "Communications (records + notifications)",
+   "role": "Dealer",
+   "scenario": "Message history on records; switched off: history hidden and new messages refused",
+   "expected": "Thread present when on; when off none and POST 403; dashboard unaffected",
+   "actual": "message 201 ; on: 1 message(s); off: 0, post 403, thread on screen=false; dashboard 200",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/SPEC-14-communications-off.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "SPEC-15",
+   "screen": "Documents / Catalogue (technical documents)",
+   "role": "Super Admin + Dealer",
+   "scenario": "Brochure published with a file; dealer downloads it; switched off: file URL refused; untargeted dealer cannot open it",
+   "expected": "Download 200 when on; 403 when off; untargeted dealer refused; internal service manuals not exposed",
+   "actual": "publish 201  id 2; dealer A download 200; untargeted dealer B 404; switched off 403; internal manuals API 403",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/SPEC-15-brochure-available.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "SPEC-16",
+   "screen": "Security (spec 2.18 restrictions)",
+   "role": "Dealer",
+   "scenario": "No purchase costs, margins, discount terms, approval details or management reports in dealer data; management/report APIs refused",
+   "expected": "No such fields in any dealer response; internal report/finance/dealer-terms APIs refused",
+   "actual": "internal fields found: none; management/finance/dealer-terms APIs: 403,403,403,403,403,403,403",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "api"
+  },
+  {
+   "id": "SPEC-17",
+   "screen": "Security (spec 2.18 restrictions)",
+   "role": "Dealer",
+   "scenario": "Change an approved quotation, its prices or discount, an order's commercial terms, or the payment plan",
+   "expected": "All refused; no price / discount edit controls on the quotation screen",
+   "actual": "403,403,403,403,403; price/discount edit fields on quotation page: none",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/SPEC-17-quotation-read-only.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "UI-1280",
+   "screen": "All 13 dealer + 7 Super Admin screens",
+   "role": "Dealer / Super Admin",
+   "scenario": "Layout at 1280×800: no sideways scroll, no console errors or failed calls",
+   "expected": "No overflow; no errors",
+   "actual": "overflow: none; dealer errors: none; SA errors: none",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "browser"
+  },
+  {
+   "id": "UI-1366",
+   "screen": "All 13 dealer + 7 Super Admin screens",
+   "role": "Dealer / Super Admin",
+   "scenario": "Layout at 1366×768: no sideways scroll, no console errors or failed calls",
+   "expected": "No overflow; no errors",
+   "actual": "overflow: none; dealer errors: none; SA errors: none",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1366/dealer-dashboard.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1366/dealer-register.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1366/dealer-enquiries.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1366/dealer-customers.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1366/dealer-quotations.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1366/dealer-orders.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1366/dealer-service.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1366/dealer-spares.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1366/dealer-catalogue.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1366/dealer-documents.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1366/dealer-reports.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1366/dealer-notifications.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1366/dealer-profile.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1366/sa-dashboard.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1366/sa-access.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1366/sa-assignment.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1366/sa-queues.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1366/sa-announcements.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1366/sa-rules.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1366/sa-activity.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "UI-1440",
+   "screen": "All 13 dealer + 7 Super Admin screens",
+   "role": "Dealer / Super Admin",
+   "scenario": "Layout at 1440×900: no sideways scroll, no console errors or failed calls",
+   "expected": "No overflow; no errors",
+   "actual": "overflow: none; dealer errors: none; SA errors: none",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "browser"
+  },
+  {
+   "id": "UI-1536",
+   "screen": "All 13 dealer + 7 Super Admin screens",
+   "role": "Dealer / Super Admin",
+   "scenario": "Layout at 1536×864: no sideways scroll, no console errors or failed calls",
+   "expected": "No overflow; no errors",
+   "actual": "overflow: none; dealer errors: none; SA errors: none",
+   "status": "Pass",
+   "evidence": [],
+   "mode": "browser"
+  },
+  {
+   "id": "UI-1920",
+   "screen": "All 13 dealer + 7 Super Admin screens",
+   "role": "Dealer / Super Admin",
+   "scenario": "Layout at 1920×1080: no sideways scroll, no console errors or failed calls",
+   "expected": "No overflow; no errors",
+   "actual": "overflow: none; dealer errors: none; SA errors: none",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1920/dealer-dashboard.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1920/dealer-register.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1920/dealer-enquiries.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1920/dealer-customers.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1920/dealer-quotations.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1920/dealer-orders.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1920/dealer-service.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1920/dealer-spares.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1920/dealer-catalogue.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1920/dealer-documents.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1920/dealer-reports.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1920/dealer-notifications.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1920/dealer-profile.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1920/sa-dashboard.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1920/sa-access.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1920/sa-assignment.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1920/sa-queues.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1920/sa-announcements.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1920/sa-rules.png",
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/layout-1920/sa-activity.png"
+   ],
+   "mode": "browser"
+  },
+  {
+   "id": "MT-02",
+   "screen": "Dashboard",
+   "role": "Dealer",
+   "scenario": "Five cards, chart, recent enquiries, engineer, updates and quick actions after the journey; every card opens its list with the same count",
+   "expected": "Card counts equal their filtered lists",
+   "actual": "cards [{\"key\":\"my_enquiries\",\"v\":16},{\"key\":\"in_progress\",\"v\":12},{\"key\":\"quotations\",\"v\":3},{\"key\":\"orders\",\"v\":1},{\"key\":\"service_open\",\"v\":3}]; mismatches none; orders card opened orders",
+   "status": "Pass",
+   "evidence": [
+    "docs/evidence/dealer-panel-2026-12-12/acceptance/dealer/MT-02-dashboard-after-journey.png"
+   ],
+   "mode": "browser"
+  }
+ ]
+}

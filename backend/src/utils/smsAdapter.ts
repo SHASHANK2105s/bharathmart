@@ -104,7 +104,7 @@ export async function sendRealSmsOtp(phone: string, code: string): Promise<SmsSe
       const body = new URLSearchParams({
         To: e164,
         From: twilioFrom,
-        Body: `Your TechnoMart verification code is ${code}. Valid for 5 minutes.`,
+        Body: `Your BharathMart verification code is ${code}. Valid for 5 minutes.`,
       });
 
       const response = await fetch(

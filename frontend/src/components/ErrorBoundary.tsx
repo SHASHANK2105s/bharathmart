@@ -80,7 +80,7 @@ export class ErrorBoundary extends Component<Props, State> {
             </div>
 
             <p className="text-sm text-slate-300 leading-relaxed mb-6">
-              An unexpected client-side rendering exception was intercepted by the TechnoMart IT Operations
+              An unexpected client-side rendering exception was intercepted by the BharathMart IT Operations
               safety layer. The core services remain secure and online.
             </p>
 

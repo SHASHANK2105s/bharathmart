@@ -5,8 +5,9 @@ import { AuthedRequest, requireAuth, requireRole } from "../middleware/auth";
 import { notify } from "../lib/notify";
 import { executeOrderRefund } from "../utils/refundHelper";
 import { isSafeMediaOrUploadUrl } from "../utils/urlValidator";
-import { recordRefundLedger } from "../services/ledger.service";
-import { toPaise } from "../utils/money";
+import { getTaxPolicy, recordRefundLedger } from "../services/ledger.service";
+import { escrowMilestoneEngine } from "../utils/escrowMilestoneEngine";
+import { percentOfPaise, toPaise } from "../utils/money";
 
 // Formal dispute resolution / buyer protection (gap-analysis item #5).
 // See DisputeCase's schema comment for how this differs from
@@ -76,6 +77,8 @@ router.post("/", async (req: AuthedRequest, res, next) => {
       },
       include: disputeInclude,
     });
+
+    await escrowMilestoneEngine.freezeForDispute(orderId, undefined, dispute.id).catch(() => undefined);
 
     // Notify the OTHER party (not whoever just opened it) and admins.
     // There's no "notify all admins" helper elsewhere in this codebase
@@ -220,7 +223,7 @@ const resolveSchema = z.object({
   refundAmount: z.number().positive().optional(),
 });
 
-router.patch("/:id/resolve", requireRole("ADMIN", "FINANCE_ADMIN"), async (req: AuthedRequest, res, next) => {
+router.patch("/:id/resolve", requireRole("ADMIN", "FINANCE_ADMIN", "FINANCE_OFFICER"), async (req: AuthedRequest, res, next) => {
   try {
     const dispute = await loadDispute(req.params.id);
     if (!dispute) return res.status(404).json({ error: "Dispute not found" });
@@ -266,12 +269,18 @@ router.patch("/:id/resolve", requireRole("ADMIN", "FINANCE_ADMIN"), async (req: 
         });
       }
       paymentStatus = refundRes.paymentStatus;
+      const refundPaise = toPaise(refundAmount);
+      const taxPolicy =
+        typeof getTaxPolicy === "function"
+          ? await getTaxPolicy()
+          : { tcsRatePct: 0.5, defaultGstRatePct: 18 };
+      const taxableRefundPaise = Math.round(refundPaise / (1 + taxPolicy.defaultGstRatePct / 100));
       await recordRefundLedger({
         orderId: dispute.orderId,
         buyerId: dispute.buyerId,
         sellerId: dispute.sellerId,
-        refundPaise: toPaise(refundAmount),
-        tcsReversalPaise: 0,
+        refundPaise,
+        tcsReversalPaise: percentOfPaise(taxableRefundPaise, taxPolicy.tcsRatePct),
         idempotencyRef: `disp_${dispute.id}`,
         actorId: req.user!.id,
         description: `Dispute #${dispute.id.slice(-8)} refund`,

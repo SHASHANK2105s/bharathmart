@@ -58,9 +58,11 @@ export async function registerForPushNotificationsAsync(authToken) {
     });
   }
 
-  const projectId = Constants.expoConfig?.extra?.eas?.projectId;
+  const projectId =
+    Constants.expoConfig?.extra?.eas?.projectId ||
+    (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_EAS_PROJECT_ID);
   if (!projectId || projectId === 'REPLACE_WITH_EAS_PROJECT_ID') {
-    console.log('[push] No EAS projectId configured in app.json — see extra.eas.projectId.');
+    console.log('[push] No EAS projectId configured — set EXPO_PUBLIC_EAS_PROJECT_ID or app.json extra.eas.projectId.');
     return null;
   }
 

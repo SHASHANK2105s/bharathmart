@@ -41,6 +41,9 @@ enum Role {
   ENGINEER
   SUPPLIER
   DISTRIBUTOR
+  // Amazon & IndiaMART Ecosystem Expansion Roles:
+  AFFILIATE
+  DELIVERY_PARTNER
 }
 
 // Marketplace segment. Sellers pick one for their whole store at signup —
@@ -493,6 +496,24 @@ model User {
   companyMembership      CompanyMember?
   reviewReports          ReviewReport[]
 
+  // --- Master Commercial + Service Expansion ---
+  serviceProviderProfile  ServiceProviderProfile?
+  technicianProfile       TechnicianProfile?
+  serviceBookings         ServiceBooking[]                @relation("BuyerServiceBookings")
+  serviceWorkOrders       ServiceWorkOrder[]              @relation("BuyerServiceWorkOrders")
+  serviceAmcContracts     ServiceAmcContract[]            @relation("BuyerServiceAmcs")
+  serviceReviews          ServiceReview[]                 @relation("BuyerServiceReviews")
+  savedCarts              SavedCart[]
+  marketplaceTransactions MarketplaceTransaction[]
+  commercialSubscriptions CommercialEntitlementSubscription[]
+
+  // --- Amazon + IndiaMART Ecosystem Panels ---
+  sellerTeamMemberships  SellerTeamMember[]      @relation("SellerStaffUser")
+  affiliateProfile       AffiliateProfile?
+  deliveryPartnerProfile DeliveryPartnerProfile?
+  couponRedemptions      CouponRedemption[]
+  clippedCoupons         ClippedCoupon[]
+
   @@index([role, isBanned])
   @@index([deletedAt])
 }
@@ -779,6 +800,21 @@ model SellerProfile {
   coupons                  Coupon[]
   marketingCampaigns       MarketingCampaign[]
 
+  // --- Master Commercial + Service Expansion ---
+  isServiceProvider        Boolean                        @default(false)
+  serviceProviderProfile   ServiceProviderProfile?
+  businessPaymentTerms     BusinessPaymentTermApproval[]
+
+  // --- Amazon + IndiaMART Ecosystem Panels (Team, Brand Registry, Verified Exporter) ---
+  exportReady              Boolean                        @default(false)
+  exportCountries          String[]                       @default([])
+  acceptedIncoterms        String[]                       @default([])
+  exportCertifications     String[]                       @default([])
+  primaryExportPort        String?
+  teamMembers              SellerTeamMember[]
+  brandRegistries          BrandRegistry[]
+  brandClaimsFiled         BrandInfringementClaim[]
+
   @@index([status])
   @@index([city])
   @@index([verificationStatus])
@@ -1001,6 +1037,11 @@ model Product {
   leadTimeDays      Int?
   isReturnEligible  Boolean  @default(true)
   locationPrices    Json?
+  productType           ProductType @default(STANDARD)
+  modelNumber           String?
+  isCustomizable        Boolean     @default(false)
+  installationAvailable Boolean     @default(false)
+  deliveryEstimateDays  Int?
 
   priceHistory      ProductPriceHistory[]
   inventoryBalances InventoryBalance[]
@@ -1019,6 +1060,12 @@ model Product {
   versionHistory          ProductVersionHistory[]
   mediaModerationItems    MediaModerationItem[]
   merchandisingRules      MerchandisingRule[]
+  outgoingRelations       ProductRelation[]     @relation("ProductSourceRelations")
+  incomingRelations       ProductRelation[]     @relation("ProductTargetRelations")
+  serviceAddons           ProductServiceAddon[]
+  amcContracts            ServiceAmcContract[]
+  affiliateLinks          AffiliateLink[]
+  brandClaims             BrandInfringementClaim[]
 }
 
 // A purchasable size/color/attribute combination of a B2C product, each with
@@ -1243,6 +1290,8 @@ model Quotation {
   paymentTerms     String?
   deliveryTerms    String?
   technicalSpecs   Json?
+  versionNumber    Int       @default(1)
+  revisions        QuotationRevision[]
   revisionNumber   Int             @default(1)
   shareToken       String?         @unique
   items            QuotationItem[]
@@ -1393,8 +1442,9 @@ model Review {
   product     Product?      @relation("ProductReviews", fields: [productId], references: [id])
   buyerId     String
   buyer       User          @relation("BuyerReviews", fields: [buyerId], references: [id])
-  rating      Int
-  comment     String?
+  rating          Int
+  criteriaRatings Json?         // Optional 1-5 multi-criteria sub-ratings (quality, value, packaging, etc.)
+  comment         String?
   images      String[]      @default([])
   // --- Amazon-parity Phase 5: photo/video reviews ---
   // Short customer-shot clips (product-in-use, unboxing, etc). Same
@@ -1593,6 +1643,7 @@ model Order {
   // mock payment gateway and not revisited here).
   status        OrderStatus   @default(PLACED)
   deliverySpeed DeliverySpeed @default(STANDARD)
+  deliverySpeedCharge Float?  @default(0)
   confirmedAt   DateTime?
   shippedAt     DateTime?
   outForDeliveryAt DateTime?
@@ -1737,6 +1788,13 @@ model Order {
   shipmentExternalId String?
   shipments      OrderShipment[]
   buyerPurchaseOrder BuyerPurchaseOrder?
+  transactionRefId   String?
+  transactionRef     MarketplaceTransaction? @relation(fields: [transactionRefId], references: [id], onDelete: SetNull)
+  linkedServiceBookings ServiceBooking[]     @relation("OrderLinkedServices")
+  affiliateCode      String?
+  affiliateCommissions AffiliateCommission[]
+  deliveryAssignments  DeliveryAssignment[]
+  couponCodes          String[]              @default([])
 
   @@index([razorpayOrderId])
   @@index([checkoutGroupId])
@@ -2080,10 +2138,51 @@ model Coupon {
   startsAt          DateTime?
   expiresAt         DateTime?
   active            Boolean      @default(true)
+  applicableTo      String       @default("ORDER") // ORDER, SUBSCRIPTION, BUYER_PRIME, SERVICE, ALL
+  perUserLimit      Int?         @default(1)
+  firstOrderOnly    Boolean      @default(false)
+  primeOnly         Boolean      @default(false)
+  isClippable       Boolean      @default(false)
+  badgeText         String?
+  targetSegment     String       @default("ALL") // ALL, NEW_BUYERS, PRIME_ONLY, CART_ABANDONERS, REPEAT_BUYERS, B2B_VERIFIED
+  bonusLeadCredits  Int          @default(0)
+  affiliateCode     String?
   createdAt         DateTime     @default(now())
+
+  redemptions       CouponRedemption[]
+  clippedBy         ClippedCoupon[]
 
   @@index([sellerId])
   @@index([campaignId])
+  @@index([isClippable, active])
+}
+
+model CouponRedemption {
+  id             String   @id @default(cuid())
+  couponId       String
+  coupon         Coupon   @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orderId        String?
+  subscriptionId String?
+  discountInr    Float    @default(0)
+  createdAt      DateTime @default(now())
+
+  @@index([couponId, userId])
+  @@index([userId, createdAt])
+}
+
+model ClippedCoupon {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  couponId   String
+  coupon     Coupon    @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  clippedAt  DateTime  @default(now())
+  redeemedAt DateTime?
+
+  @@unique([userId, couponId])
+  @@index([userId])
 }
 
 model Notification {
@@ -3049,6 +3148,7 @@ model BuyerProfile {
   buyerPurchaseOrders      BuyerPurchaseOrder[]
   recurringSchedules       RecurringProcurementSchedule[]
   negotiatedContractPrices NegotiatedContractPrice[]
+  businessPaymentTerms     BusinessPaymentTermApproval[]
 
   @@index([verificationStatus])
   @@index([gstNo])
@@ -3944,6 +4044,12 @@ model BuyerPurchaseOrder {
   gstAmountInr     Float    @default(0)
   totalAmountInr   Float
   status           String   @default("PENDING_APPROVAL") // DRAFT, PENDING_APPROVAL, APPROVED, ISSUED, PARTIALLY_FULFILLED, FULFILLED, CANCELLED
+  supplierStatus        String    @default("PENDING_SUPPLIER") // PENDING_SUPPLIER, ACCEPTED, REVISION_REQUESTED, PARTIAL_FULFILLED, FULFILLED, REJECTED, CANCELLED
+  supplierAcceptedAt    DateTime?
+  supplierRejectionNote String?
+  revisionNumber        Int       @default(1)
+  invoiceReconciled     Boolean   @default(false)
+  reconciledInvoiceNo   String?
   orderId          String?  @unique
   order            Order?   @relation(fields: [orderId], references: [id], onDelete: SetNull)
   issuedAt         DateTime?
@@ -3954,6 +4060,7 @@ model BuyerPurchaseOrder {
 
   items         BuyerPurchaseOrderItem[]
   approvalSteps ProcurementApprovalStep[] @relation("PoApprovals")
+  poShipments   PurchaseOrderShipment[]
 
   @@index([buyerProfileId, status])
   @@index([sellerId, status])
@@ -5071,4 +5178,1152 @@ model RecoveryDrillLog {
   executedAt     DateTime @default(now())
 
   @@index([runbookId, executedAt])
+}
+
+
+// ============================================================================
+// BHARATHMART — MASTER COMMERCIAL EXPANSION (UNIFIED CATALOGUE + B2B/B2C +
+// THIRD COMMERCIAL ENGINE: SERVICES MARKETPLACE + MONETISATION + COMPLIANCE)
+// ============================================================================
+
+enum ProductType {
+  STANDARD
+  INDUSTRIAL
+  MACHINERY
+  SPARE_PART
+  ACCESSORY
+  CONFIGURABLE
+  BUNDLE
+  KIT
+  MADE_TO_ORDER
+  RENTAL_LEASE
+}
+
+enum ProductRelationType {
+  COMPATIBLE_SPARE
+  ACCESSORY
+  BUNDLE_COMPONENT
+  REPLACEMENT
+  PREREQUISITE
+  RECOMMENDED
+}
+
+enum ServicePricingModel {
+  FIXED
+  HOURLY
+  PER_VISIT
+  INSPECTION_FEE
+  MILESTONE
+  RECURRING
+  CUSTOM_QUOTE
+}
+
+enum ServiceWorkOrderStatus {
+  REQUESTED
+  QUOTED
+  ACCEPTED
+  SCHEDULED
+  ASSIGNED
+  IN_PROGRESS
+  ON_HOLD
+  COMPLETED
+  CUSTOMER_APPROVED
+  SETTLED
+  CANCELLED
+  DISPUTED
+}
+
+model ProductRelation {
+  id                String              @id @default(cuid())
+  sourceProductId   String
+  sourceProduct     Product             @relation("ProductSourceRelations", fields: [sourceProductId], references: [id], onDelete: Cascade)
+  relatedProductId  String
+  relatedProduct    Product             @relation("ProductTargetRelations", fields: [relatedProductId], references: [id], onDelete: Cascade)
+  relationType      ProductRelationType
+  bundleQuantity    Int                 @default(1)
+  bundleDiscountPct Float               @default(0)
+  compatibilityNote String?
+  createdAt         DateTime            @default(now())
+
+  @@unique([sourceProductId, relatedProductId, relationType])
+  @@index([sourceProductId, relationType])
+  @@index([relatedProductId])
+}
+
+model SavedCart {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  itemsJson Json
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, updatedAt])
+}
+
+model QuotationRevision {
+  id             String    @id @default(cuid())
+  quotationId    String
+  quotation      Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  versionNumber  Int
+  actorId        String
+  actorRole      String
+  unitPrice      Float
+  moq            Int
+  deliveryDays   Int
+  taxRatePercent Float?
+  shippingCost   Float?
+  warrantyMonths Int?
+  paymentTerms   String?
+  note           String?
+  lineItemsJson  Json?
+  createdAt      DateTime  @default(now())
+
+  @@index([quotationId, versionNumber])
+}
+
+model PurchaseOrderShipment {
+  id              String             @id @default(cuid())
+  purchaseOrderId String
+  purchaseOrder   BuyerPurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  shipmentNumber  String
+  carrier         String
+  trackingNumber  String
+  shippedQty      Int
+  invoiceNumber   String?
+  status          String             @default("DISPATCHED") // DISPATCHED, IN_TRANSIT, DELIVERED
+  shippedAt       DateTime           @default(now())
+  deliveredAt     DateTime?
+
+  @@index([purchaseOrderId])
+}
+
+model BusinessPaymentTermApproval {
+  id               String        @id @default(cuid())
+  buyerProfileId   String
+  buyerProfile     BuyerProfile  @relation(fields: [buyerProfileId], references: [id], onDelete: Cascade)
+  sellerId         String
+  seller           SellerProfile @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  approvedTerms    String[]      @default(["ADVANCE", "FULL"]) // ADVANCE, FULL, MILESTONE, APPROVED_CREDIT, PARTIAL
+  creditLimitInr   Float?
+  netDays          Int?
+  status           String        @default("PENDING") // PENDING, APPROVED, REVOKED
+  approvedById     String?
+  approvedAt       DateTime?
+  notes            String?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  @@unique([buyerProfileId, sellerId])
+  @@index([sellerId, status])
+}
+
+model MarketplaceTransaction {
+  id              String           @id @default(cuid())
+  referenceCode   String           @unique
+  buyerId         String
+  buyer           User             @relation(fields: [buyerId], references: [id], onDelete: Cascade)
+  transactionKind String           @default("HYBRID_PRODUCT_SERVICE") // PRODUCT_ONLY, SERVICE_ONLY, HYBRID_PRODUCT_SERVICE
+  productTotal    Float            @default(0)
+  serviceTotal    Float            @default(0)
+  grandTotal      Float            @default(0)
+  paymentMethod   PaymentMethod    @default(ONLINE)
+  paymentStatus   String           @default("pending")
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  orders          Order[]
+  serviceBookings ServiceBooking[]
+
+  @@index([buyerId, createdAt])
+}
+
+model ServiceCategory {
+  id                     String   @id @default(cuid())
+  parentId               String?
+  parent                 ServiceCategory?  @relation("ServiceCatTree", fields: [parentId], references: [id])
+  children               ServiceCategory[] @relation("ServiceCatTree")
+  name                   String
+  slug                   String   @unique
+  icon                   String?
+  description            String?
+  isActive               Boolean  @default(true)
+  defaultSlaResponseMins Int      @default(120)
+  defaultSlaResolutionHrs Int     @default(48)
+  commissionPercent      Float    @default(10)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  listings               ServiceListing[]
+  slaPolicies            ServiceSlaPolicy[]
+
+  @@index([isActive, name])
+}
+
+model ServiceProviderProfile {
+  id                 String             @id @default(cuid())
+  userId             String             @unique
+  user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sellerProfileId    String?            @unique
+  sellerProfile      SellerProfile?     @relation(fields: [sellerProfileId], references: [id], onDelete: SetNull)
+  businessName       String
+  bio                String?
+  qualifications     String[]           @default([])
+  experienceYears    Int                @default(0)
+  certifications     String[]           @default([])
+  serviceAreas       String[]           @default([])
+  city               String?
+  state              String?
+  verificationStatus VerificationStatus @default(PENDING)
+  verificationNote   String?
+  isActive           Boolean            @default(true)
+  avgRating          Float              @default(0)
+  reviewCount        Int                @default(0)
+  slaComplianceRate  Float              @default(100)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  listings           ServiceListing[]
+  technicians        TechnicianProfile[]
+  bookings           ServiceBooking[]
+  quotations         ServiceQuotation[]
+  workOrders         ServiceWorkOrder[]
+  amcContracts       ServiceAmcContract[]
+  reviews            ServiceReview[]
+  sponsoredBoosts    SponsoredServiceBoost[]
+
+  @@index([verificationStatus, isActive])
+  @@index([city, state])
+}
+
+model ServiceListing {
+  id                    String                 @id @default(cuid())
+  providerId            String
+  provider              ServiceProviderProfile @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  categoryId            String
+  category              ServiceCategory        @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  title                 String
+  slug                  String?                @unique
+  description           String
+  scopeOfWork           String
+  inclusions            String[]               @default([])
+  exclusions            String[]               @default([])
+  customerRequirements  String?
+  pricingModel          ServicePricingModel    @default(FIXED)
+  basePrice             Float
+  inspectionFee         Float?                 @default(0)
+  travelCharge          Float?                 @default(0)
+  materialChargeNote    String?
+  estimatedDurationMins Int?
+  serviceAreas          String[]               @default([])
+  warrantyDays          Int?                   @default(30)
+  cancellationPolicy    String?
+  availabilityJson      Json?
+  images                String[]               @default([])
+  videoUrl              String?
+  documentUrl           String?
+  sacCode               String?                @default("9987")
+  gstRatePercent        Float                  @default(18)
+  status                ProductStatus          @default(ACTIVE)
+  isSponsored           Boolean                @default(false)
+  sponsoredUntil        DateTime?
+  views                 Int                    @default(0)
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+
+  productAddons         ProductServiceAddon[]
+  bookings              ServiceBooking[]
+  amcContracts          ServiceAmcContract[]
+  reviews               ServiceReview[]
+  sponsoredBoosts       SponsoredServiceBoost[]
+
+  @@index([categoryId, status])
+  @@index([providerId, status])
+  @@index([pricingModel, basePrice])
+}
+
+model ProductServiceAddon {
+  id               String         @id @default(cuid())
+  productId        String
+  product          Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  serviceListingId String
+  serviceListing   ServiceListing @relation(fields: [serviceListingId], references: [id], onDelete: Cascade)
+  addonType        String         @default("INSTALLATION") // INSTALLATION, COMMISSIONING, AMC, INSPECTION, SPARES_FITMENT
+  bundlePriceInr   Float?
+  isRequired       Boolean        @default(false)
+  isDefaultChecked Boolean        @default(false)
+  createdAt        DateTime       @default(now())
+
+  @@unique([productId, serviceListingId, addonType])
+}
+
+model TechnicianProfile {
+  id                 String                 @id @default(cuid())
+  providerId         String
+  provider           ServiceProviderProfile @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  userId             String?                @unique
+  user               User?                  @relation(fields: [userId], references: [id], onDelete: SetNull)
+  name               String
+  phone              String
+  email              String?
+  qualifications     String[]               @default([])
+  skills             String[]               @default([])
+  serviceAreas       String[]               @default([])
+  availabilityNote   String?
+  isAvailable        Boolean                @default(true)
+  activeJobsCount    Int                    @default(0)
+  completedJobsCount Int                    @default(0)
+  avgRating          Float                  @default(0)
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+
+  workOrders         ServiceWorkOrder[]
+
+  @@index([providerId, isAvailable])
+}
+
+model ServiceBooking {
+  id                 String                  @id @default(cuid())
+  bookingNumber      String                  @unique
+  transactionRefId   String?
+  transactionRef     MarketplaceTransaction? @relation(fields: [transactionRefId], references: [id], onDelete: SetNull)
+  linkedOrderId      String?
+  linkedOrder        Order?                  @relation("OrderLinkedServices", fields: [linkedOrderId], references: [id], onDelete: SetNull)
+  buyerId            String
+  buyer              User                    @relation("BuyerServiceBookings", fields: [buyerId], references: [id], onDelete: Cascade)
+  providerId         String
+  provider           ServiceProviderProfile  @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  serviceListingId   String
+  serviceListing     ServiceListing          @relation(fields: [serviceListingId], references: [id], onDelete: Restrict)
+  bookingType        String                  @default("DIRECT") // DIRECT, QUOTE_REQUEST, SITE_INSPECTION, INSTALLATION, AMC
+  preferredDate      DateTime
+  timeSlot           String?
+  serviceAddressJson Json
+  siteDetails        String?
+  requiredEquipment  String?
+  attachments        String[]                @default([])
+  pricingModel       ServicePricingModel     @default(FIXED)
+  quotedTotal        Float?
+  bookingFee         Float                   @default(0)
+  advancePaid        Float                   @default(0)
+  paymentMethod      PaymentMethod?
+  paymentStatus      String                  @default("unpaid")
+  paymentRef         String?
+  status             String                  @default("REQUESTED") // REQUESTED, QUOTED, ACCEPTED, SCHEDULED, RESCHEDULED, CANCELLED, DISPUTED
+  cancellationReason String?
+  cancellationFee    Float                   @default(0)
+  cancelledById      String?
+  cancelledAt        DateTime?
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+
+  quotations         ServiceQuotation[]
+  workOrder          ServiceWorkOrder?
+
+  @@index([buyerId, status])
+  @@index([providerId, status])
+  @@index([linkedOrderId])
+  @@index([transactionRefId])
+}
+
+model ServiceQuotation {
+  id                    String                 @id @default(cuid())
+  bookingId             String
+  booking               ServiceBooking         @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  providerId            String
+  provider              ServiceProviderProfile @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  versionNumber         Int                    @default(1)
+  labourCost            Float                  @default(0)
+  materialCost          Float                  @default(0)
+  travelCost            Float                  @default(0)
+  inspectionCost        Float                  @default(0)
+  taxAmount             Float                  @default(0)
+  totalAmount           Float
+  estimatedDurationMins Int?
+  deliverables          String?
+  exclusions            String?
+  warrantyDays          Int?                   @default(30)
+  milestonesJson        Json?
+  paymentTerms          String                 @default("ON_COMPLETION")
+  validUntil            DateTime
+  status                String                 @default("SENT") // SENT, REVISED, ACCEPTED, REJECTED, EXPIRED
+  buyerNote             String?
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+
+  revisions             ServiceQuotationRevision[]
+
+  @@index([bookingId, versionNumber])
+}
+
+model ServiceQuotationRevision {
+  id             String           @id @default(cuid())
+  quotationId    String
+  quotation      ServiceQuotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  versionNumber  Int
+  actorId        String
+  actorRole      String
+  labourCost     Float            @default(0)
+  materialCost   Float            @default(0)
+  travelCost     Float            @default(0)
+  inspectionCost Float            @default(0)
+  taxAmount      Float            @default(0)
+  totalAmount    Float
+  note           String?
+  createdAt      DateTime         @default(now())
+
+  @@index([quotationId, versionNumber])
+}
+
+model ServiceWorkOrder {
+  id                    String                 @id @default(cuid())
+  workOrderNumber       String                 @unique
+  bookingId             String                 @unique
+  booking               ServiceBooking         @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  providerId            String
+  provider              ServiceProviderProfile @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  buyerId               String
+  buyer                 User                   @relation("BuyerServiceWorkOrders", fields: [buyerId], references: [id], onDelete: Restrict)
+  technicianId          String?
+  technician            TechnicianProfile?     @relation(fields: [technicianId], references: [id], onDelete: SetNull)
+  status                ServiceWorkOrderStatus @default(REQUESTED)
+  scheduledAt           DateTime?
+  checkInAt             DateTime?
+  completedAt           DateTime?
+  customerApprovedAt    DateTime?
+  settledAt             DateTime?
+  cancelledAt           DateTime?
+  disputedAt            DateTime?
+  scopeOfWork           String
+  checklistJson         Json?
+  workNotes             String?
+  materialsUsedJson     Json?
+  labourHours           Float?
+  beforePhotos          String[]               @default([])
+  afterPhotos           String[]               @default([])
+  completionReport      String?
+  customerSignoffName   String?
+  customerSignatureNote String?
+  finalAmount           Float?
+  commissionAmount      Float                  @default(0)
+  providerPayoutAmount  Float                  @default(0)
+  paymentStatus         String                 @default("unpaid")
+  invoiceNumber         String?                @unique
+  slaResponseDueAt      DateTime?
+  slaResolutionDueAt    DateTime?
+  slaBreached           Boolean                @default(false)
+  disputeReason         String?
+  disputeResolutionNote String?
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+
+  review                ServiceReview?
+
+  @@index([providerId, status])
+  @@index([buyerId, status])
+  @@index([technicianId, status])
+  @@index([slaBreached, status])
+}
+
+model ServiceAmcContract {
+  id               String                  @id @default(cuid())
+  contractNumber   String                  @unique
+  buyerId          String
+  buyer            User                    @relation("BuyerServiceAmcs", fields: [buyerId], references: [id], onDelete: Cascade)
+  providerId       String
+  provider         ServiceProviderProfile  @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  serviceListingId String?
+  serviceListing   ServiceListing?         @relation(fields: [serviceListingId], references: [id], onDelete: SetNull)
+  linkedProductId  String?
+  linkedProduct    Product?                @relation(fields: [linkedProductId], references: [id], onDelete: SetNull)
+  linkedOrderId    String?
+  machineSerial    String?
+  frequency        String                  @default("QUARTERLY") // MONTHLY, QUARTERLY, HALF_YEARLY, ANNUAL
+  startsAt         DateTime
+  endsAt           DateTime
+  nextServiceDate  DateTime
+  contractValue    Float
+  warrantyCoverage String?
+  status           String                  @default("ACTIVE") // ACTIVE, RENEWAL_DUE, EXPIRED, CANCELLED
+  historyJson      Json?
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+
+  @@index([buyerId, status])
+  @@index([providerId, status])
+  @@index([nextServiceDate])
+}
+
+model ServiceReview {
+  id                String                 @id @default(cuid())
+  workOrderId       String                 @unique
+  workOrder         ServiceWorkOrder       @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  serviceListingId  String
+  serviceListing    ServiceListing         @relation(fields: [serviceListingId], references: [id], onDelete: Cascade)
+  providerId        String
+  provider          ServiceProviderProfile @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  buyerId           String
+  buyer             User                   @relation("BuyerServiceReviews", fields: [buyerId], references: [id], onDelete: Cascade)
+  workQuality       Int
+  punctuality       Int
+  professionalism   Int
+  communication     Int
+  valueForMoney     Int
+  overallRating     Float
+  comment           String?
+  isVerifiedBooking Boolean                @default(true)
+  isModerated       Boolean                @default(false)
+  createdAt         DateTime               @default(now())
+
+  @@index([serviceListingId, createdAt])
+  @@index([providerId, createdAt])
+}
+
+model ServiceSlaPolicy {
+  id                     String           @id @default(cuid())
+  categoryId             String?
+  category               ServiceCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  priority               String           @default("MEDIUM") // LOW, MEDIUM, HIGH, CRITICAL
+  firstResponseMins      Int              @default(120)
+  appointmentConfirmMins Int              @default(240)
+  resolutionHours        Int              @default(48)
+  escalationEmail        String?
+  isActive               Boolean          @default(true)
+  updatedAt              DateTime         @updatedAt
+
+  @@index([categoryId, priority])
+}
+
+model SponsoredServiceBoost {
+  id               String                 @id @default(cuid())
+  serviceListingId String
+  serviceListing   ServiceListing         @relation(fields: [serviceListingId], references: [id], onDelete: Cascade)
+  providerId       String
+  provider         ServiceProviderProfile @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  planType         String                 @default("SEARCH_TOP") // SEARCH_TOP, CATEGORY_FEATURED
+  amountPaid       Float
+  disclosureLabel  String                 @default("Sponsored Service")
+  status           BoostStatus            @default(ACTIVE)
+  startAt          DateTime               @default(now())
+  endAt            DateTime
+  impressions      Int                    @default(0)
+  clicks           Int                    @default(0)
+  createdAt        DateTime               @default(now())
+
+  @@index([status, endAt])
+  @@index([serviceListingId])
+}
+
+model CommercialEntitlementSubscription {
+  id             String    @id @default(cuid())
+  userId         String
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  targetRole     String    @default("SERVICE_PROVIDER") // BUYER, SELLER, SERVICE_PROVIDER
+  planCode       String
+  status         String    @default("ACTIVE") // ACTIVE, GRACE_PERIOD, CANCELLED, EXPIRED
+  startsAt       DateTime  @default(now())
+  endsAt         DateTime
+  graceUntil     DateTime?
+  listingsUsed   Int       @default(0)
+  bookingsUsed   Int       @default(0)
+  leadCreditsUsed Int      @default(0)
+  pricePaidInr   Float     @default(0)
+  invoiceNumber  String?
+  paymentRef     String?
+  cancelledAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([userId, targetRole])
+  @@index([targetRole, status])
+}
+
+model ComplianceChecklistItem {
+  id                  String   @id @default(cuid())
+  regulationCode      String   @default("CP_ECOMMERCE_2027")
+  ruleRef             String   @unique
+  title               String
+  category            String   // DARK_PATTERNS, SPONSORED_DISCLOSURE, SELLER_IDENTITY, GRIEVANCE_SLA, CANCELLATION_PARITY, SERVICE_LIABILITY
+  systemControlStatus String   @default("IMPLEMENTED") // IMPLEMENTED, PARTIAL, MANUAL_POLICY
+  legalCounselStatus  String   @default("PENDING_LEGAL_REVIEW") // PENDING_LEGAL_REVIEW, APPROVED, ACTION_REQUIRED
+  reviewerNote        String?
+  updatedById         String?
+  updatedAt           DateTime @updatedAt
+}
+
+// ============================================================================
+// AMAZON & INDIAMART ECOSYSTEM PANELS (TEAM SUB-USERS, BRAND REGISTRY,
+// AFFILIATES / INFLUENCERS & DELIVERY / FLEET PARTNERS)
+// ============================================================================
+
+model SellerTeamMember {
+  id              String        @id @default(cuid())
+  sellerId        String
+  seller          SellerProfile @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  userId          String?
+  user            User?         @relation("SellerStaffUser", fields: [userId], references: [id], onDelete: SetNull)
+  invitedEmail    String
+  fullName        String
+  staffRole       String        @default("LEAD_MANAGER") // STORE_ADMIN, CATALOG_EDITOR, LEAD_MANAGER, ORDER_FULFILLER, FINANCE_VIEWER
+  permissionsJson Json
+  status          String        @default("INVITED") // INVITED, ACTIVE, SUSPENDED
+  invitedByUserId String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@unique([sellerId, invitedEmail])
+  @@index([userId, status])
+  @@index([sellerId, status])
+}
+
+model BrandRegistry {
+  id               String                   @id @default(cuid())
+  sellerId         String
+  seller           SellerProfile            @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  brandName        String
+  trademarkNumber  String                   @unique
+  trademarkClass   String                   @default("Class 7 (Machinery)")
+  jurisdiction     String                   @default("IN")
+  officialWebsite  String?
+  certificateUrl   String?
+  status           String                   @default("PENDING") // PENDING, VERIFIED, REJECTED, REVOKED
+  adminNote        String?
+  reviewedById     String?
+  reviewedAt       DateTime?
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
+  claims           BrandInfringementClaim[]
+
+  @@index([sellerId, status])
+  @@index([brandName])
+}
+
+model BrandInfringementClaim {
+  id                 String        @id @default(cuid())
+  brandId            String
+  brand              BrandRegistry @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  reportedBySellerId String
+  reportedBySeller   SellerProfile @relation(fields: [reportedBySellerId], references: [id], onDelete: Cascade)
+  targetProductId    String
+  targetProduct      Product       @relation(fields: [targetProductId], references: [id], onDelete: Cascade)
+  reason             String
+  evidenceUrl        String?
+  status             String        @default("OPEN") // OPEN, UNDER_REVIEW, REMOVED, DISMISSED
+  resolutionNote     String?
+  resolvedAt         DateTime?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  @@index([status, createdAt])
+  @@index([targetProductId])
+}
+
+model AffiliateProfile {
+  id                    String                @id @default(cuid())
+  userId                String                @unique
+  user                  User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  affiliateCode         String                @unique
+  channelName           String
+  platformType          String                @default("CONTENT_CREATOR") // CONTENT_CREATOR, YOUTUBE, BLOG_MEDIA, CONSULTANT, B2B_BROKER
+  socialOrSiteUrl       String?
+  payoutUpiOrBank       String?
+  commissionRatePercent Float                 @default(4)
+  status                String                @default("ACTIVE") // ACTIVE, SUSPENDED
+  totalClicks           Int                   @default(0)
+  totalOrders           Int                   @default(0)
+  totalEarnedInr        Float                 @default(0)
+  paidOutInr            Float                 @default(0)
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+  links                 AffiliateLink[]
+  commissions           AffiliateCommission[]
+
+  @@index([status])
+}
+
+model AffiliateLink {
+  id           String           @id @default(cuid())
+  affiliateId  String
+  affiliate    AffiliateProfile @relation(fields: [affiliateId], references: [id], onDelete: Cascade)
+  productId    String?
+  product      Product?         @relation(fields: [productId], references: [id], onDelete: SetNull)
+  categorySlug String?
+  shortSlug    String           @unique
+  label        String?
+  clicks       Int              @default(0)
+  conversions  Int              @default(0)
+  createdAt    DateTime         @default(now())
+
+  @@index([affiliateId])
+}
+
+model AffiliateCommission {
+  id                    String           @id @default(cuid())
+  affiliateId           String
+  affiliate             AffiliateProfile @relation(fields: [affiliateId], references: [id], onDelete: Cascade)
+  orderId               String           @unique
+  order                 Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderAmountInr        Float
+  commissionRatePercent Float
+  commissionInr         Float
+  status                String           @default("PENDING") // PENDING, APPROVED, PAID, CANCELLED
+  payoutRef             String?
+  createdAt             DateTime         @default(now())
+  settledAt             DateTime?
+
+  @@index([affiliateId, status])
+}
+
+model DeliveryPartnerProfile {
+  id                 String               @id @default(cuid())
+  userId             String               @unique
+  user               User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fullName           String
+  phone              String
+  vehicleType        String               @default("CARGO_VAN") // TWO_WHEELER, CARGO_VAN, MINI_TRUCK, HEAVY_FREIGHT, COURIER_FLEET
+  vehicleRegNumber   String
+  licenseNumber      String?
+  operatingCities    String[]             @default([])
+  operatingStates    String[]             @default([])
+  isAvailable        Boolean              @default(true)
+  verificationStatus String               @default("PENDING") // PENDING, VERIFIED, REJECTED, SUSPENDED
+  totalDeliveries    Int                  @default(0)
+  rating             Float                @default(5.0)
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+  assignments        DeliveryAssignment[]
+
+  @@index([verificationStatus, isAvailable])
+}
+
+model DeliveryAssignment {
+  id          String                 @id @default(cuid())
+  orderId     String
+  order       Order                  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  partnerId   String
+  partner     DeliveryPartnerProfile @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  pickupCity  String
+  dropCity    String
+  payoutInr   Float                  @default(0)
+  status      String                 @default("CLAIMED") // CLAIMED, PICKED_UP, IN_TRANSIT, DELIVERED, CANCELLED
+  podNote     String?
+  podPhotoUrl String?
+  claimedAt   DateTime               @default(now())
+  pickedUpAt  DateTime?
+  deliveredAt DateTime?
+  createdAt   DateTime               @default(now())
+  updatedAt   DateTime               @updatedAt
+
+  @@unique([orderId, partnerId])
+  @@index([partnerId, status])
+}
+
+// =============================================================================
+// COMPETITIVE EDGE SUITE: REVERSE AUCTIONS, BOM ENGINE, B2B CREDIT LINES,
+// VIDEO FAT-TO-ESCROW LINK, WHATSAPP COMMERCE BOT & LIVE DISPATCH TELEMETRY
+// =============================================================================
+
+model ReverseAuction {
+  id                   String              @id @default(cuid())
+  title                String
+  description          String?
+  categorySlug         String?
+  buyRequirementId     String?
+  buyerId              String
+  buyerName            String
+  quantity             Int                 @default(1)
+  unit                 String              @default("Units")
+  deliveryCity         String?
+  startingCeilingPrice Float
+  currentLowestPrice   Float?
+  minDecrementInr      Float               @default(500)
+  startsAt             DateTime            @default(now())
+  endsAt               DateTime
+  autoExtendSeconds    Int                 @default(120)
+  extensionCount       Int                 @default(0)
+  status               String              @default("LIVE") // LIVE, EXTENDED, ENDED, AWARDED, CANCELLED
+  awardedBidId         String?
+  awardedSellerId      String?
+  awardedOrderId       String?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  bids                 ReverseAuctionBid[]
+
+  @@index([status, endsAt])
+  @@index([buyerId])
+}
+
+model ReverseAuctionBid {
+  id              String         @id @default(cuid())
+  auctionId       String
+  auction         ReverseAuction @relation(fields: [auctionId], references: [id], onDelete: Cascade)
+  sellerId        String
+  sellerUserId    String
+  sellerName      String
+  unitPrice       Float
+  totalPrice      Float
+  gstRatePercent  Float          @default(18)
+  leadTimeDays    Int            @default(7)
+  warrantyMonths  Int            @default(12)
+  notes           String?
+  isWinning       Boolean        @default(false)
+  createdAt       DateTime       @default(now())
+
+  @@index([auctionId, totalPrice])
+  @@index([sellerId])
+}
+
+model BomImportSession {
+  id                String          @id @default(cuid())
+  userId            String
+  title             String
+  sourceFormat      String          @default("CSV")
+  rawLineCount      Int             @default(0)
+  matchedCount      Int             @default(0)
+  unmatchedCount    Int             @default(0)
+  estimatedTotalInr Float           @default(0)
+  estimatedItcInr   Float           @default(0)
+  status            String          @default("PARSED") // PARSED, CART_CONVERTED, RFQ_DISPATCHED
+  generatedRfqIds   String[]        @default([])
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  lines             BomImportLine[]
+
+  @@index([userId, createdAt])
+}
+
+model BomImportLine {
+  id                String           @id @default(cuid())
+  sessionId         String
+  session           BomImportSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  lineNumber        Int
+  itemName          String
+  specText          String?
+  hsnCode           String?
+  quantity          Int              @default(1)
+  unit              String           @default("Units")
+  matchedProductId  String?
+  matchedProductName String?
+  matchedSellerName String?
+  matchedOfferPrice Float?
+  gstRatePercent    Float            @default(18)
+  stockAvailable    Int?
+  moq               Int?
+  matchConfidence   Float            @default(0)
+  matchStatus       String           @default("UNMATCHED") // MATCHED, MOQ_WARNING, UNMATCHED, ADDED_TO_CART, RFQ_CREATED
+  generatedRfqId    String?
+
+  @@index([sessionId, lineNumber])
+}
+
+model B2bCreditLine {
+  id               String                 @id @default(cuid())
+  buyerUserId      String
+  buyerCompany     String
+  sellerId         String?
+  approvedLimitInr Float                  @default(250000)
+  utilizedInr      Float                  @default(0)
+  overdueInr       Float                  @default(0)
+  netDays          Int                    @default(30)
+  riskTier         String                 @default("B") // A, B, C
+  status           String                 @default("ACTIVE") // PENDING, ACTIVE, HOLD, SUSPENDED
+  approvedById     String?
+  notes            String?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+  transactions     B2bCreditTransaction[]
+
+  @@index([buyerUserId, status])
+  @@index([sellerId])
+}
+
+model B2bCreditTransaction {
+  id            String        @id @default(cuid())
+  creditLineId  String
+  creditLine    B2bCreditLine @relation(fields: [creditLineId], references: [id], onDelete: Cascade)
+  txType        String        // UTILIZE, REPAY, HOLD, LIMIT_ADJUST
+  amountInr     Float
+  orderId       String?
+  dueDate       DateTime?
+  referenceNote String?
+  createdAt     DateTime      @default(now())
+
+  @@index([creditLineId, createdAt])
+}
+
+model InspectionEscrowLink {
+  id                          String    @id @default(cuid())
+  orderId                     String
+  escrowId                    String?
+  fatSessionId                String?
+  workOrderId                 String?
+  sellerId                    String
+  buyerId                     String
+  videoWalkthroughUrl         String?
+  calibrationCertUrl          String?
+  testParameters              Json?
+  buyerSignedOff              Boolean   @default(false)
+  buyerSignedAt               DateTime?
+  escrowReleasedAt            DateTime?
+  commissioningAutoDispatched Boolean   @default(false)
+  status                      String    @default("PENDING_PROOF") // PENDING_PROOF, PROOF_SUBMITTED, BUYER_APPROVED, ESCROW_RELEASED, REJECTED
+  notes                       String?
+  createdAt                   DateTime  @default(now())
+  updatedAt                   DateTime  @updatedAt
+
+  @@index([orderId])
+  @@index([buyerId, status])
+  @@index([sellerId, status])
+}
+
+model WhatsappSession {
+  id                String               @id @default(cuid())
+  phone             String               @unique
+  userId            String?
+  roleContext       String               @default("BUYER")
+  lastIntent        String?
+  activeQuotationId String?
+  activeOrderId     String?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+  messages          WhatsappMessageLog[]
+}
+
+model WhatsappMessageLog {
+  id                String          @id @default(cuid())
+  sessionId         String
+  session           WhatsappSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  direction         String          // INBOUND, OUTBOUND
+  body              String
+  intent            String?
+  providerMessageId String?
+  metadata          Json?
+  createdAt         DateTime        @default(now())
+
+  @@index([sessionId, createdAt])
+}
+
+model DispatchLiveLocation {
+  id                String   @id @default(cuid())
+  entityType        String   // ORDER, WORK_ORDER
+  entityId          String
+  trackingToken     String   @unique
+  courierOrTechName String
+  courierPhone      String?
+  lat               Float
+  lng               Float
+  etaMinutes        Int      @default(30)
+  statusNote        String?
+  updatedAt         DateTime @updatedAt
+  createdAt         DateTime @default(now())
+
+  @@unique([entityType, entityId])
+  @@index([trackingToken])
+}
+
+// =============================================================================
+// FUTURE UPDATES SUITE: ONDC BECKN GATEWAY, GROUP-BUY DEMAND POOLS,
+// ENTERPRISE ESG / SCOPE-3 CARBON SCORING & DIGITAL ASSET PASSPORTS
+// =============================================================================
+
+model OndcTransactionLog {
+  id             String   @id @default(cuid())
+  transactionId  String
+  messageId      String
+  action         String   // search, select, init, confirm, status
+  domain         String   @default("ONDC:RET1A") // ONDC:RET1A B2B, ONDC:RET10 Retail
+  bapId          String   @default("ondc-buyer-app.example.in")
+  bppId          String   @default("bharathmart.in")
+  requestPayload Json
+  ackStatus      String   @default("ACK") // ACK, NACK
+  linkedOrderId  String?
+  createdAt      DateTime @default(now())
+
+  @@index([transactionId, action])
+  @@index([createdAt])
+}
+
+model GroupBuyPool {
+  id                 String               @id @default(cuid())
+  title              String
+  productId          String?
+  sellerId           String?
+  creatorUserId      String
+  unit               String               @default("Units")
+  standardPriceInr   Float
+  pooledTierPriceInr Float
+  targetQuantity     Int
+  committedQuantity  Int                  @default(0)
+  minJoinQuantity    Int                  @default(1)
+  deliveryCity       String?
+  endsAt             DateTime
+  status             String               @default("OPEN") // OPEN, UNLOCKED, EXPIRED, CANCELLED
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+  commitments        GroupBuyCommitment[]
+
+  @@index([status, endsAt])
+  @@index([productId])
+}
+
+model GroupBuyCommitment {
+  id              String       @id @default(cuid())
+  poolId          String
+  pool            GroupBuyPool @relation(fields: [poolId], references: [id], onDelete: Cascade)
+  buyerUserId     String
+  buyerName       String
+  quantity        Int
+  totalCommittedInr Float
+  status          String       @default("RESERVED") // RESERVED, ORDER_CREATED, CANCELLED
+  createdAt       DateTime     @default(now())
+
+  @@index([poolId])
+  @@index([buyerUserId])
+}
+
+model SupplierEsgProfile {
+  id                    String   @id @default(cuid())
+  sellerId              String   @unique
+  companyName           String
+  iso14001Certified     Boolean  @default(false)
+  zldWaterCompliant     Boolean  @default(false)
+  cbamExportReady       Boolean  @default(false)
+  renewableEnergyPct    Int      @default(0)
+  recycledPackagingPct  Int      @default(0)
+  greenMsmeTier         String   @default("BRONZE") // BRONZE, SILVER, GOLD
+  esgScore              Int      @default(55)
+  certificateDocUrl     String?
+  updatedAt             DateTime @updatedAt
+  createdAt             DateTime @default(now())
+
+  @@index([greenMsmeTier, esgScore])
+}
+
+model AssetPassport {
+  id                  String    @id @default(cuid())
+  passportCode        String    @unique // e.g. "BM-DPP-8422-XXXX"
+  productId           String
+  productName         String
+  serialNumber        String?
+  orderId             String?
+  buyerUserId         String?
+  sellerId            String?
+  sellerName          String?
+  manualUrl           String?
+  compatibleSpareIds  String[]  @default([])
+  warrantyExpiresAt   DateTime?
+  lastServicedAt      DateTime?
+  esgCarbonSavedKg    Float     @default(0)
+  specsSnapshot       Json?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@index([productId])
+  @@index([orderId])
+}
+
+// ============================================================================
+// AMAZON & INDIAMART ADDITIONAL PANELS SUITE
+// 1. Amazon Account Health Rating (AHR) & Policy Violation Appeals
+// 2. IndiaMART TradeKhata Digital Party Ledger
+// 3. IndiaMART Telesales, Account Manager & NACH Mandate Desk
+// 4. Amazon SP-API Solution Provider / Developer Portal
+// ============================================================================
+
+model SellerPolicyViolation {
+  id                      String    @id @default(cuid())
+  sellerId                String
+  productId               String?
+  category                String    // INTELLECTUAL_PROPERTY | AUTHENTICITY | RESTRICTED_PRODUCT | LATE_SHIPMENT | ORDER_DEFECT | PRICING_ABUSE
+  severity                String    @default("MEDIUM") // LOW | MEDIUM | HIGH | CRITICAL
+  pointsDeducted          Int       @default(40)
+  title                   String
+  description             String
+  evidenceUrl             String?
+  status                  String    @default("OPEN") // OPEN | APPEAL_SUBMITTED | UNDER_REVIEW | REINSTATED | UPHELD
+  appealRootCause         String?
+  appealCorrectiveActions String?
+  appealPreventiveSteps   String?
+  appealEvidenceUrl       String?
+  appealSubmittedAt       DateTime?
+  reviewedById            String?
+  reviewNote              String?
+  reviewedAt              DateTime?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  @@index([sellerId, status])
+  @@index([status, createdAt])
+}
+
+model TradeKhataEntry {
+  id             String    @id @default(cuid())
+  sellerId       String
+  partyName      String
+  partyPhone     String?
+  partyGstin     String?
+  entryType      String    // GAVE_CREDIT | RECEIVED_PAYMENT
+  amountInr      Float
+  invoiceNumber  String?
+  dueDate        DateTime?
+  paymentMode    String    @default("UPI") // UPI | NEFT | CASH | CHEQUE | CARD
+  notes          String?
+  reminderSentAt DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([sellerId, partyName])
+  @@index([sellerId, dueDate])
+}
+
+model SellerAccountAssignment {
+  id                 String    @id @default(cuid())
+  sellerId           String    @unique
+  accountManagerId   String?
+  accountManagerName String
+  accountManagerPhone String?
+  accountManagerEmail String?
+  telesalesStage     String    @default("ONBOARDED") // ONBOARDED | TRIAL_NURTURE | RENEWAL_DUE | UPSELL_PITCHED | RENEWED | CHURN_RISK
+  recommendedPlan    String?   // SILVER | GOLD | PLATINUM
+  renewalDueDate     DateTime?
+  lastCallAt         DateTime?
+  nextFollowUpAt     DateTime?
+  lastCallNotes      String?
+  nachMandateStatus  String    @default("NOT_ENROLLED") // NOT_ENROLLED | PENDING_BANK | ACTIVE | PAUSED | FAILED
+  nachBankRef        String?
+  nachMaxAmountInr   Float?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([telesalesStage, nextFollowUpAt])
+  @@index([nachMandateStatus])
+}
+
+model DeveloperApp {
+  id                 String    @id @default(cuid())
+  ownerUserId        String
+  organizationName   String
+  appName            String
+  appType            String    @default("PRIVATE_SELLER_ERP") // PRIVATE_SELLER_ERP | PUBLIC_APPSTORE | HYBRID_CONNECTOR
+  description        String
+  callbackUrl        String
+  webhookUrl         String?
+  scopes             String[]  @default([])
+  clientId           String    @unique
+  clientSecretHash   String
+  clientSecretPrefix String
+  environment        String    @default("SANDBOX") // SANDBOX | PRODUCTION
+  reviewStatus       String    @default("DRAFT") // DRAFT | PENDING_REVIEW | APPROVED | REJECTED | SUSPENDED
+  reviewNote         String?
+  reviewedById       String?
+  reviewedAt         DateTime?
+  sandboxCallsCount  Int       @default(0)
+  lastSandboxPingAt  DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([ownerUserId])
+  @@index([reviewStatus])
 }

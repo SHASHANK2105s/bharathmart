@@ -75,3 +75,11 @@ services:
       # Docker's internal DNS resolves "backend" to the right container on
       # this network.
       VITE_DEV_API_PROXY_TARGET: "http://backend:4000"
+      VITE_DEV_CRM_PROXY_TARGET: "http://crm:5000"
+      VITE_CRM_URL: "http://localhost:15000"
+
+  crm:
+    environment:
+      NODE_ENV: "development"
+      LEAD_WEBHOOK_SECRET: "technopac-webhook-dev-secret-change-me"
+      JWT_SECRET: "technopac-dev-secret-change-me"

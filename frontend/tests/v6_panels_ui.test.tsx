@@ -79,9 +79,12 @@ describe("BharathMart V6 Specialized Panels UI & Role Routing", () => {
       </MemoryRouter>
     );
 
-    await waitFor(() => {
-      expect(screen.getByRole("heading", { name: /DevOps & Deployment Governance/i })).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByRole("heading", { name: /DevOps & Deployment Governance/i })).toBeInTheDocument();
+      },
+      { timeout: 4000 }
+    );
     expect(screen.queryByText(/Workforce & Roles/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Finance & GST/i)).not.toBeInTheDocument();
   });

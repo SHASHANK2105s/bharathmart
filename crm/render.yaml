@@ -1,0 +1,26 @@
+# Render Blueprint for the client DEMO link (25 Nov 2026). Free plan: the app sleeps when idle (first open takes
+# ~30-60 s) and the disk is wiped on every restart / redeploy, so the demo returns to clean DEMO data each time.
+# scripts/demo-site-start.js fills an empty database with the TEST logins, DEMO records and the price list (no
+# purchase cost). Never point this at real data: DEMO_SITE=1 only belongs on a demo copy.
+services:
+  - type: web
+    name: technopac-crm-demo
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci
+    startCommand: node scripts/demo-site-start.js
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: DEMO_SITE
+        value: "1"
+      - key: AUTO_BACKUP
+        value: "off"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: TEST_ACCOUNTS_PASSWORD
+        sync: false   # you type it in Render when creating the service (8+ characters); share it with the client

@@ -107,19 +107,6 @@ export async function resolveEffectiveUnitPrice(params: {
     return { unitPrice: params.variantPriceFixed, pricingSource: "VARIANT" };
   }
 
-  const slabs = parsePriceSlabs(params.product.priceSlabs);
-  if (slabs.length > 0 && params.quantity > 1) {
-    let matched: PriceSlabEntry | undefined;
-    for (const slab of slabs) {
-      if (params.quantity >= slab.minQty && (slab.maxQty == null || params.quantity <= slab.maxQty)) {
-        matched = slab;
-      }
-    }
-    if (matched) {
-      return { unitPrice: matched.price, pricingSource: "VOLUME_SLAB" };
-    }
-  }
-
   const locPrices = parseLocationPrices(params.product.locationPrices);
   const cityKey = params.deliveryCity?.trim().toLowerCase();
   const stateKey = params.deliveryState?.trim().toLowerCase();
@@ -130,6 +117,7 @@ export async function resolveEffectiveUnitPrice(params: {
     return { unitPrice: locPrices[stateKey], pricingSource: "LOCATION" };
   }
 
+  const slabs = parsePriceSlabs(params.product.priceSlabs);
   if (slabs.length > 0) {
     let matched: PriceSlabEntry | undefined;
     for (const slab of slabs) {

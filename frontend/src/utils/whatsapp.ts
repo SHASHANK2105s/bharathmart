@@ -9,7 +9,7 @@ export function buildWhatsappLink(whatsappNumber: string, message: string): stri
 }
 
 export function productWhatsappMessage(productName: string, productUrl: string): string {
-  return `Hi, I'm interested in ${productName} on TechnoMart (link: ${productUrl})`;
+  return `Hi, I'm interested in ${productName} on BharathMart (link: ${productUrl})`;
 }
 
 // Fire-and-forget lead tracking so WhatsApp clicks show up in the seller's

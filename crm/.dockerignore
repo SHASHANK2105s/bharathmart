@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+
+node_modules
+db/*.db
+db/*.db-*
+db/technopac.db*
+backups
+logs
+uploads/*
+!uploads/.gitkeep
+test
+.git
+*.log
+*.sql

@@ -22,9 +22,68 @@ import {
   commitReservationsForOrder,
   releaseReservationsForOrder,
 } from "../services/stockReservation.service";
-import { recordOrderCaptureLedger, recordWebhookEventLog } from "../services/ledger.service";
+import { getTaxPolicy, recordOrderCaptureLedger, recordRefundLedger, recordWebhookEventLog } from "../services/ledger.service";
+import { syncOrderToCrm } from "../utils/crmBridge";
 import { writeOutboxEvent } from "../services/outbox.service";
 import { validateMoq, resolveEffectiveUnitPrice } from "../utils/b2bPricing";
+import { executeOrderRefund } from "../utils/refundHelper";
+import { evaluateCouponEligibility } from "../utils/couponEngine";
+
+function isOrderPaymentCaptured(order: { paymentMethod: string; paymentStatus: string }): boolean {
+  if (order.paymentMethod === "COD") return false;
+  const st = order.paymentStatus || "";
+  return (
+    st.startsWith("razorpay_paid:") ||
+    st.startsWith("cashfree_paid:") ||
+    st.startsWith("mock_paid:") ||
+    st === "upi_verified" ||
+    st === "PAID"
+  );
+}
+
+async function refundCancelledPaidOrder(
+  order: { id: string; buyerId: string; sellerId: string; totalAmount: number; paymentMethod: string; paymentStatus: string },
+  actorId: string,
+  note: string
+): Promise<{ attempted: boolean; ok: boolean; paymentStatus: string; error?: string }> {
+  if (!isOrderPaymentCaptured(order)) {
+    return { attempted: false, ok: true, paymentStatus: order.paymentStatus };
+  }
+  const refundRes = await executeOrderRefund({
+    orderId: order.id,
+    refundAmount: order.totalAmount,
+    note,
+  });
+  await prisma.order
+    .update({
+      where: { id: order.id },
+      data: {
+        paymentStatus: refundRes.paymentStatus,
+        ...(refundRes.ok && refundRes.paymentStatus !== "upi_manual_refund_pending" ? { refundedAt: new Date() } : {}),
+      },
+    })
+    .catch(() => undefined);
+
+  if (refundRes.ok) {
+    const totalPaise = toPaise(order.totalAmount);
+    const taxPolicy =
+      typeof getTaxPolicy === "function"
+        ? await getTaxPolicy()
+        : { tcsRatePct: 0.5, defaultGstRatePct: 18 };
+    const estTaxablePaise = Math.round(totalPaise / (1 + taxPolicy.defaultGstRatePct / 100));
+    await recordRefundLedger({
+      orderId: order.id,
+      buyerId: order.buyerId,
+      sellerId: order.sellerId,
+      refundPaise: totalPaise,
+      tcsReversalPaise: percentOfPaise(estTaxablePaise, taxPolicy.tcsRatePct),
+      idempotencyRef: `cancel_${order.id}`,
+      actorId,
+      description: `Pre-dispatch cancellation refund for order #${order.id.slice(-8)}: ${note}`,
+    }).catch(() => undefined);
+  }
+  return { attempted: true, ok: refundRes.ok, paymentStatus: refundRes.paymentStatus, error: refundRes.error };
+}
 
 const router = Router();
 
@@ -72,6 +131,7 @@ const checkoutSchema = z.object({
     )
     .min(1),
   couponCode: z.string().optional(),
+  couponCodes: z.array(z.string().trim().min(2).max(30)).max(2).optional(),
   // Phase 4 (buyer loyalty): whole points to redeem toward this
   // checkout's discount, on top of any coupon. See loyalty.routes.ts for
   // the redemption rate constant.
@@ -92,6 +152,7 @@ const checkoutSchema = z.object({
     .refine((v) => v === undefined || GSTIN_REGEX.test(v), { message: "Enter a valid 15-character GSTIN" }),
   // Cash on Delivery, Online, or Direct Free UPI
   paymentMethod: z.enum(["ONLINE", "COD", "UPI_DIRECT"]).optional().default("ONLINE"),
+  creditLineId: z.string().trim().optional(),
   upiUtr: z.string().trim().optional(),
   upiApp: z.enum(["gpay", "phonepe", "paytm", "bhim", "amazonpay", "cred", "whatsapp", "other", "vpa"]).optional(),
   upiVpa: z.string().trim().max(320).optional(),
@@ -113,6 +174,7 @@ const checkoutSchema = z.object({
   requestInstallation: z.boolean().optional().default(false),
   installationDate: z.string().trim().optional(),
   idempotencyKey: z.string().trim().min(8).max(120).optional(),
+  affiliateCode: z.string().trim().max(60).optional(),
 });
 
 interface CheckoutVariant {
@@ -257,7 +319,7 @@ router.get("/payment-config", (req: Request, res: Response) => {
 
 router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer, async (req: AuthedRequest, res, next) => {
   try {
-    const { items, couponCode, redeemPoints, addressId, buyerGstin, paymentMethod, upiUtr, upiApp, upiVpa, upiFlow, saveUpi, giftWrap, giftMessage, deliverySpeed, requestInstallation, installationDate, idempotencyKey } = checkoutSchema.parse(req.body);
+    const { items, couponCode, couponCodes, redeemPoints, addressId, buyerGstin, paymentMethod, creditLineId, upiUtr, upiApp, upiVpa, upiFlow, saveUpi, giftWrap, giftMessage, deliverySpeed, requestInstallation, installationDate, idempotencyKey, affiliateCode } = checkoutSchema.parse(req.body);
 
     if (idempotencyKey) {
       const existingOrder = await prisma.order.findFirst({
@@ -461,52 +523,78 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
     let appliedCouponCode: string | undefined;
     let appliedCouponLimit: number | null = null;
     let appliedCampaignId: string | null = null;
-    if (couponCode) {
-      const coupon = await prisma.coupon.findUnique({ where: { code: couponCode.trim().toUpperCase() } });
-      if (!coupon || !coupon.active) {
-        return res.status(400).json({ error: "Invalid or inactive coupon code" });
+    let effectiveAffiliateFromCoupon: string | null = null;
+    const appliedCouponList: Array<{
+      id: string;
+      code: string;
+      usageLimit: number | null;
+      campaignId: string | null;
+      discountPaise: number;
+    }> = [];
+
+    const candidateCodes = Array.from(
+      new Set(
+        [couponCode, ...(couponCodes || [])]
+          .filter((c): c is string => Boolean(c && c.trim()))
+          .map((c) => c.trim().toUpperCase())
+      )
+    );
+
+    if (candidateCodes.length > 0) {
+      let platformCouponCount = 0;
+      for (const code of candidateCodes) {
+        const coupon = await prisma.coupon.findUnique({ where: { code } });
+        if (!coupon || !coupon.active) {
+          return res.status(400).json({ error: "Invalid or inactive coupon code" });
+        }
+        if (!coupon.sellerId) {
+          platformCouponCount += 1;
+          if (platformCouponCount > 1) {
+            return res.status(400).json({ error: "Only one BharathMart platform coupon can be applied per order." });
+          }
+        }
+        if (!coupon.stackable && candidateCodes.length > 1) {
+          return res.status(400).json({ error: `Coupon ${coupon.code} cannot be combined with other promo codes.` });
+        }
+        const matchingLines = resolvedItems.filter((line) => {
+          const lineSellerId = line.offer ? line.offer.sellerId : line.product.sellerId;
+          if (coupon.sellerId && lineSellerId !== coupon.sellerId) return false;
+          if (coupon.productIds.length > 0 && !coupon.productIds.includes(line.productId)) return false;
+          if (coupon.categorySlug && line.product.category?.slug !== coupon.categorySlug) return false;
+          return true;
+        });
+        if (matchingLines.length === 0) {
+          return res.status(400).json({ error: "This coupon does not apply to any items in your cart." });
+        }
+        const eligiblePaise = matchingLines.reduce(
+          (sum, line) => sum + toPaise(line.unitPrice) * line.quantity,
+          0
+        );
+        const check = await evaluateCouponEligibility(prisma, {
+          coupon,
+          userId: req.user!.id,
+          scope: "ORDER",
+          eligiblePaise,
+        });
+        if (!check.ok) {
+          return res.status(check.status).json({ error: check.error });
+        }
+        discountPaise += check.discountPaise;
+        appliedCouponList.push({
+          id: coupon.id,
+          code: coupon.code,
+          usageLimit: coupon.usageLimit,
+          campaignId: coupon.campaignId ?? null,
+          discountPaise: check.discountPaise,
+        });
+        if (!effectiveAffiliateFromCoupon && coupon.affiliateCode) {
+          effectiveAffiliateFromCoupon = coupon.affiliateCode;
+        }
       }
-      const now = new Date();
-      if (coupon.startsAt && coupon.startsAt > now) {
-        return res.status(400).json({ error: "This coupon promotion has not started yet" });
-      }
-      if (coupon.expiresAt && coupon.expiresAt < now) {
-        return res.status(400).json({ error: "This coupon has expired" });
-      }
-      if (coupon.usageLimit != null && coupon.usedCount >= coupon.usageLimit) {
-        return res.status(400).json({ error: "This coupon has reached its usage limit" });
-      }
-      if (coupon.targetUserIds.length > 0 && !coupon.targetUserIds.includes(req.user!.id)) {
-        return res.status(403).json({ error: "This coupon is not assigned to your account" });
-      }
-      const matchingLines = resolvedItems.filter((line) => {
-        const lineSellerId = line.offer ? line.offer.sellerId : line.product.sellerId;
-        if (coupon.sellerId && lineSellerId !== coupon.sellerId) return false;
-        if (coupon.productIds.length > 0 && !coupon.productIds.includes(line.productId)) return false;
-        if (coupon.categorySlug && line.product.category?.slug !== coupon.categorySlug) return false;
-        return true;
-      });
-      if (matchingLines.length === 0) {
-        return res.status(400).json({ error: "This coupon does not apply to any items in your cart." });
-      }
-      const eligiblePaise = matchingLines.reduce(
-        (sum, line) => sum + toPaise(line.unitPrice) * line.quantity,
-        0
-      );
-      if (coupon.minOrderAmount != null && eligiblePaise < toPaise(coupon.minOrderAmount)) {
-        return res.status(400).json({ error: `This coupon requires at least ₹${coupon.minOrderAmount} of eligible items` });
-      }
-      discountPaise =
-        coupon.discountType === "PERCENT"
-          ? percentOfPaise(eligiblePaise, coupon.discountValue)
-          : toPaise(coupon.discountValue);
-      if (coupon.maxDiscountAmount != null && coupon.maxDiscountAmount > 0) {
-        discountPaise = Math.min(discountPaise, toPaise(coupon.maxDiscountAmount));
-      }
-      discountPaise = Math.min(discountPaise, eligiblePaise);
-      appliedCouponCode = coupon.code;
-      appliedCouponLimit = coupon.usageLimit;
-      appliedCampaignId = coupon.campaignId ?? null;
+      discountPaise = Math.min(discountPaise, subtotalPaise);
+      appliedCouponCode = appliedCouponList[0]?.code;
+      appliedCouponLimit = appliedCouponList[0]?.usageLimit ?? null;
+      appliedCampaignId = appliedCouponList[0]?.campaignId ?? null;
     }
 
     let pointsToRedeem = 0;
@@ -652,8 +740,25 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
       return { sellerAmount, platformAmount, hasVerifiedPayout, razorpayAccountId: seller?.payoutAccount?.razorpayAccountId };
     }
 
+    let activeCreditLine: { id: string; approvedLimitInr: number; utilizedInr: number; netDays: number; overdueInr: number; status: string; buyerUserId: string } | null = null;
+    if (creditLineId) {
+      activeCreditLine = await prisma.b2bCreditLine.findUnique({ where: { id: creditLineId } });
+      if (!activeCreditLine || activeCreditLine.buyerUserId !== req.user!.id) {
+        return res.status(403).json({ error: "Selected B2B credit line does not belong to this buyer account." });
+      }
+      if (activeCreditLine.status !== "ACTIVE") {
+        return res.status(400).json({ error: `Credit line is ${activeCreditLine.status} and cannot be drawn.` });
+      }
+      if (activeCreditLine.overdueInr > 0) {
+        return res.status(400).json({ error: "Resolve overdue credit balance before placing a Net-Terms order." });
+      }
+      if (activeCreditLine.approvedLimitInr - activeCreditLine.utilizedInr < grandTotal) {
+        return res.status(400).json({ error: "Insufficient available Net-Terms credit limit for this order." });
+      }
+    }
+
     let paymentOrder: Awaited<ReturnType<typeof createPaymentOrder>> | null = null;
-    if (paymentMethod === "ONLINE") {
+    if (paymentMethod === "ONLINE" && !activeCreditLine) {
       const inlineTransfer =
         !isMultiSeller && sellerGroups.length === 1
           ? (() => {
@@ -665,14 +770,15 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
           : undefined;
       paymentOrder = await createPaymentOrder(grandTotal, `BharathMart_${req.user!.id}_${Date.now()}`, inlineTransfer);
     }
-    const initialPaymentStatus =
-      paymentMethod === "COD"
-        ? "cod_pending"
-        : paymentMethod === "UPI_DIRECT"
-        ? (upiUtr ? "upi_pending_verification" : upiFlow ? "upi_awaiting_payment" : "upi_pending")
-        : paymentOrder!.provider === "razorpay"
-        ? `razorpay_created:${paymentOrder!.orderId}`
-        : `mock_paid:${paymentOrder!.orderId}`;
+    const initialPaymentStatus = activeCreditLine
+      ? `credit_net_${activeCreditLine.netDays}`
+      : paymentMethod === "COD"
+      ? "cod_pending"
+      : paymentMethod === "UPI_DIRECT"
+      ? (upiUtr ? "upi_pending_verification" : upiFlow ? "upi_awaiting_payment" : "upi_pending")
+      : paymentOrder!.provider === "razorpay"
+      ? `razorpay_created:${paymentOrder!.orderId}`
+      : `mock_paid:${paymentOrder!.orderId}`;
 
     let orders: Array<
       Prisma.OrderGetPayload<{
@@ -681,25 +787,25 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
     > = [];
     try {
       orders = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-        if (appliedCouponCode) {
+        for (const appliedC of appliedCouponList) {
           const couponUpdate = await tx.coupon.updateMany({
             where: {
-              code: appliedCouponCode,
+              id: appliedC.id,
               active: true,
-              ...(appliedCouponLimit != null ? { usedCount: { lt: appliedCouponLimit } } : {}),
+              ...(appliedC.usageLimit != null ? { usedCount: { lt: appliedC.usageLimit } } : {}),
             },
             data: { usedCount: { increment: 1 } },
           });
           if (couponUpdate.count === 0) {
             throw new OutOfStockError("Coupon is no longer available or reached its usage limit.");
           }
-          if (appliedCampaignId) {
+          if (appliedC.campaignId) {
             await tx.marketingCampaign.updateMany({
-              where: { id: appliedCampaignId },
+              where: { id: appliedC.campaignId },
               data: {
                 attributedOrders: { increment: 1 },
                 attributedGmvInr: { increment: grandTotal },
-                actualSpendInr: { increment: discountAmount },
+                actualSpendInr: { increment: fromPaise(appliedC.discountPaise) },
               },
             });
           }
@@ -715,6 +821,25 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
           const account = await tx.loyaltyAccount.findUniqueOrThrow({ where: { userId: req.user!.id } });
           await tx.loyaltyTransaction.create({
             data: { accountId: account.id, type: "REDEEMED_CHECKOUT", points: -pointsToRedeem, note: `Checkout ${checkoutGroupId.slice(0, 8)}` },
+          });
+        }
+        if (activeCreditLine) {
+          const maxPriorUtilized = Math.max(0, activeCreditLine.approvedLimitInr - grandTotal);
+          const creditDraw = await tx.b2bCreditLine.updateMany({
+            where: { id: activeCreditLine.id, status: "ACTIVE", utilizedInr: { lte: maxPriorUtilized } },
+            data: { utilizedInr: { increment: grandTotal } },
+          });
+          if (creditDraw.count === 0) {
+            throw new OutOfStockError("Insufficient available Net-Terms credit limit.");
+          }
+          await tx.b2bCreditTransaction.create({
+            data: {
+              creditLineId: activeCreditLine.id,
+              txType: "UTILIZE",
+              amountInr: grandTotal,
+              dueDate: new Date(Date.now() + activeCreditLine.netDays * 86_400_000),
+              referenceNote: `Checkout ${checkoutGroupId.slice(0, 8)} (Net-${activeCreditLine.netDays})`,
+            },
           });
         }
 
@@ -739,6 +864,7 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
               addressId: address.id,
               totalAmount: group.total,
               couponCode: appliedCouponCode,
+              couponCodes: appliedCouponList.map((c) => c.code),
               discountAmount: Math.round(group.discountShare * 100) / 100,
               // Recorded on the first sibling order only (not split
               // across the group) — the rollback path sums this field
@@ -764,6 +890,9 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
               requestInstallation: Boolean(requestInstallation),
               installationDate: installationDate ? new Date(installationDate) : null,
               idempotencyKey: index === 0 && idempotencyKey ? idempotencyKey : null,
+              affiliateCode: affiliateCode
+                ? affiliateCode.trim().toUpperCase()
+                : effectiveAffiliateFromCoupon,
               items: {
                 create: group.items.map((line) => ({
                   productId: line.productId,
@@ -786,6 +915,7 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
         const committedImmediately =
           paymentMethod === "COD" ||
           initialPaymentStatus.startsWith("mock_paid:") ||
+          initialPaymentStatus.startsWith("credit_net_") ||
           initialPaymentStatus === "upi_pending_verification";
 
         for (const line of resolvedItems) {
@@ -877,6 +1007,27 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
           });
         }
 
+        if (appliedCouponList.length > 0 && created[0]) {
+          for (const appliedC of appliedCouponList) {
+            await tx.couponRedemption
+              .create({
+                data: {
+                  couponId: appliedC.id,
+                  userId: req.user!.id,
+                  orderId: created[0].id,
+                  discountInr: fromPaise(appliedC.discountPaise),
+                },
+              })
+              .catch(() => undefined);
+            await tx.clippedCoupon
+              .updateMany({
+                where: { userId: req.user!.id, couponId: appliedC.id, redeemedAt: null },
+                data: { redeemedAt: new Date() },
+              })
+              .catch(() => undefined);
+          }
+        }
+
         return created;
       });
     } catch (err) {
@@ -894,6 +1045,45 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
     // payment settles.
     for (const productId of new Set(resolvedItems.map((line) => line.productId))) {
       checkLowStock(productId).catch(() => undefined);
+    }
+
+    // Affiliate / Associate commission attribution (blocks self-referral; supports promo code attribution)
+    const effectiveAff = affiliateCode?.trim() || effectiveAffiliateFromCoupon;
+    if (effectiveAff && orders.length > 0) {
+      const normalizedAff = effectiveAff.toUpperCase();
+      prisma.affiliateProfile
+        .findUnique({ where: { affiliateCode: normalizedAff } })
+        .then(async (aff) => {
+          if (!aff || aff.status !== "ACTIVE" || aff.userId === req.user!.id) return;
+          for (const ord of orders) {
+            const commissionInr = roundInr((ord.totalAmount * aff.commissionRatePercent) / 100);
+            await prisma.affiliateCommission
+              .create({
+                data: {
+                  affiliateId: aff.id,
+                  orderId: ord.id,
+                  orderAmountInr: ord.totalAmount,
+                  commissionRatePercent: aff.commissionRatePercent,
+                  commissionInr,
+                  status: "PENDING",
+                },
+              })
+              .catch(() => undefined);
+          }
+          const totalCommission = roundInr(
+            orders.reduce((s, o) => s + (o.totalAmount * aff.commissionRatePercent) / 100, 0)
+          );
+          await prisma.affiliateProfile
+            .update({
+              where: { id: aff.id },
+              data: {
+                totalOrders: { increment: orders.length },
+                totalEarnedInr: { increment: totalCommission },
+              },
+            })
+            .catch(() => undefined);
+        })
+        .catch(() => undefined);
     }
 
     // Save customer's UPI VPA for 1-tap Amazon-style reuse if requested
@@ -972,6 +1162,20 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
       });
     }
 
+    if (activeCreditLine) {
+      for (const order of orders) sendOrderConfirmedNotifications(order as any, order.totalAmount);
+      return res.status(201).json({
+        orders,
+        checkoutGroupId,
+        payment: {
+          provider: `credit_net_${activeCreditLine.netDays}`,
+          requiresAction: false,
+          creditLineId: activeCreditLine.id,
+          netDays: activeCreditLine.netDays,
+        },
+      });
+    }
+
     // COD and mock-mode ONLINE orders are already settled/confirmed immediately
     if (paymentMethod === "COD" || (paymentOrder && paymentOrder.provider === "mock")) {
       for (const order of orders) sendOrderConfirmedNotifications(order as any, order.totalAmount);
@@ -1024,7 +1228,21 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
 // became confirmed" always triggers the same email + in-app notifications
 // exactly once.
 function sendOrderConfirmedNotifications(
-  order: { id: string; buyerId: string; sellerId: string; buyer: { email: string; name: string }; seller: { userId: string; companyName: string }; estimatedDeliveryAt?: Date | null; status: string; totalAmount: number; createdAt: Date },
+  order: {
+    id: string;
+    buyerId: string;
+    sellerId: string;
+    buyer: { email: string; name: string; phone?: string | null };
+    seller: { userId: string; companyName: string };
+    estimatedDeliveryAt?: Date | null;
+    status: string;
+    totalAmount: number;
+    createdAt: Date;
+    shippingAddress?: string;
+    buyerGst?: string | null;
+    paymentMethod?: string;
+    items?: Array<{ product?: { name?: string } }>;
+  },
   total: number
 ) {
   const deliveryLine = order.estimatedDeliveryAt
@@ -1065,6 +1283,21 @@ function sendOrderConfirmedNotifications(
     totalAmount: order.totalAmount,
     createdAt: order.createdAt.toISOString(),
   }).catch(() => undefined);
+
+  if (order.shippingAddress || order.buyer.email) {
+    void syncOrderToCrm({
+      id: order.id,
+      totalAmount: order.totalAmount,
+      shippingAddress: order.shippingAddress || "India",
+      buyerName: order.buyer.name,
+      buyerEmail: order.buyer.email,
+      buyerPhone: order.buyer.phone ?? null,
+      buyerGst: order.buyerGst ?? null,
+      sellerCompany: order.seller.companyName,
+      itemNames: (order.items ?? []).map((i) => i.product?.name || "").filter(Boolean),
+      paymentMethod: order.paymentMethod,
+    });
+  }
 }
 
 // Fires an email (in addition to the in-app notify() call already made by
@@ -1075,7 +1308,7 @@ function sendStatusChangeEmail(order: { id: string; buyer: { email: string; name
   const statusLabel = status.replace(/_/g, " ").toLowerCase();
   sendEmail({
     to: order.buyer.email,
-    subject: `Your TechnoMart order #${order.id.slice(-8)} is ${statusLabel}`,
+    subject: `Your BharathMart order #${order.id.slice(-8)} is ${statusLabel}`,
     text: `Hi ${order.buyer.name}, your order #${order.id.slice(-8)} is now ${statusLabel}.${extra ? ` ${extra}` : ""}`,
   }).catch(() => undefined);
 }
@@ -1297,7 +1530,7 @@ const verifyUpiSchema = z.object({
 });
 
 // Seller or Admin manually verifies receipt of direct UPI funds
-router.post("/:id/verify-upi", requireAuth, requireRole("SELLER", "ADMIN", "FINANCE_ADMIN"), async (req: AuthedRequest, res, next) => {
+router.post("/:id/verify-upi", requireAuth, requireRole("SELLER", "ADMIN", "FINANCE_ADMIN", "FINANCE_OFFICER"), async (req: AuthedRequest, res, next) => {
   try {
     const { approve } = verifyUpiSchema.parse(req.body || {});
     const order = await prisma.order.findUnique({
@@ -1307,7 +1540,11 @@ router.post("/:id/verify-upi", requireAuth, requireRole("SELLER", "ADMIN", "FINA
     if (!order) {
       return res.status(404).json({ error: "Order not found" });
     }
-    const isAdmin = req.user!.role === "ADMIN" || req.user!.role === "FINANCE_ADMIN" || req.user!.role === "SUPER_ADMIN";
+    const isAdmin =
+      req.user!.role === "ADMIN" ||
+      req.user!.role === "FINANCE_ADMIN" ||
+      req.user!.role === "FINANCE_OFFICER" ||
+      req.user!.role === "SUPER_ADMIN";
     if (order.seller.userId !== req.user!.id && !isAdmin) {
       return res.status(403).json({ error: "Only the order seller or admin can verify payment" });
     }
@@ -1399,7 +1636,7 @@ router.post("/:id/verify-upi", requireAuth, requireRole("SELLER", "ADMIN", "FINA
 // the usual order-confirmed notifications, all exactly once per order.
 type OrderWithBuyerAndPayout = Prisma.OrderGetPayload<{ include: { buyer: true; seller: { include: { payoutAccount: true } } } }>;
 
-async function confirmRazorpayPaymentForGroup(siblingOrders: OrderWithBuyerAndPayout[], razorpayPaymentId: string) {
+export async function confirmRazorpayPaymentForGroup(siblingOrders: OrderWithBuyerAndPayout[], razorpayPaymentId: string) {
   const isMultiSeller = siblingOrders.length > 1;
   const updatedOrders = [];
   for (const order of siblingOrders) {
@@ -1568,7 +1805,7 @@ export async function cancelPendingCashfreeGroup(siblingOrders: any[]) {
         } else if (item.variantId) {
           await tx.productVariant.update({ where: { id: item.variantId }, data: { stock: { increment: item.quantity } } });
         } else {
-          await tx.product.update({ where: { id: item.productId }, data: { stock: { increment: item.quantity } } });
+          await tx.product.updateMany({ where: { id: item.productId, stock: { not: null } }, data: { stock: { increment: item.quantity } } });
         }
       }
     }
@@ -1595,6 +1832,9 @@ export async function cancelPendingCashfreeGroup(siblingOrders: any[]) {
       }
     }
   });
+  for (const order of pendingOrders) {
+    await releaseReservationsForOrder(order.id, "PAYMENT_FAILED").catch(() => undefined);
+  }
 }
 
 // Razorpay webhook — NOT behind requireAuth (Razorpay itself calls this,
@@ -1711,8 +1951,16 @@ export async function razorpayWebhookHandler(req: Request, res: Response) {
       // usage bump (once per checkout, not once per sibling order), and
       // mark every pending order in the group cancelled so nothing sits
       // around looking "placed" with a dead payment behind it.
+      const cancelledIds: string[] = [];
       await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
         for (const order of pendingOrders) {
+          const claimed = await tx.order.updateMany({
+            where: { id: order.id, status: { not: "CANCELLED" } },
+            data: { status: "CANCELLED", cancelledAt: new Date(), paymentStatus: "razorpay_failed" },
+          });
+          if (claimed.count === 0) continue;
+          cancelledIds.push(order.id);
+
           const items = await tx.orderItem.findMany({ where: { orderId: order.id } });
           for (const item of items) {
             if (item.offerId) {
@@ -1720,7 +1968,7 @@ export async function razorpayWebhookHandler(req: Request, res: Response) {
             } else if (item.variantId) {
               await tx.productVariant.update({ where: { id: item.variantId }, data: { stock: { increment: item.quantity } } });
             } else {
-              await tx.product.update({ where: { id: item.productId }, data: { stock: { increment: item.quantity } } });
+              await tx.product.updateMany({ where: { id: item.productId, stock: { not: null } }, data: { stock: { increment: item.quantity } } });
             }
           }
         }
@@ -1742,13 +1990,10 @@ export async function razorpayWebhookHandler(req: Request, res: Response) {
             });
           }
         }
-        for (const order of pendingOrders) {
-          await tx.order.update({
-            where: { id: order.id },
-            data: { status: "CANCELLED", cancelledAt: new Date(), paymentStatus: "razorpay_failed" },
-          });
-        }
       });
+      for (const orderId of cancelledIds) {
+        await releaseReservationsForOrder(orderId, "PAYMENT_FAILED").catch(() => undefined);
+      }
       for (const order of pendingOrders) {
         notify({
           userId: order.buyerId,
@@ -1822,11 +2067,16 @@ router.get("/me", requireAuth, requireRole("BUYER"), async (req: AuthedRequest, 
         items: {
           include: {
             product: { include: { seller: true, category: true } },
+            variant: true,
+            offer: { include: { seller: true } },
             returnRequests: true,
           },
         },
         seller: true,
         address: true,
+        deliveryAssignments: {
+          include: { partner: { select: { fullName: true, phone: true, vehicleType: true, vehicleRegNumber: true } } },
+        },
       },
       orderBy: { createdAt: "desc" },
     });
@@ -1981,7 +2231,11 @@ router.get("/:id/invoice", requireAuth, async (req: AuthedRequest, res, next) =>
 
     const isBuyer = order.buyerId === req.user!.id;
     const isSeller = order.seller.userId === req.user!.id;
-    const isAdmin = req.user!.role === "ADMIN" || req.user!.role === "FINANCE_ADMIN" || req.user!.role === "SUPER_ADMIN";
+    const isAdmin =
+      req.user!.role === "ADMIN" ||
+      req.user!.role === "FINANCE_ADMIN" ||
+      req.user!.role === "FINANCE_OFFICER" ||
+      req.user!.role === "SUPER_ADMIN";
     if (!isBuyer && !isSeller && !isAdmin) {
       return res.status(403).json({ error: "Not your order" });
     }
@@ -2061,6 +2315,7 @@ router.post("/:id/cancel", requireAuth, requireRole("BUYER"), async (req: Authed
     });
 
     await releaseReservationsForOrder(order.id, "BUYER_CANCELLED").catch(() => undefined);
+    const refund = await refundCancelledPaidOrder(order, buyerId, reason);
 
     notify({
       userId: order.seller.userId,
@@ -2072,7 +2327,11 @@ router.post("/:id/cancel", requireAuth, requireRole("BUYER"), async (req: Authed
     notify({
       userId: buyerId,
       type: "ORDER_STATUS",
-      message: `Order #${order.id.slice(-8)} has been cancelled successfully.`,
+      message: refund.attempted
+        ? refund.ok
+          ? `Order #${order.id.slice(-8)} cancelled and refund initiated (${refund.paymentStatus}).`
+          : `Order #${order.id.slice(-8)} cancelled; automated refund failed and was escalated to Finance Ops.`
+        : `Order #${order.id.slice(-8)} has been cancelled successfully.`,
       link: `/dashboard/buyer`,
     });
 
@@ -2088,7 +2347,7 @@ router.post("/:id/cancel", requireAuth, requireRole("BUYER"), async (req: Authed
       createdAt: order.createdAt.toISOString(),
     }).catch(() => undefined);
 
-    res.json({ ok: true, message: "Order cancelled successfully" });
+    res.json({ ok: true, message: "Order cancelled successfully", refund });
   } catch (err) {
     next(err);
   }
@@ -2192,8 +2451,8 @@ router.patch("/:id/status", requireAuth, requireRole("SELLER"), async (req: Auth
     }
 
     const updated = await prisma.$transaction(async (tx) => {
-      const nextOrder = await tx.order.update({
-        where: { id: req.params.id },
+      const claimed = await tx.order.updateMany({
+        where: { id: req.params.id, status: order.status },
         data: {
           status,
           [timestampField[status]]: new Date(),
@@ -2209,6 +2468,10 @@ router.patch("/:id/status", requireAuth, requireRole("SELLER"), async (req: Auth
           ...(status === "DELIVERED" && order.paymentMethod === "COD" ? { codCollected: true, codCollectedAt: new Date() } : {}),
         },
       });
+      if (claimed.count === 0) {
+        return null;
+      }
+      const nextOrder = await tx.order.findUniqueOrThrow({ where: { id: req.params.id } });
 
       if (status === "CANCELLED") {
         await tx.stockReservation
@@ -2226,8 +2489,8 @@ router.patch("/:id/status", requireAuth, requireRole("SELLER"), async (req: Auth
               data: { stock: { increment: item.quantity } },
             });
           } else {
-            await tx.product.update({
-              where: { id: item.productId },
+            await tx.product.updateMany({
+              where: { id: item.productId, stock: { not: null } },
               data: { stock: { increment: item.quantity } },
             });
           }
@@ -2236,7 +2499,13 @@ router.patch("/:id/status", requireAuth, requireRole("SELLER"), async (req: Auth
       return nextOrder;
     });
 
+    if (!updated) {
+      return res.status(409).json({ error: `Order #${order.id.slice(-8)} status changed concurrently; please refresh.` });
+    }
+
     if (status === "CANCELLED") {
+      await releaseReservationsForOrder(order.id, "SELLER_CANCELLED").catch(() => undefined);
+      await refundCancelledPaidOrder(order, req.user!.id, "Seller cancelled order");
       for (const item of order.items) {
         checkBackInStock(item.productId).catch(() => undefined);
       }

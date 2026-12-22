@@ -18,8 +18,8 @@ router.get("/", async (_req, res, next) => {
   }
 });
 
-// Admin: full list including inactive ones, for the management tab.
-router.get("/all", requireAuth, requireRole("ADMIN"), async (_req, res, next) => {
+// Admin / Marketing Manager: full list including inactive ones, for the management tab.
+router.get("/all", requireAuth, requireRole("ADMIN", "MARKETING_MANAGER"), async (_req, res, next) => {
   try {
     const banners = await prisma.promoBanner.findMany({ orderBy: { sortOrder: "asc" } });
     res.json(banners);
@@ -39,7 +39,7 @@ const bannerSchema = z.object({
   sortOrder: z.number().int().optional(),
 });
 
-router.post("/", requireAuth, requireRole("ADMIN"), async (req, res, next) => {
+router.post("/", requireAuth, requireRole("ADMIN", "MARKETING_MANAGER"), async (req, res, next) => {
   try {
     const data = bannerSchema.parse(req.body);
     const banner = await prisma.promoBanner.create({ data });
@@ -49,7 +49,7 @@ router.post("/", requireAuth, requireRole("ADMIN"), async (req, res, next) => {
   }
 });
 
-router.patch("/:id", requireAuth, requireRole("ADMIN"), async (req, res, next) => {
+router.patch("/:id", requireAuth, requireRole("ADMIN", "MARKETING_MANAGER"), async (req, res, next) => {
   try {
     const data = bannerSchema.partial().parse(req.body);
     const banner = await prisma.promoBanner.update({ where: { id: req.params.id }, data });
@@ -59,7 +59,7 @@ router.patch("/:id", requireAuth, requireRole("ADMIN"), async (req, res, next) =
   }
 });
 
-router.delete("/:id", requireAuth, requireRole("ADMIN"), async (req, res, next) => {
+router.delete("/:id", requireAuth, requireRole("ADMIN", "MARKETING_MANAGER"), async (req, res, next) => {
   try {
     await prisma.promoBanner.delete({ where: { id: req.params.id } });
     res.status(204).send();

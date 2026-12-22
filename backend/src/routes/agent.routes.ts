@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AuthedRequest, requireAuth, requireRole } from "../middleware/auth";
+import { isSafeMediaOrUploadUrl } from "../utils/urlValidator";
 
 const router = Router();
 
@@ -24,7 +25,11 @@ const profileSchema = z.object({
   pincode: z.string().max(20).optional(),
   yearsExperience: z.coerce.number().int().min(0).optional(),
   bio: z.string().max(2000).optional(),
-  idProofUrl: z.string().max(2000).optional(),
+  idProofUrl: z
+    .string()
+    .max(2000)
+    .refine((v) => v === "" || isSafeMediaOrUploadUrl(v), "Invalid or unsafe ID proof URL")
+    .optional(),
 });
 
 router.put("/me/profile", requireAuth, requireRole("AGENT"), async (req: AuthedRequest, res, next) => {

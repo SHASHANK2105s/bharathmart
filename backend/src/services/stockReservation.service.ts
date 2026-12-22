@@ -256,15 +256,44 @@ export async function expireStaleStockReservations(): Promise<{ expiredCount: nu
       order.paymentStatus === "upi_pending";
     if (!isUnpaidPending) continue;
 
-    await prisma.order.update({
-      where: { id: order.id },
-      data: {
-        status: "CANCELLED",
-        cancelledAt: now,
-        paymentStatus: "reservation_expired",
-      },
+    const claimed = await prisma.$transaction(async (tx) => {
+      const updated = await tx.order.updateMany({
+        where: { id: order.id, status: "PLACED" },
+        data: {
+          status: "CANCELLED",
+          cancelledAt: now,
+          paymentStatus: "reservation_expired",
+        },
+      });
+      if (updated.count === 0) return false;
+
+      if (order.couponCode) {
+        await tx.coupon.updateMany({
+          where: { code: order.couponCode, usedCount: { gt: 0 } },
+          data: { usedCount: { decrement: 1 } },
+        });
+      }
+
+      if (order.redeemedLoyaltyPoints > 0) {
+        const account = await tx.loyaltyAccount.findUnique({ where: { userId: order.buyerId } });
+        if (account) {
+          await tx.loyaltyAccount.update({
+            where: { id: account.id },
+            data: { balance: { increment: order.redeemedLoyaltyPoints } },
+          });
+          await tx.loyaltyTransaction.create({
+            data: {
+              accountId: account.id,
+              type: "REDEEMED_CHECKOUT",
+              points: order.redeemedLoyaltyPoints,
+              note: `Refunded — reservation expired on order #${order.id.slice(-8)}`,
+            },
+          });
+        }
+      }
+      return true;
     });
-    cancelledOrders += 1;
+    if (claimed) cancelledOrders += 1;
   }
 
   for (const pid of restockedProductIds) {

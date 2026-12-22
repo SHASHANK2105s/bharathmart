@@ -2,13 +2,14 @@ import { FormEvent, useEffect, useState } from "react";
 import { Megaphone, MessageSquarePlus, Store, Users } from "lucide-react";
 import { api } from "../../../api/client";
 import { V6EmptyState, V6PanelShell, V6StatusChip, toneForStatus } from "./V6Shared";
+import UnifiedCrmHub from "../../crm/UnifiedCrmHub";
 
 export default function CrmGrowthV6Panel() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
-  const [subTab, setSubTab] = useState<"buyers" | "sellers" | "marketing" | "interactions">("buyers");
+  const [subTab, setSubTab] = useState<"buyers" | "sellers" | "marketing" | "interactions" | "crmBridge">("buyers");
   const [q, setQ] = useState("");
 
   const [intForm, setIntForm] = useState({ entityType: "BUYER", entityId: "", channel: "PHONE", summary: "", lifecycleStage: "ACTIVE" });
@@ -151,6 +152,7 @@ export default function CrmGrowthV6Panel() {
           { k: "sellers", label: `Seller CRM (${data?.sellerCrm?.length || 0})` },
           { k: "marketing", label: `Campaigns & Coupons (${data?.campaigns?.length || 0})` },
           { k: "interactions", label: `CRM Logs (${data?.interactions?.length || 0})` },
+          { k: "crmBridge", label: "Operations CRM (19 Panels)" },
         ].map((t) => (
           <button key={t.k} type="button" onClick={() => setSubTab(t.k as any)} className={subTab === t.k ? "tab-glass-active text-xs" : "tab-glass text-xs"}>
             {t.label}
@@ -267,6 +269,7 @@ export default function CrmGrowthV6Panel() {
           ))}
         </div>
       )}
+      {subTab === "crmBridge" && <UnifiedCrmHub />}
     </V6PanelShell>
   );
 }

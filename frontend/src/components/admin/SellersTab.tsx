@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Store } from "lucide-react";
 import { api } from "../../api/client";
+import { openProtectedFile } from "../../utils/privateFile";
 import { SellerProfile } from "../../types";
 import { Pill, TextAction, StatusBadge, RowIcon } from "./shared";
 
@@ -147,9 +148,13 @@ export default function SellersTab() {
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs text-gray-400">GST/KYC:</span>
                 {s.verificationDocUrl ? (
-                  <a href={s.verificationDocUrl} target="_blank" rel="noreferrer" className="text-xs text-brand-blue underline">
+                  <button
+                    type="button"
+                    onClick={() => openProtectedFile(api, s.verificationDocUrl!).catch(() => setErrorMsg("Failed to open verification document."))}
+                    className="text-xs text-brand-blue underline"
+                  >
                     View document
-                  </a>
+                  </button>
                 ) : (
                   <span className="text-xs text-gray-300">Not submitted</span>
                 )}

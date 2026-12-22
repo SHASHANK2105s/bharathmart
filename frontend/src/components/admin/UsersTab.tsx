@@ -12,6 +12,8 @@ const roleFilters: (Role | "ALL")[] = [
   "ENGINEER",
   "SUPPLIER",
   "DISTRIBUTOR",
+  "AFFILIATE",
+  "DELIVERY_PARTNER",
   "AGENT",
   "ADMIN",
   "SUPER_ADMIN",
@@ -37,6 +39,8 @@ const roleColors: Record<Role, string> = {
   ENGINEER: "bg-cyan-500/10 text-cyan-400 border-cyan-500/20",
   SUPPLIER: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20",
   DISTRIBUTOR: "bg-purple-500/10 text-purple-400 border-purple-500/20",
+  AFFILIATE: "bg-orange-500/10 text-orange-600 border-orange-500/20",
+  DELIVERY_PARTNER: "bg-sky-500/10 text-sky-600 border-sky-500/20",
   AGENT: "bg-brand-yellow/25 text-brand-text dark:text-dark-text border-brand-yellow/30",
   ADMIN: "bg-gray-800/10 text-gray-700 dark:text-dark-textMuted border-gray-300 dark:border-dark-border",
   SUPER_ADMIN: "bg-rose-500/15 text-rose-700 border-rose-300",
@@ -115,7 +119,7 @@ export default function UsersTab() {
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2 mb-4">
-        <div className="flex gap-1.5">
+        <div className="flex flex-wrap gap-1.5">
           {roleFilters.map((r) => (
             <button
               key={r}
@@ -192,7 +196,30 @@ export default function UsersTab() {
                     className="input-glass text-xs py-1.5 px-2"
                   >
                     {(
-                      ["BUYER", "SELLER", "CLIENT", "ENGINEER", "SUPPLIER", "DISTRIBUTOR", "AGENT", "ADMIN", "FINANCE_ADMIN", "MARKETING_MANAGER", "SUPER_ADMIN"] as Role[]
+                      [
+                        "BUYER",
+                        "SELLER",
+                        "CLIENT",
+                        "ENGINEER",
+                        "SUPPLIER",
+                        "DISTRIBUTOR",
+                        "AGENT",
+                        "ADMIN",
+                        "SUPER_ADMIN",
+                        "FINANCE_ADMIN",
+                        "FINANCE_OFFICER",
+                        "MARKETING_MANAGER",
+                        "DEVOPS_ENGINEER",
+                        "SECURITY_OFFICER",
+                        "COMPLIANCE_OFFICER",
+                        "CATALOGUE_MANAGER",
+                        "CUSTOMER_SUCCESS_MANAGER",
+                        "LOGISTICS_MANAGER",
+                        "WAREHOUSE_MANAGER",
+                        "PROCUREMENT_MANAGER",
+                        "INTEGRATION_MANAGER",
+                        "SUPPORT_AGENT",
+                      ] as Role[]
                     ).map((r) => (
                       <option key={r} value={r}>
                         {r}

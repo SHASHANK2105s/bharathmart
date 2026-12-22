@@ -170,7 +170,7 @@ router.get("/mine", requireAuth, requireRole("BUYER"), async (req: AuthedRequest
 
 // Seller (or an admin acting on their behalf) sees every return request
 // against their own orders.
-router.get("/seller", requireAuth, requireRole("SELLER", "ADMIN", "FINANCE_ADMIN"), async (req: AuthedRequest, res, next) => {
+router.get("/seller", requireAuth, requireRole("SELLER", "ADMIN", "FINANCE_ADMIN", "FINANCE_OFFICER", "LOGISTICS_MANAGER"), async (req: AuthedRequest, res, next) => {
   try {
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
@@ -196,7 +196,15 @@ router.get("/seller", requireAuth, requireRole("SELLER", "ADMIN", "FINANCE_ADMIN
 async function loadOwnedReturn(req: AuthedRequest, id: string) {
   const returnRequest = await prisma.returnRequest.findUnique({ where: { id }, include: returnItemInclude });
   if (!returnRequest) return { returnRequest: null, allowed: false };
-  if (req.user!.role === "ADMIN" || req.user!.role === "FINANCE_ADMIN" || req.user!.role === "SUPER_ADMIN") return { returnRequest, allowed: true };
+  if (
+    req.user!.role === "ADMIN" ||
+    req.user!.role === "FINANCE_ADMIN" ||
+    req.user!.role === "FINANCE_OFFICER" ||
+    req.user!.role === "LOGISTICS_MANAGER" ||
+    req.user!.role === "SUPER_ADMIN"
+  ) {
+    return { returnRequest, allowed: true };
+  }
   const sellerProfile = await prisma.sellerProfile.findUnique({ where: { userId: req.user!.id } });
   return { returnRequest, allowed: !!sellerProfile && sellerProfile.id === returnRequest.order.sellerId };
 }
@@ -231,7 +239,7 @@ async function reconcileOrderStatus(orderId: string) {
 
 const noteSchema = z.object({ note: z.string().max(500).optional() });
 
-router.patch("/:id/approve", requireAuth, requireRole("SELLER", "ADMIN", "FINANCE_ADMIN"), async (req: AuthedRequest, res, next) => {
+router.patch("/:id/approve", requireAuth, requireRole("SELLER", "ADMIN", "FINANCE_ADMIN", "FINANCE_OFFICER"), async (req: AuthedRequest, res, next) => {
   try {
     const { note } = noteSchema.parse(req.body);
     const { returnRequest, allowed } = await loadOwnedReturn(req, req.params.id);
@@ -258,7 +266,7 @@ router.patch("/:id/approve", requireAuth, requireRole("SELLER", "ADMIN", "FINANC
 
 const rejectSchema = z.object({ note: z.string().min(3).max(500) });
 
-router.patch("/:id/reject", requireAuth, requireRole("SELLER", "ADMIN", "FINANCE_ADMIN"), async (req: AuthedRequest, res, next) => {
+router.patch("/:id/reject", requireAuth, requireRole("SELLER", "ADMIN", "FINANCE_ADMIN", "FINANCE_OFFICER"), async (req: AuthedRequest, res, next) => {
   try {
     const { note } = rejectSchema.parse(req.body);
     const { returnRequest, allowed } = await loadOwnedReturn(req, req.params.id);
@@ -285,7 +293,7 @@ router.patch("/:id/reject", requireAuth, requireRole("SELLER", "ADMIN", "FINANCE
 });
 
 // Seller confirms the courier has collected the returned item(s).
-router.patch("/:id/picked-up", requireAuth, requireRole("SELLER", "ADMIN", "FINANCE_ADMIN"), async (req: AuthedRequest, res, next) => {
+router.patch("/:id/picked-up", requireAuth, requireRole("SELLER", "ADMIN", "FINANCE_ADMIN", "FINANCE_OFFICER", "LOGISTICS_MANAGER"), async (req: AuthedRequest, res, next) => {
   try {
     const { returnRequest, allowed } = await loadOwnedReturn(req, req.params.id);
     if (!returnRequest || !allowed) return res.status(403).json({ error: "Not your order" });
@@ -310,7 +318,7 @@ router.patch("/:id/picked-up", requireAuth, requireRole("SELLER", "ADMIN", "FINA
   }
 });
 
-router.patch("/:id/inspect", requireAuth, requireRole("SELLER", "ADMIN", "FINANCE_ADMIN"), async (req: AuthedRequest, res, next) => {
+router.patch("/:id/inspect", requireAuth, requireRole("SELLER", "ADMIN", "FINANCE_ADMIN", "FINANCE_OFFICER", "LOGISTICS_MANAGER"), async (req: AuthedRequest, res, next) => {
   try {
     const body = z
       .object({
@@ -346,7 +354,7 @@ router.patch("/:id/inspect", requireAuth, requireRole("SELLER", "ADMIN", "FINANC
   }
 });
 
-router.patch("/:id/refund", requireAuth, requireRole("SELLER", "ADMIN", "FINANCE_ADMIN"), async (req: AuthedRequest, res, next) => {
+router.patch("/:id/refund", requireAuth, requireRole("SELLER", "ADMIN", "FINANCE_ADMIN", "FINANCE_OFFICER"), async (req: AuthedRequest, res, next) => {
   try {
     const { returnRequest, allowed } = await loadOwnedReturn(req, req.params.id);
     if (!returnRequest || !allowed) return res.status(403).json({ error: "Not your order" });
@@ -506,7 +514,7 @@ router.patch("/:id/refund", requireAuth, requireRole("SELLER", "ADMIN", "FINANCE
 });
 
 // Create a 0-INR Replacement or Exchange Order (prevents duplicate replacement shipments)
-router.post("/:id/replace", requireAuth, requireRole("SELLER", "ADMIN", "FINANCE_ADMIN"), async (req: AuthedRequest, res, next) => {
+router.post("/:id/replace", requireAuth, requireRole("SELLER", "ADMIN", "FINANCE_ADMIN", "FINANCE_OFFICER"), async (req: AuthedRequest, res, next) => {
   try {
     const { returnRequest, allowed } = await loadOwnedReturn(req, req.params.id);
     if (!returnRequest || !allowed) return res.status(403).json({ error: "Not your order" });

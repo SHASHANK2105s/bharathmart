@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { optimizedQuery, invalidateCacheKey } from "../lib/dbOptimizer";
 import { AuthedRequest, requireAuth, requireRole } from "../middleware/auth";
+import { isCrmSyncEnabled, syncServiceTicketToCrm } from "../utils/crmBridge";
 
 const router = Router();
 
@@ -30,10 +31,10 @@ const telemetrySchema = z.object({
 // GET /api/portal/client/overview — Client machines, plant OEE average, active status
 router.get(
   "/client/overview",
-  requireRole("CLIENT", "ENGINEER", "ADMIN"),
+  requireRole("CLIENT", "ENGINEER", "ADMIN", "SUPER_ADMIN"),
   async (req: AuthedRequest, res: Response, next: NextFunction) => {
     try {
-      const isPrivileged = req.user!.role === "ADMIN" || req.user!.role === "ENGINEER";
+      const isPrivileged = (req.user!.role === "ADMIN" || req.user!.role === "SUPER_ADMIN") || req.user!.role === "ENGINEER";
       const cacheKey = isPrivileged ? "portal:client:overview:all" : `portal:client:overview:${req.user!.id}`;
 
       const data = await optimizedQuery(cacheKey, 15, async () => {
@@ -72,7 +73,7 @@ router.get(
 // GET /api/portal/client/machine/:id/telemetry — Time-series telemetry points
 router.get(
   "/client/machine/:id/telemetry",
-  requireRole("CLIENT", "ENGINEER", "ADMIN"),
+  requireRole("CLIENT", "ENGINEER", "ADMIN", "SUPER_ADMIN"),
   async (req: AuthedRequest, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
@@ -104,7 +105,7 @@ router.get(
 // POST /api/portal/client/machine/:id/telemetry — Ingest IoT sensor telemetry
 router.post(
   "/client/machine/:id/telemetry",
-  requireRole("ENGINEER", "ADMIN"),
+  requireRole("ENGINEER", "ADMIN", "SUPER_ADMIN"),
   async (req: AuthedRequest, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
@@ -163,10 +164,10 @@ router.post(
 // GET /api/portal/client/documents — Engineering vault documents scoped to client ownership
 router.get(
   "/client/documents",
-  requireRole("CLIENT", "ENGINEER", "ADMIN"),
+  requireRole("CLIENT", "ENGINEER", "ADMIN", "SUPER_ADMIN"),
   async (req: AuthedRequest, res: Response, next: NextFunction) => {
     try {
-      const isPrivileged = req.user!.role === "ADMIN" || req.user!.role === "ENGINEER";
+      const isPrivileged = (req.user!.role === "ADMIN" || req.user!.role === "SUPER_ADMIN") || req.user!.role === "ENGINEER";
       const documents = await prisma.engineeringDocument.findMany({
         where: isPrivileged
           ? undefined
@@ -195,7 +196,7 @@ const createTicketSchema = z.object({
   contactPerson: z.string().trim().min(2).max(120),
   contactPhone: z.string().trim().min(6).max(25),
   priority: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]).default("MEDIUM"),
-  ticketType: z.enum(["BREAKDOWN", "PREVENTIVE", "INSTALLATION", "CALIBRATION", "AMC"]).default("BREAKDOWN"),
+  ticketType: z.enum(["BREAKDOWN", "PREVENTIVE", "INSTALLATION", "CALIBRATION", "AMC", "SPARES_INSTALL"]).default("BREAKDOWN"),
   machineId: z.string().trim().optional().nullable(),
   clientId: z.string().trim().optional(),
 });
@@ -212,10 +213,10 @@ const updateTicketSchema = z.object({
 // GET /api/portal/service/tickets — Service breakdown tickets & PM schedules
 router.get(
   "/service/tickets",
-  requireRole("CLIENT", "ENGINEER", "AGENT", "ADMIN"),
+  requireRole("CLIENT", "ENGINEER", "AGENT", "ADMIN", "SUPER_ADMIN"),
   async (req: AuthedRequest, res: Response, next: NextFunction) => {
     try {
-      const isStaff = req.user!.role === "ADMIN" || req.user!.role === "ENGINEER" || req.user!.role === "AGENT";
+      const isStaff = (req.user!.role === "ADMIN" || req.user!.role === "SUPER_ADMIN") || req.user!.role === "ENGINEER" || req.user!.role === "AGENT";
       const status = typeof req.query.status === "string" ? req.query.status : undefined;
       const priority = typeof req.query.priority === "string" ? req.query.priority : undefined;
 
@@ -254,11 +255,11 @@ router.get(
 // POST /api/portal/service/ticket/create — Log new breakdown ticket
 router.post(
   "/service/ticket/create",
-  requireRole("BUYER", "SELLER", "CLIENT", "ENGINEER", "AGENT", "ADMIN"),
+  requireRole("BUYER", "SELLER", "CLIENT", "ENGINEER", "AGENT", "ADMIN", "SUPER_ADMIN"),
   async (req: AuthedRequest, res: Response, next: NextFunction) => {
     try {
       const data = createTicketSchema.parse(req.body);
-      const isPrivileged = req.user!.role === "ADMIN" || req.user!.role === "ENGINEER";
+      const isPrivileged = (req.user!.role === "ADMIN" || req.user!.role === "SUPER_ADMIN") || req.user!.role === "ENGINEER";
       const finalClientId = isPrivileged && data.clientId ? data.clientId : req.user!.id;
 
       if (data.machineId) {
@@ -294,6 +295,26 @@ router.post(
       await invalidateCacheKey("portal:client:overview:all");
       await invalidateCacheKey(`portal:client:overview:${finalClientId}`);
 
+      if (isCrmSyncEnabled()) {
+        void (async () => {
+          const clientUser = await prisma.user
+            .findUnique({ where: { id: finalClientId }, select: { email: true } })
+            .catch(() => null);
+          await syncServiceTicketToCrm({
+            id: ticket.id,
+            ticketNumber: ticket.ticketNumber,
+            title: ticket.title,
+            issueDescription: ticket.issueDescription,
+            plantLocation: ticket.plantLocation,
+            contactPerson: ticket.contactPerson,
+            contactPhone: ticket.contactPhone,
+            priority: ticket.priority,
+            ticketType: ticket.ticketType,
+            clientEmail: clientUser?.email ?? null,
+          });
+        })();
+      }
+
       return res.status(201).json({ success: true, ticket });
     } catch (error) {
       return next(error);
@@ -304,7 +325,7 @@ router.post(
 // PATCH /api/portal/service/ticket/:id/status — Update ticket status & engineer dispatch
 router.patch(
   "/service/ticket/:id/status",
-  requireRole("ENGINEER", "AGENT", "ADMIN"),
+  requireRole("ENGINEER", "AGENT", "ADMIN", "SUPER_ADMIN"),
   async (req: AuthedRequest, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
@@ -367,10 +388,10 @@ const createTenderSchema = z.object({
 // GET /api/portal/supplier/tenders — Active procurement tenders & scoped supplier purchase orders
 router.get(
   "/supplier/tenders",
-  requireRole("SUPPLIER", "ADMIN"),
+  requireRole("SUPPLIER", "ADMIN", "SUPER_ADMIN"),
   async (req: AuthedRequest, res: Response, next: NextFunction) => {
     try {
-      const isAdmin = req.user!.role === "ADMIN";
+      const isAdmin = (req.user!.role === "ADMIN" || req.user!.role === "SUPER_ADMIN");
       const [tenders, purchaseOrders] = await Promise.all([
         prisma.supplierTender.findMany({
           orderBy: { deadline: "asc" },
@@ -406,7 +427,7 @@ router.get(
 // POST /api/portal/supplier/bid — Submit vendor bid authenticated as caller
 router.post(
   "/supplier/bid",
-  requireRole("SUPPLIER", "ADMIN"),
+  requireRole("SUPPLIER", "ADMIN", "SUPER_ADMIN"),
   async (req: AuthedRequest, res: Response, next: NextFunction) => {
     try {
       const data = bidSchema.parse(req.body);
@@ -437,7 +458,7 @@ router.post(
 // POST /api/portal/supplier/tender/create — Publish procurement tender (ADMIN only)
 router.post(
   "/supplier/tender/create",
-  requireRole("ADMIN"),
+  requireRole("ADMIN", "SUPER_ADMIN"),
   async (req: AuthedRequest, res: Response, next: NextFunction) => {
     try {
       const data = createTenderSchema.parse(req.body);
@@ -484,7 +505,7 @@ router.get(
   requireRole("ENGINEER", "CLIENT", "AGENT", "ADMIN"),
   async (req: AuthedRequest, res: Response, next: NextFunction) => {
     try {
-      const isStaff = req.user!.role === "ADMIN" || req.user!.role === "ENGINEER" || req.user!.role === "AGENT";
+      const isStaff = (req.user!.role === "ADMIN" || req.user!.role === "SUPER_ADMIN") || req.user!.role === "ENGINEER" || req.user!.role === "AGENT";
       const sessions = await prisma.fatSession.findMany({
         where: isStaff
           ? undefined
@@ -509,7 +530,7 @@ router.get(
 // PATCH /api/portal/fat/checklist/:id — Update checklist point (Engineer / Agent / Admin only)
 router.patch(
   "/fat/checklist/:id",
-  requireRole("ENGINEER", "AGENT", "ADMIN"),
+  requireRole("ENGINEER", "AGENT", "ADMIN", "SUPER_ADMIN"),
   async (req: AuthedRequest, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
@@ -557,10 +578,10 @@ const consignmentCreateSchema = z.object({
 // GET /api/portal/distributor/consignments — International shipments & LC pipeline
 router.get(
   "/distributor/consignments",
-  requireRole("DISTRIBUTOR", "ADMIN"),
+  requireRole("DISTRIBUTOR", "ADMIN", "SUPER_ADMIN"),
   async (req: AuthedRequest, res: Response, next: NextFunction) => {
     try {
-      const isAdmin = req.user!.role === "ADMIN";
+      const isAdmin = (req.user!.role === "ADMIN" || req.user!.role === "SUPER_ADMIN");
       const consignments = await prisma.exportConsignment.findMany({
         where: isAdmin ? undefined : { distributorId: req.user!.id },
         orderBy: { createdAt: "desc" },
@@ -586,11 +607,11 @@ router.get(
 // POST /api/portal/distributor/consignment/create — Register international export project
 router.post(
   "/distributor/consignment/create",
-  requireRole("DISTRIBUTOR", "ADMIN"),
+  requireRole("DISTRIBUTOR", "ADMIN", "SUPER_ADMIN"),
   async (req: AuthedRequest, res: Response, next: NextFunction) => {
     try {
       const data = consignmentCreateSchema.parse(req.body);
-      const isAdmin = req.user!.role === "ADMIN";
+      const isAdmin = (req.user!.role === "ADMIN" || req.user!.role === "SUPER_ADMIN");
       const finalDistributorId = isAdmin && data.distributorId ? data.distributorId : req.user!.id;
 
       const uniqueSuffix = crypto.randomBytes(3).toString("hex").toUpperCase();

@@ -1,4 +1,4 @@
-# TechnoMart Mobile — Phase 3 (React Native / Expo)
+# BharathMart Mobile (React Native / Expo)
 
 Covers the mobile surfaces for Phase 3: OTP login, product browsing with
 recommendations, real-time chat, cart/checkout, and seller bulk catalog

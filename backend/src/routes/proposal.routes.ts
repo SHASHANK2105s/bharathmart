@@ -3,10 +3,12 @@ import crypto from "crypto";
 import { z } from "zod";
 import { generateProposalPdf, ProposalPayload } from "../utils/proposalGenerator";
 import { auditLogger } from "../services/auditLogger.service";
+import { AuthedRequest, optionalAuth } from "../middleware/auth";
 import { proposalLimiter } from "../middleware/rateLimit";
 
 const router = Router();
 router.use(proposalLimiter);
+router.use(optionalAuth);
 
 // Standard Technopac Machinery Engineering Presets
 export const TECHNOPAC_PROPOSAL_PRESETS = [
@@ -191,15 +193,17 @@ function buildProposalPayload(parsed: z.infer<typeof ProposalRequestSchema>): Pr
 }
 
 // POST /api/proposals/generate - Generates proposal and returns JSON or PDF buffer based on request
-router.post("/generate", async (req: Request, res: Response, next: NextFunction) => {
+router.post("/generate", async (req: AuthedRequest, res: Response, next: NextFunction) => {
   try {
     const parsed = ProposalRequestSchema.parse(req.body);
     const proposalData = buildProposalPayload(parsed);
 
     // Audit log this proposal generation for IT Operations and Compliance
     await auditLogger.log({
-      action: "ADMIN_ACTION",
+      action: "PROPOSAL_GENERATED",
       severity: "INFO",
+      actorId: req.user?.id,
+      actorRole: req.user?.role,
       resource: "EngineeringProposal",
       resourceId: proposalData.proposalRef,
       details: {

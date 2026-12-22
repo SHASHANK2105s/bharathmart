@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
-import { BellPlus, Check, History, Flame, Sparkles } from "lucide-react";
+import { BellPlus, Check, History, Flame, Sparkles, SlidersHorizontal, Search } from "lucide-react";
 import { api } from "../api/client";
 import { Product } from "../types";
 import ProductCard from "../components/ProductCard";
@@ -12,6 +12,8 @@ import type { SearchIntent } from "../utils/aiSearch";
 import { computeBestsellerThresholds } from "../utils/productBadges";
 import { TECHNOPAC_PRODUCTS } from "../data/technopacData";
 import { useSeo } from "../utils/useSeo";
+import { CommerceBackground } from "../components/backgrounds/MarketplaceBackgrounds";
+import { CardGridSkeleton, EmptyState } from "../components/ui";
 
 interface Facets {
   brands: { brand: string; count: number }[];
@@ -25,6 +27,8 @@ export default function SearchResults() {
   const navigate = useNavigate();
   const q = searchParams.get("q") || "";
   const [products, setProducts] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [minPrice, setMinPrice] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
   const [minRating, setMinRating] = useState("");
@@ -51,6 +55,13 @@ export default function SearchResults() {
     return b ? [b] : [];
   });
   const [selectedCategory, setSelectedCategory] = useState(searchParams.get("category") || "");
+  const [searchError, setSearchError] = useState("");
+  useEffect(() => {
+    const urlBrand = searchParams.get("brand");
+    const urlCat = searchParams.get("category") || "";
+    setSelectedBrands(urlBrand ? [urlBrand] : []);
+    setSelectedCategory(urlCat);
+  }, [searchParams]);
   const [facets, setFacets] = useState<Facets>(EMPTY_FACETS);
   const [aiIntent, setAiIntent] = useState<SearchIntent | undefined>(undefined);
   const [aiExplanation, setAiExplanation] = useState<string[] | undefined>(undefined);
@@ -72,10 +83,12 @@ export default function SearchResults() {
   // same filters. Buyer-only; briefly flips to a checkmark on success.
   const [savingSearch, setSavingSearch] = useState(false);
   const [searchSaved, setSearchSaved] = useState(false);
+  const [saveSearchError, setSaveSearchError] = useState("");
 
   async function saveThisSearch() {
     setSavingSearch(true);
     setSearchSaved(false);
+    setSaveSearchError("");
     try {
       await api.post("/saved-searches", {
         label: q,
@@ -89,6 +102,8 @@ export default function SearchResults() {
       });
       setSearchSaved(true);
       setTimeout(() => setSearchSaved(false), 3000);
+    } catch (err: any) {
+      setSaveSearchError(err?.response?.data?.error || "Could not save search alert.");
     } finally {
       setSavingSearch(false);
     }
@@ -111,13 +126,9 @@ export default function SearchResults() {
     }
 
     let cancelled = false;
+    setLoading(true);
+    setSearchError("");
 
-    // Brand/category facets aren't understood by the AI/semantic search
-    // service (ai-search microservice) — once either is active, go
-    // straight to the plain keyword endpoint below, which does support
-    // them, rather than filtering AI results client-side (which would
-    // make the on-screen "N products found" count and facet counts
-    // disagree with what's actually showing).
     async function plainKeywordSearch() {
       const params: Record<string, string> = { q };
       if (minPrice) params.minPrice = minPrice;
@@ -154,17 +165,16 @@ export default function SearchResults() {
           setProducts([]);
           setAiIntent(undefined);
           setAiExplanation(undefined);
+          setSearchError("Could not reach search service right now. Please try again.");
         }
+      } finally {
+        if (!cancelled) setLoading(false);
       }
     }
 
-    if (hasFacetFilter) {
+    if (hasFacetFilter || sort) {
       plainKeywordSearch();
     } else {
-      // AI upgrade package (v3): try natural-language/semantic search first —
-      // it understands quantity/budget/location phrased in plain language and
-      // still respects the same filters. Falls back to the original keyword
-      // search below if the AI search service is unreachable or errors.
       aiSearch({
         q,
         city: selectedCity && selectedCity !== "All India" ? selectedCity : undefined,
@@ -184,6 +194,7 @@ export default function SearchResults() {
           setAiIntent(result.intent);
           setAiExplanation(result.explanation);
           trackAiEvent({ type: "SEARCH", query: q });
+          setLoading(false);
         })
         .catch(() => {
           if (!cancelled) plainKeywordSearch();
@@ -225,19 +236,46 @@ export default function SearchResults() {
     };
   }, [q, minPrice, maxPrice, minRating, mode, selectedCity, selectedBrands, selectedCategory]);
 
+  const hasAnyFilter =
+    hasFacetFilter || Boolean(minPrice || maxPrice || minRating || minMoq || maxMoq || inStockOnly || specKey || specVal || mode);
+
+  const resetAllFilters = () => {
+    setSelectedBrands([]);
+    setSelectedCategory("");
+    setMinPrice("");
+    setMaxPrice("");
+    setMinRating("");
+    setMinMoq("");
+    setMaxMoq("");
+    setInStockOnly(false);
+    setSpecKey("");
+    setSpecVal("");
+    setMode("");
+    setSort("");
+  };
+
   return (
-    <div className="max-w-7xl mx-auto px-4 py-8">
-      <div className="flex items-center justify-between flex-wrap gap-2 mb-1">
-        <h1 className="font-bold text-xl">
-          Search results for <span className="text-brand-blue">"{q}"</span>
+    <CommerceBackground>
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div className="flex items-center justify-between flex-wrap gap-3 mb-2">
+        <h1 className="font-bold text-xl sm:text-2xl text-slate-900 dark:text-white">
+          Search results for <span className="text-brand-blue dark:text-blue-400">&ldquo;{q}&rdquo;</span>
         </h1>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setMobileFiltersOpen((o) => !o)}
+            className="md:hidden inline-flex items-center gap-1.5 text-xs font-semibold py-2 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+          >
+            <SlidersHorizontal size={14} />
+            {mobileFiltersOpen ? "Hide Filters" : "Filters"}
+          </button>
           {user?.role === "BUYER" && (
             <button
               type="button"
               onClick={saveThisSearch}
               disabled={savingSearch || searchSaved}
-              className="text-xs font-semibold py-2 px-3 rounded-xl border border-brand-blue/30 bg-white/50 text-brand-blue hover:bg-brand-blue/10 transition-all disabled:opacity-70 flex items-center gap-1.5"
+              className="text-xs font-semibold py-2 px-3 rounded-lg border border-brand-blue/30 bg-white dark:bg-slate-900 text-brand-blue hover:bg-blue-50 transition-all disabled:opacity-70 flex items-center gap-1.5"
             >
               {searchSaved ? <Check size={14} /> : <BellPlus size={14} />}
               {searchSaved ? "Saved" : savingSearch ? "Saving…" : "Save this search"}
@@ -251,7 +289,9 @@ export default function SearchResults() {
           </select>
         </div>
       </div>
-      <p className="text-sm text-gray-500 dark:text-dark-textMuted mb-1">{products.length} products found</p>
+      <p className="text-sm text-slate-500 dark:text-slate-400 mb-1">
+        {loading ? "Searching marketplace…" : `${products.length} products found`}
+      </p>
       {user?.role === "BUYER" && (
         <p className="text-xs text-gray-400 mb-5">
           We'll notify you when a new listing matches this search.
@@ -319,7 +359,7 @@ export default function SearchResults() {
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-        <aside className="card p-4 h-fit">
+        <aside className={`card p-4 h-fit ${mobileFiltersOpen ? "block" : "hidden md:block"}`}>
           <h3 className="font-semibold text-sm mb-3">Filters</h3>
           <div className="mb-4">
             <p className="text-xs font-semibold text-gray-500 dark:text-dark-textMuted mb-2">Shopping for</p>
@@ -423,7 +463,7 @@ export default function SearchResults() {
           </div>
 
           {facets.categories.length > 0 && (
-            <div className="mb-4 pt-4 border-t border-white/50">
+            <div className="mb-4 pt-4 border-t border-slate-200 dark:border-slate-800">
               <p className="text-xs font-semibold text-gray-500 dark:text-dark-textMuted mb-2">Category</p>
               <div className="space-y-1">
                 {facets.categories.map((c) => (
@@ -442,7 +482,7 @@ export default function SearchResults() {
           )}
 
           {facets.brands.length > 0 && (
-            <div className="pt-4 border-t border-white/50">
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800">
               <p className="text-xs font-semibold text-gray-500 dark:text-dark-textMuted mb-2">Brand</p>
               <div className="space-y-1">
                 {facets.brands.map((b) => (
@@ -460,31 +500,77 @@ export default function SearchResults() {
             </div>
           )}
 
-          {hasFacetFilter && (
+          {hasAnyFilter && (
             <button
               type="button"
-              onClick={() => {
-                setSelectedBrands([]);
-                setSelectedCategory("");
-              }}
-              className="text-xs text-brand-blue font-semibold mt-4"
+              onClick={resetAllFilters}
+              className="text-xs text-brand-blue font-semibold mt-4 hover:underline"
             >
-              Clear brand/category filters
+              Reset all filters
             </button>
           )}
         </aside>
 
-        <div className="md:col-span-3 grid grid-cols-2 sm:grid-cols-3 gap-4">
-          {products.map((p) => (
-            <ProductCard
-              key={p.id}
-              product={p}
-              bestsellerViewsThreshold={bestsellerThresholds[p.categoryId ?? p.category?.id ?? ""]}
+        <div className="md:col-span-3">
+          {loading ? (
+            <CardGridSkeleton count={6} colsClass="grid-cols-2 sm:grid-cols-3" />
+          ) : products.length > 0 ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+              {products.map((p) => (
+                <ProductCard
+                  key={p.id}
+                  product={p}
+                  bestsellerViewsThreshold={bestsellerThresholds[p.categoryId ?? p.category?.id ?? ""]}
+                />
+              ))}
+            </div>
+          ) : searchError ? (
+            <EmptyState
+              icon={<Search size={22} />}
+              title="Search unavailable"
+              description={searchError}
+              action={
+                <Link to="/products" className="px-4 py-2 rounded-lg bg-brand-blue text-white text-xs font-semibold">
+                  Browse Full Catalog
+                </Link>
+              }
             />
-          ))}
-          {products.length === 0 && <p className="text-sm text-gray-400 col-span-full">No matching products found.</p>}
+          ) : !q.trim() ? (
+            <EmptyState
+              icon={<Search size={22} />}
+              title="Search products, brands & verified suppliers"
+              description="Enter a machine name, packaging type, or brand in the top bar—or explore the full marketplace catalog."
+              action={
+                <Link to="/products" className="px-4 py-2 rounded-lg bg-[#F97316] text-white text-xs font-semibold">
+                  Explore All Machines
+                </Link>
+              }
+            />
+          ) : (
+            <EmptyState
+              icon={<Search size={22} />}
+              title="No matching products found"
+              description="Try broader keywords or clear your active search filters."
+              action={
+                hasAnyFilter ? (
+                  <button
+                    type="button"
+                    onClick={resetAllFilters}
+                    className="px-4 py-2 rounded-lg bg-[#F97316] text-white text-xs font-semibold"
+                  >
+                    Reset Filters
+                  </button>
+                ) : (
+                  <Link to="/products" className="px-4 py-2 rounded-lg bg-brand-blue text-white text-xs font-semibold">
+                    Browse All Products
+                  </Link>
+                )
+              }
+            />
+          )}
         </div>
       </div>
     </div>
+    </CommerceBackground>
   );
 }

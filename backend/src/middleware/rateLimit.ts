@@ -7,13 +7,14 @@ import { redis } from "../lib/redis";
  */
 function createRedisBackedStore(prefix: string, windowMs: number): Store {
   const memoryHits = new Map<string, { totalHits: number; resetTime: number }>();
+  const testIsolator = process.env.NODE_ENV === "test" ? `:${process.pid}` : "";
 
   return {
     async increment(key: string): Promise<IncrementResponse> {
       const now = Date.now();
       if (redis && redis.status === "ready") {
         try {
-          const redisKey = `rl:${prefix}:${key}`;
+          const redisKey = `rl:${prefix}${testIsolator}:${key}`;
           const count = await redis.incr(redisKey);
           if (count === 1) {
             await redis.pexpire(redisKey, windowMs);
@@ -38,7 +39,7 @@ function createRedisBackedStore(prefix: string, windowMs: number): Store {
     },
     async decrement(key: string): Promise<void> {
       if (redis && redis.status === "ready") {
-        await redis.decr(`rl:${prefix}:${key}`).catch(() => {});
+        await redis.decr(`rl:${prefix}${testIsolator}:${key}`).catch(() => {});
         return;
       }
       const existing = memoryHits.get(key);
@@ -46,7 +47,7 @@ function createRedisBackedStore(prefix: string, windowMs: number): Store {
     },
     async resetKey(key: string): Promise<void> {
       if (redis && redis.status === "ready") {
-        await redis.del(`rl:${prefix}:${key}`).catch(() => {});
+        await redis.del(`rl:${prefix}${testIsolator}:${key}`).catch(() => {});
       }
       memoryHits.delete(key);
     },
@@ -63,27 +64,30 @@ export const identifyLimiter = rateLimit({
   message: { error: "Too many identification requests, please slow down." },
 });
 
+const configuredAuthLimit = Number(process.env.AUTH_RATE_LIMIT_MAX);
 export const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 15,
+  limit: Number.isFinite(configuredAuthLimit) && configuredAuthLimit > 0 ? configuredAuthLimit : 15,
   store: createRedisBackedStore("auth", 15 * 60 * 1000),
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: "Too many requests, please try again later." },
 });
 
+const configuredOtpVerifyLimit = Number(process.env.OTP_VERIFY_RATE_LIMIT_MAX);
 export const otpVerifyLimiter = rateLimit({
   windowMs: 5 * 60 * 1000,
-  limit: 8,
+  limit: Number.isFinite(configuredOtpVerifyLimit) && configuredOtpVerifyLimit > 0 ? configuredOtpVerifyLimit : 8,
   store: createRedisBackedStore("otpVerify", 5 * 60 * 1000),
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: "Too many attempts, please try again later." },
 });
 
+const configuredGlobalLimit = Number(process.env.GLOBAL_RATE_LIMIT_MAX);
 export const globalLimiter = rateLimit({
   windowMs: 60 * 1000,
-  limit: 120,
+  limit: Number.isFinite(configuredGlobalLimit) && configuredGlobalLimit > 0 ? configuredGlobalLimit : 120,
   store: createRedisBackedStore("global", 60 * 1000),
   standardHeaders: true,
   legacyHeaders: false,

@@ -120,7 +120,8 @@ export default function ApiKeysTab() {
           <KeyRound size={14} className="text-brand-blue" /> API Keys
         </p>
         <p className="text-xs text-gray-500 mb-3">
-          Scoped, rate-limited Partner API for ERP &amp; warehouse catalog/order/return sync. OpenAPI 3.0 Spec: <code className="bg-white/60 px-1 rounded">/api/v1/seller/openapi.json</code>.
+          Scoped, rate-limited Partner API for ERP &amp; warehouse catalog/order/return sync. OpenAPI 3.0 Spec: <code className="bg-white/60 px-1 rounded">/api/v1/seller/openapi.json</code> ·{" "}
+          <a href="/developer-portal" className="text-brand-blue underline font-semibold">Open SP-API Developer Portal →</a>
         </p>
 
         <form onSubmit={createKey} className="space-y-2 mb-4">

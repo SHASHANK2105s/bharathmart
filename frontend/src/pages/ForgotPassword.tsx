@@ -1,4 +1,5 @@
 import { FormEvent, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import { emailError } from "../utils/validation";
 
@@ -44,7 +45,7 @@ export default function ForgotPassword() {
       {sent ? (
         <div className="card p-6 text-center space-y-3">
           <p className="text-sm text-brand-text dark:text-dark-text">
-            If <span className="font-semibold">{email.trim()}</span> has a TechnoMart account, a reset link is on
+            If <span className="font-semibold">{email.trim()}</span> has a BharathMart account, a reset link is on
             its way.
           </p>
           <p className="text-xs text-gray-500 dark:text-dark-textMuted">
@@ -56,6 +57,7 @@ export default function ForgotPassword() {
           <div className="space-y-1 pb-2">
             <input
               type="email"
+              aria-label="Email address"
               placeholder="Email address"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -73,14 +75,14 @@ export default function ForgotPassword() {
 
       <p className="text-center text-sm text-gray-500 dark:text-dark-textMuted mt-4">
         Remembered it after all?{" "}
-        <a href="/login" className="text-brand-blue font-semibold">
+        <Link to="/login" className="text-brand-blue font-semibold">
           Log in
-        </a>
+        </Link>
       </p>
       <p className="text-center text-sm mt-2">
-        <a href="/account-help" className="text-brand-blue font-semibold">
-          Can't Access Your Account?
-        </a>
+        <Link to="/account-help" className="text-brand-blue font-semibold">
+          Can&apos;t Access Your Account?
+        </Link>
       </p>
     </div>
   );

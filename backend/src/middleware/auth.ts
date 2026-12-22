@@ -152,7 +152,7 @@ export async function requireVerifiedAgent(req: AuthedRequest, res: Response, ne
     return res.status(401).json({ error: "Authentication required" });
   }
 
-  if (req.user.role === "ADMIN") {
+  if (req.user.role === "ADMIN" || req.user.role === "SUPER_ADMIN") {
     return next();
   }
 

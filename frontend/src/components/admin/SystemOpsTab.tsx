@@ -40,12 +40,14 @@ export default function SystemOpsTab() {
   const [queueMetrics, setQueueMetrics] = useState<QueueMetrics | null>(null);
   const [sreData, setSreData] = useState<any>(null);
   const [launchData, setLaunchData] = useState<any>(null);
+  const [dbHealth, setDbHealth] = useState<any>(null);
+  const [dbStats, setDbStats] = useState<any>(null);
   const [busy, setBusy] = useState(false);
 
   async function loadAll() {
     setBusy(true);
     try {
-      const [logsRes, maintRes, qRes, sreRes, launchRes] = await Promise.allSettled([
+      const [logsRes, maintRes, qRes, sreRes, launchRes, dbHealthRes, dbStatsRes] = await Promise.allSettled([
         api.get("/admin/audit-logs", {
           params: {
             severity: severity || undefined,
@@ -57,6 +59,8 @@ export default function SystemOpsTab() {
         api.get("/admin/queue-metrics"),
         api.get("/admin/v3/sre/overview"),
         api.get("/admin/v3/launch-assurance"),
+        api.get("/database/health"),
+        api.get("/database/stats"),
       ]);
       if (logsRes.status === "fulfilled") {
         setLogs(logsRes.value.data.logs || []);
@@ -76,6 +80,12 @@ export default function SystemOpsTab() {
       }
       if (launchRes.status === "fulfilled") {
         setLaunchData(launchRes.value.data || null);
+      }
+      if (dbHealthRes.status === "fulfilled") {
+        setDbHealth(dbHealthRes.value.data || null);
+      }
+      if (dbStatsRes.status === "fulfilled") {
+        setDbStats(dbStatsRes.value.data || null);
       }
     } finally {
       setBusy(false);
@@ -287,6 +297,36 @@ export default function SystemOpsTab() {
           )}
         </div>
       </div>
+
+      {/* Live Database Engine & Table Metrics */}
+      {(dbHealth || dbStats) && (
+        <div className="card p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-semibold text-sm">PostgreSQL Database &amp; Cache Telemetry</h3>
+              <p className="text-[11px] text-gray-500">
+                Engine: {dbHealth?.engine || "PostgreSQL"} · Ping Latency: {dbHealth?.pingLatencyMs ?? "-"}ms · Checked: {dbHealth?.timestamp ? new Date(dbHealth.timestamp).toLocaleTimeString("en-IN") : "-"}
+              </p>
+            </div>
+            <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${dbHealth?.status === "HEALTHY" ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-800"}`}>
+              {dbHealth?.status || "ONLINE"}
+            </span>
+          </div>
+          {dbStats && typeof dbStats === "object" && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+              {Object.entries(dbStats)
+                .filter(([, val]) => typeof val === "number" || typeof val === "string" || typeof val === "boolean")
+                .slice(0, 8)
+                .map(([k, val]) => (
+                  <div key={k} className="p-2.5 rounded-xl bg-gray-50 dark:bg-dark-surface border border-gray-100 dark:border-dark-border">
+                    <p className="text-[10px] uppercase text-gray-400 font-semibold truncate">{k}</p>
+                    <p className="font-mono font-bold mt-0.5">{String(val)}</p>
+                  </div>
+                ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* V7 Module 1: SRE SLOs, Synthetic Journeys, Capacity & Incidents */}
       {sreData && (

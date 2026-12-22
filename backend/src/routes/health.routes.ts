@@ -120,7 +120,7 @@ router.get("/ready", async (_req: Request, res: Response) => {
   const statusCode = isReady ? 200 : 503;
   return res.status(statusCode).json({
     status: isReady ? "ready" : "unready",
-    service: "TechnoMart Core API",
+    service: "BharathMart Core API",
     checks,
     timestamp: new Date().toISOString(),
   });

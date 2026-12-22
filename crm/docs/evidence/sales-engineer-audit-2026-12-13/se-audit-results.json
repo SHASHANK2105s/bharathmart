@@ -1,0 +1,602 @@
+[
+  {
+    "area": "A1 Inside Sales assignment",
+    "status": "PASS",
+    "name": "enquiry created and auto-assigned to a checked-in Karnataka engineer",
+    "detail": "201 id=ENQ-0001 owner=6"
+  },
+  {
+    "area": "A1 Inside Sales assignment",
+    "status": "PASS",
+    "name": "engineer receives the new-enquiry notice",
+    "detail": "[\"new_enquiry\"]"
+  },
+  {
+    "area": "A1 Inside Sales assignment",
+    "status": "PASS",
+    "name": "the engineer who has not checked in was not chosen",
+    "detail": "owner=6"
+  },
+  {
+    "area": "A1 Inside Sales assignment",
+    "status": "PASS",
+    "name": "first-contact timer started (deadline recorded)",
+    "detail": ""
+  },
+  {
+    "area": "A1 Inside Sales assignment",
+    "status": "PASS",
+    "name": "second enquiry with the same phone is refused or flagged as a possible duplicate",
+    "detail": "409 {\"error\":\"This phone already has an open enquiry ENQ-0001 with Rajesh Kumar (since 2026-12-13). Open it, or choose \\\"Proceed with new requirement\\\" if this is a different machine.\",\"existing_lead\":{\"i leadsWithPhone=1 flags=0"
+  },
+  {
+    "area": "A2 Calling and outcomes",
+    "status": "PASS",
+    "name": "call refused until the engineer checks in",
+    "detail": "423 {\"error\":\"You are not checked in today, so calls cannot be logged. Check in, then save the call again.\",\"code\":\"SE_NOT_CHECKED_IN\",\"work_state\":\"not_started\"}"
+  },
+  {
+    "area": "A2 Calling and outcomes",
+    "status": "PASS",
+    "name": "unanswered outcome without a callback time is refused",
+    "detail": "400 {\"error\":\"A valid future callback date/time is required for this disposition\"}"
+  },
+  {
+    "area": "A2 Calling and outcomes",
+    "status": "PASS",
+    "name": "unanswered call saved with a callback",
+    "detail": "201 {\"id\":\"ENQ-0001\",\"name\":\"Audit Buyer One\",\"phone\":\"9876501001\",\"email\":\"one@audit.test\",\"company\":\"Audit Foods One\",\"source\":\"Website / Forms\",\"source_detail\":null,\"product\":\"Audit Pouch Packing Machi callback=1797169055683"
+  },
+  {
+    "area": "A2 Calling and outcomes",
+    "status": "PASS",
+    "name": "unanswered call is not a valid customer contact (first_valid_contact_at empty)",
+    "detail": "first_valid_contact_at=null"
+  },
+  {
+    "area": "A2 Calling and outcomes",
+    "status": "PASS",
+    "name": "connected call saved; valid contact time set; status moves from assigned",
+    "detail": "201 {\"id\":\"ENQ-0001\",\"name\":\"Audit Buyer One\",\"phone\":\"9876501001\",\"email\":\"one@audit.test\",\"company\":\"Audit Foods One\",\"source\":\"Website / Forms\",\"source_detail\":null,\"product\":\"Audit Pouch Packing Machi status=contacted valid=1797158255772"
+  },
+  {
+    "area": "A2 Calling and outcomes",
+    "status": "INFO",
+    "name": "first-contact cycle after the connected call",
+    "detail": "active"
+  },
+  {
+    "area": "A3 Requirement, design, visit",
+    "status": "PASS",
+    "name": "completing with mandatory fields missing is refused",
+    "detail": "400 {\"error\":\"Mandatory technical fields required to complete TIDS: Product Sample Details, Packaging / Container Format, Speed / Capacity Requirement\",\"missing_fields\":[\"Product Sample Details\",\"Packagin"
+  },
+  {
+    "area": "A3 Requirement, design, visit",
+    "status": "PASS",
+    "name": "requirement sheet completed by the engineer",
+    "detail": "201 {\"id\":1,\"lead_id\":\"ENQ-0001\",\"requirement_form\":null,\"technical_input\":\"VFFS pouch machine, 3-side seal\",\"plant_layout_note\":null,\"utility_requirement\":null,\"product_sample_details\":\"Rice 1 kg\",\"capac"
+  },
+  {
+    "area": "A3 Requirement, design, visit",
+    "status": "PASS",
+    "name": "Inside Sales cannot change technical requirements",
+    "detail": "403 {\"error\":\"Technical requirements are entered and maintained by the Sales Engineer.\",\"code\":\"INSIDE_SALES_TECHNICAL_DATA_READ_ONLY\"}"
+  },
+  {
+    "area": "A3 Requirement, design, visit",
+    "status": "PASS",
+    "name": "design request created and assigned",
+    "detail": "201 {\"ok\":true,\"id\":\"DR-0001\",\"assigned_to_name\":\"Test Production Manager\"} assigned_to=21"
+  },
+  {
+    "area": "A3 Requirement, design, visit",
+    "status": "PASS",
+    "name": "a second open design request for the same enquiry is refused",
+    "detail": "409 {\"error\":\"This customer already has an open design request (DR-0001)\",\"id\":\"DR-0001\"}"
+  },
+  {
+    "area": "A3 Requirement, design, visit",
+    "status": "PASS",
+    "name": "visit request accepted",
+    "detail": "201 {\"visit\":{\"id\":\"SV-0001\",\"amc_id\":null,\"service_complaint_id\":null,\"lead_id\":\"ENQ-0001\",\"item\":\"Audit Foods One\",\"scheduled_date\":\"2026-12-14\",\"owner_id\":6,\"status\":\"scheduled\",\"history\":\"[]\",\"diagnos"
+  },
+  {
+    "area": "A4 Quotation and discount",
+    "status": "PASS",
+    "name": "quotation created; discount above the engineer limit waits for the State Head",
+    "detail": "201 {\"id\":\"QT-0001\",\"item\":\"Audit Pouch Packing Machine\",\"amount\":\"560500\",\"technical_data_id\":1,\"technical_summary\":\"Model: VFFS pouch machine, 3-side seal | Product: Rice 1 kg | Format: Pillow pouch\",\"b pending/state_head"
+  },
+  {
+    "area": "A4 Quotation and discount",
+    "status": "PASS",
+    "name": "State Head is notified of the discount request",
+    "detail": "[\"quotation_approval_requested\"]"
+  },
+  {
+    "area": "A4 Quotation and discount",
+    "status": "PASS",
+    "name": "a quotation waiting for approval cannot be sent",
+    "detail": "409 {\"error\":\"Quotation approval is still pending\"}"
+  },
+  {
+    "area": "A4 Quotation and discount",
+    "status": "PASS",
+    "name": "the engineer cannot approve their own discount",
+    "detail": "403 {\"error\":\"Only an authorized manager or administrator can approve quotations\"}"
+  },
+  {
+    "area": "A4 Quotation and discount",
+    "status": "PASS",
+    "name": "a State Head of another state cannot approve",
+    "detail": "403 {\"error\":\"This quotation is outside your access scope\"}"
+  },
+  {
+    "area": "A4 Quotation and discount",
+    "status": "PASS",
+    "name": "Karnataka State Head approves; engineer told",
+    "detail": "200 {\"id\":\"QT-0001\",\"lead_id\":\"ENQ-0001\",\"item\":\"Audit Pouch Packing Machine\",\"amount\":\"560500\",\"sent_via\":null,\"valid_till\":\"2027-01-12\",\"status\":\"draft\",\"next_followup_at\":null,\"created_by\":6,\"approval_ approved"
+  },
+  {
+    "area": "A4 Quotation and discount",
+    "status": "PASS",
+    "name": "2% discount: no approval needed",
+    "detail": "201 {\"id\":\"QT-0002\",\"item\":\"Audit Pouch Packing Machine\",\"amount\":\"578200\",\"technical_data_id\":null,\"technical_summary\":null,\"base_selling_price\":500000,\"quantity\":1,\"gross_amount\":500000,\"discount_pct\":2 approval=approved"
+  },
+  {
+    "area": "A5 Customer acceptance, PO, order",
+    "status": "PASS",
+    "name": "approved quotation sent (recorded; nothing actually e-mailed in this test)",
+    "detail": "201 {\"id\":1,\"quotation_id\":\"QT-0001\",\"channel\":\"Email\",\"sent_by\":6,\"created_at\":1797158256432,\"pdf_generated\":true,\"token\":\"dae443221a71d9127c0e75e6bbb649b9\",\"view_url\":\"/q/dae443221a71d9127c0e75e6bbb649b"
+  },
+  {
+    "area": "A5 Customer acceptance, PO, order",
+    "status": "PASS",
+    "name": "customer acceptance recorded",
+    "detail": "200 {\"id\":\"QT-0001\",\"lead_id\":\"ENQ-0001\",\"item\":\"Audit Pouch Packing Machine\",\"amount\":\"560500\",\"sent_via\":null,\"valid_till\":\"2027-01-12\",\"status\":\"accepted\",\"next_followup_at\":null,\"created_by\":6,\"approv"
+  },
+  {
+    "area": "A5 Customer acceptance, PO, order",
+    "status": "PASS",
+    "name": "accepted quotation waits in the Customer PO list",
+    "detail": "200 items=1"
+  },
+  {
+    "area": "A5 Customer acceptance, PO, order",
+    "status": "PASS",
+    "name": "Customer PO creates the order; Accounts told",
+    "detail": "201 {\"ok\":true,\"order_id\":\"ORD-0001\",\"first\":true,\"order_created\":true,\"history_id\":1,\"match\":{\"ok\":true,\"basis\":\"incl. GST\"},\"sent_back_to\":[]} order=ORD-0001"
+  },
+  {
+    "area": "A5 Customer acceptance, PO, order",
+    "status": "PASS",
+    "name": "recording the same PO again does not create a second order",
+    "detail": "200 {\"ok\":true,\"order_id\":\"ORD-0001\",\"first\":false,\"order_created\":false,\"history_id\":2,\"match\":{\"ok\":true,\"basis\":\"incl. GST\"},\"sent_back_to\":[]}"
+  },
+  {
+    "area": "A5 Customer acceptance, PO, order",
+    "status": "INFO",
+    "name": "the repeated PO upload is accepted and kept as PO history (not refused)",
+    "detail": "200 {\"ok\":true,\"order_id\":\"ORD-0001\",\"first\":false,\"order_created\":false,\"history_id\":2,\"match\":{\"ok\":true,\"basis\":\"incl. GST\"},\"sent_back_to\":[]}"
+  },
+  {
+    "area": "A5 Customer acceptance, PO, order",
+    "status": "PASS",
+    "name": "engineer can open the order",
+    "detail": "200"
+  },
+  {
+    "area": "A5 Customer acceptance, PO, order",
+    "status": "PASS",
+    "name": "engineer issues the proforma after the PO",
+    "detail": "201 {\"proforma\":{\"id\":\"PI-0001\",\"pi_number\":\"PI/MAC/0001\",\"quotation_id\":\"QT-0001\",\"lead_id\":\"ENQ-0001\",\"order_id\":\"ORD-0001\",\"consignee\":\"Audit Foods One, Mysuru, Karnataka\",\"buyer\":\"Audit Foods One, Mys"
+  },
+  {
+    "area": "A6 Payment, Accounts, release, hand-over",
+    "status": "PASS",
+    "name": "hand-over rule saved by the Super Admin",
+    "detail": "200 {\"ok\":true,\"rules\":{\"completion\":\"advance\",\"completion_instalments\":1,\"remaining_owner\":\"accounts\",\"designated_user_id\":null,\"min_advance_pct\":0}}"
+  },
+  {
+    "area": "A6 Payment, Accounts, release, hand-over",
+    "status": "PASS",
+    "name": "engineer cannot change the hand-over rule",
+    "detail": "403 {\"error\":\"Only the Super Admin changes the payment hand-over rule\"}"
+  },
+  {
+    "area": "A6 Payment, Accounts, release, hand-over",
+    "status": "PASS",
+    "name": "Accounts cannot clear before the advance is verified",
+    "detail": "409 {\"error\":\"The payment conditions are not met yet: at least one verified payment.\",\"code\":\"AWAITING_VERIFIED_ADVANCE\"}"
+  },
+  {
+    "area": "A6 Payment, Accounts, release, hand-over",
+    "status": "PASS",
+    "name": "engineer reports the advance with proof; Accounts told",
+    "detail": "201 {\"report_id\":1,\"order_id\":\"ORD-0001\",\"payable\":560500,\"received\":0,\"awaiting_check\":168150,\"balance_due\":560500,\"has_plan\":false,\"plan\":[],\"next_due\":null,\"reports\":[{\"id\":1,\"order_id\":\"ORD-0001\",\"amo"
+  },
+  {
+    "area": "A6 Payment, Accounts, release, hand-over",
+    "status": "PASS",
+    "name": "the same payment reference cannot be reported twice",
+    "detail": "409 {\"error\":\"A payment with this reference number is already recorded on this order\",\"code\":\"DUPLICATE_REFERENCE\"}"
+  },
+  {
+    "area": "A6 Payment, Accounts, release, hand-over",
+    "status": "PASS",
+    "name": "engineer cannot verify a payment",
+    "detail": "403 {\"error\":\"Only Accounts or management can verify payments\"}"
+  },
+  {
+    "area": "A6 Payment, Accounts, release, hand-over",
+    "status": "PASS",
+    "name": "Accounts verifies the advance",
+    "detail": "200 {\"order_id\":\"ORD-0001\",\"payable\":560500,\"received\":168150,\"awaiting_check\":0,\"balance_due\":392350,\"has_plan\":false,\"plan\":[],\"next_due\":null,\"reports\":[{\"id\":1,\"order_id\":\"ORD-0001\",\"amount\":168150,\"p"
+  },
+  {
+    "area": "A6 Payment, Accounts, release, hand-over",
+    "status": "PASS",
+    "name": "State Head confirms the order",
+    "detail": "200 {\"id\":\"ORD-0001\",\"lead_id\":\"ENQ-0001\",\"quote_id\":\"QT-0001\",\"item\":\"Audit Pouch Packing Machine\",\"amount\":\"560500\",\"stage\":\"Order Received\",\"payment_status\":\"partial\",\"confirmation_status\":\"confirmed\","
+  },
+  {
+    "area": "A6 Payment, Accounts, release, hand-over",
+    "status": "PASS",
+    "name": "Accounts gives the financial clearance",
+    "detail": "200 {\"required\":true,\"cleared\":true,\"status\":\"cleared\",\"cleared_by_name\":\"Finance Accounts Lead\",\"cleared_at\":1797158257083,\"note\":\"Advance matched\",\"already_cleared\":false}"
+  },
+  {
+    "area": "A6 Payment, Accounts, release, hand-over",
+    "status": "PASS",
+    "name": "engineer cannot release the order to production",
+    "detail": "403 {\"error\":\"Your role tier is not permitted to perform this action\"}"
+  },
+  {
+    "area": "A6 Payment, Accounts, release, hand-over",
+    "status": "PASS",
+    "name": "Production releases the order (authorised release)",
+    "detail": "200 {\"id\":\"ORD-0001\",\"lead_id\":\"ENQ-0001\",\"quote_id\":\"QT-0001\",\"item\":\"Audit Pouch Packing Machine\",\"amount\":\"560500\",\"stage\":\"Production & Dispatch\",\"payment_status\":\"partial\",\"confirmation_status\":\"conf"
+  },
+  {
+    "area": "A6 Payment, Accounts, release, hand-over",
+    "status": "FAIL",
+    "name": "order WITHOUT a payment plan: after the verified advance the engineer's responsibility is complete and Accounts owns the remaining payment",
+    "detail": "200 {\"items\":[],\"rules\":{\"completion\":\"advance\",\"completion_instalments\":1,\"remaining_owner\":\"accounts\",\"designated_user_id\":null,\"min_advance_pct\":0}} status={\"rule\":\"advance\",\"rule_label\":\"Advance received\",\"completed\":false,\"reason\":\"No payment plan yet\",\"balance_due\":392350,\"handed_over\":false,\"follow_up_owner_ids\":[6],\"follow_up_owner_label\":\"Sales Eng"
+  },
+  {
+    "area": "A6 Payment, Accounts, release, hand-over",
+    "status": "PASS",
+    "name": "engineer sets the payment plan (30% advance, 70% before dispatch)",
+    "detail": "200 {\"order_id\":\"ORD-0002\",\"payable\":590000,\"received\":0,\"awaiting_check\":0,\"balance_due\":590000,\"has_plan\":true,\"plan\":[{\"id\":1,\"seq\":1,\"label\":\"Advance\",\"amount\":177000,\"pct\":30,\"due_type\":\"date\",\"due_d"
+  },
+  {
+    "area": "A6 Payment, Accounts, release, hand-over",
+    "status": "PASS",
+    "name": "advance verified: responsibility complete, remaining payment owned by Accounts",
+    "detail": "status={\"rule\":\"advance\",\"rule_label\":\"Advance received\",\"completed\":true,\"reason\":\"Advance received\",\"balance_due\":413000,\"handed_over\":true,\"follow_up_owner_ids\":[20],\"follow_up_owner_label\":\"Accounts\"} remaining=1"
+  },
+  {
+    "area": "B1 Language barrier",
+    "status": "PASS",
+    "name": "handover to the Kannada-speaking engineer (not back to the same engineer)",
+    "detail": "200 {\"ok\":true,\"language\":\"Kannada\",\"handed_to\":28,\"handed_to_name\":\"Audit Engineer Kannada\",\"task_id\":\"TSK-0002\",\"status\":200} owner=28"
+  },
+  {
+    "area": "B1 Language barrier",
+    "status": "PASS",
+    "name": "new engineer told",
+    "detail": "[\"language_handover\",\"new_enquiry\"]"
+  },
+  {
+    "area": "B1 Language barrier",
+    "status": "INFO",
+    "name": "no Bengali speaker available",
+    "detail": "202 {\"status\":202,\"pending\":true,\"language\":\"Bengali\",\"message\":\"No available Sales Engineer speaks Bengali. The enquiry is in the reassignment queue; it has not changed owner or sales stage.\"} owner=28"
+  },
+  {
+    "area": "B2 Wrong number",
+    "status": "PASS",
+    "name": "wrong number recorded; enquiry stays open (not lost)",
+    "detail": "201 {\"id\":\"ENQ-0005\",\"name\":\"Audit Wrong Number\",\"phone\":\"9876501004\",\"email\":null,\"company\":\"Audit WN Foods\",\"source\":\"Website / Forms\",\"source_detail\":null,\"product\":\"Audit Pouch Packing Machine\",\"categ status=contacted"
+  },
+  {
+    "area": "B2 Wrong number",
+    "status": "PASS",
+    "name": "Inside Sales \"Number to verify\" queue lists it",
+    "detail": "200 count=1"
+  },
+  {
+    "area": "B2 Wrong number",
+    "status": "PASS",
+    "name": "wrong number is not a valid first contact",
+    "detail": "null"
+  },
+  {
+    "area": "B2 Wrong number",
+    "status": "INFO",
+    "name": "Inside Sales confirms the number",
+    "detail": "400 {\"error\":\"Write how the number was confirmed (at least 5 characters).\"}"
+  },
+  {
+    "area": "B3 Follow-up reminders",
+    "status": "INFO",
+    "name": "tasks on the journey enquiry",
+    "detail": "[{\"type\":\"Follow-up Call\",\"due\":\"2026-12-13\",\"status\":\"scheduled\"}]"
+  },
+  {
+    "area": "B3 Follow-up reminders",
+    "status": "PASS",
+    "name": "missed first contact: engineer told, escalated (State Head) without changing the owner",
+    "detail": "[{\"event_type\":\"escalation_state_head\",\"recipient_id\":9},{\"event_type\":\"overdue\",\"recipient_id\":24},{\"event_type\":\"overdue\",\"recipient_id\":6}]"
+  },
+  {
+    "area": "B3 Follow-up reminders",
+    "status": "PASS",
+    "name": "Sales Manager sees it in Overdue first contact",
+    "detail": "200 rows=1"
+  },
+  {
+    "area": "B4 AMC and spares referrals",
+    "status": "PASS",
+    "name": "AMC request created; AMC coordinator of the state told",
+    "detail": "201 {\"id\":\"AMR-0001\",\"lead_id\":\"ENQ-0001\",\"order_id\":\"ORD-0001\",\"machine\":\"Audit Pouch Packing Machine\",\"coverage\":\"comprehensive\",\"visits_per_year\":4,\"duration_months\":12,\"amc_value\":60000,\"notes\":\"Custo amcNotices=1 sent_to=1"
+  },
+  {
+    "area": "B4 AMC and spares referrals",
+    "status": "PASS",
+    "name": "a second open AMC request for the same order is refused",
+    "detail": "409 {\"error\":\"An AMC request for this machine is already with the AMC desk (AMR-0001)\",\"code\":\"AMC_REQUEST_OPEN\",\"open_id\":\"AMR-0001\"}"
+  },
+  {
+    "area": "B4 AMC and spares referrals",
+    "status": "PASS",
+    "name": "spares request created; Stores told",
+    "detail": "201 {\"id\":\"SPR-0001\",\"service_visit_id\":null,\"order_id\":\"ORD-0001\",\"service_complaint_id\":null,\"machine_id\":null,\"part_id\":\"SP-AUDIT-1\",\"qty\":2,\"requested_by\":6,\"status\":\"pending\",\"notes\":\"Customer wants  storesNotices=1"
+  },
+  {
+    "area": "B5 Expenses",
+    "status": "PASS",
+    "name": "engineer submits an expense",
+    "detail": "201 {\"id\":\"EXP-0001\",\"user_id\":6,\"lead_id\":\"ENQ-0001\",\"visit_date\":\"2026-12-13\",\"category\":\"Fuel\",\"amount\":850,\"receipt_path\":null,\"notes\":\"Audit site visit Mysuru\",\"advance_id\":null,\"route_start\":\"Bengal"
+  },
+  {
+    "area": "B5 Expenses",
+    "status": "PASS",
+    "name": "negative amount refused",
+    "detail": "400 {\"error\":\"A valid positive amount is required\"}"
+  },
+  {
+    "area": "B5 Expenses",
+    "status": "PASS",
+    "name": "engineer cannot approve their own expense",
+    "detail": "403 {\"error\":\"Only management tiers can approve or reject expenses\"}"
+  },
+  {
+    "area": "B6 Performance, notifications, attendance",
+    "status": "INFO",
+    "name": "engineer summary endpoint",
+    "detail": "200 {}"
+  },
+  {
+    "area": "B6 Performance, notifications, attendance",
+    "status": "INFO",
+    "name": "employee performance report as engineer",
+    "detail": "200"
+  },
+  {
+    "area": "B6 Performance, notifications, attendance",
+    "status": "PASS",
+    "name": "Sales Manager performance includes the audit engineer",
+    "detail": "200 {\"range\":{\"period\":\"month\",\"from\":\"2026-12-01\",\"to\":\"2026-12-13\",\"fromMs\":1796063400000,\"toMs\":1797186599999},\"rows\":[{\"id\":6,\"name\":\"Rajesh Kumar\",\"branch\":\"Ka"
+  },
+  {
+    "area": "B6 Performance, notifications, attendance",
+    "status": "PASS",
+    "name": "engineer notification list loads and holds the journey notices",
+    "detail": "200 types=lead_first_contact_sla_overdue,new_enquiry,payment_report_verified,order_received,quotation_event,order_approval_event,order_event,reward,service_visit_assigned"
+  },
+  {
+    "area": "B6 Performance, notifications, attendance",
+    "status": "PASS",
+    "name": "engineer sees only their own attendance",
+    "detail": "200 users=6"
+  },
+  {
+    "area": "B6 Performance, notifications, attendance",
+    "status": "PASS",
+    "name": "engineer cannot read another engineer's attendance",
+    "detail": "403 {\"error\":\"Cannot view attendance outside your scope\"}"
+  },
+  {
+    "area": "B7 Super Admin and IT",
+    "status": "INFO",
+    "name": "Super Admin reads hand-over rule",
+    "detail": "200"
+  },
+  {
+    "area": "B7 Super Admin and IT",
+    "status": "INFO",
+    "name": "Super Admin reads design request settings",
+    "detail": "200"
+  },
+  {
+    "area": "B7 Super Admin and IT",
+    "status": "INFO",
+    "name": "Super Admin reads first-contact SLA rules",
+    "detail": "200"
+  },
+  {
+    "area": "B7 Super Admin and IT",
+    "status": "PASS",
+    "name": "engineer cannot change SLA rules",
+    "detail": "403 {\"error\":\"Your role tier is not permitted to perform this action\"}"
+  },
+  {
+    "area": "B7 Super Admin and IT",
+    "status": "PASS",
+    "name": "IT dropdown lists the Sales Engineer panel",
+    "detail": "200 {\"id\":\"2-6\",\"number\":\"2.6\",\"name\":\"Sales Engineer\",\"monitored\":false}"
+  },
+  {
+    "area": "B7 Super Admin and IT",
+    "status": "INFO",
+    "name": "Sales Engineer panel automation monitoring connected?",
+    "detail": "no - \"not connected yet\""
+  },
+  {
+    "area": "B8 Permissions and data scope",
+    "status": "PASS",
+    "name": "engineer cannot open another engineer's enquiry",
+    "detail": "403 {\"error\":\"This lead is outside your access scope\"}"
+  },
+  {
+    "area": "B8 Permissions and data scope",
+    "status": "PASS",
+    "name": "engineer cannot log a call on another engineer's enquiry",
+    "detail": "403 {\"error\":\"This lead is outside your access scope\"}"
+  },
+  {
+    "area": "B8 Permissions and data scope",
+    "status": "PASS",
+    "name": "engineer lead list holds only own enquiries",
+    "detail": "200 rows=5 owners=6"
+  },
+  {
+    "area": "B8 Permissions and data scope",
+    "status": "PASS",
+    "name": "Inside Sales cannot log customer calls",
+    "detail": "403 {\"error\":\"Inside Sales can monitor this work but cannot create or change Sales Engineer activities.\",\"code\":\"INSIDE_SALES_ACTIVITY_READ_ONLY\"}"
+  },
+  {
+    "area": "C Browser: Sales Engineer screens",
+    "status": "INFO",
+    "name": "Sales Engineer sidebar items",
+    "detail": "dashboard=My Day | tasks=Calls & Follow-ups | enquiries=My Enquiries | designrequests=Design Requests | quotations=Quotations | generator=Proforma invoices | orders=Orders | payments=Payments | customerpos=Customer POs | amcspares=AMC & spares | attendance=Visits | expenses=Expenses | dailytracker=My Performance"
+  },
+  {
+    "area": "C Browser: Sales Engineer screens",
+    "status": "PASS",
+    "name": "screen \"My Day\" opens with content, no errors",
+    "detail": "{\"id\":\"view-dashboard\",\"len\":1163,\"loading\":false,\"error\":false,\"head\":\"Sunday, 13 December Good afternoon, Rajesh 2 calls due. Start calling · 2 customers This month Enquiries assigned 5 Quotations sent 2 Orders confirmed 1 ₹5.6 L \"} problems=[] shot=se-01-dashboard.png"
+  },
+  {
+    "area": "C Browser: Sales Engineer screens",
+    "status": "PASS",
+    "name": "screen \"Calls & Follow-ups\" opens with content, no errors",
+    "detail": "{\"id\":\"view-tasks\",\"len\":1290,\"loading\":false,\"error\":false,\"head\":\"Calls & Follow-ups Manage fresh enquiries, scheduled calls, follow-ups and pending actions. Card view Start Calling – 1 Customer Machine Type All Machines (3) A\"} problems=[] shot=se-02-tasks.png"
+  },
+  {
+    "area": "C Browser: Sales Engineer screens",
+    "status": "PASS",
+    "name": "screen \"My Enquiries\" opens with content, no errors",
+    "detail": "{\"id\":\"view-enquiries\",\"len\":1383,\"loading\":false,\"error\":false,\"head\":\"Enquiries Every enquiry assigned to you, from first contact to order. New Enquiry All Enquiries 5 ₹17.3 L New 0 — Assigned 1 — Uncontacted 2 Not called yet Cont\"} problems=[] shot=se-03-enquiries.png"
+  },
+  {
+    "area": "C Browser: Sales Engineer screens",
+    "status": "PASS",
+    "name": "screen \"Design Requests\" opens with content, no errors",
+    "detail": "{\"id\":\"view-designrequests\",\"len\":328,\"loading\":false,\"error\":false,\"head\":\"Design requests For a customised machine: send the requirement to the designer, share the approved drawing with the customer, and record whether they approve it\"} problems=[] shot=se-04-designrequests.png"
+  },
+  {
+    "area": "C Browser: Sales Engineer screens",
+    "status": "PASS",
+    "name": "screen \"Quotations\" opens with content, no errors",
+    "detail": "{\"id\":\"view-quotations\",\"len\":1345,\"loading\":false,\"error\":false,\"head\":\"Quotations Prepare, revise and send quotations; track approvals and customer responses. + New Quotation Price requests customer prices sent for approval (State \"} problems=[] shot=se-05-quotations.png"
+  },
+  {
+    "area": "C Browser: Sales Engineer screens",
+    "status": "PASS",
+    "name": "screen \"Proforma invoices\" opens with content, no errors",
+    "detail": "{\"id\":\"view-generator\",\"len\":1446,\"loading\":false,\"error\":false,\"head\":\"New quotation Make a quotation from the price list for any customer. Quotation Proforma invoice 1. Customer My enquiry New customer Enquiry Pick the customer fr\"} problems=[] shot=se-06-generator.png"
+  },
+  {
+    "area": "C Browser: Sales Engineer screens",
+    "status": "PASS",
+    "name": "screen \"Orders\" opens with content, no errors",
+    "detail": "{\"id\":\"view-orders\",\"len\":779,\"loading\":false,\"error\":false,\"head\":\"Orders Won orders, technical handoff and production status. + Record payment ₹8,05,350 to collect from 2 orders Open Pending payments Order # ⇅ Customer ⇅ Machi\"} problems=[] shot=se-07-orders.png"
+  },
+  {
+    "area": "C Browser: Sales Engineer screens",
+    "status": "PASS",
+    "name": "screen \"Payments\" opens with content, no errors",
+    "detail": "{\"id\":\"view-payments\",\"len\":1337,\"loading\":false,\"error\":false,\"head\":\"Pending payments What is left to collect on each order, the last payment and what to do next. Most urgent first. To collect ₹8,05,350 2 orders Overdue ₹0 0 orde\"} problems=[] shot=se-08-payments.png"
+  },
+  {
+    "area": "C Browser: Sales Engineer screens",
+    "status": "PASS",
+    "name": "screen \"Customer POs\" opens with content, no errors",
+    "detail": "{\"id\":\"view-customerpos\",\"len\":442,\"loading\":false,\"error\":false,\"head\":\"Customer POs Final quotations approved by us and accepted by the customer, and the purchase order they send. Record each PO the day it arrives on WhatsApp: the \"} problems=[] shot=se-09-customerpos.png"
+  },
+  {
+    "area": "C Browser: Sales Engineer screens",
+    "status": "PASS",
+    "name": "screen \"AMC & spares\" opens with content, no errors",
+    "detail": "{\"id\":\"view-amcspares\",\"len\":702,\"loading\":false,\"error\":false,\"head\":\"AMC & spares Annual maintenance contracts for your customers' machines (record, renew, follow up) and their spare-part requests. AMC contracts Spare parts + New\"} problems=[] shot=se-10-amcspares.png"
+  },
+  {
+    "area": "C Browser: Sales Engineer screens",
+    "status": "PASS",
+    "name": "screen \"Visits\" opens with content, no errors",
+    "detail": "{\"id\":\"view-attendance\",\"len\":715,\"loading\":false,\"error\":false,\"head\":\"Visits & Attendance Plan customer visits, check in on site and record the outcome. My leave & corrections Attendance & Punch Clock Field Visits & Client Work To\"} problems=[] shot=se-11-attendance.png"
+  },
+  {
+    "area": "C Browser: Sales Engineer screens",
+    "status": "PASS",
+    "name": "screen \"Expenses\" opens with content, no errors",
+    "detail": "{\"id\":\"view-expenses\",\"len\":609,\"loading\":false,\"error\":false,\"head\":\"Expenses Your expense claims, who approves them and your advance balance. + Add expense Waiting for approval ₹850 1 claim · with your manager Approved in Decemb\"} problems=[] shot=se-12-expenses.png"
+  },
+  {
+    "area": "C Browser: Sales Engineer screens",
+    "status": "PASS",
+    "name": "screen \"My Performance\" opens with content, no errors",
+    "detail": "{\"id\":\"view-dailytracker\",\"len\":1831,\"loading\":false,\"error\":false,\"head\":\"Targets Your daily activity and progress against this month's targets. Export CSV Export Excel (.xlsx) FROM DATE TO DATE Refresh Tracker Today This Month (MTD) \"} problems=[] shot=se-13-dailytracker.png"
+  },
+  {
+    "area": "C Browser: Sales Engineer screens",
+    "status": "PASS",
+    "name": "journey enquiry customer card opens",
+    "detail": "Audit Foods One Audit Buyer One · Mysuru, Karnataka · ENQ-0001 × Payment Received Last call: Interested Log call WhatsApp Book a visit What they need Phone 9876501001 Requirement Audit Pouch Packing M problems=[]"
+  },
+  {
+    "area": "C Browser: receiving panels",
+    "status": "PASS",
+    "name": "Inside Sales desk landing screen loads without errors",
+    "detail": "[] shot=x-01-inside-sales.png"
+  },
+  {
+    "area": "C Browser: receiving panels",
+    "status": "PASS",
+    "name": "State Head landing screen loads without errors",
+    "detail": "[] shot=x-02-state-head.png"
+  },
+  {
+    "area": "C Browser: receiving panels",
+    "status": "PASS",
+    "name": "Accounts landing screen loads without errors",
+    "detail": "[] shot=x-03-accounts.png"
+  },
+  {
+    "area": "C Browser: receiving panels",
+    "status": "PASS",
+    "name": "Production landing screen loads without errors",
+    "detail": "[] shot=x-04-production.png"
+  },
+  {
+    "area": "C Browser: receiving panels",
+    "status": "PASS",
+    "name": "AMC Coordinator landing screen loads without errors",
+    "detail": "[] shot=x-05-amc.png"
+  },
+  {
+    "area": "C Browser: receiving panels",
+    "status": "PASS",
+    "name": "Super Admin landing screen loads without errors",
+    "detail": "[] shot=x-06-super-admin.png"
+  },
+  {
+    "area": "C Browser: receiving panels",
+    "status": "PASS",
+    "name": "IT Administrator landing screen loads without errors",
+    "detail": "[] shot=x-07-it-admin.png"
+  }
+]

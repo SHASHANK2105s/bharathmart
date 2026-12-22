@@ -284,7 +284,30 @@ export default function GovernanceAndModerationTab() {
             <div className="grid sm:grid-cols-3 gap-3">
               <input required placeholder="User ID" value={roleUserId} onChange={(e) => setRoleUserId(e.target.value)} className="input-glass" />
               <select value={newRole} onChange={(e) => setNewRole(e.target.value)} className="input-glass">
-                {["BUYER", "SELLER", "AGENT", "FINANCE_ADMIN", "ADMIN", "SUPER_ADMIN"].map((r) => (
+                {[
+                  "BUYER",
+                  "SELLER",
+                  "AGENT",
+                  "FINANCE_ADMIN",
+                  "FINANCE_OFFICER",
+                  "ADMIN",
+                  "SUPER_ADMIN",
+                  "MARKETING_MANAGER",
+                  "DEVOPS_ENGINEER",
+                  "SECURITY_OFFICER",
+                  "COMPLIANCE_OFFICER",
+                  "CATALOGUE_MANAGER",
+                  "CUSTOMER_SUCCESS_MANAGER",
+                  "LOGISTICS_MANAGER",
+                  "WAREHOUSE_MANAGER",
+                  "PROCUREMENT_MANAGER",
+                  "INTEGRATION_MANAGER",
+                  "SUPPORT_AGENT",
+                  "CLIENT",
+                  "ENGINEER",
+                  "SUPPLIER",
+                  "DISTRIBUTOR",
+                ].map((r) => (
                   <option key={r} value={r}>
                     {r}
                   </option>

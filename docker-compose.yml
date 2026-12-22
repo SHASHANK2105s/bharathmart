@@ -31,6 +31,8 @@
 #   ai-production           —           8200
 #   ai-core                  —           8300
 # =============================================================================
+name: bharathmart
+
 services:
   postgres:
     # pgvector/pgvector:pg16 is the official pgvector-enabled Postgres 16
@@ -105,7 +107,7 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: "postgresql://bharathmart:bharathmart@postgres:5432/bharathmart?schema=public"
-      JWT_ACCESS_SECRET: "change-me-in-production"
+      JWT_ACCESS_SECRET: "${JWT_ACCESS_SECRET:-bharathmart-local-dev-jwt-secret-change-in-prod-32}"
       PORT: 4000
       CORS_ORIGIN: "http://localhost:18080"
       REDIS_URL: "redis://redis:6379"
@@ -126,6 +128,11 @@ services:
       AI_SEARCH_URL: "http://ai-search:8100"
       AI_SERVICE_URL: "http://ai-production:8200"
       AI_CORE_URL: "http://ai-core:8300"
+      # Technopac Operations CRM sidecar (merged workspace)
+      CRM_BASE_URL: "http://crm:5000"
+      CRM_PUBLIC_URL: "http://localhost:15000"
+      CRM_WEBHOOK_SECRET: "${CRM_WEBHOOK_SECRET:-bharathmart-crm-sync-secret}"
+      CRM_SYNC_ENABLED: "true"
     ports:
       - "14000:4000"
     volumes:
@@ -179,6 +186,12 @@ services:
     restart: unless-stopped
     expose:
       - "8001"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health')\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
   ai-search:
     build: ./ai-services/search
@@ -190,12 +203,24 @@ services:
       DATABASE_URL: "postgresql://bharathmart:bharathmart@postgres:5432/bharathmart?schema=public"
     expose:
       - "8100"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health')\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
   ai-production:
     build: ./ai-services/production
     restart: unless-stopped
     expose:
       - "8200"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8200/health')\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
   # --- AI Major v5 upgrade package (additive, optional) ---
   # Unified AI core: intent/decision layer, procurement-agent orchestration,
@@ -208,8 +233,39 @@ services:
     restart: unless-stopped
     expose:
       - "8300"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8300/health')\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # --- Technopac CRM (Unified Workspace, SQLite + 19 Operational Role Panels) ---
+  crm:
+    build: ./crm
+    restart: unless-stopped
+    environment:
+      NODE_ENV: "production"
+      PORT: "5000"
+      DATABASE_PATH: "/data/technopac.db"
+      UPLOAD_DIR: "/data/uploads"
+      JWT_SECRET: "${CRM_JWT_SECRET:-replace-with-crm-32-char-random-secret-key}"
+      LEAD_WEBHOOK_SECRET: "${CRM_WEBHOOK_SECRET:-bharathmart-crm-sync-secret}"
+      IMAP_ENCRYPTION_KEY: "${CRM_IMAP_ENCRYPTION_KEY:-}"
+      ALLOWED_ORIGINS: "http://localhost:18080,http://localhost:15173,http://localhost:5173,http://localhost:15000,http://localhost:5000"
+    ports:
+      - "15000:5000"
+    volumes:
+      - bharathmart_crm_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5000/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
 
 volumes:
   bharathmart_pgdata:
   bharathmart_uploads:
   bharathmart_clamav_db:
+  bharathmart_crm_data:

@@ -50,8 +50,8 @@ const createSchema = z.object({
   parentId: z.string().optional(),
 });
 
-// Admin only: create category / subcategory
-router.post("/", requireAuth, requireRole("ADMIN"), async (req, res, next) => {
+// Catalogue Manager & Admin: create category / subcategory
+router.post("/", requireAuth, requireRole("ADMIN", "CATALOGUE_MANAGER"), async (req, res, next) => {
   try {
     const data = createSchema.parse(req.body);
     const category = await prisma.category.create({ data });
@@ -62,7 +62,7 @@ router.post("/", requireAuth, requireRole("ADMIN"), async (req, res, next) => {
   }
 });
 
-router.delete("/:id", requireAuth, requireRole("ADMIN"), async (req, res, next) => {
+router.delete("/:id", requireAuth, requireRole("ADMIN", "CATALOGUE_MANAGER"), async (req, res, next) => {
   try {
     await prisma.category.delete({ where: { id: req.params.id } });
     await cacheInvalidate(TREE_CACHE_KEY);
@@ -101,8 +101,8 @@ router.get("/industries/all", async (_req, res, next) => {
   }
 });
 
-// Admin only: rename / re-slug / re-icon / re-parent a category
-router.patch("/:id", requireAuth, requireRole("ADMIN"), async (req, res, next) => {
+// Catalogue Manager & Admin: rename / re-slug / re-icon / re-parent a category
+router.patch("/:id", requireAuth, requireRole("ADMIN", "CATALOGUE_MANAGER"), async (req, res, next) => {
   try {
     const data = updateSchema.parse(req.body);
     const category = await prisma.category.update({ where: { id: req.params.id }, data });

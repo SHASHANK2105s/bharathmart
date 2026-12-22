@@ -1,0 +1,27 @@
+/* Incentive payouts (5 Dec 2026) - public/js/incentive-payroll-ui.js */
+.incp-h { font-size: 1.1rem; margin: 0 0 .25rem; }
+.incp-muted { color: #5b6472; font-size: .85rem; margin: .2rem 0; }
+.incp-ok { color: #1b6e3a; font-weight: 600; }
+.incp-bad { color: #b42318; font-size: .85rem; }
+.incp-bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .6rem 0; }
+.incp-bar select { margin-left: .3rem; padding: .3rem .4rem; }
+.incp-chips { display: flex; flex-wrap: wrap; gap: .4rem; margin: .4rem 0 .7rem; }
+.incp-chip { border: 1px solid #d0d5dd; background: #fff; border-radius: 999px; padding: .25rem .7rem; font-size: .82rem; cursor: pointer; display: inline-flex; gap: .35rem; align-items: center; }
+.incp-chip.on { border-color: #1d4ed8; background: #eef4ff; }
+.incp-chip:focus-visible, .incp table button:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px; }
+.incp-dot { width: .55rem; height: .55rem; border-radius: 50%; display: inline-block; }
+.incp-wrap { overflow-x: auto; }
+.incp-table { width: 100%; border-collapse: collapse; font-size: .86rem; }
+.incp-table th, .incp-table td { border-bottom: 1px solid #eaecf0; padding: .5rem .45rem; text-align: left; vertical-align: top; }
+.incp-table thead th { background: #f8fafc; font-weight: 600; white-space: nowrap; }
+.incp-pill { display: inline-block; border-radius: 999px; padding: .1rem .55rem; font-size: .76rem; font-weight: 600; }
+.incp-amber { background: #fef3c7; color: #92400e; } .incp-blue { background: #dbeafe; color: #1e40af; } .incp-purple { background: #ede9fe; color: #5b21b6; }
+.incp-green { background: #dcfce7; color: #166534; } .incp-slate { background: #e2e8f0; color: #334155; } .incp-red { background: #fee2e2; color: #991b1b; }
+.incp-acts { display: flex; flex-wrap: wrap; gap: .3rem; margin: .2rem 0; }
+.incp-form { margin-top: .4rem; padding: .5rem; border: 1px solid #e4e7ec; border-radius: 8px; background: #fafbfc; max-width: 28rem; }
+.incp-form fieldset { border: 0; margin: 0; padding: 0; }
+.incp-form legend { font-weight: 600; font-size: .85rem; margin-bottom: .3rem; }
+.incp-f { display: block; font-size: .82rem; margin: .35rem 0; }
+.incp-f input { display: block; width: 100%; max-width: 22rem; padding: .3rem .4rem; margin-top: .15rem; }
+.incp-row { display: inline-flex; gap: .3rem; align-items: center; margin-right: .8rem; font-size: .84rem; }
+.incp-hist { margin: .4rem 0 0 1rem; padding: 0; font-size: .8rem; color: #344054; }

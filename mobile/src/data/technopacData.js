@@ -5,7 +5,9 @@
 
 export const TECHNOPAC_COMPANY = {
   name: "Technopac Automation",
-  brandName: "TechnoMart | TECHNOPAC",
+  brandName: "BharathMart | TECHNOPAC",
+  hotlineRaw: "9843262378",
+  hotline: "+91 98432 62378",
   tagline: "Thinking Beyond Boundaries",
   subTagline: "Leading Packaging Automation & Processing Solutions",
   foundedYear: 1999,
@@ -71,12 +73,12 @@ export const TECHNOPAC_COMPANY = {
 };
 
 export const PACKAGING_SUBSTRATES = [
-  { id: 'pouches', label: 'Pouches & Sachets', icon: '📦', desc: 'VFFS, Stand-Up Zipper, 3/4 Side Seal', target: 'tp-vffs-servo-100' },
-  { id: 'cans', label: 'Tin Cans & Jars', icon: '🥫', desc: 'Powder Auger, Seamer, Induction Capping', target: 'tp-auger-filler-servo' },
-  { id: 'trays', label: 'Cups & Trays', icon: '🍱', desc: 'Thermoforming, Cup Fill-Seal, MAP Trays', target: 'tp-vffs-servo-100' },
-  { id: 'bags', label: 'Bulk Bags (10-50kg)', icon: '🌾', desc: 'Open Mouth, Valve Bag, FIBC Jumbo', target: 'tp-open-mouth-bagger' },
-  { id: 'cartons', label: 'Corrugated Cartons', icon: '📦', desc: 'Robotic Pick & Place, Case Packer, Taping', target: 'tp-case-packer-robotic' },
-  { id: 'bottles', label: 'Bottles & Vials', icon: '🍾', desc: 'Liquid Monoblock, ROPP Capping, Labeling', target: 'tp-turnkey-pharma-plant' },
+  { id: 'pouches', label: 'Pouches & Sachets', icon: '📦', desc: 'VFFS, Stand-Up Zipper, 3/4 Side Seal', target: 'tp-m-349' },
+  { id: 'cans', label: 'Tin Cans & Jars', icon: '🥫', desc: 'Powder Auger, Seamer, Induction Capping', target: 'tp-m-350' },
+  { id: 'trays', label: 'Cups & Trays', icon: '🍱', desc: 'Thermoforming, Cup Fill-Seal, MAP Trays', target: 'tp-m-348' },
+  { id: 'bags', label: 'Bulk Bags (10-50kg)', icon: '🌾', desc: 'Open Mouth, Valve Bag, FIBC Jumbo', target: 'tp-m-345' },
+  { id: 'cartons', label: 'Corrugated Cartons', icon: '📦', desc: 'Robotic Pick & Place, Case Packer, Taping', target: 'tp-m-346' },
+  { id: 'bottles', label: 'Bottles & Vials', icon: '🍾', desc: 'Liquid Monoblock, ROPP Capping, Labeling', target: 'tp-m-343' },
 ];
 
 export const MACHINERY_CATEGORIES = [

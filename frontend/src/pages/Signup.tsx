@@ -14,16 +14,18 @@ import {
   Phone,
   Building2,
   Check,
-  MapPin
+  MapPin,
+  Award,
+  Truck
 } from "lucide-react";
 import { api } from "../api/client";
 import { useAuthStore } from "../store/authStore";
 import PasswordInput from "../components/PasswordInput";
 import { emailError, newPasswordError, passwordChecks, phoneError } from "../utils/validation";
-import { TECHNOPAC_COMPANY } from "../data/technopacData";
+import { TECHNOPAC_COMPANY } from "../data/technopacCompany";
 import { PortalType } from "./Login";
-import EnterpriseVideoBackground from "../components/EnterpriseVideoBackground";
 import BharathMartLogo from "../components/BharathMartLogo";
+import { AuthBackground } from "../components/backgrounds/MarketplaceBackgrounds";
 
 import { Role } from "../types";
 
@@ -74,12 +76,12 @@ const PORTAL_OPTIONS: Record<string, PortalOption & { accountType?: "B2B" | "B2C
   },
   service: {
     id: "service",
-    title: "Field Service & Engineer Registration",
-    badge: "Automation & Controls Specialist",
-    role: "ENGINEER",
+    title: "Field Service & Engineer Onboarding",
+    badge: "Service Partner (Admin Approval Required)",
+    role: "AGENT",
     accountType: "B2B",
-    destination: "/dashboard/service",
-    description: "Register with BharathMart's central service dispatch network for on-site commissioning and breakdown handling.",
+    destination: "/dashboard/agent",
+    description: "Apply to join BharathMart's central service dispatch network for on-site commissioning and breakdown handling.",
     icon: Wrench,
     accent: "from-cyan-600 to-blue-600",
   },
@@ -104,6 +106,28 @@ const PORTAL_OPTIONS: Record<string, PortalOption & { accountType?: "B2B" | "B2C
     description: "Partner with BharathMart to represent and distribute packaging machinery across your regional territory.",
     icon: Globe2,
     accent: "from-purple-600 to-indigo-600",
+  },
+  affiliate: {
+    id: "client",
+    title: "Associates & Creator Program",
+    badge: "Earn Referral Commissions",
+    role: "AFFILIATE",
+    accountType: "B2C",
+    destination: "/dashboard/affiliate",
+    description: "Monetize product reviews, YouTube channels, or industry consulting with tracked referral links and commission payouts.",
+    icon: Award,
+    accent: "from-orange-500 to-amber-600",
+  },
+  delivery: {
+    id: "service",
+    title: "Flex & Relay Carrier Fleet",
+    badge: "Delivery & Transport Partners",
+    role: "DELIVERY_PARTNER",
+    accountType: "B2B",
+    destination: "/dashboard/delivery",
+    description: "Onboard cargo vans, mini-trucks, or two-wheelers to claim dispatch loads and log verified Proof of Delivery.",
+    icon: Truck,
+    accent: "from-sky-600 to-blue-700",
   },
 };
 
@@ -185,40 +209,30 @@ export default function Signup() {
   }
 
   return (
-    <div className="min-h-screen bg-[#04091A] text-slate-100 py-12 px-4 sm:px-6 lg:px-8 relative overflow-hidden flex flex-col justify-center">
-      {/* Crisp High-Visibility BharathMart Network Background Video */}
-      <EnterpriseVideoBackground
-        src="/videos/signup-network-bg.mp4"
-        texture="none"
-        vignette="bharath-auth"
-        videoOpacity={0.86}
-        priority="high"
-        className="absolute inset-0 w-full h-full"
-      />
-
-      <div className="max-w-4xl mx-auto w-full relative z-10">
+    <AuthBackground className="py-10 px-4 sm:px-6 lg:px-8 flex flex-col justify-center">
+      <div className="max-w-4xl mx-auto w-full">
         {/* Brand Bar */}
-        <div className="text-center mb-8">
-          <Link to="/" className="inline-flex items-center justify-center gap-3 mb-3 group">
+        <div className="text-center mb-7">
+          <Link to="/" className="inline-flex items-center justify-center gap-3 mb-2.5 group">
             <BharathMartLogo
               variant="icon"
               height={42}
-              className="transition-transform duration-300 group-hover:scale-105 shadow-xl rounded-xl"
+              className="transition-transform duration-300 group-hover:scale-105 shadow-lg rounded-xl"
             />
             <BharathMartLogo variant="full" theme="dark" height={40} className="text-left" />
           </Link>
-          <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-slate-300">
+          <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-slate-200">
             <span className="text-emerald-400 font-semibold">ISO 9001:2015 &amp; CE Certified</span>
             <span>•</span>
-            <span>50,000 Sq. Ft. Coimbatore Works</span>
+            <span>B2C Retail, B2B Wholesale &amp; Services</span>
             <span>•</span>
-            <span className="text-[#FF9900] font-semibold">Pan-India B2B &amp; Direct OEM</span>
+            <span className="text-orange-300 font-semibold">Pan-India B2B &amp; Verified Sellers</span>
           </div>
         </div>
 
         {/* Portal Type Selector */}
-        <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-2 mb-6 backdrop-blur-xl">
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-2 mb-6 shadow-md">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-4 gap-2 text-xs">
             {Object.keys(PORTAL_OPTIONS).map((pKey) => {
               const p = PORTAL_OPTIONS[pKey];
               const Icon = p.icon;
@@ -234,16 +248,26 @@ export default function Signup() {
                   }}
                   className={`p-3 rounded-xl text-left transition flex flex-col gap-1 ${
                     isSelected
-                      ? "bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-lg ring-1 ring-white/20"
-                      : "bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white"
+                      ? "bg-[#0F172A] text-white shadow-sm dark:bg-brand-blue"
+                      : "bg-slate-50 text-slate-700 hover:bg-slate-100 dark:bg-slate-800/70 dark:text-slate-300 dark:hover:bg-slate-800"
                   }`}
                 >
                   <div className="flex items-center justify-between">
-                    <Icon size={16} className={isSelected ? "text-white" : "text-blue-400"} />
+                    <Icon size={16} className={isSelected ? "text-[#F97316]" : "text-brand-blue dark:text-blue-400"} />
                     {isSelected && <Check size={12} />}
                   </div>
-                  <span className="font-bold text-xs capitalize">{pKey === "buyer" ? "Buyer" : pKey === "seller" ? "Seller Store" : `${pKey} Portal`}</span>
-                  <span className="text-[10px] text-slate-300 truncate">{p.badge}</span>
+                  <span className="font-bold text-xs capitalize">
+                    {pKey === "buyer"
+                      ? "Buyer"
+                      : pKey === "seller"
+                      ? "Seller Store"
+                      : pKey === "affiliate"
+                      ? "Associates"
+                      : pKey === "delivery"
+                      ? "Delivery Fleet"
+                      : `${pKey} Portal`}
+                  </span>
+                  <span className={`text-[10px] truncate ${isSelected ? "text-slate-300" : "text-slate-500 dark:text-slate-400"}`}>{p.badge}</span>
                 </button>
               );
             })}
@@ -251,28 +275,28 @@ export default function Signup() {
         </div>
 
         {/* Main Registration Card */}
-        <div className="bg-slate-900/90 border border-white/10 rounded-3xl p-6 sm:p-10 backdrop-blur-2xl shadow-2xl">
-          <div className="flex items-center gap-3 pb-6 border-b border-white/10 mb-6">
-            <div className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${portal.accent} flex items-center justify-center text-white shadow-lg`}>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-10 shadow-xl text-slate-900 dark:text-slate-100">
+          <div className="flex items-center gap-3 pb-6 border-b border-slate-200 dark:border-slate-800 mb-6">
+            <div className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${portal.accent} flex items-center justify-center text-white shadow-sm`}>
               <PortalIcon size={22} />
             </div>
             <div>
-              <span className="text-[10px] font-mono uppercase font-bold text-blue-400 tracking-wider block">
+              <span className="text-[10px] font-mono uppercase font-bold text-brand-blue dark:text-blue-400 tracking-wider block">
                 Enterprise Onboarding // {portal.badge}
               </span>
-              <h2 className="text-xl sm:text-2xl font-bold text-white font-display">
+              <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white font-display">
                 {portal.title}
-              </h2>
+              </h1>
             </div>
           </div>
 
-          <p className="text-xs text-slate-300 mb-6 leading-relaxed">
+          <p className="text-xs text-slate-600 dark:text-slate-300 mb-6 leading-relaxed">
             {portal.description}
           </p>
 
           {error && (
-            <div className="mb-6 p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-rose-400 shrink-0" />
+            <div className="mb-6 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 dark:bg-rose-500/10 dark:border-rose-500/30 dark:text-rose-300 text-xs flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
               <span>{error}</span>
             </div>
           )}
@@ -280,73 +304,78 @@ export default function Signup() {
           <form onSubmit={handleRegister} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="text-[11px] uppercase tracking-wider font-bold text-slate-300 block mb-1.5">
+                <label htmlFor="signup-name" className="text-[11px] uppercase tracking-wider font-bold text-slate-700 dark:text-slate-300 block mb-1.5">
                   Authorized Representative Name
                 </label>
                 <input
+                  id="signup-name"
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Full Name / Designation"
-                  className="w-full px-4 py-2.5 rounded-xl bg-slate-950/80 border border-white/15 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="input-glass w-full py-2.5 text-xs"
                 />
               </div>
 
               <div>
-                <label className="text-[11px] uppercase tracking-wider font-bold text-slate-300 block mb-1.5">
-                  Company / Factory Facility Name
+                <label htmlFor="signup-company" className="text-[11px] uppercase tracking-wider font-bold text-slate-700 dark:text-slate-300 block mb-1.5">
+                  Company / Factory Facility Name{activePortal === "buyer" ? " (Optional for Retail)" : ""}
                 </label>
                 <input
+                  id="signup-company"
                   type="text"
-                  required
+                  required={activePortal !== "buyer"}
                   value={companyName}
                   onChange={(e) => setCompanyName(e.target.value)}
                   placeholder="e.g. Annapoorna Spices Ltd."
-                  className="w-full px-4 py-2.5 rounded-xl bg-slate-950/80 border border-white/15 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="input-glass w-full py-2.5 text-xs"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="text-[11px] uppercase tracking-wider font-bold text-slate-300 block mb-1.5">
+                <label htmlFor="signup-email" className="text-[11px] uppercase tracking-wider font-bold text-slate-700 dark:text-slate-300 block mb-1.5">
                   Official Work Email
                 </label>
                 <input
+                  id="signup-email"
                   type="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="representative@company.com"
-                  className="w-full px-4 py-2.5 rounded-xl bg-slate-950/80 border border-white/15 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="input-glass w-full py-2.5 text-xs"
                 />
               </div>
 
               <div>
-                <label className="text-[11px] uppercase tracking-wider font-bold text-slate-300 block mb-1.5">
+                <label htmlFor="signup-phone" className="text-[11px] uppercase tracking-wider font-bold text-slate-700 dark:text-slate-300 block mb-1.5">
                   Direct Phone / WhatsApp
                 </label>
                 <input
+                  id="signup-phone"
                   type="tel"
                   required
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+91 98432..."
-                  className="w-full px-4 py-2.5 rounded-xl bg-slate-950/80 border border-white/15 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  placeholder="+91 9843212345"
+                  className="input-glass w-full py-2.5 text-xs"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="text-[11px] uppercase tracking-wider font-bold text-slate-300 block mb-1.5">
+                <label htmlFor="signup-industry" className="text-[11px] uppercase tracking-wider font-bold text-slate-700 dark:text-slate-300 block mb-1.5">
                   Industry Sector
                 </label>
                 <select
+                  id="signup-industry"
                   value={industry}
                   onChange={(e) => setIndustry(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl bg-slate-950/80 border border-white/15 text-xs text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="input-glass w-full py-2.5 text-xs"
                 >
                   <option value="Food & Spices">Food &amp; Spices Processing</option>
                   <option value="Pharmaceuticals">Pharma &amp; Cleanroom Solids</option>
@@ -357,114 +386,121 @@ export default function Signup() {
               </div>
 
               <div>
-                <label className="text-[11px] uppercase tracking-wider font-bold text-slate-300 block mb-1.5">
+                <label htmlFor="signup-city" className="text-[11px] uppercase tracking-wider font-bold text-slate-700 dark:text-slate-300 block mb-1.5">
                   Plant City
                 </label>
                 <input
+                  id="signup-city"
                   type="text"
                   required
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
                   placeholder="e.g. Coimbatore, Hyderabad..."
-                  className="w-full px-4 py-2.5 rounded-xl bg-slate-950/80 border border-white/15 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="input-glass w-full py-2.5 text-xs"
                 />
               </div>
 
               <div>
-                <label className="text-[11px] uppercase tracking-wider font-bold text-slate-300 block mb-1.5">
+                <label htmlFor="signup-state" className="text-[11px] uppercase tracking-wider font-bold text-slate-700 dark:text-slate-300 block mb-1.5">
                   State / Country
                 </label>
                 <input
+                  id="signup-state"
                   type="text"
                   required
                   value={state}
                   onChange={(e) => setState(e.target.value)}
                   placeholder="e.g. Tamil Nadu / India"
-                  className="w-full px-4 py-2.5 rounded-xl bg-slate-950/80 border border-white/15 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="input-glass w-full py-2.5 text-xs"
                 />
               </div>
             </div>
 
             <div>
-              <label className="text-[11px] uppercase tracking-wider font-bold text-slate-300 block mb-1.5">
+              <label htmlFor="signup-password" className="text-[11px] uppercase tracking-wider font-bold text-slate-700 dark:text-slate-300 block mb-1.5">
                 Set Account Security Password
               </label>
               <PasswordInput
+                id="signup-password"
                 value={password}
                 onChange={setPassword}
                 placeholder="Minimum 8 characters with letters and numbers"
+                required
               />
             </div>
 
             {(activePortal === "buyer" || activePortal === "seller") && (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
-                  <label className="text-[11px] uppercase tracking-wider font-bold text-slate-300 block mb-1.5">
+                  <label htmlFor="signup-account-mode" className="text-[11px] uppercase tracking-wider font-bold text-slate-700 dark:text-slate-300 block mb-1.5">
                     Account Mode
                   </label>
                   <select
+                    id="signup-account-mode"
                     value={accountType}
                     onChange={(e) => setAccountType(e.target.value as "B2B" | "B2C")}
-                    className="w-full px-3 py-2.5 rounded-xl bg-slate-950/80 border border-white/15 text-xs text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="input-glass w-full py-2.5 text-xs"
                   >
                     <option value="B2C">Retail / Direct Purchase (B2C)</option>
                     <option value="B2B">Business / Wholesale (B2B)</option>
                   </select>
                 </div>
                 <div>
-                  <label className="text-[11px] uppercase tracking-wider font-bold text-slate-300 block mb-1.5">
+                  <label htmlFor="signup-gst" className="text-[11px] uppercase tracking-wider font-bold text-slate-700 dark:text-slate-300 block mb-1.5">
                     GSTIN (Optional)
                   </label>
                   <input
+                    id="signup-gst"
                     type="text"
                     value={gstNo}
                     onChange={(e) => setGstNo(e.target.value.toUpperCase())}
                     maxLength={15}
                     placeholder="e.g. 29ABCDE1234F1Z5"
-                    className="w-full px-4 py-2.5 rounded-xl bg-slate-950/80 border border-white/15 text-xs text-white font-mono placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="input-glass w-full py-2.5 text-xs font-mono"
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] uppercase tracking-wider font-bold text-slate-300 block mb-1.5">
+                  <label htmlFor="signup-referral" className="text-[11px] uppercase tracking-wider font-bold text-slate-700 dark:text-slate-300 block mb-1.5">
                     Referral Code (Optional)
                   </label>
                   <input
+                    id="signup-referral"
                     type="text"
                     value={referralCode}
                     onChange={(e) => setReferralCode(e.target.value)}
                     placeholder="Referral code"
-                    className="w-full px-4 py-2.5 rounded-xl bg-slate-950/80 border border-white/15 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="input-glass w-full py-2.5 text-xs"
                   />
                 </div>
               </div>
             )}
 
-            <div className="space-y-2 pt-1 text-xs text-slate-300">
+            <div className="space-y-2 pt-1 text-xs text-slate-700 dark:text-slate-300">
               <label className="flex items-start gap-2 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={agreedToTerms}
                   onChange={(e) => setAgreedToTerms(e.target.checked)}
-                  className="mt-0.5 rounded text-blue-600"
+                  className="mt-0.5 rounded text-brand-blue"
                 />
                 <span>
                   I agree to the{" "}
-                  <Link to="/terms" className="text-blue-400 underline">
+                  <Link to="/terms" className="text-brand-blue dark:text-blue-400 underline">
                     Terms of Service
                   </Link>{" "}
                   and{" "}
-                  <Link to="/privacy" className="text-blue-400 underline">
+                  <Link to="/privacy" className="text-brand-blue dark:text-blue-400 underline">
                     Privacy Policy
                   </Link>
                   .
                 </span>
               </label>
-              <label className="flex items-start gap-2 cursor-pointer text-slate-400">
+              <label className="flex items-start gap-2 cursor-pointer text-slate-500 dark:text-slate-400">
                 <input
                   type="checkbox"
                   checked={marketingOptIn}
                   onChange={(e) => setMarketingOptIn(e.target.checked)}
-                  className="mt-0.5 rounded text-blue-600"
+                  className="mt-0.5 rounded text-brand-blue"
                 />
                 <span>Receive order updates and procurement alerts via email/WhatsApp.</span>
               </label>
@@ -474,7 +510,7 @@ export default function Signup() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-blue-600 hover:from-emerald-500 hover:to-blue-500 text-white font-bold text-xs uppercase tracking-wider transition shadow-lg flex items-center justify-center gap-2 disabled:opacity-50"
+                className="w-full py-3.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white font-bold text-xs uppercase tracking-wider transition shadow-sm flex items-center justify-center gap-2 disabled:opacity-50"
               >
                 <span>{loading ? "Registering Enterprise Account..." : `Complete ${portal.badge} Registration`}</span>
                 <ArrowRight size={14} />
@@ -483,11 +519,11 @@ export default function Signup() {
           </form>
 
           {/* Login Link */}
-          <div className="mt-8 pt-6 border-t border-white/10 flex items-center justify-between text-xs text-slate-400">
-            <span>Already have an authorized Technopac account?</span>
+          <div className="mt-8 pt-6 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
+            <span>Already have an authorized BharathMart account?</span>
             <Link
               to={`/login?portal=${activePortal}`}
-              className="text-blue-400 hover:text-blue-300 font-bold flex items-center gap-1"
+              className="text-brand-blue dark:text-blue-400 hover:underline font-bold flex items-center gap-1"
             >
               <span>Login to {portal.badge}</span>
               <ArrowRight size={12} />
@@ -495,6 +531,6 @@ export default function Signup() {
           </div>
         </div>
       </div>
-    </div>
+    </AuthBackground>
   );
 }

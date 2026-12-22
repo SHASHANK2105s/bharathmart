@@ -1,5 +1,5 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, waitFor, cleanup } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import Wishlist from "../src/pages/Wishlist";
 import AccountHelp from "../src/pages/AccountHelp";
@@ -24,15 +24,31 @@ describe("Audit Route & Component Regression Smoke", () => {
     useAuthStore.setState({ user: null, token: null, refreshToken: null } as any);
   });
 
-  it("Wishlist recovers cleanly on API failure instead of spinning forever", async () => {
-    (api.get as any).mockRejectedValueOnce(new Error("Unauthorized"));
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("Wishlist prompts guest to sign in cleanly instead of spinning forever", async () => {
     render(
       <MemoryRouter>
         <Wishlist />
       </MemoryRouter>,
     );
     await waitFor(() => {
-      expect(screen.getByText(/Nothing saved yet/i)).toBeTruthy();
+      expect(screen.getByText(/Sign in to view and sync your saved wishlist/i)).toBeTruthy();
+    });
+  });
+
+  it("Wishlist surfaces explicit error banner when API request fails for signed-in buyer", async () => {
+    useAuthStore.setState({ user: { id: "b1", role: "BUYER", name: "Buyer" }, token: "tok" } as any);
+    (api.get as any).mockRejectedValue(new Error("Server Error"));
+    render(
+      <MemoryRouter>
+        <Wishlist />
+      </MemoryRouter>,
+    );
+    await waitFor(() => {
+      expect(screen.getByText(/Could not load your saved wishlist/i)).toBeTruthy();
     });
   });
 

@@ -41,7 +41,7 @@ const DEFAULT_KB_ARTICLES = [
     title: "Seller GSTIN KYC & Payout Bank Verification",
     category: "ACCOUNT",
     audience: "SELLER",
-    summary: "Requirements for seller verification, TrustSEAL badges, and bank payout activation.",
+    summary: "Requirements for seller KYC verification, BharathAssure™ seals, and bank payout activation.",
     tags: ["gstin", "kyc", "payout", "bank", "seller"],
     content:
       "Upload your GST certificate under Seller Dashboard > Verification and add your bank account under Payout Account.\nVerified sellers qualify for automated split settlements and GST/TCS statements under Seller Financials.",

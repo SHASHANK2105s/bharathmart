@@ -1,0 +1,147 @@
+/* Accounts panel. Uses the CRM tokens from style.css (:root). */
+#view-accounts.acct-on > :not(#acctRoot) { display: none !important; }
+#view-accounts:not(.acct-on) > #acctRoot { display: none; }
+.acct-root { display: flex; flex-direction: column; gap: 14px; padding-bottom: 56px; --acct-navy: var(--slds-text-navy, #0b2a5b); --acct-blue: #1a6fe0; }
+.acct-back { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+.acct-back[hidden] { display: none; }
+.acct-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.acct-head h1 { margin: 0; font-size: 28px; font-weight: 700; color: var(--acct-navy); }
+.acct-sub { margin: 4px 0 0; color: var(--ink-soft, #5b6475); font-size: 14px; }
+.acct-btn, .acct-btn-primary, .acct-btn-hold { min-height: 38px; display: inline-flex; gap: 6px; align-items: center; justify-content: center; }
+.acct-btn { border: 1px solid var(--line, #d0d7e2) !important; color: var(--acct-blue) !important; background: var(--card, #fff) !important; }
+.acct-btn-primary { background: var(--acct-blue) !important; border-color: var(--acct-blue) !important; color: #fff !important; }
+.acct-btn-hold { background: #6d3fd1; border: 1px solid #6d3fd1; color: #fff; border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; }
+.acct-wide { width: 100%; }
+.acct-status { font-size: 12.5px; padding: 8px 12px; border-radius: 8px; }
+.acct-status-warn { background: var(--warn-bg, #fffbeb); color: var(--warn, #b45309); }
+.acct-status-error { background: var(--danger-bg, #fef2f2); color: var(--danger, #b91c1c); }
+.acct-note { margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: #fffbeb; color: #92400e; font-size: 12.5px; }
+
+.acct-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.acct-kpi { all: unset; box-sizing: border-box; cursor: pointer; display: flex; gap: 10px; align-items: flex-start; background: var(--card, #fff); border: 1px solid var(--line, #e6eaf0); border-radius: 12px; padding: 14px 12px; min-height: 98px; min-width: 0; }
+.acct-kpi:hover { border-color: #b9cdf0; }
+.acct-kpi.active { border-color: var(--acct-blue); box-shadow: 0 0 0 2px rgba(26, 111, 224, .18); }
+.acct-kpi:focus-visible { outline: 2px solid var(--acct-blue); outline-offset: 2px; }
+.acct-kpi-ic { width: 42px; height: 42px; border-radius: 999px; display: grid; place-items: center; flex-shrink: 0; }
+.acct-kpi-b { display: flex; flex-direction: column; min-width: 0; }
+.acct-kpi-l { font-size: 13px; font-weight: 600; color: var(--ink, #0f172a); }
+.acct-kpi-v { font-size: 22px; font-weight: 700; color: var(--acct-navy); font-variant-numeric: tabular-nums; line-height: 1.3; white-space: nowrap; }
+.acct-kpi-f { font-size: 11.5px; color: var(--ink-soft, #5b6475); }
+.acct-t-blue .acct-kpi-ic { background: #e8f1fc; color: #1d5fbf; } .acct-t-red .acct-kpi-ic { background: #fde3e3; color: #dc2626; }
+.acct-t-amber .acct-kpi-ic { background: #fdf2dd; color: #d97706; } .acct-t-purple .acct-kpi-ic { background: #efe9fd; color: #6d3fd1; }
+.acct-t-green .acct-kpi-ic { background: #e3f6ea; color: #15803d; } .acct-t-slate .acct-kpi-ic { background: #eef1f5; color: #475569; }
+.acct-muted { color: var(--ink-soft, #5b6475); font-size: 11.5px; font-weight: 400; }
+
+.acct-layout { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 14px; align-items: start; }
+.acct-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.acct-ageing { padding: 14px; margin: 0; }
+.acct-ageing h2, .acct-filters h2 { margin: 0 0 10px; font-size: 15px; color: var(--acct-navy); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.acct-ageing ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.acct-ageing li { display: grid; grid-template-columns: 100px minmax(0, 1fr) 130px; gap: 10px; align-items: center; font-size: 12.5px; }
+.acct-age-bar { height: 12px; background: #edf1f6; border-radius: 4px; overflow: hidden; }
+.acct-age-bar span { display: block; height: 100%; background: #2a78d6; border-radius: 0 4px 4px 0; }
+.acct-age-v { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.acct-list { padding: 0 0 8px; margin: 0; min-width: 0; }
+.acct-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px; border-bottom: 1px solid var(--line, #e6eaf0); }
+.acct-filters h2 { margin: 0 auto 0 0; }
+.acct-count { background: #eef5fe; color: var(--acct-blue); border-radius: 999px; padding: 1px 9px; font-size: 12px; }
+.acct-search { display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; min-height: 36px; border: 1px solid var(--line, #d8dee8); border-radius: 8px; color: var(--ink-soft, #5b6475); min-width: 240px; }
+.acct-search input { border: 0; outline: 0; font: inherit; font-size: 13px; min-width: 0; flex: 1; background: transparent; }
+.acct-table-wrap { overflow-x: auto; }
+.acct-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.acct-table th, .acct-table td { padding: 9px 8px; border-bottom: 1px solid var(--line, #eef1f5); text-align: left; vertical-align: middle; font-family: var(--body, inherit); background: transparent; }
+.acct-table thead th { font-size: 10.5px; text-transform: uppercase; letter-spacing: .3px; color: var(--ink-soft, #5b6475); font-weight: 600; white-space: nowrap; }
+.acct-table tbody th { font-weight: 500; text-transform: none; letter-spacing: normal; font-size: 12.5px; min-width: 130px; overflow-wrap: anywhere; }
+.acct-table tbody tr { cursor: pointer; }
+.acct-table tbody tr:hover td, .acct-table tbody tr:hover th { background: #f7f9fd; }
+.acct-table tr.sel td, .acct-table tr.sel th { background: #eef5fe; }
+.acct-num { text-align: right !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.acct-link { all: unset; cursor: pointer; color: var(--acct-blue); font-weight: 600; }
+.acct-link:hover { text-decoration: underline; }
+.acct-acts { white-space: nowrap; }
+.acct-act { font: inherit; font-size: 12px; font-weight: 600; background: var(--card, #fff); border: 1px solid var(--line, #d0d7e2); border-radius: 6px; padding: 5px 10px; cursor: pointer; margin-right: 4px; }
+.acct-act-ok { color: #15803d; border-color: #b7e4c7; } .acct-act-bad { color: #dc2626; border-color: #f5c2c2; }
+.acct-link:focus-visible, .acct-act:focus-visible, .acct-pg:focus-visible { outline: 2px solid var(--acct-blue); outline-offset: 2px; }
+.acct-pill { display: inline-flex; padding: 2px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.acct-s-paid { background: #e3f6ea; color: #15803d; } .acct-s-partial { background: #fdf2dd; color: #b45309; } .acct-s-pending { background: #eef1f5; color: #475569; }
+.acct-s-overdue { background: #fde8e8; color: #dc2626; } .acct-s-hold { background: #efe9fd; color: #6d3fd1; }
+.acct-pager { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px 0; font-size: 12.5px; color: var(--ink-soft, #5b6475); flex-wrap: wrap; }
+.acct-pages { display: inline-flex; gap: 4px; }
+.acct-pg { min-width: 30px; height: 30px; border: 1px solid var(--line, #d8dee8); border-radius: 6px; background: var(--card, #fff); font: inherit; font-size: 12.5px; cursor: pointer; }
+.acct-pg.active { border-color: var(--acct-blue); color: var(--acct-blue); font-weight: 700; }
+.acct-pg:disabled { opacity: .45; cursor: default; }
+.acct-empty { padding: 22px 12px; text-align: center; color: var(--ink-soft, #5b6475); font-size: 13px; border: 1px dashed var(--line, #d8dee8); border-radius: 10px; margin: 12px; }
+
+.acct-panel { position: sticky; top: 64px; padding: 14px; margin: 0; display: flex; flex-direction: column; gap: 10px; max-height: calc(100vh - 90px); overflow-y: auto; }
+.acct-p-head h2 { margin: 0; font-size: 17px; color: var(--acct-navy); overflow-wrap: anywhere; }
+.acct-p-head > div { margin-top: 6px; display: flex; gap: 4px; flex-wrap: wrap; }
+.acct-panel h3 { margin: 6px 0 0; font-size: 13px; color: var(--acct-navy); }
+.acct-kv { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 6px 8px; margin: 0; font-size: 12.5px; }
+.acct-kv dt { color: var(--ink-soft, #5b6475); } .acct-kv dd { margin: 0; font-variant-numeric: tabular-nums; }
+.acct-ledger { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 12px; }
+.acct-ledger li { display: grid; grid-template-columns: 90px minmax(0, 1fr) auto; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line, #eef1f5); }
+.acct-hold { background: #f5f0fe; border: 1px solid #ddd0fb; border-radius: 8px; padding: 10px; font-size: 12.5px; color: #3b1d8f; }
+.acct-hold p { margin: 4px 0; color: var(--ink, #0f172a); }
+.acct-reason { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; }
+.acct-reason textarea { font: inherit; font-size: 12.5px; padding: 8px; border: 1px solid var(--line, #d8dee8); border-radius: 8px; resize: vertical; }
+.acct-err { color: #dc2626; font-size: 12px; min-height: 0; }
+.acct-hist summary { cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--acct-blue); }
+.acct-hist ul { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 8px; font-size: 12px; }
+.acct-foot { margin: 4px 0 0; }
+.acct-skel { background: linear-gradient(90deg, #f1f5f9 25%, #e8edf3 37%, #f1f5f9 63%); background-size: 400% 100%; animation: acct-shimmer 1.4s ease infinite; border: 0; }
+@keyframes acct-shimmer { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
+@media (prefers-reduced-motion: reduce) { .acct-skel { animation: none; } }
+
+@media (max-width: 1400px) { .acct-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1100px) { .acct-layout { grid-template-columns: minmax(0, 1fr); } .acct-panel { position: static; max-height: none; } }
+@media (max-width: 720px) {
+  .acct-root, .acct-root > * { max-width: 100%; min-width: 0; }
+  .acct-head h1 { font-size: 22px; }
+  .acct-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .acct-kpi { padding: 10px; } .acct-kpi-ic { width: 34px; height: 34px; } .acct-kpi-v { font-size: 18px; }
+  .acct-search { min-width: 0; flex: 1 1 100%; }
+  .acct-ageing li { grid-template-columns: 80px minmax(0, 1fr); } .acct-age-v { grid-column: 1 / -1; text-align: left; }
+}
+
+/* Accounts books tabs (acct-books-ui.js): on a books tab the receivables tiles and table give way to the books pane. */
+.acct-root.acct-books-on #acctKpis, .acct-root.acct-books-on .acct-layout { display: none !important; }
+.acct-books[hidden] { display: none !important; }
+.acct-books .acct-f-lg { flex: 2 1 240px; }
+.acct-books .acct-acts-cell { min-width: 200px; vertical-align: middle; }
+.acct-books .acct-acts-cell > * { margin: 2px 4px 2px 0; vertical-align: middle; }
+.acct-books .acct-acts-cell .prod-stage-in, .acct-books .acct-hsn { max-width: 130px; }
+.acct-books h3 .prod-act { margin-left: 8px; font-weight: 600; }
+.acct-books .prod-chips { margin-bottom: 10px; }
+
+/* Accounts navigation (body.acct-nav): Accounts, Orders, Expenses, own attendance, Alerts and Reminders. No sales tab
+   row, New Enquiry or panel switcher; HRMS stays out while it is paused. */
+body.acct-nav .slds-object-header, body.acct-nav #headerNewEnquiryBtn, body.acct-nav #newEnquiryBtn,
+body.acct-nav .crm-app-switcher-wrap, body.acct-nav #sldsAppLauncherBtn, body.acct-nav #headerWhatsAppBtn { display: none !important; }
+body.acct-nav #navList .nav-item:not([data-view="accounts"]):not([data-view="orders"]):not([data-view="expenses"]):not([data-view="attendance"]):not([data-view="alerts"]):not([data-view="reminders"]) { display: none !important; }
+body.acct-nav #navPilotFeedback { display: none !important; }
+@media screen and (min-width: 769px) { body.acct-nav .main { margin-top: 50px !important; padding-top: 24px !important; } }
+@media screen and (max-width: 768px) {
+  body.acct-nav .slds-rail-brand, body.acct-nav .slds-rail-bottom { display: none !important; }
+  body.acct-nav #navList { display: flex !important; flex-direction: row !important; align-items: stretch; justify-content: space-around; width: 100%; height: 56px; padding: 0; gap: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  body.acct-nav #navList .nav-item { flex: 1 1 0; min-width: 64px; height: 56px; padding: 6px 2px; border-left: 0; font-size: 10px; }
+}
+
+/* 24 Nov 2026: Accounts does not plan sales routes - Expenses opens on the claims list */
+body.acct-user #expTabBtnRoute, body.acct-user #expPaneRoute, body.acct-user #expensePlanDate { display: none !important; }
+/* Tally export tab */
+.acct-tally-f { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin: 10px 0 14px; }
+.acct-tally-chk { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
+.acct-tally-grid { display: grid; grid-template-columns: max-content 1fr; gap: 8px 14px; align-items: center; margin: 6px 0 14px; }
+.acct-tally-dl { text-decoration: none; justify-self: start; }
+.acct-tally-h { font-size: 12.5px; }
+@media (max-width: 640px) { .acct-tally-grid { grid-template-columns: 1fr; } }
+
+/* 24 Nov 2026: the books tabs reuse the Production panel's classes (prod.css), whose colours were defined only inside
+   .prod-root - on the Accounts panel the primary buttons (Raise credit note, Record bill, Save billing settings) had
+   no background and white text, so they could not be seen. */
+.acct-root { --prod-navy: var(--slds-text-navy, #0b2a5b); --prod-blue: #1a6fe0; }
+/* 5 Dec 2026: "Before production" checks in the order drawer (financial clearance). */
+.acct-checks { list-style: none; margin: 0 0 8px; padding: 0; font-size: 12.5px; }
+.acct-checks li { padding: 4px 0; border-bottom: 1px solid #eef2f7; }
+.acct-checks li.ok span:first-child { color: #15803d; font-weight: 700; }
+.acct-checks li.wait span:first-child { color: #b45309; font-weight: 700; }

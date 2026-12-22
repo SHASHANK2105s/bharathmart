@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, Alert } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, Alert, RefreshControl } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { api, rawRequest } from '../api/client';
@@ -11,10 +11,18 @@ export default function SellerTasksScreen({ navigation }) {
   const [summary, setSummary] = useState(null);
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
   const [queuedCount, setQueuedCount] = useState(0);
 
   async function load() {
+    if (!token) {
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
     setLoading(true);
+    setErrorMsg('');
     try {
       await flushOfflineQueue(rawRequest, token);
       const q = await getOfflineQueue();
@@ -26,9 +34,12 @@ export default function SellerTasksScreen({ navigation }) {
       if (e?.isOffline) {
         const q = await getOfflineQueue();
         setQueuedCount(q.length);
+      } else {
+        setErrorMsg(e?.message || 'Unable to load seller tasks.');
       }
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }
 
@@ -70,12 +81,32 @@ export default function SellerTasksScreen({ navigation }) {
   });
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ padding: 16 }}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={{ padding: 16 }}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => {
+            setRefreshing(true);
+            load();
+          }}
+        />
+      }
+    >
+      {errorMsg ? (
+        <View style={[styles.banner, { backgroundColor: '#FEF2F2', borderColor: '#FECACA', borderWidth: 1 }]}>
+          <Text style={{ fontSize: 12, color: '#991B1B', fontWeight: '600' }}>{errorMsg}</Text>
+        </View>
+      ) : null}
       {queuedCount > 0 && (
         <View style={styles.banner}>
           <Text style={{ fontSize: 12, color: '#92400E', fontWeight: '600' }}>
-            {queuedCount} offline action(s) queued — tap Refresh once connected to sync safely.
+            {queuedCount} offline action(s) queued — pull down or tap Refresh to sync safely.
           </Text>
+          <TouchableOpacity onPress={load} style={{ marginTop: 6 }}>
+            <Text style={{ fontSize: 12, color: '#1A3FA0', fontWeight: '700' }}>↻ Refresh Now</Text>
+          </TouchableOpacity>
         </View>
       )}
 

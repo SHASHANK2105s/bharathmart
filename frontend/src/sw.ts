@@ -31,7 +31,7 @@ interface PushPayload {
 }
 
 self.addEventListener("push", (event: PushEvent) => {
-  let payload: PushPayload = { title: "TechnoMart", body: "You have a new notification." };
+  let payload: PushPayload = { title: "BharathMart", body: "You have a new notification." };
   try {
     if (event.data) payload = { ...payload, ...event.data.json() };
   } catch {
@@ -49,7 +49,7 @@ self.addEventListener("push", (event: PushEvent) => {
   );
 });
 
-// Focuses an already-open TechnoMart tab and navigates it to the
+// Focuses an already-open BharathMart tab and navigates it to the
 // notification's link if one exists; otherwise opens a new tab. Mirrors
 // NotificationBell.tsx's openNotification() behaviour (navigate to
 // `link`), just from outside the page's own JS context.

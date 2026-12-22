@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   LayoutDashboard,
   Users,
@@ -34,11 +35,13 @@ import {
   Plug,
   HeartHandshake,
   Layers,
+  PhoneCall,
+  ShieldCheck,
 } from "lucide-react";
 import { api } from "../api/client";
 import { useAuthStore } from "../store/authStore";
 import { AdminStats, Role } from "../types";
-import AdminLayout from "../components/admin/AdminLayout";
+import AdminLayout, { AdminNavGroup } from "../components/admin/AdminLayout";
 const OverviewTab = lazy(() => import("../components/admin/OverviewTab"));
 const AnalyticsTab = lazy(() => import("../components/admin/AnalyticsTab"));
 const UsersTab = lazy(() => import("../components/admin/UsersTab"));
@@ -79,6 +82,10 @@ const LogisticsWarehouseV6Panel = lazy(() => import("../components/admin/v6/Logi
 const B2BProcurementV6Panel = lazy(() => import("../components/admin/v6/B2BProcurementV6Panel"));
 const IntegrationsV6Panel = lazy(() => import("../components/admin/v6/IntegrationsV6Panel"));
 const WorkforceRolesV6Panel = lazy(() => import("../components/admin/v6/WorkforceRolesV6Panel"));
+const ServiceOpsAdminTab = lazy(() => import("../components/admin/ServiceOpsAdminTab"));
+const EcosystemModerationTab = lazy(() => import("../components/admin/EcosystemModerationTab"));
+const AccountHealthAdminTab = lazy(() => import("../components/admin/AccountHealthAdminTab"));
+const TelesalesRenewalsTab = lazy(() => import("../components/admin/TelesalesRenewalsTab"));
 
 type Tab =
   | "commandCenter"
@@ -92,6 +99,7 @@ type Tab =
   | "procurementV6"
   | "integrationsV6"
   | "workforceV6"
+  | "serviceOps"
   | "commercialV5"
   | "bi"
   | "analytics"
@@ -120,7 +128,10 @@ type Tab =
   | "supportTickets"
   | "sellerCertifications"
   | "coupons"
-  | "returns";
+  | "returns"
+  | "ecosystemPortals"
+  | "accountHealth"
+  | "telesales";
 
 const allTabs: { key: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { key: "commandCenter", label: "Control Center", icon: ShieldAlert },
@@ -134,6 +145,7 @@ const allTabs: { key: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { key: "procurementV6", label: "B2B Procurement", icon: Building2 },
   { key: "integrationsV6", label: "Partner Integrations", icon: Plug },
   { key: "workforceV6", label: "Workforce & Roles", icon: Users },
+  { key: "serviceOps", label: "Services & 2027 Compliance", icon: BadgeCheck },
   { key: "commercialV5", label: "Commercial & Growth V5", icon: TrendingUp },
   { key: "bi", label: "Executive BI & Forecast", icon: BarChart3 },
   { key: "analytics", label: "Analytics & Cohorts", icon: TrendingUp },
@@ -163,22 +175,25 @@ const allTabs: { key: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { key: "sellerCertifications", label: "Certifications", icon: Award },
   { key: "coupons", label: "Coupons", icon: Tag },
   { key: "returns", label: "Returns & Refunds", icon: RotateCcw },
+  { key: "ecosystemPortals", label: "Brands, Fleet & Affiliates", icon: Award },
+  { key: "accountHealth", label: "Account Health & Appeals", icon: ShieldCheck },
+  { key: "telesales", label: "Telesales & Renewals", icon: PhoneCall },
 ];
 
 const ROLE_ALLOWED_TABS: Partial<Record<Role, Tab[]>> = {
-  DEVOPS_ENGINEER: ["devopsV6", "jobsIntegrations", "commandCenter", "security"],
+  DEVOPS_ENGINEER: ["devopsV6", "integrationsV6", "jobsIntegrations", "commandCenter", "security"],
   SECURITY_OFFICER: ["securityRiskV6", "commandCenter", "security"],
-  COMPLIANCE_OFFICER: ["complianceV6", "commandCenter", "security"],
-  CATALOGUE_MANAGER: ["catalogueV6", "products", "categories", "commandCenter", "security"],
-  CUSTOMER_SUCCESS_MANAGER: ["crmGrowthV6", "supportTickets", "sellers", "commandCenter", "security"],
-  MARKETING_MANAGER: ["crmGrowthV6", "commercialV5", "bi", "banners", "coupons", "commandCenter", "security"],
-  LOGISTICS_MANAGER: ["logisticsV6", "orders", "returns", "commandCenter", "security"],
-  WAREHOUSE_MANAGER: ["logisticsV6", "commandCenter", "security"],
+  COMPLIANCE_OFFICER: ["complianceV6", "accountHealth", "ecosystemPortals", "commandCenter", "security"],
+  CATALOGUE_MANAGER: ["catalogueV6", "accountHealth", "ecosystemPortals", "products", "categories", "commandCenter", "security"],
+  CUSTOMER_SUCCESS_MANAGER: ["crmGrowthV6", "telesales", "supportTickets", "sellers", "commandCenter", "security"],
+  MARKETING_MANAGER: ["crmGrowthV6", "telesales", "commercialV5", "ecosystemPortals", "bi", "banners", "coupons", "commandCenter", "security"],
+  LOGISTICS_MANAGER: ["logisticsV6", "ecosystemPortals", "commandCenter", "security"],
+  WAREHOUSE_MANAGER: ["logisticsV6", "ecosystemPortals", "commandCenter", "security"],
   PROCUREMENT_MANAGER: ["procurementV6", "commandCenter", "security"],
-  INTEGRATION_MANAGER: ["integrationsV6", "jobsIntegrations", "commandCenter", "security"],
-  FINANCE_ADMIN: ["financeSummary", "reconciliation", "teamApprovals", "payoutAccounts", "disputes", "supportTickets", "returns", "commandCenter", "security"],
-  FINANCE_OFFICER: ["financeSummary", "reconciliation", "teamApprovals", "payoutAccounts", "disputes", "supportTickets", "returns", "commandCenter", "security"],
-  SUPPORT_AGENT: ["supportTickets", "disputes", "complianceV6", "commandCenter", "security"],
+  INTEGRATION_MANAGER: ["integrationsV6", "commandCenter", "security"],
+  FINANCE_ADMIN: ["financeSummary", "reconciliation", "telesales", "teamApprovals", "payoutAccounts", "ecosystemPortals", "disputes", "supportTickets", "returns", "commandCenter", "security"],
+  FINANCE_OFFICER: ["financeSummary", "reconciliation", "telesales", "teamApprovals", "payoutAccounts", "ecosystemPortals", "supportTickets", "returns", "commandCenter", "security"],
+  SUPPORT_AGENT: ["supportTickets", "complianceV6", "commandCenter", "security"],
 };
 
 const OPERATIONAL_ROLES = new Set<Role>([
@@ -205,23 +220,48 @@ export default function AdminPanel() {
   const isFullAdmin = user?.role === "ADMIN" || isSuperAdmin;
   const isStaff = Boolean(user && OPERATIONAL_ROLES.has(user.role));
 
+  const [searchParams, setSearchParams] = useSearchParams();
+  const visibleTabs = !user
+    ? []
+    : isFullAdmin
+    ? allTabs.filter(
+        (t) =>
+          isSuperAdmin ||
+          (t.key !== "systemOps" &&
+            t.key !== "backupsExportsCost" &&
+            t.key !== "workforceV6" &&
+            t.key !== "securityRiskV6" &&
+            t.key !== "complianceV6" &&
+            t.key !== "devopsV6")
+      )
+    : allTabs.filter((t) => ROLE_ALLOWED_TABS[user.role]?.includes(t.key));
+
+  const requestedTab = searchParams.get("tab") as Tab | null;
   const roleDefaultTab: Tab =
-    user?.role && ROLE_ALLOWED_TABS[user.role]?.[0]
+    requestedTab && visibleTabs.some((t) => t.key === requestedTab)
+      ? requestedTab
+      : user?.role && ROLE_ALLOWED_TABS[user.role]?.[0]
       ? ROLE_ALLOWED_TABS[user.role]![0]
       : "overview";
 
-  const [tab, setTab] = useState<Tab>(roleDefaultTab);
+  const [tab, setTabState] = useState<Tab>(roleDefaultTab);
+  function setTab(nextTab: Tab) {
+    setTabState(nextTab);
+    setSearchParams({ tab: nextTab }, { replace: true });
+  }
   const [analyticsDays, setAnalyticsDays] = useState<number>(30);
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [statsError, setStatsError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
-  const visibleTabs = !user
-    ? []
-    : isFullAdmin
-    ? allTabs.filter((t) => isSuperAdmin || (t.key !== "systemOps" && t.key !== "backupsExportsCost" && t.key !== "workforceV6"))
-    : allTabs.filter((t) => ROLE_ALLOWED_TABS[user.role]?.includes(t.key));
+  useEffect(() => {
+    const paramTab = searchParams.get("tab") as Tab | null;
+    if (paramTab && visibleTabs.some((t) => t.key === paramTab) && paramTab !== tab) {
+      setTabState(paramTab);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, user]);
 
   function loadStats(days = analyticsDays) {
     if (!isFullAdmin) return Promise.resolve();
@@ -241,9 +281,13 @@ export default function AdminPanel() {
     if (visibleTabs.length > 0 && !visibleTabs.some((t) => t.key === tab)) {
       setTab(visibleTabs[0].key);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, tab]);
+
+  useEffect(() => {
     loadStats(analyticsDays);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, tab, analyticsDays]);
+  }, [user, analyticsDays]);
 
   async function handleRefresh() {
     setRefreshing(true);
@@ -278,6 +322,10 @@ export default function AdminPanel() {
         ? stats?.pendingAgents
         : t.key === "reports"
         ? stats?.openReports
+        : t.key === "disputes"
+        ? stats?.openDisputes
+        : t.key === "returns"
+        ? stats?.pendingReturns
         : t.key === "payoutAccounts"
         ? stats?.pendingPayoutAccounts
         : t.key === "trustBadgeRequests"
@@ -285,14 +333,29 @@ export default function AdminPanel() {
         : undefined,
   }));
 
+  const ADMIN_GROUP_DEFS: { group: string; keys: Tab[] }[] = [
+    { group: "Command & BI", keys: ["commandCenter", "overview", "bi", "analytics", "aiAutoPilot", "commercialV5"] },
+    { group: "Commerce & B2B", keys: ["orders", "returns", "products", "catalogueV6", "categories", "procurementV6", "logisticsV6", "serviceOps"] },
+    { group: "Trust, Users & Support", keys: ["users", "workforceV6", "sellers", "agents", "sellerCertifications", "trustBadgeRequests", "accountHealth", "ecosystemPortals", "disputes", "supportTickets", "reports", "reviews"] },
+    { group: "Finance & Settlements", keys: ["financeSummary", "reconciliation", "payoutAccounts", "teamApprovals"] },
+    { group: "Growth & Automation", keys: ["coupons", "banners", "crmGrowthV6", "telesales", "workflows"] },
+    { group: "Platform & Security", keys: ["securityRiskV6", "complianceV6", "governance", "devopsV6", "integrationsV6", "jobsIntegrations", "systemOps", "backupsExportsCost", "security"] },
+  ];
+
+  const navGroups: AdminNavGroup[] = ADMIN_GROUP_DEFS.map((def) => ({
+    group: def.group,
+    items: navItems.filter((item) => def.keys.includes(item.key as Tab)),
+  })).filter((g) => g.items.length > 0);
+
   const activeLabel = visibleTabs.find((t) => t.key === tab)?.label ?? "Dashboard";
 
   return (
     <AdminLayout
       navItems={navItems}
+      navGroups={navGroups}
       activeKey={tab}
       onSelect={(key) => setTab(key as Tab)}
-      title={tab === "overview" || tab === "financeSummary" ? `Hi, ${user.name.split(" ")[0]} 👋` : activeLabel}
+      title={tab === "overview" || tab === "financeSummary" ? `Hi, ${user.name.split(" ")[0]}` : activeLabel}
       subtitle={
         user.role === "SUPER_ADMIN"
           ? "Super Admin Command Console — RBAC, platform config, escrow, compliance, DevOps & audit logs"
@@ -312,7 +375,7 @@ export default function AdminPanel() {
 
       <Suspense fallback={<div className="p-6 text-xs text-gray-400">Loading workspace…</div>}>
       {tab === "commandCenter" && <CommandCenterTab onNavigateTab={(k) => setTab(k as Tab)} />}
-      {tab === "overview" && isFullAdmin && <OverviewTab stats={stats} />}
+      {tab === "overview" && isFullAdmin && <OverviewTab stats={stats} onNavigateTab={(k) => setTab(k as Tab)} />}
       {tab === "devopsV6" && <DevOpsV6Panel />}
       {tab === "securityRiskV6" && <SecurityRiskV6Panel />}
       {tab === "complianceV6" && <ComplianceV6Panel />}
@@ -322,6 +385,7 @@ export default function AdminPanel() {
       {tab === "procurementV6" && <B2BProcurementV6Panel />}
       {tab === "integrationsV6" && <IntegrationsV6Panel />}
       {tab === "workforceV6" && isSuperAdmin && <WorkforceRolesV6Panel />}
+      {tab === "serviceOps" && <ServiceOpsAdminTab />}
       {tab === "commercialV5" && <CommercialMarketingV5Tab />}
       {tab === "bi" && <BusinessIntelligenceTab />}
       {tab === "security" && <AccountSecurityTab />}
@@ -351,6 +415,9 @@ export default function AdminPanel() {
       {tab === "sellerCertifications" && isFullAdmin && <SellerCertificationsTab />}
       {tab === "coupons" && <CouponsTab />}
       {tab === "returns" && <ReturnsRefundsTab />}
+      {tab === "ecosystemPortals" && <EcosystemModerationTab />}
+      {tab === "accountHealth" && <AccountHealthAdminTab />}
+      {tab === "telesales" && <TelesalesRenewalsTab />}
       </Suspense>
     </AdminLayout>
   );

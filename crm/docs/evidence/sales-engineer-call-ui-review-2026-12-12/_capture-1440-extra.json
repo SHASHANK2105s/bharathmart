@@ -1,0 +1,143 @@
+{
+ "rows": [
+  {
+   "width": "1440",
+   "folder": "02-call-interface",
+   "file": "02-call-interface/11a-customer-history-all-quotation-customer-1440.png",
+   "full": "",
+   "screen": "History tab: all (customer with history)",
+   "purpose": "Quotation follow-up",
+   "outcome": "-",
+   "lead": "ENQ-DEMO-T5",
+   "metrics": {
+    "interactive": 14,
+    "small": 7,
+    "fields": [],
+    "tiles": 0,
+    "extraScroll": 0,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "02-call-interface",
+   "file": "02-call-interface/11b-previous-call-history-quotation-customer-1440.png",
+   "full": "",
+   "screen": "History tab: calls & messages (previous calls)",
+   "purpose": "Quotation follow-up",
+   "outcome": "-",
+   "lead": "ENQ-DEMO-T5",
+   "metrics": {
+    "interactive": 14,
+    "small": 7,
+    "fields": [],
+    "tiles": 0,
+    "extraScroll": 0,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "02-call-interface",
+   "file": "02-call-interface/12a-customer-history-all-payment-customer-1440.png",
+   "full": "",
+   "screen": "History tab: all (customer with history)",
+   "purpose": "Payment follow-up",
+   "outcome": "-",
+   "lead": "ENQ-DEMO-T6",
+   "metrics": {
+    "interactive": 14,
+    "small": 7,
+    "fields": [],
+    "tiles": 0,
+    "extraScroll": 0,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "02-call-interface",
+   "file": "02-call-interface/12b-previous-call-history-payment-customer-1440.png",
+   "full": "",
+   "screen": "History tab: calls & messages (previous calls)",
+   "purpose": "Payment follow-up",
+   "outcome": "-",
+   "lead": "ENQ-DEMO-T6",
+   "metrics": {
+    "interactive": 14,
+    "small": 7,
+    "fields": [],
+    "tiles": 0,
+    "extraScroll": 0,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "08-related-workflows",
+   "file": "08-related-workflows/19a-report-payment-button-in-sales-tab-1440.png",
+   "full": "08-related-workflows/19a-report-payment-button-in-sales-tab-1440-full.png",
+   "screen": "Sales tab: order with Report payment button",
+   "purpose": "Payment follow-up",
+   "outcome": "-",
+   "lead": "ENQ-DEMO-T6",
+   "metrics": {
+    "interactive": 35,
+    "small": 24,
+    "fields": [
+     "After sending, call the customer back",
+     "Machine 1",
+     "Quantity for machine 1",
+     "Send to State Head for approval before sharing with the cust"
+    ],
+    "tiles": 0,
+    "extraScroll": 1044,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "08-related-workflows",
+   "file": "08-related-workflows/19b-report-payment-window-1440.png",
+   "full": "08-related-workflows/19b-report-payment-window-1440-full.png",
+   "screen": "Report payment window (amount, method, reference, proof)",
+   "purpose": "Payment follow-up",
+   "outcome": "-",
+   "lead": "ENQ-DEMO-T6",
+   "note": "Pressed \"Report payment\"",
+   "metrics": {
+    "interactive": 35,
+    "small": 24,
+    "fields": [
+     "After sending, call the customer back",
+     "Machine 1",
+     "Quantity for machine 1",
+     "Send to State Head for approval before sharing with the cust"
+    ],
+    "tiles": 0,
+    "extraScroll": 1044,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  }
+ ],
+ "missed": [],
+ "errs": []
+}

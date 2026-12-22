@@ -26,7 +26,7 @@ interface ChatAction {
 }
 
 /**
- * Intelligent AI Assistant for TechnoMart
+ * Intelligent AI Assistant for BharathMart
  * Analyzes product context, specifications, seller credentials, pricing slabs,
  * and delivery guarantees to resolve all customer doubts in detail.
  */
@@ -158,7 +158,7 @@ function generateProductAnswer(
           ? `• **Original MRP:** ~~₹${product.compareAtPrice.toLocaleString("en-IN")}~~ (**Save ₹${(product.compareAtPrice - product.priceFixed).toLocaleString("en-IN")}**)\n`
           : "") +
         slabDetails +
-        `\n\n💡 *Tip: TechnoMart provides direct counter-offer negotiation for wholesale quantities. You can submit your target price per unit directly to the seller.*`,
+        `\n\n💡 *Tip: BharathMart provides direct counter-offer negotiation for wholesale quantities. You can submit your target price per unit directly to the seller.*`,
       suggestedQuestions: [
         "What is the MOQ for this item?",
         "Does this price include GST?",
@@ -265,7 +265,7 @@ function generateProductAnswer(
   ) {
     return {
       reply: `**Buyer Escrow Protection & Return Guarantee:**\n\n` +
-        `• **100% Zero-Fraud Escrow Protection:** When you pay on TechnoMart, your money is **never** paid to the seller upfront. Funds remain locked in a secure Escrow Vault until you receive the goods and inspect them.\n` +
+        `• **100% Zero-Fraud Escrow Protection:** When you pay on BharathMart, your money is **never** paid to the seller upfront. Funds remain locked in a secure Escrow Vault until you receive the goods and inspect them.\n` +
         `• **7-Day Hassle-Free Replacement:** If the product arrives damaged, defective, or does not match the specifications, you are eligible for an immediate replacement or full refund.\n` +
         `• **Payment Options Supported:** Instant UPI (Google Pay, PhonePe, Paytm, BHIM), Net Banking across 50+ Indian banks, Corporate Credit/Debit Cards, and Cash on Delivery (COD).\n` +
         `• **GST Invoicing:** Automated GST tax invoices with full Input Tax Credit (ITC) eligibility are generated automatically upon order completion.`,
@@ -313,7 +313,7 @@ function generateProductAnswer(
         `• **Company Name:** **${seller?.companyName || "Verified Manufacturer"}**\n` +
         `• **Location:** ${seller?.city || "Industrial Area"}, ${seller?.state || "India"}\n` +
         `• **GST Compliance:** ${isGstVerified ? "✅ **GSTIN Verified & Tax Compliant**" : "Registered Business Supplier"}\n` +
-        `• **Trust Badge Tier:** **${seller?.trustBadgeTier || "TrustSEAL"}** (Enterprise Manufacturer)\n` +
+        `• **Verification Seal:** **${seller?.trustBadgeTier === "TRUSTSEAL" ? "BharathAssure™" : seller?.trustBadgeTier === "VERIFIED_EXPORTER" ? "Global Exporter" : "BharathAssure™"}** (Enterprise Manufacturer)\n` +
         `• **Experience:** ${seller?.yearsInBusiness ? `${seller.yearsInBusiness} Years in Industrial Manufacturing` : "Established Industry Supplier"}\n` +
         `• **Response Rate:** 100% average response rate within 15 minutes.\n\n` +
         `You can connect with this supplier immediately using the buttons below via WhatsApp or Instant Phone Call.`,
@@ -345,7 +345,7 @@ function generateProductAnswer(
       `• **Overview:** ${product.description || "High quality industrial manufactured product."}\n` +
       `• **Pricing:** **${formattedPrice}** ${isB2B ? `(Minimum Order: ${product.moq || 5} units)` : "(Single-piece retail checkout enabled)"}\n` +
       `• **Supplier:** Manufactured by **${seller?.companyName || "Verified Manufacturer"}** (${seller?.city || "India"}), rated ${seller?.rating || "4.8"}/5 ⭐ with verified GSTIN compliance.\n` +
-      `• **Protection:** Covered by TechnoMart 100% Escrow Protection and 7-day replacement guarantee.\n\n` +
+      `• **Protection:** Covered by BharathMart 100% Escrow Protection and 7-day replacement guarantee.\n\n` +
       `What specific detail would you like to know more about? You can select any question below or ask me directly!`,
     suggestedQuestions: [
       "What are the technical specifications?",
@@ -378,7 +378,7 @@ async function generateGlobalCatalogAnswer(
     (q.includes("request") && q.includes("bulk"))
   ) {
     return {
-      reply: `**How to Request a Custom Bulk Quote (RFQ) on TechnoMart:**\n\n` +
+      reply: `**How to Request a Custom Bulk Quote (RFQ) on BharathMart:**\n\n` +
         `1. **Post Your Requirement:** Click the **"Post Your Requirement"** button at the top header or the action button below.\n` +
         `2. **Specify Your Needs:** Enter your required quantity, target price per unit, delivery location, and custom specs (or request a sample piece for evaluation).\n` +
         `3. **Receive Direct Factory Quotes:** Your requirement is dispatched to verified manufacturers across India. You will receive competitive quotes and supplier phone calls within **15 to 30 minutes**.\n` +
@@ -386,7 +386,7 @@ async function generateGlobalCatalogAnswer(
         `💡 *Pro Tip: For orders above ₹50,000, factory suppliers commonly offer tiered discounts between 15% to 35%!*`,
       suggestedQuestions: [
         "What is the difference between Wholesalers and Retailers?",
-        "How does TechnoMart 100% Escrow protect my order?",
+        "How does BharathMart 100% Escrow protect my order?",
         "When will my order be dispatched?",
         "How can I register as a wholesale seller?",
       ],
@@ -415,8 +415,8 @@ async function generateGlobalCatalogAnswer(
     q.includes("moq vs")
   ) {
     return {
-      reply: `**Difference Between Wholesalers and Retailers on TechnoMart:**\n\n` +
-        `TechnoMart uniquely connects both **Wholesale Factory Manufacturers (B2B)** and **Direct Retail Purchasing (B2C)** on one seamless platform:\n\n` +
+      reply: `**Difference Between Wholesalers and Retailers on BharathMart:**\n\n` +
+        `BharathMart uniquely connects both **Wholesale Factory Manufacturers (B2B)** and **Direct Retail Purchasing (B2C)** on one seamless platform:\n\n` +
         `• **Wholesalers & Direct Manufacturers (B2B):**\n` +
         `  - **Target Buyers:** Businesses, contractors, workshops, and bulk distributors.\n` +
         `  - **Pricing:** Direct factory-gate wholesale rates with tiered volume slab discounts.\n` +
@@ -428,11 +428,11 @@ async function generateGlobalCatalogAnswer(
         `  - **Pricing:** Transparent fixed retail prices.\n` +
         `  - **MOQ:** **1 Piece (MOQ = 1)** with instant 1-click checkout.\n` +
         `  - **Dispatch:** Doorstep express domestic courier delivery with UPI and COD.\n\n` +
-        `💡 *You can source full factory containers or buy a single machine for evaluation right here on TechnoMart!*`,
+        `💡 *You can source full factory containers or buy a single machine for evaluation right here on BharathMart!*`,
       suggestedQuestions: [
         "How do I request a custom bulk quote (RFQ)?",
         "When will my order be dispatched?",
-        "How does TechnoMart 100% Escrow protect my order?",
+        "How does BharathMart 100% Escrow protect my order?",
         "What payment methods are supported?",
       ],
       actions: [
@@ -463,7 +463,7 @@ async function generateGlobalCatalogAnswer(
     q.includes("pincode")
   ) {
     return {
-      reply: `**Order Dispatch & Shipping Guarantees on TechnoMart:**\n\n` +
+      reply: `**Order Dispatch & Shipping Guarantees on BharathMart:**\n\n` +
         `• **Express Dispatch Cutoff:** Orders placed before **6:00 PM** qualify for **Next-Day Dispatch / Delivery Tomorrow**.\n` +
         `• **Major Metro Cities:** **2 to 4 business days** across all industrial corridors (Bengaluru, Mumbai, Delhi-NCR, Chennai, Hyderabad, Ahmedabad, Pune, Kolkata).\n` +
         `• **Tier-2 & Regional Towns:** **3 to 6 business days** via premier courier partners (Delhivery, BlueDart, DTDC, Xpressbees).\n` +
@@ -493,7 +493,7 @@ async function generateGlobalCatalogAnswer(
     q.includes("order status")
   ) {
     return {
-      reply: `**How to Track Your Shipment on TechnoMart:**\n\n` +
+      reply: `**How to Track Your Shipment on BharathMart:**\n\n` +
         `1. Click **"Track Order"** in the top navigation or go to **My Account > Orders**.\n` +
         `2. Enter your **Order ID** (e.g. *BM-2026-XXXX*) or the 12-digit **Courier AWB Number** sent to your mobile.\n` +
         `3. View live GPS tracking milestones:\n` +
@@ -528,8 +528,8 @@ async function generateGlobalCatalogAnswer(
     q.includes("defective")
   ) {
     return {
-      reply: `**TechnoMart 100% Zero-Fraud Escrow & Return Guarantee:**\n\n` +
-        `• **100% Escrow Vault:** When you pay on TechnoMart, your money is **never** handed to the seller upfront. Payments remain held safely in our neutral Escrow Vault.\n` +
+      reply: `**BharathMart 100% Zero-Fraud Escrow & Return Guarantee:**\n\n` +
+        `• **100% Escrow Vault:** When you pay on BharathMart, your money is **never** handed to the seller upfront. Payments remain held safely in our neutral Escrow Vault.\n` +
         `• **Factory Fulfillment:** The manufacturer is authorized to fulfill and dispatch your verified order.\n` +
         `• **7-Day Inspection Period:** Once delivered, you have **7 full days** to inspect the goods, test specifications, and verify build quality.\n` +
         `• **Safe Release or Instant Refund:**\n` +
@@ -565,7 +565,7 @@ async function generateGlobalCatalogAnswer(
     q.includes("rtgs")
   ) {
     return {
-      reply: `**Supported Payment Options on TechnoMart:**\n\n` +
+      reply: `**Supported Payment Options on BharathMart:**\n\n` +
         `• **Instant UPI (Zero Fees):** Google Pay, PhonePe, Paytm, BHIM, and all UPI apps.\n` +
         `• **Net Banking:** Supported across 50+ major Indian banks (SBI, HDFC, ICICI, Axis, Kotak, PNB, etc.).\n` +
         `• **Cards:** Visa, Mastercard, RuPay, and American Express.\n` +
@@ -573,7 +573,7 @@ async function generateGlobalCatalogAnswer(
         `• **Cash on Delivery (COD):** Available for standard retail package purchases.\n` +
         `• **GST Tax Invoices:** Official B2B GST tax invoices with full Input Tax Credit (ITC) eligibility are generated automatically.`,
       suggestedQuestions: [
-        "How does TechnoMart 100% Escrow protect my order?",
+        "How does BharathMart 100% Escrow protect my order?",
         "How do I request a custom bulk quote (RFQ)?",
         "When will my order be dispatched?",
       ],
@@ -581,7 +581,7 @@ async function generateGlobalCatalogAnswer(
     };
   }
 
-  // ================= 7. Selling on TechnoMart / Becoming a Supplier =================
+  // ================= 7. Selling on BharathMart / Becoming a Supplier =================
   if (
     q.includes("sell") ||
     q.includes("supplier") ||
@@ -593,21 +593,21 @@ async function generateGlobalCatalogAnswer(
     q.includes("manufacturer registration")
   ) {
     return {
-      reply: `**How to Become a Verified Supplier on TechnoMart:**\n\n` +
-        `1. Click **"Sell on TechnoMart"** in the top navigation bar or the button below.\n` +
+      reply: `**How to Become a Verified Supplier on BharathMart:**\n\n` +
+        `1. Click **"Sell on BharathMart"** in the top navigation bar or the button below.\n` +
         `2. Enter your business details, phone number, and **GSTIN** (our system verifies your company automatically).\n` +
         `3. Upload your product catalog, factory photos, and wholesale volume pricing slabs.\n` +
         `4. Start receiving verified buyer inquiries (RFQs), phone calls, and direct wholesale orders from over **100,000+ businesses across India**.\n\n` +
-        `⭐ *Zero platform commission on initial orders, verified TrustSEAL badge, and direct buyer leads!*`,
+        `⭐ *Zero platform commission on initial orders, BharathAssure™ verification seal, and direct buyer leads!*`,
       suggestedQuestions: [
-        "How does TechnoMart 100% Escrow protect my order?",
+        "How does BharathMart 100% Escrow protect my order?",
         "How do buyers submit RFQs?",
         "What are the seller dashboard features?",
       ],
       actions: [
         {
           type: "VIEW_PRODUCT",
-          label: "Start Selling on TechnoMart",
+          label: "Start Selling on BharathMart",
           payload: { url: "/sell" },
         },
       ],
@@ -626,15 +626,15 @@ async function generateGlobalCatalogAnswer(
     q.includes("toll free")
   ) {
     return {
-      reply: `**TechnoMart Customer Support & Sourcing Assistance:**\n\n` +
+      reply: `**BharathMart Customer Support & Sourcing Assistance:**\n\n` +
         `• **Live WhatsApp Sourcing Help:** Click the WhatsApp button at the bottom-left of the screen to chat directly with a sourcing specialist.\n` +
-        `• **Email Support:** \`support@TechnoMart.com\` (Mon–Sat, 9:00 AM – 7:00 PM IST).\n` +
+        `• **Email Support:** \`support@BharathMart.com\` (Mon–Sat, 9:00 AM – 7:00 PM IST).\n` +
         `• **Direct Supplier Connect:** On every product page, click **"Instant Call"** or **"Contact Supplier"** to connect directly with the verified manufacturer.\n` +
         `• **Zero-Fraud Resolution:** All orders include dedicated dispute resolution backing our 100% money-back escrow guarantee.`,
       suggestedQuestions: [
         "How do I request a custom bulk quote (RFQ)?",
         "How do I track my active order?",
-        "How does TechnoMart 100% Escrow protect my order?",
+        "How does BharathMart 100% Escrow protect my order?",
       ],
       actions: [
         {
@@ -699,11 +699,11 @@ async function generateGlobalCatalogAnswer(
           .join("\n\n");
 
         return {
-          reply: `I searched the TechnoMart catalog and found these verified products matching your request:\n\n${list}\n\nClick on any product above to view complete technical specifications, wholesale volume pricing slabs, or connect with the verified manufacturer.`,
+          reply: `I searched the BharathMart catalog and found these verified products matching your request:\n\n${list}\n\nClick on any product above to view complete technical specifications, wholesale volume pricing slabs, or connect with the verified manufacturer.`,
           suggestedQuestions: [
             "How do I request a custom bulk quote (RFQ)?",
             "What is the difference between Wholesalers and Retailers?",
-            "How does TechnoMart 100% Escrow protect my order?",
+            "How does BharathMart 100% Escrow protect my order?",
           ],
           actions: matchingProducts.map((p) => ({
             type: "VIEW_PRODUCT",
@@ -719,7 +719,7 @@ async function generateGlobalCatalogAnswer(
 
   // ================= 10. Intelligent Default Welcome & Sourcing Guide =================
   return {
-    reply: `**Namaste! I am TechnoBot AI**, your 24/7 sourcing specialist and product assistant on TechnoMart.\n\n` +
+    reply: `**Namaste! I am BharathBot AI**, your 24/7 sourcing specialist and product assistant on BharathMart.\n\n` +
       `I can instantly help you with:\n\n` +
       `• **Custom Bulk Quotations (RFQ):** Negotiate factory slab rates and custom specifications.\n` +
       `• **Wholesale vs Retail:** Sourcing full containers or ordering single pieces with 1-click checkout.\n` +
@@ -730,7 +730,7 @@ async function generateGlobalCatalogAnswer(
       "How do I request a custom bulk quote (RFQ)?",
       "What is the difference between Wholesalers and Retailers?",
       "When will my order be dispatched?",
-      "How does TechnoMart 100% Escrow protect my order?",
+      "How does BharathMart 100% Escrow protect my order?",
     ],
     actions: [
       {
@@ -833,7 +833,7 @@ router.get("/product-faqs/:productId", async (req, res, next) => {
             a: `Yes, ${product.seller?.companyName || "the supplier"} is a verified business and provides full GST input tax credit (ITC) invoices.`,
           },
           {
-            q: "How does TechnoMart Escrow protect my order?",
+            q: "How does BharathMart Escrow protect my order?",
             a: "Your funds are held safely in escrow and are only released to the manufacturer after delivery and quality verification.",
           },
         ]

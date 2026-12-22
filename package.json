@@ -1,0 +1,15 @@
+{
+  "name": "bharathmart-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "BharathMart unified B2B, B2C, and Services commercial marketplace",
+  "scripts": {
+    "init:env": "node scripts/init-env.js",
+    "optimize:media": "node scripts/optimize-public-media.js",
+    "doctor": "npm --prefix backend run doctor",
+    "e2e:smoke": "node scripts/e2e-live-smoke.js",
+    "build:all": "npm --prefix backend run build && npm --prefix frontend run build",
+    "test:crm": "npm --prefix crm run test:ci",
+    "test:mobile": "npm --prefix mobile test"
+  }
+}

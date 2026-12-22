@@ -17,7 +17,13 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, Image, TouchableOpacity, TextInput, StyleSheet, ActivityIndicator, Alert, Linking, Modal } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { api } from '../api/client';
+import { resolveMediaUrl } from '../utils/productImage';
 import { useAuth } from '../context/AuthContext';
+import CriteriaStarRating, {
+  PRODUCT_RATING_CRITERIA,
+  computeCriteriaAverage,
+  hasAllCriteriaRated,
+} from './CriteriaStarRating';
 
 const STAR = '★';
 const MAX_MEDIA = 5;
@@ -43,8 +49,11 @@ export default function ProductReviews({ productId, sellerId }) {
   const [reviews, setReviews] = useState([]);
   const [average, setAverage] = useState(0);
   const [count, setCount] = useState(0);
+  const [criteriaAverages, setCriteriaAverages] = useState(null);
   const [showForm, setShowForm] = useState(false);
-  const [rating, setRating] = useState(5);
+  const [criteriaValues, setCriteriaValues] = useState({});
+  const [ratingValidationError, setRatingValidationError] = useState(null);
+  const [highlightMissing, setHighlightMissing] = useState(false);
   const [comment, setComment] = useState('');
   const [media, setMedia] = useState([]); // [{ url, kind }]
   const [uploading, setUploading] = useState(false);
@@ -55,9 +64,10 @@ export default function ProductReviews({ productId, sellerId }) {
     api
       .getProductReviews(productId)
       .then((data) => {
-        setReviews(data.reviews);
-        setAverage(data.average);
-        setCount(data.count);
+        setReviews(data.reviews || []);
+        setAverage(data.average || 0);
+        setCount(data.count || 0);
+        setCriteriaAverages(data.criteriaAverages || null);
       })
       .catch(() => undefined);
   }, [productId]);
@@ -100,18 +110,27 @@ export default function ProductReviews({ productId, sellerId }) {
   }
 
   async function submitReview() {
+    if (!hasAllCriteriaRated(criteriaValues, PRODUCT_RATING_CRITERIA)) {
+      setHighlightMissing(true);
+      setRatingValidationError('Please rate all 5 criteria before posting your review.');
+      return;
+    }
+    setHighlightMissing(false);
+    setRatingValidationError(null);
+    const overall = Math.max(1, Math.min(5, Math.round(computeCriteriaAverage(criteriaValues, PRODUCT_RATING_CRITERIA))));
     setSubmitting(true);
     try {
       await api.submitReview(token, {
         sellerId,
         productId,
-        rating,
+        rating: overall,
+        criteriaRatings: criteriaValues,
         comment: comment.trim() || undefined,
         images: media.filter((m) => m.kind === 'image').map((m) => m.url),
         videos: media.filter((m) => m.kind === 'video').map((m) => m.url),
       });
       setComment('');
-      setRating(5);
+      setCriteriaValues({});
       setMedia([]);
       setShowForm(false);
       load();
@@ -136,6 +155,32 @@ export default function ProductReviews({ productId, sellerId }) {
         </View>
       </View>
 
+      {criteriaAverages && Object.keys(criteriaAverages).length > 0 && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
+          {PRODUCT_RATING_CRITERIA.map((c) => {
+            const val = criteriaAverages[c.key];
+            if (typeof val !== 'number') return null;
+            return (
+              <View
+                key={c.key}
+                style={{
+                  backgroundColor: '#FFFBEB',
+                  borderColor: '#FDE68A',
+                  borderWidth: 1,
+                  borderRadius: 8,
+                  paddingHorizontal: 8,
+                  paddingVertical: 4,
+                }}
+              >
+                <Text style={{ fontSize: 11, fontWeight: '700', color: '#92400E' }}>
+                  {c.label}: {val.toFixed(1)}★
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+      )}
+
       {user?.role === 'BUYER' && !showForm && (
         <TouchableOpacity style={styles.secondaryButton} onPress={() => setShowForm(true)}>
           <Text style={styles.secondaryButtonText}>Write a review</Text>
@@ -144,7 +189,20 @@ export default function ProductReviews({ productId, sellerId }) {
 
       {showForm && (
         <View style={styles.formCard}>
-          <Stars value={rating} size={26} onPress={setRating} />
+          <CriteriaStarRating
+            criteria={PRODUCT_RATING_CRITERIA}
+            values={criteriaValues}
+            onChange={(next) => {
+              setCriteriaValues(next);
+              if (hasAllCriteriaRated(next, PRODUCT_RATING_CRITERIA)) {
+                setRatingValidationError(null);
+                setHighlightMissing(false);
+              }
+            }}
+            validationError={ratingValidationError}
+            highlightMissing={highlightMissing}
+            title="Rate Across 5 Criteria"
+          />
           <TextInput
             value={comment}
             onChangeText={setComment}
@@ -203,24 +261,41 @@ export default function ProductReviews({ productId, sellerId }) {
               )}
             </View>
             <Stars value={r.rating} size={13} />
+            {r.criteriaRatings && typeof r.criteriaRatings === 'object' && Object.keys(r.criteriaRatings).length > 0 && (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+                {PRODUCT_RATING_CRITERIA.map((c) =>
+                  r.criteriaRatings[c.key] != null ? (
+                    <Text key={c.key} style={{ fontSize: 11, color: '#64748B' }}>
+                      {c.label}: {r.criteriaRatings[c.key]}★
+                    </Text>
+                  ) : null
+                )}
+              </View>
+            )}
             {r.comment ? <Text style={styles.reviewComment}>{r.comment}</Text> : null}
 
             {(r.images?.length > 0 || r.videos?.length > 0) && (
               <View style={styles.mediaRow}>
-                {r.images?.map((url) => (
-                  <TouchableOpacity key={url} onPress={() => setLightbox({ url, kind: 'image' })}>
-                    <Image source={{ uri: url }} style={styles.mediaThumb} />
-                  </TouchableOpacity>
-                ))}
-                {r.videos?.map((url) => (
-                  <TouchableOpacity
-                    key={url}
-                    style={[styles.mediaThumb, styles.videoThumb]}
-                    onPress={() => Linking.openURL(url)}
-                  >
-                    <Text style={styles.videoThumbText}>\u25B6</Text>
-                  </TouchableOpacity>
-                ))}
+                {r.images?.map((url) => {
+                  const mediaUri = resolveMediaUrl(url) || url;
+                  return (
+                    <TouchableOpacity key={url} onPress={() => setLightbox({ url: mediaUri, kind: 'image' })}>
+                      <Image source={{ uri: mediaUri }} style={styles.mediaThumb} />
+                    </TouchableOpacity>
+                  );
+                })}
+                {r.videos?.map((url) => {
+                  const videoUri = resolveMediaUrl(url) || url;
+                  return (
+                    <TouchableOpacity
+                      key={url}
+                      style={[styles.mediaThumb, styles.videoThumb]}
+                      onPress={() => Linking.openURL(videoUri)}
+                    >
+                      <Text style={styles.videoThumbText}>\u25B6</Text>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
             )}
 

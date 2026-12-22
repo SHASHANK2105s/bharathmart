@@ -20,7 +20,9 @@ export type Role =
   | "CLIENT"
   | "ENGINEER"
   | "SUPPLIER"
-  | "DISTRIBUTOR";
+  | "DISTRIBUTOR"
+  | "AFFILIATE"
+  | "DELIVERY_PARTNER";
 
 // B2B (business/wholesale) vs B2C (individual/retail) marketplace segment.
 // Buyers pick one to personalize their dashboard; sellers pick one
@@ -44,6 +46,7 @@ export interface User {
   avatarUrl?: string | null;
   companyName?: string | null;
   serviceArea?: string | null;
+  sellerTeamAccess?: { sellerId: string; companyName: string; staffRole: string } | null;
   targetDashboard?: string | null;
   createdAt?: string;
 }
@@ -220,6 +223,7 @@ export interface Product {
   packagingDetails?: string | null;
   warrantyMonths?: number | null;
   leadTimeDays?: number | null;
+  deliveryEstimateDays?: number | null;
   isReturnEligible?: boolean;
   locationPrices?: Record<string, number> | null;
   // Amazon-parity Phase 3: search & discovery.
@@ -556,6 +560,7 @@ export interface Review {
   sellerId: string;
   productId?: string | null;
   rating: number;
+  criteriaRatings?: Record<string, number> | null;
   comment?: string | null;
   images?: string[];
   videos?: string[];
@@ -603,16 +608,34 @@ export interface Notification {
   createdAt: string;
 }
 
+export type CouponScope = "ORDER" | "SUBSCRIPTION" | "BUYER_PRIME" | "SERVICE" | "ALL";
+
 export interface Coupon {
   id: string;
   code: string;
   discountType: "PERCENT" | "FLAT";
   discountValue: number;
+  maxDiscountAmount?: number | null;
   minOrderAmount?: number | null;
   usageLimit?: number | null;
   usedCount: number;
   expiresAt?: string | null;
   active: boolean;
+  sellerId?: string | null;
+  stackable?: boolean;
+  applicableTo?: CouponScope;
+  perUserLimit?: number | null;
+  firstOrderOnly?: boolean;
+  primeOnly?: boolean;
+  isClippable?: boolean;
+  badgeText?: string | null;
+  targetSegment?: string | null;
+  bonusLeadCredits?: number;
+  affiliateCode?: string | null;
+  _count?: {
+    redemptions?: number;
+    clippedBy?: number;
+  };
 }
 
 export type MembershipTier = "FREE" | "SILVER" | "GOLD" | "PLATINUM";

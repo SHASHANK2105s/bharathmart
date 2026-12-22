@@ -1,0 +1,52 @@
+/* Marketing panels styles. Owned by the panel agent. Prefix every selector with the panel's own class. */
+/* Team collaboration (4 Nov 2026, public/js/marketing-collab-ui.js) */
+.mkt-team-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.mkt-team-grid h3 { margin: 4px 0 8px; font-size: 15px; }
+.mkt-post textarea, .mkt-dlg textarea, .mkt-dlg input { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; }
+.mkt-feed { list-style: none; margin: 10px 0 0; padding: 0; max-height: 460px; overflow-y: auto; }
+.mkt-feed li { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; font-size: 13px; }
+.mkt-feed li.ann { border-color: #c4b5fd; background: #faf5ff; }
+.mkt-feed li.pin { box-shadow: inset 3px 0 0 #f59e0b; }
+.mkt-feed p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mkt-dlg-wrap { position: fixed; inset: 0; background: rgba(15, 23, 42, .55); z-index: 10045; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.mkt-dlg-wrap[hidden] { display: none; }
+.mkt-dlg { background: #fff; border-radius: 12px; padding: 16px; width: 100%; max-width: 560px; max-height: 90vh; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
+.mkt-dlg-h { display: flex; justify-content: space-between; align-items: center; }
+.mkt-dlg-x { border: 0; background: none; font-size: 22px; cursor: pointer; color: #64748b; }
+.mkt-dlg-a { display: flex; gap: 8px; justify-content: flex-end; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+.mkt-dlg-msg { margin: 0; color: #b91c1c; font-size: 13px; min-height: 1em; }
+.mkt-thread { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow-y: auto; }
+.mkt-thread li { padding: 8px 10px; border-radius: 8px; background: #f8fafc; margin-bottom: 6px; font-size: 13px; }
+.mkt-thread li.mine { background: #eff6ff; }
+.mkt-thread p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Digital marketing work plan (5 Dec 2026): make the new manual-first planning and control forms usable on desktop and mobile. */
+.mkt-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; margin: 12px 0 18px; }
+.mkt-plan-form, .mkt-budget-form, .mkt-optimization-form, .mkt-utm { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; align-items: end; margin: 12px 0; padding: 12px; border: 1px solid #dbe3ef; border-radius: 10px; background: #fff; }
+.mkt-plan-form label, .mkt-budget-form label, .mkt-optimization-form label, .mkt-utm label { display: grid; gap: 5px; color: #475569; font-size: 12px; font-weight: 600; }
+.mkt-plan-form input, .mkt-plan-form select, .mkt-plan-form textarea, .mkt-budget-form input, .mkt-budget-form select, .mkt-budget-form textarea, .mkt-optimization-form input, .mkt-optimization-form select, .mkt-optimization-form textarea, .mkt-utm input, .mkt-utm select { width: 100%; min-width: 0; box-sizing: border-box; padding: 8px; border: 1px solid #cbd5e1; border-radius: 7px; font: inherit; }
+.mkt-checklist { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 7px 12px; margin: 10px 0; }
+.mkt-checklist label { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; }
+.mkt-checklist input { margin-top: 2px; }
+.mkt-channel-card { min-width: 0; padding: 12px; margin: 10px 0; border: 1px solid #dbe3ef; border-radius: 10px; background: #fff; }
+.mkt-channel-card h3 { margin: 2px 0 8px; }
+@media (max-width: 600px) { .mkt-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mkt-plan-form, .mkt-budget-form, .mkt-optimization-form, .mkt-utm { grid-template-columns: minmax(0, 1fr); } }
+
+/* Feedback from the team (1 Dec 2026). */
+.mkt-fb { border: 1px solid #e2e8f0; border-left: 3px solid #1a56db; border-radius: 10px; padding: 10px 12px; margin: 0 0 10px; background: #fff; }
+.mkt-fb.done { border-left-color: #16a34a; opacity: .85; } .mkt-fb.seen { border-left-color: #94a3b8; }
+.mkt-fb header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 13.5px; }
+.mkt-fb p { margin: 6px 0; font-size: 14px; white-space: pre-wrap; }
+.mkt-fb-stars { color: #f59e0b; letter-spacing: 1px; } .mkt-fb-st { margin-left: auto; font-size: 11px; font-weight: 700; text-transform: uppercase; color: #64748b; }
+.mkt-fb-act { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; } .mkt-fb-act input { flex: 1; min-width: 200px; }
+/* 5 Dec 2026 (Claude): team report, budget by month, repeating tasks - public/js/marketing-extras-ui.js */
+.mkt-extras { margin-top: 18px; display: grid; gap: 18px; }
+.mkt-extra h2 { font-size: 16px; margin: 0 0 8px; }
+.mkt-x-wrap { overflow-x: auto; margin-top: 8px; }
+.mkt-x-table { width: 100%; border-collapse: collapse; font-size: 12.5px; min-width: 640px; }
+.mkt-x-table th, .mkt-x-table td { padding: 6px 8px; border-bottom: 1px solid #e5e7eb; text-align: left; vertical-align: top; }
+.mkt-x-table thead th { background: #f8fafc; font-weight: 600; color: #334155; }
+.mkt-x-bad { color: #b91c1c; font-weight: 600; }
+.mkt-x-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.mkt-x-repeat { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 6px; font-size: 12.5px; }
+.mkt-x-repeat select { font-size: 12.5px; }

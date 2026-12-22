@@ -13,8 +13,9 @@ import {
   ScrollView,
 } from 'react-native';
 import { api } from '../api/client';
+import { resolveMediaUrl } from '../utils/productImage';
 import { useAuth } from '../context/AuthContext';
-import { GSTBadge, TrustSEALBadge } from './TrustBadges';
+import { GSTBadge, BharathAssureBadge } from './TrustBadges';
 
 export default function MobileInquiryModal({
   visible,
@@ -136,9 +137,9 @@ export default function MobileInquiryModal({
         productId
       );
 
-      // 3. Track instant call click
+      // 3. Track instant call click via masked-call analytics endpoint
       if (sellerId) {
-        api.logCallClick(sellerId, productId).catch(() => {});
+        api.getMaskedCallNumber(sellerId, productId).catch(() => {});
       }
 
       setStep('success');
@@ -167,8 +168,8 @@ export default function MobileInquiryModal({
           <ScrollView contentContainerStyle={styles.scrollContent} bounces={false}>
             {/* Top Product & Seller Mini-Card */}
             <View style={styles.previewCard}>
-              {productImage ? (
-                <Image source={{ uri: productImage }} style={styles.previewImage} />
+              {resolveMediaUrl(productImage) ? (
+                <Image source={{ uri: resolveMediaUrl(productImage) }} style={styles.previewImage} />
               ) : (
                 <View style={[styles.previewImage, styles.previewPlaceholder]}>
                   <Text style={styles.previewPlaceholderText}>📦</Text>
@@ -181,7 +182,7 @@ export default function MobileInquiryModal({
                 <Text style={styles.previewPrice}>{displayPrice}</Text>
                 <View style={styles.previewBadges}>
                   {isGstVerified && <GSTBadge size="xs" />}
-                  {isTrustSeal && <TrustSEALBadge size="xs" />}
+                  {isTrustSeal && <BharathAssureBadge size="xs" />}
                   <Text style={styles.previewSeller} numberOfLines={1}>
                     {sellerName}
                   </Text>
@@ -245,7 +246,7 @@ export default function MobileInquiryModal({
 
                 <TextInput
                   style={styles.otpInput}
-                  placeholder="• • • •"
+                  placeholder="• • • • • •"
                   placeholderTextColor="#D1D5DB"
                   keyboardType="number-pad"
                   maxLength={6}
@@ -259,9 +260,9 @@ export default function MobileInquiryModal({
                 <TouchableOpacity
                   style={[
                     styles.primaryButton,
-                    (loading || otp.length < 4) && styles.disabledButton,
+                    (loading || otp.replace(/\D/g, '').length < 6) && styles.disabledButton,
                   ]}
-                  disabled={loading || otp.length < 4}
+                  disabled={loading || otp.replace(/\D/g, '').length < 6}
                   onPress={handleVerifyAndConnect}
                 >
                   {loading ? (
@@ -300,7 +301,7 @@ export default function MobileInquiryModal({
                 <View style={styles.fraudPill}>
                   <Text style={styles.fraudPillIcon}>🛡️</Text>
                   <Text style={styles.fraudPillText}>
-                    Zero-fraud protection: Your phone number is masked and protected with TechnoMart Verified Supplier Escrow.
+                    Zero-fraud protection: Your phone number is masked and protected with BharathMart Verified Supplier Escrow.
                   </Text>
                 </View>
 

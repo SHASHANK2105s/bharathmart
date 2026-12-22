@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Tag, X, Gift, Smartphone, CreditCard, Banknote, ShieldCheck, CheckCircle2, Wrench } from "lucide-react";
 import { api } from "../api/client";
 import { useCartStore } from "../store/cartStore";
@@ -11,7 +11,7 @@ import DeliveryOptions from "../components/DeliveryOptions";
 import SavedPaymentMethods from "../components/SavedPaymentMethods";
 import AmazonUpiSelector, { UpiSelectionState } from "../components/AmazonUpiSelector";
 import UpiPaymentModal, { UpiPaymentSessionData } from "../components/UpiPaymentModal";
-import EnterpriseVideoBackground from "../components/EnterpriseVideoBackground";
+import { CommerceBackground } from "../components/backgrounds/MarketplaceBackgrounds";
 import { openInvoicePdf } from "../utils/invoice";
 import { effectivePrice, variantLabel } from "../utils/pricing";
 import { FREE_SHIPPING_THRESHOLD } from "../utils/shipping";
@@ -28,29 +28,61 @@ export default function Checkout() {
   const multiSeller = sellerIds().size > 1;
   const { t } = useTranslation();
 
-  const [couponInput, setCouponInput] = useState(() => {
+  const [couponInput, setCouponInput] = useState("");
+  const [appliedCoupons, setAppliedCoupons] = useState<Coupon[]>(() => {
     try {
       const saved = sessionStorage.getItem("bharathmart_cart_coupon");
-      return saved ? JSON.parse(saved).code || "" : "";
+      if (!saved) return [];
+      const parsed = JSON.parse(saved);
+      return Array.isArray(parsed) ? parsed : parsed?.code ? [parsed] : [];
     } catch {
-      return "";
+      return [];
     }
   });
-  const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(() => {
-    try {
-      const saved = sessionStorage.getItem("bharathmart_cart_coupon");
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [stackDiscountInr, setStackDiscountInr] = useState<number | null>(null);
+  const [walletCoupons, setWalletCoupons] = useState<{ coupon: Coupon; isClipped: boolean }[]>([]);
   const [idempotencyKey, setIdempotencyKey] = useState(() =>
     typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `chk_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
   );
   const [couponError, setCouponError] = useState<string | null>(null);
   const [requestInstallation, setRequestInstallation] = useState(false);
   const [installationDate, setInstallationDate] = useState("");
+  const [availableAddons, setAvailableAddons] = useState<{ id: string; serviceListingId: string; addonType: string; bundlePriceInr?: number | null; serviceListing?: { title: string; basePrice: number } }[]>([]);
+  const [selectedAddonIds, setSelectedAddonIds] = useState<string[]>([]);
   const [checkingCoupon, setCheckingCoupon] = useState(false);
+
+  useEffect(() => {
+    const firstId = items[0]?.productId;
+    if (!firstId) {
+      setAvailableAddons([]);
+      return;
+    }
+    api
+      .get<{ serviceAddons?: any[] }>(`/commerce/products/${firstId}/ecosystem`)
+      .then((res) => setAvailableAddons(Array.isArray(res.data?.serviceAddons) ? res.data.serviceAddons : []))
+      .catch(() => setAvailableAddons([]));
+  }, [items]);
+
+  async function bookLinkedServiceAddons(anchorOrderId?: string) {
+    if (!anchorOrderId || !selectedAddress || selectedAddonIds.length === 0) return;
+    const chosen = availableAddons.filter((a) => selectedAddonIds.includes(a.serviceListingId));
+    const prefDate = installationDate ? new Date(installationDate).toISOString() : new Date(Date.now() + 3 * 86400000).toISOString();
+    for (const addon of chosen) {
+      await api.post("/services/bookings", {
+        serviceListingId: addon.serviceListingId,
+        bookingType: addon.addonType === "AMC" ? "AMC" : "INSTALLATION",
+        preferredDate: prefDate,
+        linkedOrderId: anchorOrderId,
+        serviceAddress: {
+          street: selectedAddress.line1,
+          city: selectedAddress.city,
+          state: selectedAddress.state,
+          pincode: selectedAddress.pincode,
+        },
+        siteDetails: `Linked installation/commissioning for Order #${anchorOrderId.slice(-8)}`,
+      }).catch(() => undefined);
+    }
+  }
 
   // Phase 4 (buyer loyalty): fetched once so the redeem control knows the
   // buyer's current balance and the redemption rate — never hardcoded
@@ -68,15 +100,18 @@ export default function Checkout() {
   // shipping-estimate lines below show ₹0 or a real amount — the server
   // is still the one that actually enforces/charges this at checkout.
   const [isPrime, setIsPrime] = useState(false);
+  const [creditLines, setCreditLines] = useState<Array<{ id: string; buyerCompany: string; netDays: number; availableLimitInr: number; status: string }>>([]);
+  const [selectedCreditLineId, setSelectedCreditLineId] = useState<string>("");
   useEffect(() => {
     if (!user || user.role !== "BUYER") return;
     api.get<BuyerMembership>("/buyer-membership/me").then((res) => setIsPrime(res.data.tier === "PRIME")).catch(() => undefined);
+    api.get("/edge/credit-lines/mine").then((res) => setCreditLines((res.data?.creditLines || []).filter((c: any) => c.status === "ACTIVE"))).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
   const [selectedAddress, setSelectedAddress] = useState<Address | null>(null);
   const [buyerGstin, setBuyerGstin] = useState("");
   const [gstinError, setGstinError] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<"UPI_DIRECT" | "ONLINE" | "COD">("UPI_DIRECT");
+  const [paymentMethod, setPaymentMethod] = useState<"UPI_DIRECT" | "ONLINE" | "COD" | "CREDIT_LINE">("UPI_DIRECT");
   const [upiSelection, setUpiSelection] = useState<UpiSelectionState>({
     mode: "app",
     appId: "gpay",
@@ -91,6 +126,7 @@ export default function Checkout() {
   const [postUtr, setPostUtr] = useState("");
   const [submittingPostUtr, setSubmittingPostUtr] = useState(false);
   const [postUtrSuccess, setPostUtrSuccess] = useState(false);
+  const [postUtrError, setPostUtrError] = useState("");
   const [paymentConfig, setPaymentConfig] = useState<{
     activeGateway?: string;
     upi?: { enabled: boolean; vpa: string; name: string; zeroFeeNotice: string };
@@ -181,12 +217,44 @@ export default function Checkout() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
+  useEffect(() => {
+    if (!user || user.role !== "BUYER") return;
+    Promise.all([
+      api.get<Array<Coupon & { clipped?: boolean; coupon?: Coupon }>>("/coupons/clipped/mine").catch(() => ({ data: [] })),
+      api.get<Coupon[]>("/coupons/discover").catch(() => ({ data: [] })),
+    ]).then(([clippedRes, discoverRes]) => {
+      const seen = new Set<string>();
+      const combined: { coupon: Coupon; isClipped: boolean }[] = [];
+      for (const item of clippedRes.data || []) {
+        const c = item?.coupon || item;
+        if (c?.code && !seen.has(c.code)) {
+          seen.add(c.code);
+          combined.push({ coupon: c, isClipped: Boolean(item.clipped ?? item.coupon) });
+        }
+      }
+      for (const c of discoverRes.data || []) {
+        if (c && (!c.applicableTo || c.applicableTo === "ORDER" || c.applicableTo === "ALL") && !seen.has(c.code)) {
+          seen.add(c.code);
+          combined.push({ coupon: c, isClipped: false });
+        }
+      }
+      setWalletCoupons(combined.slice(0, 6));
+    });
+  }, [user?.id]);
+
   const subtotal = totalAmount();
-  const discount = appliedCoupon
-    ? appliedCoupon.discountType === "PERCENT"
-      ? Math.min((subtotal * appliedCoupon.discountValue) / 100, subtotal)
-      : Math.min(appliedCoupon.discountValue, subtotal)
-    : 0;
+  const computeCouponSlice = (c: Coupon, currentSubtotal: number) => {
+    const raw = c.discountType === "PERCENT" ? (currentSubtotal * c.discountValue) / 100 : c.discountValue;
+    const capped = c.maxDiscountAmount && c.maxDiscountAmount > 0 ? Math.min(raw, c.maxDiscountAmount) : raw;
+    return Math.min(capped, currentSubtotal);
+  };
+  const discount =
+    stackDiscountInr !== null
+      ? Math.min(stackDiscountInr, subtotal)
+      : Math.min(
+          appliedCoupons.reduce((acc, c) => acc + computeCouponSlice(c, subtotal), 0),
+          subtotal
+        );
   // Client-side estimate only, mirroring the backend's per-seller-package
   // charge (see order.routes.ts) — the server recomputes and is
   // authoritative for the actual amount charged.
@@ -230,40 +298,114 @@ export default function Checkout() {
   const pointsDiscount = Math.min(redeemPoints, maxRedeemablePoints) * pointValueRupees;
   const total = subtotal - discount - pointsDiscount + giftWrapEstimate + shippingEstimate + deliverySpeedEstimate;
 
+  const addonTotal = availableAddons
+    .filter((a) => selectedAddonIds.includes(a.serviceListingId))
+    .reduce((sum, a) => sum + (a.bundlePriceInr ?? a.serviceListing?.basePrice ?? 0), 0);
+
   if (!user || user.role !== "BUYER") {
     return (
-      <div className="max-w-2xl mx-auto px-4 py-16 text-center text-gray-400">
-        Please log in as a buyer to check out.
-      </div>
+      <CommerceBackground className="py-12">
+        <div className="max-w-xl mx-auto px-4">
+          <div className="card p-8 text-center space-y-3">
+            <h1 className="font-bold text-lg text-slate-900 dark:text-white">Buyer Login Required</h1>
+            <p className="text-sm text-slate-600 dark:text-slate-400">
+              Please sign in with a Buyer account to complete checkout.
+            </p>
+            <div className="pt-2">
+              <Link to="/login" className="inline-block px-5 py-2.5 rounded-lg bg-[#F97316] text-white text-xs font-semibold">
+                Log In to Checkout
+              </Link>
+            </div>
+          </div>
+        </div>
+      </CommerceBackground>
     );
   }
 
   if (items.length === 0 && status !== "done") {
     return (
-      <div className="max-w-2xl mx-auto px-4 py-16 text-center text-gray-400">
-        Your cart is empty — add some products before checking out.
-      </div>
+      <CommerceBackground className="py-12">
+        <div className="max-w-xl mx-auto px-4">
+          <div className="card p-8 text-center space-y-3">
+            <h1 className="font-bold text-lg text-slate-900 dark:text-white">Your Cart is Empty</h1>
+            <p className="text-sm text-slate-600 dark:text-slate-400">
+              Add products or equipment from the catalog before proceeding to checkout.
+            </p>
+            <div className="pt-2">
+              <Link to="/products" className="inline-block px-5 py-2.5 rounded-lg bg-[#F97316] text-white text-xs font-semibold">
+                Browse Catalog
+              </Link>
+            </div>
+          </div>
+        </div>
+      </CommerceBackground>
     );
   }
 
-  async function applyCoupon() {
-    if (!couponInput.trim()) return;
+  async function applyCoupon(overrideCode?: string) {
+    const code = (overrideCode ?? couponInput).trim().toUpperCase();
+    if (!code) return;
+    if (appliedCoupons.some((c) => c.code === code)) {
+      setCouponError(`${code} is already applied.`);
+      return;
+    }
     setCheckingCoupon(true);
     setCouponError(null);
     try {
-      const res = await api.get(`/coupons/validate/${couponInput.trim()}`);
+      if (appliedCoupons.length >= 1) {
+        const nextCodes = [...appliedCoupons.map((c) => c.code), code];
+        const stackRes = await api.post<{
+          totalDiscountInr: number;
+          appliedCoupons: { code: string }[];
+        }>("/marketing/coupons/validate-stack", {
+          codes: nextCodes,
+          items: items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+        });
+
+        const matchedCodes = new Set((stackRes.data.appliedCoupons || []).map((a) => a.code));
+        if (!matchedCodes.has(code)) {
+          setCouponError(`${code} cannot be stacked with ${appliedCoupons[0].code}.`);
+          return;
+        }
+        const singleRes = await api.get<Coupon>(`/coupons/validate/${code}`);
+        const nextList = [...appliedCoupons, singleRes.data];
+        setAppliedCoupons(nextList);
+        setStackDiscountInr(stackRes.data.totalDiscountInr);
+        setCouponInput("");
+        sessionStorage.setItem("bharathmart_cart_coupon", JSON.stringify(nextList));
+        return;
+      }
+
+      const res = await api.get<Coupon>(`/coupons/validate/${code}`, {
+        params: { scope: "ORDER", subtotal },
+      });
       if (res.data.minOrderAmount && subtotal < res.data.minOrderAmount) {
         setCouponError(`This coupon needs a minimum order of ₹${res.data.minOrderAmount}`);
         return;
       }
-      setAppliedCoupon(res.data);
+      const nextList = [res.data];
+      setAppliedCoupons(nextList);
+      setStackDiscountInr(null);
+      setCouponInput("");
+      sessionStorage.setItem("bharathmart_cart_coupon", JSON.stringify(nextList));
     } catch (err) {
       const message =
         (err as { response?: { data?: { error?: string } } })?.response?.data?.error ?? "Invalid coupon code.";
       setCouponError(message);
-      setAppliedCoupon(null);
     } finally {
       setCheckingCoupon(false);
+    }
+  }
+
+  function removeCoupon(codeToRemove: string) {
+    const remaining = appliedCoupons.filter((c) => c.code !== codeToRemove);
+    setAppliedCoupons(remaining);
+    setStackDiscountInr(null);
+    setCouponError(null);
+    if (remaining.length === 0) {
+      sessionStorage.removeItem("bharathmart_cart_coupon");
+    } else {
+      sessionStorage.setItem("bharathmart_cart_coupon", JSON.stringify(remaining));
     }
   }
 
@@ -327,7 +469,7 @@ export default function Checkout() {
     setErrorMsg(null);
     const useGatewayUpi = paymentMethod === "UPI_DIRECT" && Boolean(paymentConfig?.razorpay?.enabled);
     setUsedDirectUpi(paymentMethod === "UPI_DIRECT" && !useGatewayUpi);
-    const effectivePaymentMethod = useGatewayUpi ? "ONLINE" : paymentMethod;
+    const effectivePaymentMethod = paymentMethod === "CREDIT_LINE" ? "ONLINE" : useGatewayUpi ? "ONLINE" : paymentMethod;
     const chosenUpiFlow: "intent" | "qr" | "collect" =
       resolvedUpiSelection.mode === "vpa" || resolvedUpiSelection.mode === "saved"
         ? "collect"
@@ -343,11 +485,13 @@ export default function Checkout() {
           variantId: i.variantId,
           offerId: i.offerId,
         })),
-        couponCode: appliedCoupon?.code,
+        couponCode: appliedCoupons[0]?.code,
+        couponCodes: appliedCoupons.length > 0 ? appliedCoupons.map((c) => c.code) : undefined,
         redeemPoints: Math.min(redeemPoints, maxRedeemablePoints) || undefined,
         addressId: selectedAddress.id,
         buyerGstin: gstin || undefined,
         paymentMethod: effectivePaymentMethod,
+        ...(paymentMethod === "CREDIT_LINE" && selectedCreditLineId ? { creditLineId: selectedCreditLineId } : {}),
         ...(paymentMethod === "UPI_DIRECT"
           ? {
               upiApp: resolvedUpiSelection.mode === "vpa" ? "vpa" : resolvedUpiSelection.appId,
@@ -363,6 +507,7 @@ export default function Checkout() {
         giftWrap,
         giftMessage: giftWrap ? giftMessage.trim() || undefined : undefined,
         deliverySpeed,
+        affiliateCode: localStorage.getItem("bharathmart_aff_code") || undefined,
         requestInstallation: requestInstallation || undefined,
         installationDate: requestInstallation && installationDate ? installationDate : undefined,
         idempotencyKey,
@@ -426,6 +571,7 @@ export default function Checkout() {
       // combined Razorpay payment covers every order in the group, so the
       // widget only needs to open once even for a multi-seller checkout.
       if (!payment.requiresAction) {
+        await bookLinkedServiceAddons(orders[0]?.id);
         setPlacedOrders(orders);
         clear();
         setStatus("done");
@@ -482,6 +628,7 @@ export default function Checkout() {
                 razorpayPaymentId: response.razorpay_payment_id,
                 razorpaySignature: response.razorpay_signature,
               });
+              await bookLinkedServiceAddons(anchorOrderId);
               setPlacedOrders(verifyRes.data.orders ?? orders);
               clear();
               setStatus("done");
@@ -572,11 +719,12 @@ export default function Checkout() {
                     onClick={async () => {
                       if (!postUtr.trim() || placedOrders.length === 0) return;
                       setSubmittingPostUtr(true);
+                      setPostUtrError("");
                       try {
                         await api.post(`/orders/${placedOrders[0].id}/submit-upi-utr`, { upiUtr: postUtr.trim() });
                         setPostUtrSuccess(true);
                       } catch (err: any) {
-                        alert(err?.response?.data?.error || "Could not save UTR");
+                        setPostUtrError(err?.response?.data?.error || "Could not save UTR");
                       } finally {
                         setSubmittingPostUtr(false);
                       }
@@ -586,6 +734,7 @@ export default function Checkout() {
                     {submittingPostUtr ? "Submitting..." : "Submit UTR"}
                   </button>
                 </div>
+                {postUtrError && <p className="text-xs text-red-600 font-medium">{postUtrError}</p>}
               </div>
             )}
           </div>
@@ -616,392 +765,516 @@ export default function Checkout() {
   }
 
   return (
-    <div className="relative max-w-2xl mx-auto px-4 py-8">
-      {/* High-clarity BharathMart checkout background video */}
-      <EnterpriseVideoBackground
-        src="/videos/checkout-bg.mp4"
-        texture="none"
-        vignette="bharath-checkout"
-        videoOpacity={0.88}
-        priority="high"
-        className="fixed inset-0 -z-10 w-full h-full"
-      />
-
-      <h1 className="font-display font-bold text-2xl mb-6 text-white drop-shadow-md">{t("checkout.title")}</h1>
-
-      {multiSeller && (
-        <div className="card p-4 text-sm text-brand-blue bg-brand-blue/5 mb-4">
-          Your cart has items from more than one seller — checkout will place a separate order for each seller so
-          they can ship independently.
-        </div>
-      )}
-
-      <div className="mb-4">
-        <h3 className="font-semibold text-sm mb-3 text-white drop-shadow-md">Shipping Address</h3>
-        <AddressBook selectable selectedId={selectedAddress?.id ?? null} onSelect={setSelectedAddress} />
-      </div>
-
-      {selectedAddress && (
-        <div className="card p-5 mb-4">
-          <h3 className="font-semibold text-sm mb-3">Delivery speed</h3>
-          <DeliveryOptions
-            options={deliveryOptions}
-            selected={deliverySpeed}
-            onSelect={setDeliverySpeed}
-            loading={deliveryOptionsLoading}
-          />
-        </div>
-      )}
-
-      {/* Industrial Machinery On-Site Installation & Commissioning Slot (Flipkart & Amazon appliance standard) */}
-      <div className="card p-5 mb-4 border border-blue-500/20 bg-blue-950/20">
-        <label className="flex items-start gap-2.5 text-sm font-semibold cursor-pointer">
-          <input
-            type="checkbox"
-            checked={requestInstallation}
-            onChange={(e) => setRequestInstallation(e.target.checked)}
-            className="mt-1 rounded text-blue-600 focus:ring-blue-500"
-          />
+    <CommerceBackground className="py-8">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6 pb-4 border-b border-slate-200 dark:border-slate-800">
           <div>
-            <span className="text-white flex items-center gap-1.5 font-bold">
-              <Wrench size={15} className="text-blue-400" />
-              Request On-Site Machinery Commissioning & Installation (Complimentary)
-            </span>
-            <p className="text-xs text-slate-400 font-normal mt-0.5">
-              A Technopac certified Coimbatore controls engineer will be dispatched to your plant for line alignment and operator training.
+            <h1 className="font-display font-bold text-2xl text-slate-900 dark:text-white">{t("checkout.title")}</h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Complete shipping details, optional tax GSTIN, and payment securely
             </p>
           </div>
-        </label>
-        {requestInstallation && (
-          <div className="mt-3 pt-3 border-t border-white/10 flex flex-wrap items-center gap-3">
-            <label className="text-xs text-slate-300 font-medium">Preferred Installation Date:</label>
-            <input
-              type="date"
-              min={new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString().split("T")[0]}
-              value={installationDate}
-              onChange={(e) => setInstallationDate(e.target.value)}
-              className="input-glass text-xs py-1.5 px-3 rounded-lg"
-            />
+          <ol className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300 flex-wrap">
+            <li className={`px-2.5 py-1 rounded-full ${selectedAddress ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-[#0F172A] text-white"}`}>
+              1. Address
+            </li>
+            <li className="text-slate-300">→</li>
+            <li className="px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800">2. Tax &amp; Options</li>
+            <li className="text-slate-300">→</li>
+            <li className="px-2.5 py-1 rounded-full bg-[#F97316]/15 text-[#F97316] border border-[#F97316]/30">3. Payment</li>
+          </ol>
+        </div>
+
+        {multiSeller && (
+          <div className="card p-4 text-sm text-brand-blue bg-blue-50/60 dark:bg-brand-blue/10 mb-5">
+            Your cart has items from more than one seller — checkout will create separate shipments per seller under one payment.
           </div>
         )}
-      </div>
 
-      <div className="card p-5 mb-4">
-        <h3 className="font-semibold text-sm mb-1 text-white">Buying as a business? (optional)</h3>
-        <p className="text-xs text-gray-400 mb-3">Add your company GSTIN to get an official tax invoice and claim 18% input tax credit.</p>
-        <input
-          value={buyerGstin}
-          onChange={(e) => setBuyerGstin(e.target.value.toUpperCase())}
-          placeholder="e.g. 29ABCDE1234F1Z5"
-          maxLength={15}
-          className="input-glass w-full font-mono tracking-wide"
-        />
-        {gstinError && <p className="text-xs text-brand-red mt-1">{gstinError}</p>}
-        {buyerGstin.trim().length === 15 && !gstinError && (
-          <div className="mt-3 p-3 bg-emerald-950/40 border border-emerald-500/30 rounded-xl text-xs text-emerald-300 flex flex-col gap-1">
-            <div className="flex items-center gap-1.5 font-bold text-emerald-200">
-              <CheckCircle2 size={14} className="text-emerald-400" />
-              <span>Verified GSTIN Format • Amazon Business & IndiaMART ITC Eligible</span>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left Checkout Form Workflow */}
+          <div className="lg:col-span-7 space-y-4">
+            <div className="card p-5">
+              <h3 className="font-semibold text-sm mb-3 text-slate-900 dark:text-white">1. Shipping Address</h3>
+              <AddressBook selectable selectedId={selectedAddress?.id ?? null} onSelect={setSelectedAddress} />
             </div>
-            <p className="text-slate-300 text-[11px]">
-              Estimated Input Tax Credit (ITC) you can claim back: <strong className="text-emerald-300">₹{Math.round(total * 0.18 / 1.18).toLocaleString("en-IN")}</strong>
-            </p>
-            <p className="text-slate-400 text-[10px]">
-              Net effective cost to your business after tax credit: <strong>₹{Math.round(total - (total * 0.18 / 1.18)).toLocaleString("en-IN")}</strong>
-            </p>
-          </div>
-        )}
-      </div>
 
-      <div className="card p-5 mb-4">
-        <h3 className="font-semibold text-sm mb-3">{t("checkout.order_summary")}</h3>
-        <div className="space-y-2 mb-3">
-          {items.map((item) => {
-            const price = item.offer?.price != null ? item.offer.price : effectivePrice(item.product, item.variant);
-            const label = variantLabel(item.variant);
-            return (
-              <div key={`${item.productId}:${item.variantId ?? ""}:${item.offerId ?? ""}`} className="flex justify-between text-sm">
-                <span className="text-brand-text/80">
-                  {item.product.name}
-                  {label ? ` (${label})` : ""} x {item.quantity}
-                </span>
-                <span className="font-semibold">
-                  ₹{(item.quantity * price).toLocaleString("en-IN")}
+            {selectedAddress && (
+              <div className="card p-5">
+                <h3 className="font-semibold text-sm mb-3 text-slate-900 dark:text-white">2. Delivery Speed</h3>
+                <DeliveryOptions
+                  options={deliveryOptions}
+                  selected={deliverySpeed}
+                  onSelect={setDeliverySpeed}
+                  loading={deliveryOptionsLoading}
+                />
+              </div>
+            )}
+
+            <div className="card p-5">
+              <h3 className="font-semibold text-sm mb-1 text-slate-900 dark:text-white">3. Business GSTIN (Optional Tax Credit)</h3>
+              <p className="text-xs text-slate-500 dark:text-gray-400 mb-3">
+                Add your company GSTIN to receive an official tax invoice and claim 18% Input Tax Credit.
+              </p>
+              <input
+                value={buyerGstin}
+                onChange={(e) => setBuyerGstin(e.target.value.toUpperCase())}
+                placeholder="e.g. 29ABCDE1234F1Z5"
+                maxLength={15}
+                className="input-glass w-full font-mono tracking-wide"
+              />
+              {gstinError && <p className="text-xs text-red-600 mt-1">{gstinError}</p>}
+              {buyerGstin.trim().length === 15 && !gstinError && (
+                <div className="mt-3 p-3 bg-emerald-50 border border-emerald-200 dark:bg-emerald-950/40 dark:border-emerald-500/30 rounded-xl text-xs text-emerald-800 dark:text-emerald-300 flex flex-col gap-1">
+                  <div className="flex items-center gap-1.5 font-bold">
+                    <CheckCircle2 size={14} className="text-emerald-600 dark:text-emerald-400" />
+                    <span>Verified GSTIN Format • Business Tax Invoice &amp; ITC Eligible</span>
+                  </div>
+                  <p className="text-slate-700 dark:text-slate-300 text-[11px]">
+                    Estimated Input Tax Credit: <strong>₹{Math.round(total * 0.18 / 1.18).toLocaleString("en-IN")}</strong> · Net cost:{" "}
+                    <strong>₹{Math.round(total - (total * 0.18 / 1.18)).toLocaleString("en-IN")}</strong>
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="card p-5 space-y-4">
+              <label className="flex items-center gap-2 text-sm font-semibold cursor-pointer text-slate-900 dark:text-white">
+                <input type="checkbox" checked={giftWrap} onChange={(e) => setGiftWrap(e.target.checked)} />
+                <Gift size={16} className="text-brand-blue" />
+                Add gift wrap
+                {multiSeller && <span className="font-normal text-slate-500">(₹{GIFT_WRAP_CHARGE} per seller package)</span>}
+                {!multiSeller && <span className="font-normal text-slate-500">(+₹{GIFT_WRAP_CHARGE})</span>}
+              </label>
+              {giftWrap && (
+                <textarea
+                  value={giftMessage}
+                  onChange={(e) => setGiftMessage(e.target.value.slice(0, 500))}
+                  placeholder="Add a gift message (optional)"
+                  rows={2}
+                  maxLength={500}
+                  className="input-glass w-full text-sm resize-none"
+                />
+              )}
+
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
+                <label className="flex items-start gap-2.5 text-sm font-semibold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={requestInstallation}
+                    onChange={(e) => setRequestInstallation(e.target.checked)}
+                    className="mt-1 rounded text-brand-blue focus:ring-brand-blue"
+                  />
+                  <div>
+                    <span className="text-slate-900 dark:text-white flex items-center gap-1.5 font-semibold">
+                      <Wrench size={15} className="text-brand-blue dark:text-blue-400" />
+                      Request On-Site Machinery Commissioning &amp; Installation (Complimentary)
+                    </span>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 font-normal mt-0.5">
+                      Schedule an engineer for line setup and operator training after equipment delivery.
+                    </p>
+                  </div>
+                </label>
+                {requestInstallation && (
+                  <div className="mt-3 flex flex-wrap items-center gap-3">
+                    <label className="text-xs text-slate-700 dark:text-slate-300 font-medium">Preferred Installation Date:</label>
+                    <input
+                      type="date"
+                      min={new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString().split("T")[0]}
+                      value={installationDate}
+                      onChange={(e) => setInstallationDate(e.target.value)}
+                      className="input-glass text-xs py-1.5 px-3 rounded-lg"
+                    />
+                  </div>
+                )}
+                {availableAddons.length > 0 && (
+                  <div className="mt-3 pt-3 border-t border-slate-200 dark:border-slate-700 space-y-2">
+                    <p className="text-xs font-bold text-brand-blue dark:text-blue-400">
+                      Optional Service Add-On Packages (Booked as separate Work Order)
+                    </p>
+                    {availableAddons.map((addon) => {
+                      const checked = selectedAddonIds.includes(addon.serviceListingId);
+                      const price = addon.bundlePriceInr ?? addon.serviceListing?.basePrice ?? 0;
+                      return (
+                        <label key={addon.id} className="flex items-center justify-between gap-2 text-xs text-slate-800 dark:text-slate-200 cursor-pointer">
+                          <span className="flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) =>
+                                setSelectedAddonIds((prev) =>
+                                  e.target.checked ? [...prev, addon.serviceListingId] : prev.filter((x) => x !== addon.serviceListingId)
+                                )
+                              }
+                            />
+                            <span>{addon.serviceListing?.title} ({addon.addonType})</span>
+                          </span>
+                          <span className="font-bold text-emerald-700 dark:text-emerald-300">+₹{price.toLocaleString("en-IN")}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="card p-5">
+              <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
+                <h3 className="font-semibold text-sm text-slate-900 dark:text-white">4. Payment Method</h3>
+                <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1">
+                  <ShieldCheck size={14} /> 100% Secure Checkout
                 </span>
               </div>
-            );
-          })}
-        </div>
 
-        <div className="border-t border-white/40 pt-3">
-          {appliedCoupon ? (
-            <div className="flex items-center justify-between text-sm mb-2">
-              <span className="flex items-center gap-1.5 text-brand-blue font-semibold">
-                <Tag size={14} /> {appliedCoupon.code} applied
-              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mb-4">
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod("UPI_DIRECT")}
+                  className={`text-xs sm:text-sm py-2.5 px-3 rounded-xl border font-semibold flex flex-col items-center justify-center gap-1 transition-all ${
+                    paymentMethod === "UPI_DIRECT"
+                      ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                      : "border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-slate-300"
+                  }`}
+                >
+                  <Smartphone size={18} />
+                  <span>UPI (All Apps)</span>
+                  <span className={`text-[10px] font-normal px-1.5 py-0.2 rounded-full ${paymentMethod === "UPI_DIRECT" ? "bg-white/20 text-white" : "bg-emerald-50 text-emerald-700"}`}>
+                    0% Fee · Instant
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod("ONLINE")}
+                  className={`text-xs sm:text-sm py-2.5 px-3 rounded-xl border font-semibold flex flex-col items-center justify-center gap-1 transition-all ${
+                    paymentMethod === "ONLINE"
+                      ? "bg-brand-blue text-white border-brand-blue shadow-sm"
+                      : "border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-slate-300"
+                  }`}
+                >
+                  <CreditCard size={18} />
+                  <span>Cards &amp; NetBanking</span>
+                  <span className={`text-[10px] font-normal px-1.5 py-0.2 rounded-full ${paymentMethod === "ONLINE" ? "bg-white/20 text-white" : "bg-blue-50 text-blue-700"}`}>
+                    {paymentConfig?.razorpay?.enabled ? "Razorpay" : "Gateway"}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod("COD")}
+                  disabled={total > COD_MAX}
+                  className={`text-xs sm:text-sm py-2.5 px-3 rounded-xl border font-semibold flex flex-col items-center justify-center gap-1 transition-all disabled:opacity-40 disabled:cursor-not-allowed ${
+                    paymentMethod === "COD"
+                      ? "bg-brand-blue text-white border-brand-blue shadow-sm"
+                      : "border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-slate-300"
+                  }`}
+                >
+                  <Banknote size={18} />
+                  <span>Cash on Delivery</span>
+                  <span className="text-[10px] font-normal opacity-75">Pay at Door</span>
+                </button>
+
+                {creditLines.length > 0 && (
+                  <div className="sm:col-span-3 space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPaymentMethod("CREDIT_LINE");
+                        if (!selectedCreditLineId) setSelectedCreditLineId(creditLines[0].id);
+                      }}
+                      className={`w-full text-xs sm:text-sm py-2.5 px-3 rounded-xl border font-semibold flex items-center justify-between gap-2 transition-all ${
+                        paymentMethod === "CREDIT_LINE"
+                          ? "bg-slate-900 text-white border-slate-900 shadow-sm"
+                          : "border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-slate-300"
+                      }`}
+                    >
+                      {(() => {
+                        const activeLine = creditLines.find((cl) => cl.id === selectedCreditLineId) || creditLines[0];
+                        return (
+                          <>
+                            <span>Pay via B2B Net-{activeLine.netDays} Trade Credit Line ({activeLine.buyerCompany})</span>
+                            <span className="text-[11px] font-bold text-emerald-500">
+                              Avail ₹{Math.round(activeLine.availableLimitInr || 0).toLocaleString("en-IN")}
+                            </span>
+                          </>
+                        );
+                      })()}
+                    </button>
+                    {creditLines.length > 1 && paymentMethod === "CREDIT_LINE" && (
+                      <select
+                        aria-label="Select approved trade credit line"
+                        value={selectedCreditLineId || creditLines[0].id}
+                        onChange={(e) => setSelectedCreditLineId(e.target.value)}
+                        className="input-glass w-full text-xs py-1.5 px-2.5"
+                      >
+                        {creditLines.map((cl) => (
+                          <option key={cl.id} value={cl.id}>
+                            {cl.buyerCompany} — Net-{cl.netDays} (Avail ₹{Math.round(cl.availableLimitInr || 0).toLocaleString("en-IN")})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {paymentMethod === "UPI_DIRECT" && (
+                <AmazonUpiSelector
+                  value={upiSelection}
+                  onChange={setUpiSelection}
+                  amount={total}
+                  refreshKey={paymentMethodsRefreshKey}
+                />
+              )}
+
+              {paymentMethod === "ONLINE" && (
+                <div className="space-y-3">
+                  <SavedPaymentMethods refreshKey={paymentMethodsRefreshKey} />
+                  <div className="p-3 bg-blue-50/50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800 rounded-xl text-xs text-slate-600 dark:text-slate-300">
+                    <p className="font-semibold text-brand-blue mb-1">All-in-One Payment Gateway</p>
+                    <p>Supports Credit &amp; Debit Cards (Visa, Mastercard, RuPay), NetBanking (50+ banks), Wallets &amp; EMI.</p>
+                  </div>
+                </div>
+              )}
+
+              {paymentMethod === "COD" && (
+                <div className="p-3 bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 rounded-xl text-xs text-slate-600 dark:text-slate-300">
+                  <p className="font-semibold text-amber-800 dark:text-amber-300 mb-1">Cash on Delivery</p>
+                  <p>Pay cash directly to the delivery courier when your package arrives at your address.</p>
+                  {total > COD_MAX && (
+                    <p className="text-xs text-red-600 font-semibold mt-2">
+                      COD is only available for orders up to ₹{COD_MAX.toLocaleString("en-IN")}.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Right Sticky Order Summary & Pay Action */}
+          <div className="lg:col-span-5 lg:sticky lg:top-24 space-y-4">
+            <div className="card p-5 space-y-4">
+              <h3 className="font-semibold text-base text-slate-900 dark:text-white">{t("checkout.order_summary")}</h3>
+              <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                {items.map((item) => {
+                  const price = item.offer?.price != null ? item.offer.price : effectivePrice(item.product, item.variant);
+                  const label = variantLabel(item.variant);
+                  return (
+                    <div key={`${item.productId}:${item.variantId ?? ""}:${item.offerId ?? ""}`} className="flex justify-between gap-2 text-xs sm:text-sm">
+                      <span className="text-slate-700 dark:text-slate-300">
+                        {item.product.name}
+                        {label ? ` (${label})` : ""} × {item.quantity}
+                      </span>
+                      <span className="font-semibold tabular-nums shrink-0 text-slate-900 dark:text-white">
+                        ₹{(item.quantity * price).toLocaleString("en-IN")}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="border-t border-slate-200 dark:border-slate-800 pt-3">
+                {appliedCoupons.length > 0 && (
+                  <div className="space-y-1.5 mb-2.5">
+                    {appliedCoupons.map((c) => (
+                      <div key={c.id || c.code} className="flex items-center justify-between text-xs sm:text-sm bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded-lg px-2.5 py-1.5">
+                        <span className="flex items-center gap-1.5 text-brand-blue font-semibold">
+                          <Tag size={13} /> {c.code} {c.sellerId ? "(Seller)" : "(Platform)"} applied
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => removeCoupon(c.code)}
+                          className="text-slate-400 hover:text-red-600"
+                          title="Remove coupon"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {appliedCoupons.length < 2 && (
+                  <div className="flex gap-2 mb-2.5">
+                    <input
+                      value={couponInput}
+                      onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                      placeholder={appliedCoupons.length === 1 ? "Stack another promo code" : "Coupon code"}
+                      className="input-glass flex-1 text-sm font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => applyCoupon()}
+                      disabled={checkingCoupon}
+                      className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold shrink-0 hover:bg-slate-50"
+                    >
+                      {checkingCoupon ? "Checking..." : "Apply"}
+                    </button>
+                  </div>
+                )}
+                {walletCoupons.length > 0 && appliedCoupons.length < 2 && (
+                  <div className="mb-3">
+                    <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide mb-1.5">
+                      Available &amp; Clipped Vouchers
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {walletCoupons
+                        .filter((w) => !appliedCoupons.some((a) => a.code === w.coupon.code))
+                        .map(({ coupon, isClipped }) => (
+                          <button
+                            key={coupon.id}
+                            type="button"
+                            onClick={() => applyCoupon(coupon.code)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-dashed border-emerald-400 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100 text-[11px] font-semibold transition-colors"
+                          >
+                            <Tag size={10} />
+                            <span>{coupon.code}</span>
+                            <span className="text-emerald-700 font-normal">
+                              ({coupon.discountType === "PERCENT" ? `${coupon.discountValue}%` : `₹${coupon.discountValue}`}
+                              {isClipped ? " · Clipped" : ""})
+                            </span>
+                          </button>
+                        ))}
+                    </div>
+                  </div>
+                )}
+                {couponError && <p className="text-red-600 text-xs mb-2">{couponError}</p>}
+
+                {loyalty && loyalty.balance > 0 && (
+                  <div className="mb-3">
+                    <label className="text-xs text-slate-500 flex items-center justify-between mb-1">
+                      <span>Redeem points ({loyalty.balance} available, ₹{pointValueRupees}/pt)</span>
+                      {redeemPoints > 0 && <span className="text-brand-blue font-medium">−₹{pointsDiscount}</span>}
+                    </label>
+                    <input
+                      type="range"
+                      min={0}
+                      max={maxRedeemablePoints}
+                      value={Math.min(redeemPoints, maxRedeemablePoints)}
+                      onChange={(e) => setRedeemPoints(Number(e.target.value))}
+                      className="w-full"
+                      disabled={maxRedeemablePoints === 0}
+                    />
+                  </div>
+                )}
+
+                <div className="space-y-1.5 text-xs sm:text-sm text-slate-600 dark:text-slate-400">
+                  <div className="flex justify-between">
+                    <span>Subtotal</span>
+                    <span className="tabular-nums">₹{subtotal.toLocaleString("en-IN")}</span>
+                  </div>
+                  {discount > 0 && (
+                    <div className="flex justify-between text-emerald-600">
+                      <span>Discount</span>
+                      <span className="tabular-nums">-₹{discount.toLocaleString("en-IN")}</span>
+                    </div>
+                  )}
+                  {pointsDiscount > 0 && (
+                    <div className="flex justify-between text-emerald-600">
+                      <span>Points redeemed ({Math.min(redeemPoints, maxRedeemablePoints)})</span>
+                      <span className="tabular-nums">-₹{pointsDiscount.toLocaleString("en-IN")}</span>
+                    </div>
+                  )}
+                  {giftWrap && giftWrapEstimate > 0 && (
+                    <div className="flex justify-between">
+                      <span>Gift wrap</span>
+                      <span className="tabular-nums">₹{giftWrapEstimate.toLocaleString("en-IN")}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between">
+                    <span>Shipping{isPrime ? " (Prime — free)" : ""}</span>
+                    <span className="tabular-nums">{shippingEstimate > 0 ? `₹${shippingEstimate.toLocaleString("en-IN")}` : "Free"}</span>
+                  </div>
+                  {deliverySpeed !== "STANDARD" && deliverySpeedEstimate > 0 && (
+                    <div className="flex justify-between">
+                      <span>{deliverySpeedOption?.label ?? "Faster delivery"}</span>
+                      <span className="tabular-nums">₹{deliverySpeedEstimate.toLocaleString("en-IN")}</span>
+                    </div>
+                  )}
+                  {addonTotal > 0 && (
+                    <div className="flex justify-between text-brand-blue dark:text-blue-400">
+                      <span>Service Add-ons (billed separately)</span>
+                      <span className="tabular-nums">₹{addonTotal.toLocaleString("en-IN")}</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex justify-between items-baseline pt-3 mt-3 border-t border-slate-200 dark:border-slate-800">
+                  <span className="font-bold text-slate-900 dark:text-white">{t("checkout.total")}</span>
+                  <span className="font-bold text-xl text-brand-blue dark:text-blue-400 tabular-nums">
+                    ₹{total.toLocaleString("en-IN")}
+                  </span>
+                </div>
+              </div>
+
+              {status === "error" && errorMsg && (
+                <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300 flex items-center justify-between gap-2 flex-wrap">
+                  <span>{errorMsg}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIdempotencyKey(
+                        typeof crypto !== "undefined" && crypto.randomUUID
+                          ? crypto.randomUUID()
+                          : `chk_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+                      );
+                      setStatus("idle");
+                      setErrorMsg(null);
+                    }}
+                    className="font-semibold underline shrink-0"
+                  >
+                    Reset &amp; Retry
+                  </button>
+                </div>
+              )}
+
               <button
-                onClick={() => {
-                  setAppliedCoupon(null);
-                  setCouponInput("");
-                }}
-                className="text-gray-400 hover:text-brand-red"
+                onClick={handlePlaceOrder}
+                disabled={status === "placing" || !selectedAddress || (paymentMethod === "COD" && total > COD_MAX)}
+                className="w-full py-3 px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white font-bold text-sm shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <X size={14} />
+                {status === "placing"
+                  ? "Preparing payment…"
+                  : pendingUpiSession && paymentMethod === "UPI_DIRECT"
+                  ? `Resume UPI Payment (₹${pendingUpiSession.amount.toLocaleString("en-IN")})`
+                  : paymentMethod === "COD"
+                  ? "Place Order (Cash on Delivery)"
+                  : paymentMethod === "UPI_DIRECT"
+                  ? upiSelection.mode === "vpa" || upiSelection.mode === "saved"
+                    ? `Pay ₹${total.toLocaleString("en-IN")} via ${upiSelection.vpa || "UPI ID"}`
+                    : `Pay ₹${total.toLocaleString("en-IN")} with ${getUpiAppMeta(upiSelection.appId).name}`
+                  : `Pay ₹${total.toLocaleString("en-IN")} Online`}
               </button>
-            </div>
-          ) : (
-            <div className="flex gap-2 mb-3">
-              <input
-                value={couponInput}
-                onChange={(e) => setCouponInput(e.target.value)}
-                placeholder="Coupon code"
-                className="input-glass flex-1 text-sm"
-              />
-              <button type="button" onClick={applyCoupon} disabled={checkingCoupon} className="btn-secondary text-sm shrink-0">
-                {checkingCoupon ? "Checking..." : "Apply"}
-              </button>
-            </div>
-          )}
-          {couponError && <p className="text-brand-red text-xs mb-2">{couponError}</p>}
 
-          {/* Phase 4 (buyer loyalty): only shown once we know the buyer
-              actually has points to spend — most first-time buyers won't,
-              and showing an empty/zero-max redeem control is just noise. */}
-          {loyalty && loyalty.balance > 0 && (
-            <div className="mb-3">
-              <label className="text-xs text-gray-500 flex items-center justify-between mb-1">
-                <span>
-                  Redeem points ({loyalty.balance} available, ₹{pointValueRupees}/point)
-                </span>
-                {redeemPoints > 0 && <span className="text-brand-blue font-medium">−₹{pointsDiscount}</span>}
-              </label>
-              <input
-                type="range"
-                min={0}
-                max={maxRedeemablePoints}
-                value={Math.min(redeemPoints, maxRedeemablePoints)}
-                onChange={(e) => setRedeemPoints(Number(e.target.value))}
-                className="w-full"
-                disabled={maxRedeemablePoints === 0}
-              />
-            </div>
-          )}
-
-          <div className="flex justify-between text-sm text-gray-500 mb-1">
-            <span>Subtotal</span>
-            <span>₹{subtotal.toLocaleString("en-IN")}</span>
-          </div>
-          {discount > 0 && (
-            <div className="flex justify-between text-sm text-brand-blue mb-1">
-              <span>Discount</span>
-              <span>-₹{discount.toLocaleString("en-IN")}</span>
-            </div>
-          )}
-          {pointsDiscount > 0 && (
-            <div className="flex justify-between text-sm text-brand-blue mb-1">
-              <span>Points redeemed ({Math.min(redeemPoints, maxRedeemablePoints)})</span>
-              <span>-₹{pointsDiscount.toLocaleString("en-IN")}</span>
-            </div>
-          )}
-          {giftWrap && giftWrapEstimate > 0 && (
-            <div className="flex justify-between text-sm text-gray-500 mb-1">
-              <span>Gift wrap</span>
-              <span>₹{giftWrapEstimate.toLocaleString("en-IN")}</span>
-            </div>
-          )}
-          <div className="flex justify-between text-sm text-gray-500 mb-1">
-            <span>Shipping{isPrime ? " (Prime — free)" : ""}</span>
-            <span>{shippingEstimate > 0 ? `₹${shippingEstimate.toLocaleString("en-IN")}` : "Free"}</span>
-          </div>
-          {deliverySpeed !== "STANDARD" && deliverySpeedEstimate > 0 && (
-            <div className="flex justify-between text-sm text-gray-500 mb-1">
-              <span>{deliverySpeedOption?.label ?? "Faster delivery"}</span>
-              <span>₹{deliverySpeedEstimate.toLocaleString("en-IN")}</span>
-            </div>
-          )}
-          <div className="flex justify-between pt-2">
-            <span className="font-bold">{t("checkout.total")}</span>
-            <span className="font-bold text-brand-blue">₹{total.toLocaleString("en-IN")}</span>
-          </div>
-        </div>
-      </div>
-
-      <div className="card p-5 mb-4">
-        <label className="flex items-center gap-2 text-sm font-semibold cursor-pointer">
-          <input type="checkbox" checked={giftWrap} onChange={(e) => setGiftWrap(e.target.checked)} />
-          <Gift size={16} className="text-brand-blue" />
-          Add gift wrap
-          {multiSeller && <span className="font-normal text-gray-400">(₹{GIFT_WRAP_CHARGE} per seller package)</span>}
-          {!multiSeller && <span className="font-normal text-gray-400">(+₹{GIFT_WRAP_CHARGE})</span>}
-        </label>
-        {giftWrap && (
-          <textarea
-            value={giftMessage}
-            onChange={(e) => setGiftMessage(e.target.value.slice(0, 500))}
-            placeholder="Add a gift message (optional)"
-            rows={3}
-            maxLength={500}
-            className="input-glass w-full mt-3 text-sm resize-none"
-          />
-        )}
-      </div>
-
-      <div className="card p-5 mb-4">
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="font-semibold text-sm">Payment Method</h3>
-          <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1">
-            <ShieldCheck size={14} /> 100% Secure Checkout
-          </span>
-        </div>
-
-        <div className="grid grid-cols-3 gap-2 mb-4">
-          <button
-            type="button"
-            onClick={() => setPaymentMethod("UPI_DIRECT")}
-            className={`text-xs sm:text-sm py-2.5 px-2 rounded-xl border font-semibold flex flex-col items-center justify-center gap-1 transition-all ${
-              paymentMethod === "UPI_DIRECT"
-                ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
-                : "border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-gray-300"
-            }`}
-          >
-            <Smartphone size={18} />
-            <span>UPI (All Apps)</span>
-            <span className={`text-[10px] font-normal px-1.5 py-0.2 rounded-full ${paymentMethod === "UPI_DIRECT" ? "bg-white/20 text-white" : "bg-emerald-50 text-emerald-700"}`}>
-              0% Fee · Instant
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setPaymentMethod("ONLINE")}
-            className={`text-xs sm:text-sm py-2.5 px-2 rounded-xl border font-semibold flex flex-col items-center justify-center gap-1 transition-all ${
-              paymentMethod === "ONLINE"
-                ? "bg-brand-blue text-white border-brand-blue shadow-sm"
-                : "border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-gray-300"
-            }`}
-          >
-            <CreditCard size={18} />
-            <span>Cards & NetBanking</span>
-            <span className={`text-[10px] font-normal px-1.5 py-0.2 rounded-full ${paymentMethod === "ONLINE" ? "bg-white/20 text-white" : "bg-blue-50 text-blue-700"}`}>
-              {paymentConfig?.razorpay?.enabled ? "Razorpay" : "Gateway"}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setPaymentMethod("COD")}
-            disabled={total > COD_MAX}
-            className={`text-xs sm:text-sm py-2.5 px-2 rounded-xl border font-semibold flex flex-col items-center justify-center gap-1 transition-all disabled:opacity-40 disabled:cursor-not-allowed ${
-              paymentMethod === "COD"
-                ? "bg-brand-blue text-white border-brand-blue shadow-sm"
-                : "border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-gray-300"
-            }`}
-          >
-            <Banknote size={18} />
-            <span>Cash on Delivery</span>
-            <span className="text-[10px] font-normal opacity-75">Pay at Door</span>
-          </button>
-        </div>
-
-        {/* Amazon-Style All-UPI Apps Selector */}
-        {paymentMethod === "UPI_DIRECT" && (
-          <AmazonUpiSelector
-            value={upiSelection}
-            onChange={setUpiSelection}
-            amount={total}
-            refreshKey={paymentMethodsRefreshKey}
-          />
-        )}
-
-        {/* Razorpay Online Section */}
-        {paymentMethod === "ONLINE" && (
-          <div className="space-y-3">
-            <SavedPaymentMethods refreshKey={paymentMethodsRefreshKey} />
-            <div className="p-3 bg-blue-50/50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800 rounded-xl text-xs text-gray-600 dark:text-gray-300">
-              <p className="font-semibold text-brand-blue mb-1">All-in-One Payment Gateway</p>
-              <p>Supports Credit & Debit Cards (Visa, Mastercard, RuPay), NetBanking (50+ banks), Wallets & EMI.</p>
-            </div>
-          </div>
-        )}
-
-        {/* COD Section */}
-        {paymentMethod === "COD" && (
-          <div className="p-3 bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 rounded-xl text-xs text-gray-600 dark:text-gray-300">
-            <p className="font-semibold text-amber-800 dark:text-amber-300 mb-1">Cash on Delivery</p>
-            <p>Pay cash directly to the delivery courier when your package arrives at your address.</p>
-            {total > COD_MAX && (
-              <p className="text-xs text-brand-red font-semibold mt-2">
-                COD is only available for orders up to ₹{COD_MAX.toLocaleString("en-IN")}.
+              <p className="text-center text-slate-400 text-[11px]">
+                {paymentMethod === "COD"
+                  ? "Pay in cash when your order arrives at your address."
+                  : paymentMethod === "UPI_DIRECT"
+                  ? "0% processing fee. Supports Google Pay, PhonePe, Paytm, BHIM & all UPI apps."
+                  : "Complete payment via Razorpay to confirm your order."}
               </p>
-            )}
+            </div>
           </div>
+        </div>
+
+        {upiSession && (
+          <UpiPaymentModal
+            session={upiSession}
+            onSuccess={(confirmedUtr) => {
+              if (confirmedUtr) setUpiUtr(confirmedUtr);
+              setUpiSession(null);
+              setPendingUpiSession(null);
+              clear();
+              setStatus("done");
+            }}
+            onClose={() => {
+              setUpiSession(null);
+              setErrorMsg("Your order was created and is awaiting UPI payment — click 'Resume UPI Payment' or complete it from My Orders.");
+              setStatus("error");
+            }}
+          />
         )}
       </div>
-
-      {status === "error" && errorMsg && (
-        <div className="mb-3 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-sm text-brand-red flex items-center justify-between gap-2 flex-wrap">
-          <span>{errorMsg}</span>
-          <button
-            type="button"
-            onClick={() => {
-              setIdempotencyKey(
-                typeof crypto !== "undefined" && crypto.randomUUID
-                  ? crypto.randomUUID()
-                  : `chk_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
-              );
-              setStatus("idle");
-              setErrorMsg(null);
-            }}
-            className="text-xs font-semibold underline shrink-0"
-          >
-            Reset & Retry
-          </button>
-        </div>
-      )}
-
-      <button
-        onClick={handlePlaceOrder}
-        disabled={status === "placing" || !selectedAddress || (paymentMethod === "COD" && total > COD_MAX)}
-        className="btn-primary w-full"
-      >
-        {status === "placing"
-          ? "Preparing payment…"
-          : pendingUpiSession && paymentMethod === "UPI_DIRECT"
-          ? `Resume UPI Payment (₹${pendingUpiSession.amount.toLocaleString("en-IN")})`
-          : paymentMethod === "COD"
-          ? "Place Order (Cash on Delivery)"
-          : paymentMethod === "UPI_DIRECT"
-          ? upiSelection.mode === "vpa" || upiSelection.mode === "saved"
-            ? `Pay ₹${total.toLocaleString("en-IN")} via ${upiSelection.vpa || "UPI ID"}`
-            : `Pay ₹${total.toLocaleString("en-IN")} with ${getUpiAppMeta(upiSelection.appId).name}`
-          : `Pay ₹${total.toLocaleString("en-IN")} Online`}
-      </button>
-      <p className="text-center text-gray-400 text-xs mt-3">
-        {paymentMethod === "COD"
-          ? "Pay in cash when your order arrives at your address."
-          : paymentMethod === "UPI_DIRECT"
-          ? "0% processing fee. Supports Google Pay, PhonePe, Paytm, BHIM, Amazon Pay, CRED & all UPI apps."
-          : "You'll be prompted to complete payment via Razorpay before your order is confirmed."}
-      </p>
-
-      {upiSession && (
-        <UpiPaymentModal
-          session={upiSession}
-          onSuccess={(confirmedUtr) => {
-            if (confirmedUtr) setUpiUtr(confirmedUtr);
-            setUpiSession(null);
-            setPendingUpiSession(null);
-            clear();
-            setStatus("done");
-          }}
-          onClose={() => {
-            setUpiSession(null);
-            setErrorMsg("Your order was created and is awaiting UPI payment — click 'Resume UPI Payment' below or complete it from My Orders.");
-            setStatus("error");
-          }}
-        />
-      )}
-    </div>
+    </CommerceBackground>
   );
 }
 

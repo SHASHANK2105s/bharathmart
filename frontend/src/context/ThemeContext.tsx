@@ -13,14 +13,12 @@ const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
 const STORAGE_KEY = "technomart-theme";
 
 function getInitialTheme(): Theme {
-  if (typeof window === "undefined") return "dark";
+  if (typeof window === "undefined") return "light";
   const stored = window.localStorage.getItem(STORAGE_KEY);
   if (stored === "light" || stored === "dark") return stored;
-  // Dark is now the default look for first-time visitors, regardless of
-  // OS setting — the storefront is designed dark-first. Someone who
-  // actually prefers light still gets it in one tap from the toggle,
-  // and that explicit choice is what the "-explicit" flag below protects.
-  return "dark";
+  // Clean enterprise light surfaces (#F8FAFC / #FFFFFF) are the default;
+  // users can opt into dark mode anytime via ThemeToggle.
+  return "light";
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
@@ -53,6 +51,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       {children}
     </ThemeContext.Provider>
   );
+}
+
+export function useOptionalTheme() {
+  return useContext(ThemeContext);
 }
 
 export function useTheme() {

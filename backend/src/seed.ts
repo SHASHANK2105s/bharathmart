@@ -1,9 +1,10 @@
 import "dotenv/config";
+import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import { prisma } from "./lib/prisma";
 
 async function main() {
-  console.log("Seeding TechnoMart...");
+  console.log("Seeding BharathMart...");
 
   // --- Categories ---
   // A broad, IndiaMart-style category tree so buyers have real options to pick from
@@ -45,7 +46,7 @@ async function main() {
     if (resolvedSlug) return `/media/categories/${resolvedSlug}.jpg`;
     // TODO: replace with real imagery once sellers/admins upload category art — see
     // upload.routes.ts. Only reachable if a future category slug isn't in the set above.
-    return `https://picsum.photos/seed/technomart-${slug}/400/300`;
+    return `https://picsum.photos/seed/bharathmart-${slug}/400/300`;
   };
 
   const categoryTree: CategorySeed[] = [
@@ -490,11 +491,11 @@ async function main() {
 
   // --- Admin ---
   await prisma.user.upsert({
-    where: { email: "admin@technomart.local" },
+    where: { email: "admin@bharathmart.local" },
     update: {},
     create: {
       name: "Platform Admin",
-      email: "admin@technomart.local",
+      email: "admin@bharathmart.local",
       phone: "9000000001",
       passwordHash: await bcrypt.hash("Admin@123", 10),
       role: "ADMIN",
@@ -507,11 +508,11 @@ async function main() {
   // reconciliation only, none of the seller/product moderation or user
   // management screens the full Admin sees.
   await prisma.user.upsert({
-    where: { email: "finance@technomart.local" },
+    where: { email: "finance@bharathmart.local" },
     update: {},
     create: {
       name: "Finance Team",
-      email: "finance@technomart.local",
+      email: "finance@bharathmart.local",
       phone: "9000000009",
       passwordHash: await bcrypt.hash("Finance@123", 10),
       role: "FINANCE_ADMIN",
@@ -521,11 +522,11 @@ async function main() {
 
   // --- Sample seller ---
   const sellerUser = await prisma.user.upsert({
-    where: { email: "seller@technomart.local" },
+    where: { email: "seller@bharathmart.local" },
     update: {},
     create: {
       name: "Ramesh Traders",
-      email: "seller@technomart.local",
+      email: "seller@bharathmart.local",
       phone: "9000000002",
       passwordHash: await bcrypt.hash("Seller@123", 10),
       role: "SELLER",
@@ -596,11 +597,11 @@ async function main() {
 
   // --- Sample B2C (retail) seller — fixed price + stock, no MOQ/quote flow ---
   const retailSellerUser = await prisma.user.upsert({
-    where: { email: "retail.seller@technomart.local" },
+    where: { email: "retail.seller@bharathmart.local" },
     update: {},
     create: {
       name: "Kavya Nair",
-      email: "retail.seller@technomart.local",
+      email: "retail.seller@bharathmart.local",
       phone: "9000000020",
       passwordHash: await bcrypt.hash("Seller@123", 10),
       role: "SELLER",
@@ -663,11 +664,11 @@ async function main() {
 
   // --- Sample buyer + inquiries (mix of statuses so the lead funnel / response rate aren't zero) ---
   const buyerUser = await prisma.user.upsert({
-    where: { email: "buyer@technomart.local" },
+    where: { email: "buyer@bharathmart.local" },
     update: {},
     create: {
       name: "Anita Deshmukh",
-      email: "buyer@technomart.local",
+      email: "buyer@bharathmart.local",
       phone: "9876543210",
       passwordHash: await bcrypt.hash("Buyer@123", 10),
       role: "BUYER",
@@ -676,12 +677,26 @@ async function main() {
     },
   });
 
+  await prisma.user.upsert({
+    where: { email: "retail.buyer@bharathmart.local" },
+    update: {},
+    create: {
+      name: "Priya Menon",
+      email: "retail.buyer@bharathmart.local",
+      phone: "9876543211",
+      passwordHash: await bcrypt.hash("Buyer@123", 10),
+      role: "BUYER",
+      accountType: "B2C",
+      isVerified: true,
+    },
+  });
+
   const agentUser = await prisma.user.upsert({
-    where: { email: "agent@technomart.local" },
+    where: { email: "agent@bharathmart.local" },
     update: {},
     create: {
       name: "Ramesh Sharma",
-      email: "agent@technomart.local",
+      email: "agent@bharathmart.local",
       phone: "9876543220",
       passwordHash: await bcrypt.hash("Agent@123", 10),
       role: "AGENT",
@@ -690,14 +705,99 @@ async function main() {
   });
   await prisma.agentProfile.upsert({
     where: { userId: agentUser.id },
-    update: {},
+    update: { status: "APPROVED" },
     create: {
       userId: agentUser.id,
       serviceArea: "Quality Inspection & Sourcing Facilitation",
       city: "Bengaluru",
       state: "Karnataka",
+      yearsExperience: 7,
+      status: "APPROVED",
     },
   });
+
+  // --- Ecosystem & Enterprise Admin Panel Seed Accounts ---
+  const affiliateUser = await prisma.user.upsert({
+    where: { email: "affiliate@bharathmart.local" },
+    update: {},
+    create: {
+      name: "Arjun Mehta (Associate Partner)",
+      email: "affiliate@bharathmart.local",
+      phone: "9876543221",
+      passwordHash: await bcrypt.hash("Affiliate@123", 10),
+      role: "AFFILIATE",
+      isVerified: true,
+    },
+  });
+  await prisma.affiliateProfile.upsert({
+    where: { userId: affiliateUser.id },
+    update: {},
+    create: {
+      userId: affiliateUser.id,
+      affiliateCode: "BHARATHPARTNER1",
+      channelName: "Industrial Tech Reviews India",
+      platformType: "CONTENT_CREATOR",
+      status: "ACTIVE",
+      commissionRatePercent: 4,
+    },
+  });
+
+  const deliveryUser = await prisma.user.upsert({
+    where: { email: "delivery@bharathmart.local" },
+    update: {},
+    create: {
+      name: "Vikram Fleet Services",
+      email: "delivery@bharathmart.local",
+      phone: "9876543222",
+      passwordHash: await bcrypt.hash("Delivery@123", 10),
+      role: "DELIVERY_PARTNER",
+      isVerified: true,
+    },
+  });
+  await prisma.deliveryPartnerProfile.upsert({
+    where: { userId: deliveryUser.id },
+    update: {},
+    create: {
+      userId: deliveryUser.id,
+      fullName: "Vikram Fleet Services",
+      phone: "9876543222",
+      vehicleType: "MINI_TRUCK",
+      vehicleRegNumber: "KA01AB4421",
+      operatingCities: ["Bengaluru", "Chennai", "Coimbatore"],
+      operatingStates: ["Karnataka", "Tamil Nadu"],
+      isAvailable: true,
+      verificationStatus: "VERIFIED",
+    },
+  });
+
+  const panelStaffAccounts: Array<{
+    email: string;
+    phone: string;
+    name: string;
+    password: string;
+    role: "SUPER_ADMIN" | "SUPPORT_AGENT" | "LOGISTICS_MANAGER" | "SECURITY_OFFICER" | "COMPLIANCE_OFFICER" | "DEVOPS_ENGINEER";
+  }> = [
+    { email: "superadmin@bharathmart.local", phone: "9000000003", name: "Super Admin", password: "Admin@123", role: "SUPER_ADMIN" },
+    { email: "support@bharathmart.local", phone: "9000000004", name: "Support Desk Lead", password: "Support@123", role: "SUPPORT_AGENT" },
+    { email: "logistics@bharathmart.local", phone: "9000000005", name: "Logistics Operations", password: "Logistics@123", role: "LOGISTICS_MANAGER" },
+    { email: "security@bharathmart.local", phone: "9000000006", name: "Security Operations", password: "Security@123", role: "SECURITY_OFFICER" },
+    { email: "compliance@bharathmart.local", phone: "9000000007", name: "Compliance Officer", password: "Compliance@123", role: "COMPLIANCE_OFFICER" },
+    { email: "devops@bharathmart.local", phone: "9000000008", name: "DevOps Lead", password: "Devops@123", role: "DEVOPS_ENGINEER" },
+  ];
+  for (const staff of panelStaffAccounts) {
+    await prisma.user.upsert({
+      where: { email: staff.email },
+      update: {},
+      create: {
+        name: staff.name,
+        email: staff.email,
+        phone: staff.phone,
+        passwordHash: await bcrypt.hash(staff.password, 10),
+        role: staff.role,
+        isVerified: true,
+      },
+    });
+  }
 
   const inquiryStatuses: Array<"NEW" | "RESPONDED" | "CLOSED"> = ["NEW", "RESPONDED", "RESPONDED", "CLOSED", "CLOSED", "NEW", "RESPONDED"];
   for (let i = 0; i < inquiryStatuses.length; i++) {
@@ -767,7 +867,7 @@ async function main() {
   }
 
   // --- Promo banners (spec #3) — matches the reference video's "Find the Verified
-  // Suppliers", accounting-software, and TechnoMart Videos cards. ---
+  // Suppliers", accounting-software, and BharathMart Videos cards. ---
   const promoBanners: {
     title: string;
     subtitle: string;
@@ -796,7 +896,7 @@ async function main() {
       sortOrder: 2,
     },
     {
-      title: "Join TechnoMart Videos",
+      title: "Join BharathMart Videos",
       subtitle: "Showcase your products with short video listings and reach buyers who want to see it in action.",
       ctaText: "Start Uploading",
       ctaLink: "/dashboard/seller",
@@ -815,15 +915,15 @@ async function main() {
   // --- Additional sellers across major cities (spec #5: "Find Suppliers From Top
   // Cities") so the city grid links to non-empty results out of the box. ---
   const citySellers: { email: string; phone: string; name: string; company: string; city: string; state: string }[] = [
-    { email: "delhi.seller@technomart.local", phone: "9000000010", name: "Anil Gupta", company: "Gupta Industrial Supplies", city: "Delhi", state: "Delhi" },
-    { email: "mumbai.seller@technomart.local", phone: "9000000011", name: "Farhan Sheikh", company: "Sheikh Textiles Mumbai", city: "Mumbai", state: "Maharashtra" },
-    { email: "chennai.seller@technomart.local", phone: "9000000012", name: "Karthik Subramaniam", company: "Subramaniam Auto Parts", city: "Chennai", state: "Tamil Nadu" },
-    { email: "ahmedabad.seller@technomart.local", phone: "9000000013", name: "Priyanka Shah", company: "Shah Chemicals & Dyes", city: "Ahmedabad", state: "Gujarat" },
-    { email: "kolkata.seller@technomart.local", phone: "9000000014", name: "Sourav Das", company: "Das Handicrafts Exports", city: "Kolkata", state: "West Bengal" },
-    { email: "pune.seller@technomart.local", phone: "9000000015", name: "Snehal Joshi", company: "Joshi Precision Engineering", city: "Pune", state: "Maharashtra" },
-    { email: "surat.seller@technomart.local", phone: "9000000016", name: "Ketan Patel", company: "Patel Diamond & Textiles", city: "Surat", state: "Gujarat" },
-    { email: "jaipur.seller@technomart.local", phone: "9000000017", name: "Meera Rathore", company: "Rathore Handicrafts & Decoratives", city: "Jaipur", state: "Rajasthan" },
-    { email: "hyderabad.seller@technomart.local", phone: "9000000018", name: "Vamsi Reddy", company: "Reddy Pharma & Surgical", city: "Hyderabad", state: "Telangana" },
+    { email: "delhi.seller@bharathmart.local", phone: "9000000010", name: "Anil Gupta", company: "Gupta Industrial Supplies", city: "Delhi", state: "Delhi" },
+    { email: "mumbai.seller@bharathmart.local", phone: "9000000011", name: "Farhan Sheikh", company: "Sheikh Textiles Mumbai", city: "Mumbai", state: "Maharashtra" },
+    { email: "chennai.seller@bharathmart.local", phone: "9000000012", name: "Karthik Subramaniam", company: "Subramaniam Auto Parts", city: "Chennai", state: "Tamil Nadu" },
+    { email: "ahmedabad.seller@bharathmart.local", phone: "9000000013", name: "Priyanka Shah", company: "Shah Chemicals & Dyes", city: "Ahmedabad", state: "Gujarat" },
+    { email: "kolkata.seller@bharathmart.local", phone: "9000000014", name: "Sourav Das", company: "Das Handicrafts Exports", city: "Kolkata", state: "West Bengal" },
+    { email: "pune.seller@bharathmart.local", phone: "9000000015", name: "Snehal Joshi", company: "Joshi Precision Engineering", city: "Pune", state: "Maharashtra" },
+    { email: "surat.seller@bharathmart.local", phone: "9000000016", name: "Ketan Patel", company: "Patel Diamond & Textiles", city: "Surat", state: "Gujarat" },
+    { email: "jaipur.seller@bharathmart.local", phone: "9000000017", name: "Meera Rathore", company: "Rathore Handicrafts & Decoratives", city: "Jaipur", state: "Rajasthan" },
+    { email: "hyderabad.seller@bharathmart.local", phone: "9000000018", name: "Vamsi Reddy", company: "Reddy Pharma & Surgical", city: "Hyderabad", state: "Telangana" },
   ];
   for (let i = 0; i < citySellers.length; i++) {
     const s = citySellers[i];
@@ -859,6 +959,91 @@ async function main() {
     });
   }
 
+  // --- Amazon + IndiaMART Operations Panel Starter Data (idempotent) ---
+  if ((await prisma.sellerAccountAssignment.count()) === 0) {
+    await prisma.sellerAccountAssignment.upsert({
+      where: { sellerId: sellerProfile.id },
+      update: {},
+      create: {
+        sellerId: sellerProfile.id,
+        accountManagerName: "Karthik Subramaniam (Senior Growth RM)",
+        accountManagerPhone: "+91-98400-11223",
+        accountManagerEmail: "karthik.rm@bharathmart.local",
+        telesalesStage: "TRIAL_NURTURE",
+        recommendedPlan: "PLATINUM",
+        renewalDueDate: new Date(Date.now() + 25 * 24 * 60 * 60 * 1000),
+        nextFollowUpAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000),
+        lastCallNotes: "Introduced BharathMart Export Verified & Gold catalog uplift plan.",
+        nachMandateStatus: "NOT_ENROLLED",
+        nachMaxAmountInr: 25000,
+      },
+    });
+  }
+
+  if ((await prisma.tradeKhataEntry.count()) === 0) {
+    await prisma.tradeKhataEntry.createMany({
+      data: [
+        {
+          sellerId: sellerProfile.id,
+          partyName: "Sri Murugan Agro Foods",
+          partyPhone: "9842211009",
+          partyGstin: "33AAACS1234F1Z2",
+          entryType: "GAVE_CREDIT",
+          amountInr: 85000,
+          invoiceNumber: "INV-KH-2026-101",
+          dueDate: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000),
+          paymentMode: "NEFT",
+          notes: "B2B bulk dispatch credit terms (Net 15)",
+        },
+        {
+          sellerId: sellerProfile.id,
+          partyName: "Sri Murugan Agro Foods",
+          partyPhone: "9842211009",
+          entryType: "RECEIVED_PAYMENT",
+          amountInr: 35000,
+          invoiceNumber: "INV-KH-2026-101",
+          paymentMode: "UPI",
+          notes: "Part payment settled via UPI",
+        },
+      ],
+    });
+  }
+
+  if ((await prisma.sellerPolicyViolation.count()) === 0) {
+    await prisma.sellerPolicyViolation.create({
+      data: {
+        sellerId: sellerProfile.id,
+        category: "ORDER_DEFECT",
+        severity: "LOW",
+        pointsDeducted: 15,
+        title: "Dispatch SLA Packaging Photo Verification Pending",
+        description: "Sample compliance advisory item demonstrating Account Health Rating & Plan-of-Action appeal flow.",
+        status: "OPEN",
+      },
+    });
+  }
+
+  if ((await prisma.developerApp.count()) === 0) {
+    const sampleSecret = "bm_sec_demo_" + crypto.randomBytes(12).toString("hex");
+    await prisma.developerApp.create({
+      data: {
+        ownerUserId: sellerUser.id,
+        organizationName: sellerProfile.companyName,
+        appName: "Ramesh ERP Inventory Bridge",
+        appType: "PRIVATE_SELLER_ERP",
+        description: "Automated stock and order fulfillment connector for warehouse ERP sync.",
+        callbackUrl: "https://erp.example.com/bharathmart/oauth/callback",
+        webhookUrl: "https://erp.example.com/bharathmart/webhooks",
+        scopes: ["products:read", "orders:read", "orders:ship"],
+        clientId: `bm_app_seed_${crypto.randomBytes(4).toString("hex")}`,
+        clientSecretHash: crypto.createHash("sha256").update(sampleSecret).digest("hex"),
+        clientSecretPrefix: sampleSecret.slice(0, 14),
+        environment: "SANDBOX",
+        reviewStatus: "APPROVED",
+      },
+    });
+  }
+
   // --- Technopac Packaging Automation & Turnkey Machinery ---
   try {
     const { seedTechnopac } = await import("./seed-technopac");
@@ -867,10 +1052,15 @@ async function main() {
     console.warn("Could not run seedTechnopac:", err);
   }
 
-  console.log("Seed complete. Admin login: admin@technomart.local / Admin@123");
-  console.log("Wholesale (B2B) seller login: seller@technomart.local / Seller@123");
-  console.log("Retail (B2C) seller login: retail.seller@technomart.local / Seller@123");
-  console.log("Business (B2B) buyer login: buyer@technomart.local / Buyer@123");
+  console.log("Seed complete. Admin login: admin@bharathmart.local / Admin@123");
+  console.log("Finance login: finance@bharathmart.local / Finance@123");
+  console.log("Wholesale (B2B) seller login: seller@bharathmart.local / Seller@123");
+  console.log("Retail (B2C) seller login: retail.seller@bharathmart.local / Seller@123");
+  console.log("Business (B2B) buyer login: buyer@bharathmart.local / Buyer@123");
+  console.log("Retail (B2C) buyer login: retail.buyer@bharathmart.local / Buyer@123");
+  console.log("Agent login: agent@bharathmart.local / Agent@123");
+  console.log("Affiliate login: affiliate@bharathmart.local / Affiliate@123");
+  console.log("Delivery Partner login: delivery@bharathmart.local / Delivery@123");
 }
 
 main()

@@ -8,6 +8,11 @@ import ProductCard from "../components/ProductCard";
 import InquiryModal from "../components/InquiryModal";
 import ReportButton from "../components/ReportButton";
 import { buildWhatsappLink, logWhatsappClick } from "../utils/whatsapp";
+import CriteriaStarRating, {
+  SELLER_RATING_CRITERIA,
+  computeCriteriaAverage,
+  hasAllCriteriaRated,
+} from "../components/CriteriaStarRating";
 import { requestMaskedCallNumber, buildTelLink } from "../utils/call";
 import TrustBadges from "../components/TrustBadges";
 import ResponseRateBadge from "../components/ResponseRateBadge";
@@ -38,17 +43,27 @@ export default function SellerStorefront() {
   const [storeSearch, setStoreSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("ALL");
 
-  const [reviewForm, setReviewForm] = useState({ rating: 5, comment: "" });
+  const [reviewCriteria, setReviewCriteria] = useState<Record<string, number>>({});
+  const [reviewComment, setReviewComment] = useState("");
+  const [reviewValidationError, setReviewValidationError] = useState<string | null>(null);
+  const [reviewHighlightMissing, setReviewHighlightMissing] = useState(false);
   const [reviewStatus, setReviewStatus] = useState<"idle" | "saving" | "error">("idle");
   const [callNumber, setCallNumber] = useState<string | null>(null);
   const [callError, setCallError] = useState("");
   const [callLoading, setCallLoading] = useState(false);
   const [scorecard, setScorecard] = useState<any>(null);
   const [shareCopied, setShareCopied] = useState(false);
+  const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
     if (!id) return;
-    api.get(`/sellers/${id}`).then((res) => setSeller(res.data));
+    setLoadError("");
+    api
+      .get(`/sellers/${id}`)
+      .then((res) => setSeller(res.data))
+      .catch((err) => {
+        setLoadError(err?.response?.data?.error || "Seller storefront is unavailable or could not be loaded.");
+      });
     api.get(`/trust/seller/${id}/scorecard`).then((res) => setScorecard(res.data)).catch(() => {});
   }, [id]);
 
@@ -90,12 +105,26 @@ export default function SellerStorefront() {
 
   async function submitReview() {
     if (!seller) return;
+    if (!hasAllCriteriaRated(reviewCriteria, SELLER_RATING_CRITERIA)) {
+      setReviewHighlightMissing(true);
+      setReviewValidationError("Please rate all 5 seller criteria before submitting your review.");
+      return;
+    }
+    setReviewValidationError(null);
+    setReviewHighlightMissing(false);
+    const computedRating = Math.max(1, Math.min(5, Math.round(computeCriteriaAverage(reviewCriteria, SELLER_RATING_CRITERIA))));
     setReviewStatus("saving");
     try {
-      await api.post("/reviews", { sellerId: seller.id, rating: reviewForm.rating, comment: reviewForm.comment || undefined });
+      await api.post("/reviews", {
+        sellerId: seller.id,
+        rating: computedRating,
+        criteriaRatings: reviewCriteria,
+        comment: reviewComment.trim() || undefined,
+      });
       const res = await api.get(`/sellers/${seller.id}`);
       setSeller(res.data);
-      setReviewForm({ rating: 5, comment: "" });
+      setReviewCriteria({});
+      setReviewComment("");
       setReviewStatus("idle");
     } catch {
       setReviewStatus("error");
@@ -122,6 +151,17 @@ export default function SellerStorefront() {
     }
   }
 
+  if (loadError) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-16 text-center space-y-3">
+        <h1 className="text-xl font-bold text-slate-900 dark:text-white">Storefront Unavailable</h1>
+        <p className="text-sm text-slate-600 dark:text-slate-400">{loadError}</p>
+        <Link to="/suppliers" className="inline-block px-4 py-2 rounded-lg bg-brand-blue text-white text-xs font-semibold">
+          Browse Verified Suppliers
+        </Link>
+      </div>
+    );
+  }
   if (!seller) return <div className="max-w-7xl mx-auto px-4 py-16 text-center text-gray-400">Loading storefront…</div>;
 
   const whatsappLink =
@@ -433,23 +473,30 @@ export default function SellerStorefront() {
           <h3 className="font-semibold text-lg mb-4">Ratings &amp; Reviews</h3>
 
           {user?.role === "BUYER" && (
-            <div className="card p-5 mb-4">
-              <p className="text-sm font-semibold mb-2">Leave a review</p>
-              <div className="flex items-center gap-3 mb-3">
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <button key={n} type="button" onClick={() => setReviewForm((f) => ({ ...f, rating: n }))}>
-                    <Star size={20} fill={n <= reviewForm.rating ? "#FFC93C" : "none"} color={n <= reviewForm.rating ? "#FFC93C" : "#D1D5DB"} />
-                  </button>
-                ))}
-              </div>
+            <div className="card p-5 mb-4 space-y-3">
+              <CriteriaStarRating
+                criteria={SELLER_RATING_CRITERIA}
+                values={reviewCriteria}
+                onChange={(next) => {
+                  setReviewCriteria(next);
+                  if (hasAllCriteriaRated(next, SELLER_RATING_CRITERIA)) {
+                    setReviewValidationError(null);
+                    setReviewHighlightMissing(false);
+                  }
+                }}
+                validationError={reviewValidationError}
+                highlightMissing={reviewHighlightMissing}
+                title="Rate This Supplier"
+                subtitle="Score communication, product consistency, pricing & fulfillment speed"
+              />
               <textarea
                 rows={2}
                 placeholder="How was your experience with this seller?"
-                value={reviewForm.comment}
-                onChange={(e) => setReviewForm((f) => ({ ...f, comment: e.target.value }))}
-                className="input-glass w-full mb-3"
+                value={reviewComment}
+                onChange={(e) => setReviewComment(e.target.value)}
+                className="input-glass w-full"
               />
-              {reviewStatus === "error" && <p className="text-brand-red text-xs mb-2">Couldn't submit your review.</p>}
+              {reviewStatus === "error" && <p className="text-brand-red text-xs">Couldn't submit your review.</p>}
               <button onClick={submitReview} disabled={reviewStatus === "saving"} className="btn-primary flex items-center gap-1.5">
                 <Send size={14} /> {reviewStatus === "saving" ? "Submitting…" : "Submit Review"}
               </button>
@@ -471,6 +518,22 @@ export default function SellerStorefront() {
                   <Stars n={r.rating} />
                 </div>
                 {r.comment && <p className="text-sm text-brand-text/80">{r.comment}</p>}
+                {r.criteriaRatings && typeof r.criteriaRatings === "object" && (
+                  <div className="flex flex-wrap gap-1.5 mt-2">
+                    {SELLER_RATING_CRITERIA.map((cr) => {
+                      const val = (r.criteriaRatings as Record<string, number>)?.[cr.key];
+                      if (!val) return null;
+                      return (
+                        <span
+                          key={cr.key}
+                          className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800"
+                        >
+                          {cr.label}: {val}★
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
                 {r.sellerReply && (
                   <div className="mt-2 pl-3 border-l-2 border-brand-blue/30 text-xs text-gray-600 dark:text-dark-textMuted">
                     <span className="font-semibold text-brand-blue">Seller reply: </span>

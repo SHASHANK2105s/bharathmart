@@ -16,7 +16,7 @@ export default function WorkforceRolesV6Panel() {
   const [subTab, setSubTab] = useState<"employees" | "roles" | "audit">("employees");
   const [q, setQ] = useState("");
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
-  const [editForm, setEditForm] = useState({ role: "", department: "", title: "", approvalLimitInr: "" });
+  const [editForm, setEditForm] = useState({ role: "", department: "", title: "", approvalLimitInr: "", reason: "Role and profile governance update" });
   const [activityDrawer, setActivityDrawer] = useState<{ userId: string; name: string; items: any[] } | null>(null);
   const [newRoleForm, setNewRoleForm] = useState({ roleKey: "", displayName: "", description: "", permissionsCsv: "" });
 
@@ -115,6 +115,7 @@ export default function WorkforceRolesV6Panel() {
         department: editForm.department || undefined,
         title: editForm.title || undefined,
         approvalLimitInr: editForm.approvalLimitInr ? Number(editForm.approvalLimitInr) : undefined,
+        reason: (editForm.reason || "Role and profile governance update").trim(),
       });
       setEditingUserId(null);
       setMsg("Employee role, department, and approval limit updated.");
@@ -128,7 +129,13 @@ export default function WorkforceRolesV6Panel() {
     setError("");
     try {
       const res = await api.get(`/v6/workforce/employees/${userId}/activity`);
-      const items = Array.isArray(res.data) ? res.data : res.data?.auditLogs || res.data?.activities || [];
+      const items = Array.isArray(res.data)
+        ? res.data
+        : [
+            ...(res.data?.audits || []),
+            ...(res.data?.permissionChanges || []),
+            ...(res.data?.logins || []).map((l: any) => ({ ...l, action: "LOGIN", reason: l.ip || l.deviceLabel || "Session login" })),
+          ];
       setActivityDrawer({ userId, name, items });
     } catch (e: any) {
       setError(e?.response?.data?.error || "Failed to load employee activity.");
@@ -231,6 +238,7 @@ export default function WorkforceRolesV6Panel() {
                             department: emp?.department || "",
                             title: emp?.title || "",
                             approvalLimitInr: String(emp?.approvalLimitInr ?? 0),
+                            reason: "Role and profile governance update",
                           });
                         }}
                         className="tab-glass text-[11px]"
@@ -243,13 +251,14 @@ export default function WorkforceRolesV6Panel() {
                   )}
                 </div>
                 {editingUserId === u.id && (
-                  <form onSubmit={(e) => saveEmployeeEdit(e, u.id)} className="w-full grid md:grid-cols-5 gap-2 pt-2 border-t text-xs">
+                  <form onSubmit={(e) => saveEmployeeEdit(e, u.id)} className="w-full grid md:grid-cols-6 gap-2 pt-2 border-t text-xs">
                     <select value={editForm.role} onChange={(e) => setEditForm({ ...editForm, role: e.target.value })} className="input-glass">
                       {(employeesData?.roles || []).map((r: string) => <option key={r} value={r}>{r}</option>)}
                     </select>
                     <input value={editForm.department} onChange={(e) => setEditForm({ ...editForm, department: e.target.value })} placeholder="Department" className="input-glass" />
                     <input value={editForm.title} onChange={(e) => setEditForm({ ...editForm, title: e.target.value })} placeholder="Title" className="input-glass" />
                     <input type="number" value={editForm.approvalLimitInr} onChange={(e) => setEditForm({ ...editForm, approvalLimitInr: e.target.value })} placeholder="Approval Limit ₹" className="input-glass" />
+                    <input required minLength={3} value={editForm.reason} onChange={(e) => setEditForm({ ...editForm, reason: e.target.value })} placeholder="Audit reason (min 3 chars)" className="input-glass" />
                     <button type="submit" className="btn-blue text-xs px-3">Save Changes</button>
                   </form>
                 )}

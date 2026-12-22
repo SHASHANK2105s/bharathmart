@@ -30,7 +30,9 @@ import ProductQnA from "../components/ProductQnA";
 import AIRecommendations from "../components/AIRecommendations";
 import FreightEstimatorWidget from "../components/FreightEstimatorWidget";
 import AICompatibilityAuto from "../components/AICompatibilityAuto";
+import FrequentlyBoughtTogether from "../components/FrequentlyBoughtTogether";
 import RecentlyViewed from "../components/RecentlyViewed";
+import ClippableCouponChip from "../components/ClippableCouponChip";
 import Breadcrumb from "../components/Breadcrumb";
 import { recordView } from "../utils/recentlyViewed";
 import { useCartStore } from "../store/cartStore";
@@ -63,6 +65,8 @@ import ProductStructuredData from "../components/ProductStructuredData";
 import { useSeo } from "../utils/useSeo";
 import { TECHNOPAC_PRODUCTS } from "../data/technopacData";
 import { useSelectedCity } from "../components/LocationSelector";
+import { AlertBanner, CardGridSkeleton, EmptyState, SurfaceCard } from "../components/ui";
+import { useGstMode, computeGstBreakdown } from "../context/GstModeContext";
 
 export default function ProductDetail() {
   const { id } = useParams();
@@ -82,6 +86,7 @@ export default function ProductDetail() {
   const [selectedAttrs, setSelectedAttrs] = useState<Record<string, string>>({});
   const addToCart = useCartStore((state) => state.add);
   const { user } = useAuthStore();
+  const { businessMode, toggleBusinessMode } = useGstMode();
   const { t } = useTranslation();
   const reviewSummary = useReviewSummary(product?.id);
 
@@ -100,6 +105,7 @@ export default function ProductDetail() {
   const imageWrapRef = useRef<HTMLDivElement>(null);
   const [zoomOrigin, setZoomOrigin] = useState("50% 50%");
   const [zooming, setZooming] = useState(false);
+  const [failedImageUrls, setFailedImageUrls] = useState<Record<string, boolean>>({});
 
   // Industrial Engineering Modal States
   const { add: addCompare, remove: removeCompare, has: hasCompare } = useCompareStore();
@@ -123,11 +129,22 @@ export default function ProductDetail() {
   const [buyBoxWinner, setBuyBoxWinner] = useState<BuyBoxCandidate | null>(null);
   const [deliveryPromise, setDeliveryPromise] = useState<{ label: string; etaDate: string; charge: number } | null>(null);
   const [priceHistory, setPriceHistory] = useState<{ id: string; price: number; recordedAt: string }[]>([]);
-  const [sellerResponseRate, setSellerResponseRate] = useState<{ responseRate: number; totalInquiries: number } | null>(null);
+  const [sellerResponseRate, setSellerResponseRate] = useState<{ responseRate: number; sampleSize?: number; totalInquiries?: number } | null>(null);
+  const [proposalError, setProposalError] = useState("");
+  const [ecosystem, setEcosystem] = useState<{
+    compatibleSpares: any[];
+    accessories: any[];
+    bundleComponents: any[];
+    serviceAddons: any[];
+  } | null>(null);
+  const [infoTab, setInfoTab] = useState<"overview" | "specs" | "logistics" | "ecosystem">("overview");
   const selectedCity = useSelectedCity();
 
   useEffect(() => {
     if (!id) return;
+    setNotFound(false);
+    setProduct(null);
+    setFailedImageUrls({});
     setBuyBoxWinner(null);
     api
       .get(`/products/${id}`)
@@ -162,33 +179,49 @@ export default function ProductDetail() {
       .get<{ id: string; price: number; recordedAt: string }[]>(`/products/${id}/price-history`)
       .then((res) => setPriceHistory(res.data || []))
       .catch(() => {});
+    api
+      .get(`/commerce/products/${id}/ecosystem`)
+      .then((res) => setEcosystem(res.data || null))
+      .catch(() => {});
   }, [id, selectedCity]);
 
   if (notFound) {
     return (
-      <div className="max-w-7xl mx-auto px-4 py-24 text-center">
-        <div className="card max-w-lg mx-auto p-10 space-y-4">
-          <div className="w-16 h-16 rounded-full bg-red-500/20 text-red-400 border border-red-500/30 flex items-center justify-center mx-auto text-2xl font-bold">
-            !
-          </div>
-          <h2 className="text-2xl font-bold text-white">Machinery Item Not Found</h2>
-          <p className="text-sm text-slate-300">
-            The requested industrial machine could not be located in our catalog or active inventory.
-          </p>
-          <div className="pt-2">
-            <Link
-              to="/products"
-              className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-md transition inline-block"
-            >
-              Browse All Packaging Machinery
-            </Link>
-          </div>
-        </div>
+      <div className="max-w-7xl mx-auto px-4 py-16">
+        <SurfaceCard className="max-w-lg mx-auto">
+          <EmptyState
+            icon={<Package size={24} />}
+            title="Product or Machinery Item Not Found"
+            description="The requested item could not be located in our catalog or active inventory."
+            action={
+              <Link
+                to="/products"
+                className="px-5 py-2.5 bg-brand-blue hover:bg-blue-700 text-white font-semibold text-xs rounded-xl shadow-sm transition inline-block"
+              >
+                Browse Catalog
+              </Link>
+            }
+          />
+        </SurfaceCard>
       </div>
     );
   }
 
-  if (!product) return <div className="max-w-7xl mx-auto px-4 py-24 text-center text-gray-400">Loading machinery specifications...</div>;
+  if (!product) {
+    return (
+      <div className="max-w-7xl mx-auto px-4 py-10 space-y-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+          <div className="lg:col-span-5 aspect-[4/3] rounded-2xl bg-slate-200/70 dark:bg-slate-800 animate-pulse" />
+          <div className="lg:col-span-7 space-y-4">
+            <div className="h-8 w-3/4 rounded-lg bg-slate-200/70 dark:bg-slate-800 animate-pulse" />
+            <div className="h-24 rounded-xl bg-slate-200/70 dark:bg-slate-800 animate-pulse" />
+            <div className="h-14 rounded-xl bg-slate-200/70 dark:bg-slate-800 animate-pulse" />
+          </div>
+        </div>
+        <CardGridSkeleton count={3} colsClass="grid-cols-1 sm:grid-cols-3" />
+      </div>
+    );
+  }
 
   const b2c = isB2C(product);
   const attributeNames = variantAttributeNames(product);
@@ -306,10 +339,14 @@ export default function ProductDetail() {
             onMouseLeave={() => setZooming(false)}
             className="aspect-square bg-white/70 backdrop-blur-md rounded-2xl border border-white/50 ring-1 ring-white/40 shadow-glass flex items-center justify-center text-gray-300 overflow-hidden cursor-zoom-in"
           >
-            {displayImages.length > 0 ? (
+            {displayImages.length > 0 && !failedImageUrls[displayImages[activeImage] ?? displayImages[0]] ? (
               <img
                 src={displayImages[activeImage] ?? displayImages[0]}
                 alt={product.name}
+                onError={() => {
+                  const src = displayImages[activeImage] ?? displayImages[0];
+                  if (src) setFailedImageUrls((prev) => ({ ...prev, [src]: true }));
+                }}
                 className="w-full h-full object-cover transition-transform duration-150 ease-out"
                 style={{
                   transformOrigin: zoomOrigin,
@@ -326,80 +363,25 @@ export default function ProductDetail() {
                 <button
                   key={url}
                   onClick={() => setActiveImage(i)}
-                  className={`w-16 h-16 shrink-0 rounded-lg overflow-hidden border-2 backdrop-blur-sm transition-all duration-200 ${
+                  aria-label={`View image ${i + 1}`}
+                  className={`w-16 h-16 shrink-0 rounded-lg overflow-hidden border-2 backdrop-blur-sm transition-all duration-200 flex items-center justify-center ${
                     i === activeImage ? "border-[#2874f0] shadow-md ring-2 ring-blue-500/20" : "border-slate-200 dark:border-slate-700 hover:border-[#2874f0]/50"
                   }`}
                 >
-                  <img src={url} alt={`${product.name} ${i + 1}`} className="w-full h-full object-cover" />
+                  {!failedImageUrls[url] ? (
+                    <img
+                      src={url}
+                      alt={`${product.name} ${i + 1}`}
+                      onError={() => setFailedImageUrls((prev) => ({ ...prev, [url]: true }))}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <Package size={20} className="text-slate-300" />
+                  )}
                 </button>
               ))}
             </div>
           )}
-
-          {/* Flipkart Iconic Primary Action Buttons (Left Column) */}
-          <div className="mt-5">
-            {b2c ? (
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    addToCart(product, qty, selectedVariant, activeOfferPayload);
-                    setAdded(true);
-                    trackRecommendationEvent(product.id, "CART");
-                    trackAiEvent({ type: "CART", productId: product.id });
-                  }}
-                  disabled={!canAddToCart || outOfStock}
-                  className="bg-[#ff9f00] hover:bg-[#f39700] text-white font-bold py-3.5 px-4 rounded-sm text-sm uppercase tracking-wider flex items-center justify-center gap-2 shadow-md hover:shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98]"
-                >
-                  <ShoppingCart size={18} fill="currentColor" />
-                  <span>
-                    {!selectionComplete
-                      ? t("product.select_options")
-                      : outOfStock
-                      ? t("product.out_of_stock")
-                      : "Add to Cart"}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={buyNow}
-                  disabled={!canAddToCart || outOfStock}
-                  className="bg-[#fb641b] hover:bg-[#e85a14] text-white font-bold py-3.5 px-4 rounded-sm text-sm uppercase tracking-wider flex items-center justify-center gap-2 shadow-md hover:shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98]"
-                >
-                  <Zap size={18} fill="currentColor" />
-                  <span>Buy Now</span>
-                </button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <a
-                  href={
-                    whatsappLink ||
-                    `https://wa.me/919843236055?text=${encodeURIComponent(
-                      `Hello Technopac/BharathMart, I am interested in ${product.name} (ID: #${product.id.slice(
-                        -6
-                      )}). Please send official quotation & technical specifications.`
-                    )}`
-                  }
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={() => product.seller && logWhatsappClick(product.seller.id, product.id)}
-                  className="bg-[#25D366] hover:bg-[#20ba59] text-white font-bold py-3.5 px-4 rounded-sm text-sm uppercase tracking-wider flex items-center justify-center gap-2 shadow-md hover:shadow-lg transition-all active:scale-[0.98]"
-                >
-                  <MessageCircle size={18} fill="currentColor" />
-                  <span>WhatsApp Quote</span>
-                </a>
-                <button
-                  type="button"
-                  onClick={() => setShowProposalModal(true)}
-                  className="bg-[#2874f0] hover:bg-[#1a62d6] text-white font-bold py-3.5 px-4 rounded-sm text-sm uppercase tracking-wider flex items-center justify-center gap-2 shadow-md hover:shadow-lg transition-all active:scale-[0.98]"
-                >
-                  <FileSpreadsheet size={18} />
-                  <span>Request RFQ</span>
-                </button>
-              </div>
-            )}
-          </div>
         </div>
 
         <div>
@@ -462,6 +444,275 @@ export default function ProductDetail() {
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
               Inclusive of all taxes • GST Input Tax Credit (ITC) claimable for businesses
             </p>
+            {b2c && displayPrice > 0 && (() => {
+              const gst = computeGstBreakdown(displayPrice, product.gstRatePercent);
+              return (
+                <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-slate-700/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                    Business Net Price: ₹{gst.exclGst.toLocaleString("en-IN")} (Excl. {gst.gstRate}% GST • Save ₹{gst.gstAmount.toLocaleString("en-IN")} ITC)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={toggleBusinessMode}
+                    className="text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200 hover:bg-emerald-200 transition"
+                  >
+                    {businessMode ? "Showing Excl. GST" : "Switch Store to Excl. GST"}
+                  </button>
+                </div>
+              );
+            })()}
+          </div>
+
+          {/* Primary Stock / MOQ & Above-the-Fold Variant Selector */}
+          {!b2c && product.moq && (
+            <p className="text-sm text-slate-600 dark:text-slate-300 font-medium mb-2">
+              {t("product.min_order_qty", { count: product.moq })}
+            </p>
+          )}
+          {b2c && (
+            <p className={`text-sm mb-3 font-medium ${outOfStock ? "text-brand-red" : "text-emerald-700 dark:text-emerald-400"}`}>
+              {noStockForCombo
+                ? "This combination isn't available."
+                : outOfStock
+                ? t("product.out_of_stock")
+                : displayStock != null
+                ? t("product.x_in_stock", { count: displayStock })
+                : t("product.in_stock")}
+            </p>
+          )}
+
+          {hasVariants && (
+            <div className="mb-4 space-y-3">
+              {attributeNames.map((name) => (
+                <div key={name}>
+                  <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">{name}</p>
+                  <div className="flex flex-wrap gap-2">
+                    {variantAttributeValues(product, name).map((value) => {
+                      const isSelected = selectedAttrs[name] === value;
+                      const wouldMatch = (product.variants ?? []).find((v) =>
+                        attributeNames.every((n) => (n === name ? v.attributes[n] === value : !selectedAttrs[n] || v.attributes[n] === selectedAttrs[n]))
+                      );
+                      const disabled = !wouldMatch;
+                      return (
+                        <button
+                          key={value}
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => selectAttribute(name, value)}
+                          className={`text-sm px-3 py-1.5 rounded-xl border font-medium transition-colors ${
+                            isSelected
+                              ? "bg-brand-blue text-white border-brand-blue"
+                              : disabled
+                              ? "border-slate-200 dark:border-slate-700 text-slate-400 cursor-not-allowed line-through"
+                              : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:border-brand-blue/50"
+                          }`}
+                        >
+                          {value}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Single Unified Primary BuyBox Actions */}
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xs mb-4 space-y-3">
+            {b2c && !outOfStock && (
+              <p className="inline-flex items-center gap-1.5 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+                <Truck size={15} className="text-brand-blue shrink-0" />{" "}
+                {deliveryPromise
+                  ? `${deliveryPromise.label} — Est. ${new Date(deliveryPromise.etaDate).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}${deliveryPromise.charge === 0 ? " (Free)" : ` (+₹${deliveryPromise.charge})`}`
+                  : t("product.delivery_estimate")}
+              </p>
+            )}
+
+            {b2c ? (
+              <>
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  {(!user || user.role === "BUYER") && (
+                    <>
+                      <div className="flex items-center border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden bg-slate-50 dark:bg-slate-800">
+                        <button
+                          type="button"
+                          aria-label="Decrease quantity"
+                          onClick={() => setQty((q) => Math.max(1, q - 1))}
+                          className="px-3 py-2 text-slate-700 dark:text-slate-200 hover:text-brand-blue"
+                        >
+                          −
+                        </button>
+                        <span className="px-2.5 text-sm font-semibold min-w-[2.5ch] text-center text-slate-900 dark:text-white">{qty}</span>
+                        <button
+                          type="button"
+                          aria-label="Increase quantity"
+                          onClick={() => setQty((q) => (displayStock != null ? Math.min(displayStock, q + 1) : q + 1))}
+                          className="px-3 py-2 text-slate-700 dark:text-slate-200 hover:text-brand-blue"
+                        >
+                          +
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          addToCart(product, qty, selectedVariant, activeOfferPayload);
+                          setAdded(true);
+                          trackRecommendationEvent(product.id, "CART");
+                          trackAiEvent({ type: "CART", productId: product.id });
+                        }}
+                        disabled={!canAddToCart || outOfStock}
+                        className="bg-[#ff9f00] hover:bg-[#f39700] text-white font-bold py-2.5 px-5 rounded-lg text-sm inline-flex items-center gap-1.5 shadow-sm hover:shadow transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        <ShoppingCart size={16} fill="currentColor" />{" "}
+                        {!selectionComplete ? t("product.select_options") : outOfStock ? t("product.out_of_stock") : t("product.add_to_cart")}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={buyNow}
+                        disabled={!canAddToCart || outOfStock}
+                        className="bg-[#fb641b] hover:bg-[#e85a14] text-white font-bold py-2.5 px-5 rounded-lg text-sm inline-flex items-center gap-1.5 shadow-sm hover:shadow transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        <Zap size={16} fill="currentColor" /> {t("product.buy_now")}
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowInquiry(true);
+                      trackRecommendationEvent(product.id, "INQUIRY");
+                      trackAiEvent({ type: "INQUIRY", productId: product.id });
+                    }}
+                    className="btn-secondary"
+                  >
+                    {t("product.ask_question")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (hasCompare(product.id)) removeCompare(product.id);
+                      else addCompare(product);
+                    }}
+                    className={`btn-secondary inline-flex items-center gap-1.5 ${
+                      hasCompare(product.id) ? "!border-emerald-500 !text-emerald-600 dark:!text-emerald-400 bg-emerald-500/10" : ""
+                    }`}
+                  >
+                    <GitCompare size={15} />
+                    <span>{hasCompare(product.id) ? "Comparing" : "Compare"}</span>
+                  </button>
+                  {whatsappLink && (
+                    <a
+                      href={whatsappLink}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={() => logWhatsappClick(product.seller!.id, product.id)}
+                      className="bg-[#25D366] hover:bg-[#20ba59] text-white font-bold py-2.5 px-4 rounded-lg text-xs inline-flex items-center gap-1.5 shadow-sm"
+                    >
+                      <MessageCircle size={15} fill="currentColor" /> WhatsApp
+                    </a>
+                  )}
+                  {callButton}
+                  {outOfStock && <StockNotifyButton productId={product.id} />}
+                  {added && (
+                    <button type="button" onClick={() => navigate("/cart")} className="text-sm text-brand-blue font-semibold underline">
+                      {t("product.added_view_cart")}
+                    </button>
+                  )}
+                </div>
+
+                {(!user || user.role === "BUYER") && !outOfStock && (
+                  <div className="pt-2">
+                    <SubscribeAndSaveOption productId={product.id} variantId={selectedVariant?.id} />
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="space-y-3">
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setShowProposalModal(true)}
+                    className="btn-primary inline-flex items-center gap-2 shadow-sm"
+                  >
+                    <FileSpreadsheet size={16} />
+                    <span>Request Official Proposal & Layout</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowFatModal(true)}
+                    className="btn-secondary inline-flex items-center gap-1.5 !border-blue-500 !text-blue-700 dark:!text-blue-300 hover:bg-blue-500/10"
+                  >
+                    <Calendar size={15} />
+                    <span>Book FAT Inspection Demo</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (hasCompare(product.id)) removeCompare(product.id);
+                      else addCompare(product);
+                    }}
+                    className={`btn-secondary inline-flex items-center gap-1.5 ${
+                      hasCompare(product.id) ? "!border-emerald-500 !text-emerald-600 dark:!text-emerald-400 bg-emerald-500/10" : ""
+                    }`}
+                  >
+                    <GitCompare size={15} />
+                    <span>{hasCompare(product.id) ? "In Compare Matrix" : "Add to Compare"}</span>
+                  </button>
+                  <button type="button" onClick={() => window.print()} className="btn-secondary inline-flex items-center gap-1.5">
+                    <Printer size={15} />
+                    <span>Print Spec Sheet</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-3 flex-wrap pt-1">
+                  {whatsappLink && (
+                    <a
+                      href={whatsappLink}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={() => logWhatsappClick(product.seller!.id, product.id)}
+                      className="btn-secondary inline-flex items-center gap-1.5 !text-[#1f9d4c] dark:!text-[#25D366] !border-[#25D366]"
+                    >
+                      <MessageCircle size={15} /> Chat with Supplier
+                    </a>
+                  )}
+                  {callButton}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowInquiry(true);
+                      trackRecommendationEvent(product.id, "INQUIRY");
+                      trackAiEvent({ type: "INQUIRY", productId: product.id });
+                    }}
+                    className="text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-brand-blue underline underline-offset-4"
+                  >
+                    Standard Inquiry Form
+                  </button>
+                  {product.catalogPdfUrl && (
+                    <a
+                      href={product.catalogPdfUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-xs font-semibold text-brand-blue hover:underline"
+                    >
+                      {t("product.download_catalog")}
+                    </a>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Direct supplier commercial dispatch • GST tax invoice & installation guidance available.
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Amazon-style Clippable Voucher Box */}
+          <div className="mb-4">
+            <ClippableCouponChip
+              productId={product.id}
+              sellerId={product.sellerId}
+              categorySlug={product.category?.slug}
+            />
           </div>
 
           {/* Verified Marketplace & GST Advantages */}
@@ -490,414 +741,236 @@ export default function ProductDetail() {
             </div>
           </div>
 
-          {priceHistory.length > 0 && (
-            <div className="mb-4 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/80 text-xs">
-              <p className="font-bold text-slate-900 dark:text-white mb-1.5">Recorded Price History</p>
-              <div className="flex items-center gap-3 overflow-x-auto pb-1">
-                {priceHistory.slice(-6).map((pt) => (
-                  <div key={pt.id} className="shrink-0 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10">
-                    <div className="font-bold">₹{pt.price.toLocaleString("en-IN")}</div>
-                    <div className="text-[10px] text-slate-400">{new Date(pt.recordedAt).toLocaleDateString("en-IN")}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Flipkart Assurance & Services Matrix */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 my-4 p-3 rounded-xl bg-slate-50/70 dark:bg-slate-800/30 border border-slate-200/60 dark:border-slate-800 text-center">
-            <div className="flex flex-col items-center justify-center p-1.5">
-              <RotateCcw size={18} className="text-[#2874f0] mb-1" />
-              <span className="text-[11px] font-bold text-slate-800 dark:text-white">7 Days Replacement</span>
-              <span className="text-[10px] text-slate-400">Standard Policy</span>
-            </div>
-            <div className="flex flex-col items-center justify-center p-1.5">
-              <Truck size={18} className="text-[#388e3c] mb-1" />
-              <span className="text-[11px] font-bold text-slate-800 dark:text-white">Free Delivery</span>
-              <span className="text-[10px] text-slate-400">Pan-India Freight</span>
-            </div>
-            <div className="flex flex-col items-center justify-center p-1.5">
-              <ShieldCheck size={18} className="text-[#2874f0] mb-1" />
-              <span className="text-[11px] font-bold text-slate-800 dark:text-white">12M Warranty</span>
-              <span className="text-[10px] text-slate-400">OEM Verified</span>
-            </div>
-            <div className="flex flex-col items-center justify-center p-1.5">
-              <CheckCircle2 size={18} className="text-[#388e3c] mb-1" />
-              <span className="text-[11px] font-bold text-slate-800 dark:text-white">B-Assured ✓</span>
-              <span className="text-[10px] text-slate-400">Quality Checked</span>
-            </div>
-          </div>
-
-          <FreightEstimatorWidget
-            productId={product.id}
-            originCity={product.seller?.city}
-            defaultWeightKg={product.weightKg}
-            lengthCm={product.lengthCm}
-            widthCm={product.widthCm}
-            heightCm={product.heightCm}
-          />
-
-          {/* Industrial Engineering HUD */}
-          {product.specs && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 my-3">
-              <div className="bg-blue-500/10 border border-blue-500/20 rounded-xl p-2.5">
-                <span className="text-[10px] uppercase font-bold text-blue-400 block font-mono">Speed Rating</span>
-                <span className="text-xs font-bold text-slate-800 dark:text-white font-mono">
-                  {product.specs["Operating Speed"] || "Standard PPM"}
-                </span>
-              </div>
-              <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-2.5">
-                <span className="text-[10px] uppercase font-bold text-emerald-500 block font-mono">Material Grade</span>
-                <span className="text-xs font-bold text-slate-800 dark:text-white font-mono">
-                  {product.specs["Material Grade"]?.includes("316") ? "SS316 Sanitary" : "SS304 Food Grade"}
-                </span>
-              </div>
-              <div className="bg-indigo-500/10 border border-indigo-500/20 rounded-xl p-2.5">
-                <span className="text-[10px] uppercase font-bold text-indigo-400 block font-mono">Control System</span>
-                <span className="text-xs font-bold text-slate-800 dark:text-white font-mono truncate block">
-                  {product.specs["Control System"] || "Siemens S7 PLC"}
-                </span>
-              </div>
-              <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-2.5">
-                <span className="text-[10px] uppercase font-bold text-amber-500 block font-mono">Pre-Dispatch</span>
-                <span className="text-xs font-bold text-slate-800 dark:text-white font-mono">
-                  72h FAT Witnessed
-                </span>
-              </div>
-            </div>
-          )}
-          {(product.sku ||
-            product.manufacturer ||
-            product.countryOfOrigin ||
-            product.unitOfMeasurement ||
-            product.packagingDetails ||
-            product.warrantyMonths != null ||
-            product.leadTimeDays != null) && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 my-3 text-xs">
-              {product.sku && (
-                <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5">
-                  <span className="text-[10px] uppercase text-slate-400 block">SKU</span>
-                  <span className="font-semibold text-slate-800 dark:text-white">{product.sku}</span>
-                </div>
-              )}
-              {product.manufacturer && (
-                <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5">
-                  <span className="text-[10px] uppercase text-slate-400 block">Manufacturer</span>
-                  <span className="font-semibold text-slate-800 dark:text-white">{product.manufacturer}</span>
-                </div>
-              )}
-              {product.countryOfOrigin && (
-                <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5">
-                  <span className="text-[10px] uppercase text-slate-400 block">Country of Origin</span>
-                  <span className="font-semibold text-slate-800 dark:text-white">{product.countryOfOrigin}</span>
-                </div>
-              )}
-              {product.unitOfMeasurement && (
-                <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5">
-                  <span className="text-[10px] uppercase text-slate-400 block">Unit (UOM)</span>
-                  <span className="font-semibold text-slate-800 dark:text-white">{product.unitOfMeasurement}</span>
-                </div>
-              )}
-              {product.warrantyMonths != null && (
-                <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5">
-                  <span className="text-[10px] uppercase text-slate-400 block">Warranty</span>
-                  <span className="font-semibold text-slate-800 dark:text-white">{product.warrantyMonths} Months</span>
-                </div>
-              )}
-              {product.leadTimeDays != null && (
-                <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5">
-                  <span className="text-[10px] uppercase text-slate-400 block">Lead Time</span>
-                  <span className="font-semibold text-slate-800 dark:text-white">{product.leadTimeDays} Days</span>
-                </div>
-              )}
-              {product.packagingDetails && (
-                <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 col-span-2 sm:col-span-3">
-                  <span className="text-[10px] uppercase text-slate-400 block">Packaging Details</span>
-                  <span className="font-semibold text-slate-800 dark:text-white">{product.packagingDetails}</span>
-                </div>
-              )}
-            </div>
-          )}
-
-          {!b2c && product.moq && <p className="text-sm text-gray-500 dark:text-dark-textMuted mb-1">{t("product.min_order_qty", { count: product.moq })}</p>}
-          {b2c && (
-            <p className={`text-sm mb-4 font-medium ${outOfStock ? "text-brand-red" : "text-gray-500 dark:text-dark-textMuted"}`}>
-              {noStockForCombo
-                ? "This combination isn't available."
-                : outOfStock
-                ? t("product.out_of_stock")
-                : displayStock != null
-                ? t("product.x_in_stock", { count: displayStock })
-                : t("product.in_stock")}
-            </p>
-          )}
-
-          {hasVariants && (
-            <div className="mb-5 space-y-3">
-              {attributeNames.map((name) => (
-                <div key={name}>
-                  <p className="text-xs font-semibold text-brand-text/70 mb-1.5">{name}</p>
-                  <div className="flex flex-wrap gap-2">
-                    {variantAttributeValues(product, name).map((value) => {
-                      const isSelected = selectedAttrs[name] === value;
-                      // A value is "available" if at least one variant
-                      // combining it with the buyer's other current picks
-                      // still exists and has stock — greys out combos that
-                      // don't exist rather than letting the buyer pick a
-                      // dead end silently.
-                      const wouldMatch = (product.variants ?? []).find((v) =>
-                        attributeNames.every((n) => (n === name ? v.attributes[n] === value : !selectedAttrs[n] || v.attributes[n] === selectedAttrs[n]))
-                      );
-                      const disabled = !wouldMatch;
-                      return (
-                        <button
-                          key={value}
-                          type="button"
-                          disabled={disabled}
-                          onClick={() => selectAttribute(name, value)}
-                          className={`text-sm px-3 py-1.5 rounded-xl border font-medium transition-colors ${
-                            isSelected
-                              ? "bg-brand-blue text-white border-brand-blue"
-                              : disabled
-                              ? "border-gray-200 dark:border-dark-border text-gray-300 cursor-not-allowed line-through"
-                              : "border-white/50 bg-white/50 backdrop-blur-sm text-brand-text/80 hover:border-brand-blue/50"
-                          }`}
-                        >
-                          {value}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {!b2c && product.priceSlabs && product.priceSlabs.length > 0 && (
-            <div className="mb-4">
-              <h3 className="font-semibold text-sm mb-2">{t("product.bulk_pricing")}</h3>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm rounded-xl overflow-hidden bg-white/60 backdrop-blur-sm border border-white/50 ring-1 ring-white/30">
-                  <thead>
-                    <tr className="text-left text-xs text-gray-500 dark:text-dark-textMuted">
-                      <th className="px-3 py-1.5">{t("product.quantity")}</th>
-                      <th className="px-3 py-1.5">{t("product.price_per_unit")}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {product.priceSlabs.map((slab, i) => (
-                      <tr key={i} className="odd:bg-white/40">
-                        <td className="px-3 py-2">{slab.minQty}+ units</td>
-                        <td className="px-3 py-2 font-medium">₹{slab.price}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          <p className="text-sm text-brand-text/80 mb-6 leading-relaxed">{product.description}</p>
-
-          {product.specs && Object.keys(product.specs).length > 0 && (
-            <div className="mb-6">
-              <h3 className="font-semibold text-sm mb-2">{t("product.specifications")}</h3>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm rounded-xl overflow-hidden bg-white/60 backdrop-blur-sm border border-white/50 ring-1 ring-white/30">
-                  <tbody>
-                    {Object.entries(product.specs).map(([k, v]) => (
-                      <tr key={k} className="odd:bg-white/40">
-                        <td className="px-3 py-2 font-medium capitalize w-1/3">{k}</td>
-                        <td className="px-3 py-2">{String(v)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {product.videoUrl && (
-            <div className="mb-6">
-              <h3 className="font-semibold text-sm mb-2">Product Demonstration Video</h3>
-              <video
-                src={product.videoUrl}
-                controls
-                playsInline
-                className="w-full max-h-72 rounded-xl border border-slate-200 dark:border-white/10 bg-black"
-              />
-            </div>
-          )}
-
-          {b2c && !outOfStock && (
-            <p className="inline-flex items-center gap-1.5 text-sm text-brand-text/70 dark:text-slate-300 mb-4">
-              <Truck size={15} className="text-brand-blue" />{" "}
-              {deliveryPromise
-                ? `${deliveryPromise.label} — Est. ${new Date(deliveryPromise.etaDate).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}${deliveryPromise.charge === 0 ? " (Free)" : ` (+₹${deliveryPromise.charge})`}`
-                : t("product.delivery_estimate")}
-            </p>
-          )}
-
-          {b2c ? (
-            <>
-              <div className="flex items-center gap-3 flex-wrap">
-              {(!user || user.role === "BUYER") && (
-                <>
-                  <div className="flex items-center border border-white/50 rounded-xl overflow-hidden bg-white/50 backdrop-blur-sm">
-                    <button
-                      type="button"
-                      onClick={() => setQty((q) => Math.max(1, q - 1))}
-                      className="px-3 py-2 text-brand-text/70 hover:text-brand-blue"
-                    >
-                      −
-                    </button>
-                    <span className="px-2 text-sm font-medium min-w-[2ch] text-center">{qty}</span>
-                    <button
-                      type="button"
-                      onClick={() => setQty((q) => (displayStock != null ? Math.min(displayStock, q + 1) : q + 1))}
-                      className="px-3 py-2 text-brand-text/70 hover:text-brand-blue"
-                    >
-                      +
-                    </button>
-                  </div>
-                  <button
-                    onClick={() => {
-                      addToCart(product, qty, selectedVariant, activeOfferPayload);
-                      setAdded(true);
-                      trackRecommendationEvent(product.id, "CART");
-                      trackAiEvent({ type: "CART", productId: product.id });
-                    }}
-                    disabled={!canAddToCart || outOfStock}
-                    className="bg-[#ff9f00] hover:bg-[#f39700] text-white font-bold py-2.5 px-5 rounded-md text-sm uppercase tracking-wider inline-flex items-center gap-1.5 shadow-sm hover:shadow transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    <ShoppingCart size={16} fill="currentColor" />{" "}
-                    {!selectionComplete ? t("product.select_options") : outOfStock ? t("product.out_of_stock") : t("product.add_to_cart")}
-                  </button>
-                  <button
-                    onClick={buyNow}
-                    disabled={!canAddToCart || outOfStock}
-                    className="bg-[#fb641b] hover:bg-[#e85a14] text-white font-bold py-2.5 px-5 rounded-md text-sm uppercase tracking-wider inline-flex items-center gap-1.5 shadow-sm hover:shadow transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    <Zap size={16} fill="currentColor" /> {t("product.buy_now")}
-                  </button>
-                </>
-              )}
-              <button
-                onClick={() => {
-                  setShowInquiry(true);
-                  trackRecommendationEvent(product.id, "INQUIRY");
-                  trackAiEvent({ type: "INQUIRY", productId: product.id });
-                }}
-                className="btn-secondary"
-              >
-                {t("product.ask_question")}
-              </button>
-              {whatsappLink && (
-                <a
-                  href={whatsappLink}
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={() => logWhatsappClick(product.seller!.id, product.id)}
-                  className="bg-[#25D366] hover:bg-[#20ba59] text-white font-bold py-2.5 px-4 rounded-md text-xs uppercase tracking-wider inline-flex items-center gap-1.5 shadow-sm"
-                >
-                  <MessageCircle size={15} fill="currentColor" /> Chat on WhatsApp
-                </a>
-              )}
-              {callButton}
-              {outOfStock && <StockNotifyButton productId={product.id} />}
-              {added && (
-                <button onClick={() => navigate("/cart")} className="text-sm text-brand-blue underline">
-                  {t("product.added_view_cart")}
-                </button>
-              )}
-            </div>
-
-            {/* Amazon-Style Subscribe & Save Auto-Reorder Card */}
-            {(!user || user.role === "BUYER") && !outOfStock && (
-              <div className="mt-4">
-                <SubscribeAndSaveOption productId={product.id} variantId={selectedVariant?.id} />
-              </div>
-            )}
-          </>
-        ) : (
-            <div className="space-y-3">
-              <div className="flex items-center gap-2.5 flex-wrap">
+          {/* Structured Detail Tabs (Overview, Specs, Freight & Price History, Ecosystem) */}
+          <div className="my-5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
+            <div className="flex flex-wrap gap-1 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 p-1.5">
+              {[
+                { id: "overview" as const, label: "Overview & Bulk Slabs" },
+                { id: "specs" as const, label: "Technical Specs & Details" },
+                { id: "logistics" as const, label: "Freight & Price History" },
+                ...(ecosystem &&
+                (ecosystem.compatibleSpares.length > 0 ||
+                  ecosystem.accessories.length > 0 ||
+                  ecosystem.bundleComponents.length > 0 ||
+                  ecosystem.serviceAddons.length > 0)
+                  ? [{ id: "ecosystem" as const, label: "Spares & Service Add-ons" }]
+                  : []),
+              ].map((tb) => (
                 <button
-                  onClick={() => setShowProposalModal(true)}
-                  className="btn-primary inline-flex items-center gap-2 shadow-lg"
-                >
-                  <FileSpreadsheet size={16} />
-                  <span>Request Official Proposal & Layout</span>
-                </button>
-                <button
-                  onClick={() => setShowFatModal(true)}
-                  className="btn-secondary inline-flex items-center gap-1.5 !border-blue-500 !text-blue-400 hover:bg-blue-500/10"
-                >
-                  <Calendar size={15} />
-                  <span>Book FAT Inspection Demo</span>
-                </button>
-                <button
-                  onClick={() => {
-                    if (hasCompare(product.id)) removeCompare(product.id);
-                    else addCompare(product);
-                  }}
-                  className={`btn-secondary inline-flex items-center gap-1.5 ${
-                    hasCompare(product.id)
-                      ? "!border-emerald-500 !text-emerald-400 bg-emerald-500/10"
-                      : ""
+                  key={tb.id}
+                  type="button"
+                  onClick={() => setInfoTab(tb.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                    infoTab === tb.id
+                      ? "bg-brand-blue text-white shadow-xs"
+                      : "text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700"
                   }`}
                 >
-                  <GitCompare size={15} />
-                  <span>{hasCompare(product.id) ? "In Compare Matrix" : "Add to Compare"}</span>
+                  {tb.label}
                 </button>
-                <button
-                  onClick={() => window.print()}
-                  className="btn-secondary inline-flex items-center gap-1.5"
-                >
-                  <Printer size={15} />
-                  <span>Print Spec Sheet</span>
-                </button>
-              </div>
-
-              <div className="flex items-center gap-3 flex-wrap pt-1">
-                {whatsappLink && (
-                  <a
-                    href={whatsappLink}
-                    target="_blank"
-                    rel="noreferrer"
-                    onClick={() => logWhatsappClick(product.seller!.id, product.id)}
-                    className="btn-secondary inline-flex items-center gap-1.5 !text-[#25D366] !border-[#25D366]"
-                  >
-                    <MessageCircle size={15} /> Chat with Senior Automation Engineer
-                  </a>
-                )}
-                {callButton}
-                <button
-                  onClick={() => {
-                    setShowInquiry(true);
-                    trackRecommendationEvent(product.id, "INQUIRY");
-                    trackAiEvent({ type: "INQUIRY", productId: product.id });
-                  }}
-                  className="text-xs text-slate-400 hover:text-blue-400 underline underline-offset-4"
-                >
-                  Standard Inquiry Form
-                </button>
-              </div>
-              <p className="text-[11px] text-gray-400">
-                Direct factory engineering dispatch from Coimbatore Works. 12-Month Industrial Warranty & 24/7 Tele-support included.
-              </p>
+              ))}
             </div>
-          )}
-          {product.catalogPdfUrl && (
-            <a
-              href={product.catalogPdfUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="btn-secondary ml-3 inline-block"
-            >
-              {t("product.download_catalog")}
-            </a>
-          )}
+
+            <div className="p-4 space-y-4">
+              {infoTab === "overview" && (
+                <>
+                  <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">{product.description}</p>
+                  {!b2c && product.priceSlabs && product.priceSlabs.length > 0 && (
+                    <div>
+                      <h3 className="font-semibold text-sm text-slate-900 dark:text-white mb-2">{t("product.bulk_pricing")}</h3>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-sm rounded-xl overflow-hidden bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                          <thead>
+                            <tr className="text-left text-xs text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700">
+                              <th className="px-3 py-2">{t("product.quantity")}</th>
+                              <th className="px-3 py-2">{t("product.price_per_unit")}</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {product.priceSlabs.map((slab, i) => (
+                              <tr key={i} className="border-b border-slate-100 dark:border-slate-800 last:border-b-0">
+                                <td className="px-3 py-2 text-slate-800 dark:text-slate-200">{slab.minQty}+ units</td>
+                                <td className="px-3 py-2 font-semibold text-slate-900 dark:text-white">₹{slab.price}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                  {product.videoUrl && (
+                    <div>
+                      <h3 className="font-semibold text-sm text-slate-900 dark:text-white mb-2">Product Demonstration Video</h3>
+                      <video
+                        src={product.videoUrl}
+                        controls
+                        playsInline
+                        className="w-full max-h-72 rounded-xl border border-slate-200 dark:border-white/10 bg-black"
+                      />
+                    </div>
+                  )}
+                </>
+              )}
+
+              {infoTab === "specs" && (
+                <div className="space-y-4">
+                  {product.specs && (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <div className="bg-blue-500/10 border border-blue-500/20 rounded-xl p-2.5">
+                        <span className="text-[10px] uppercase font-bold text-blue-700 dark:text-blue-400 block font-mono">Speed Rating</span>
+                        <span className="text-xs font-bold text-slate-800 dark:text-white font-mono">
+                          {product.specs["Operating Speed"] || "Standard PPM"}
+                        </span>
+                      </div>
+                      <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-2.5">
+                        <span className="text-[10px] uppercase font-bold text-emerald-700 dark:text-emerald-400 block font-mono">Material Grade</span>
+                        <span className="text-xs font-bold text-slate-800 dark:text-white font-mono">
+                          {product.specs["Material Grade"]?.includes("316") ? "SS316 Sanitary" : "SS304 Food Grade"}
+                        </span>
+                      </div>
+                      <div className="bg-indigo-500/10 border border-indigo-500/20 rounded-xl p-2.5">
+                        <span className="text-[10px] uppercase font-bold text-indigo-700 dark:text-indigo-400 block font-mono">Control System</span>
+                        <span className="text-xs font-bold text-slate-800 dark:text-white font-mono truncate block">
+                          {product.specs["Control System"] || "Siemens S7 PLC"}
+                        </span>
+                      </div>
+                      <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-2.5">
+                        <span className="text-[10px] uppercase font-bold text-amber-700 dark:text-amber-400 block font-mono">Pre-Dispatch</span>
+                        <span className="text-xs font-bold text-slate-800 dark:text-white font-mono">72h FAT Witnessed</span>
+                      </div>
+                    </div>
+                  )}
+
+                  {(product.sku ||
+                    product.manufacturer ||
+                    product.countryOfOrigin ||
+                    product.unitOfMeasurement ||
+                    product.packagingDetails ||
+                    product.warrantyMonths != null ||
+                    product.leadTimeDays != null) && (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                      {product.sku && (
+                        <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5">
+                          <span className="text-[10px] uppercase text-slate-400 block">SKU</span>
+                          <span className="font-semibold text-slate-800 dark:text-white">{product.sku}</span>
+                        </div>
+                      )}
+                      {product.manufacturer && (
+                        <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5">
+                          <span className="text-[10px] uppercase text-slate-400 block">Manufacturer</span>
+                          <span className="font-semibold text-slate-800 dark:text-white">{product.manufacturer}</span>
+                        </div>
+                      )}
+                      {product.countryOfOrigin && (
+                        <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5">
+                          <span className="text-[10px] uppercase text-slate-400 block">Country of Origin</span>
+                          <span className="font-semibold text-slate-800 dark:text-white">{product.countryOfOrigin}</span>
+                        </div>
+                      )}
+                      {product.unitOfMeasurement && (
+                        <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5">
+                          <span className="text-[10px] uppercase text-slate-400 block">Unit (UOM)</span>
+                          <span className="font-semibold text-slate-800 dark:text-white">{product.unitOfMeasurement}</span>
+                        </div>
+                      )}
+                      {product.warrantyMonths != null && (
+                        <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5">
+                          <span className="text-[10px] uppercase text-slate-400 block">Warranty</span>
+                          <span className="font-semibold text-slate-800 dark:text-white">{product.warrantyMonths} Months</span>
+                        </div>
+                      )}
+                      {product.leadTimeDays != null && (
+                        <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5">
+                          <span className="text-[10px] uppercase text-slate-400 block">Lead Time</span>
+                          <span className="font-semibold text-slate-800 dark:text-white">{product.leadTimeDays} Days</span>
+                        </div>
+                      )}
+                      {product.packagingDetails && (
+                        <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 col-span-2 sm:col-span-3">
+                          <span className="text-[10px] uppercase text-slate-400 block">Packaging Details</span>
+                          <span className="font-semibold text-slate-800 dark:text-white">{product.packagingDetails}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {product.specs && Object.keys(product.specs).length > 0 ? (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm rounded-xl overflow-hidden bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                        <tbody>
+                          {Object.entries(product.specs).map(([k, v]) => (
+                            <tr key={k} className="border-b border-slate-100 dark:border-slate-800 last:border-b-0">
+                              <td className="px-3 py-2 font-medium capitalize w-1/3 text-slate-700 dark:text-slate-300">{k}</td>
+                              <td className="px-3 py-2 text-slate-900 dark:text-white">{String(v)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500 dark:text-slate-400">No additional technical key-value specifications listed.</p>
+                  )}
+                </div>
+              )}
+
+              {infoTab === "logistics" && (
+                <div className="space-y-4">
+                  <FreightEstimatorWidget
+                    productId={product.id}
+                    originCity={product.seller?.city}
+                    defaultWeightKg={product.weightKg}
+                    lengthCm={product.lengthCm}
+                    widthCm={product.widthCm}
+                    heightCm={product.heightCm}
+                  />
+                  {priceHistory.length > 0 && (
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/80 text-xs">
+                      <p className="font-bold text-slate-900 dark:text-white mb-1.5">Recorded Price History</p>
+                      <div className="flex items-center gap-3 overflow-x-auto pb-1">
+                        {priceHistory.slice(-6).map((pt) => (
+                          <div key={pt.id} className="shrink-0 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10">
+                            <div className="font-bold text-slate-900 dark:text-white">₹{pt.price.toLocaleString("en-IN")}</div>
+                            <div className="text-[10px] text-slate-400">{new Date(pt.recordedAt).toLocaleDateString("en-IN")}</div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {infoTab === "ecosystem" && ecosystem && (
+                <div className="space-y-2 text-xs">
+                  {ecosystem.bundleComponents.map((b: any) => (
+                    <div key={b.id} className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800">
+                      <span className="text-slate-800 dark:text-slate-200">Bundle Item: {b.relatedProduct?.name} (x{b.bundleQuantity})</span>
+                      <Link to={`/products/${b.relatedProductId}`} className="text-brand-blue font-semibold hover:underline">View</Link>
+                    </div>
+                  ))}
+                  {ecosystem.compatibleSpares.map((sp: any) => (
+                    <div key={sp.id} className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800">
+                      <span className="text-slate-800 dark:text-slate-200">Spare Part: {sp.relatedProduct?.name}</span>
+                      <Link to={`/products/${sp.relatedProductId}`} className="text-brand-blue font-semibold hover:underline">Inspect</Link>
+                    </div>
+                  ))}
+                  {ecosystem.accessories.map((ac: any) => (
+                    <div key={ac.id} className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800">
+                      <span className="text-slate-800 dark:text-slate-200">Accessory: {ac.relatedProduct?.name}</span>
+                      <Link to={`/products/${ac.relatedProductId}`} className="text-brand-blue font-semibold hover:underline">View</Link>
+                    </div>
+                  ))}
+                  {ecosystem.serviceAddons.map((sa: any) => (
+                    <div key={sa.id} className="flex justify-between items-center py-1.5">
+                      <span className="text-slate-800 dark:text-slate-200">
+                        Service ({sa.addonType}): {sa.serviceListing?.title} — ₹{(sa.bundlePriceInr ?? sa.serviceListing?.basePrice ?? 0).toLocaleString("en-IN")}
+                      </span>
+                      <Link to={`/services/${sa.serviceListingId}`} className="text-brand-blue font-semibold hover:underline">Book Service</Link>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
 
           <PincodeEstimator />
 
@@ -924,8 +997,8 @@ export default function ProductDetail() {
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     {product.seller.city || "India"}
                     {product.seller.verificationStatus === "VERIFIED" ? " • Verified Supplier" : ""}
-                    {sellerResponseRate && sellerResponseRate.totalInquiries >= 5
-                      ? ` • ${Math.round(sellerResponseRate.responseRate * 100)}% Inquiry Response`
+                    {sellerResponseRate && (sellerResponseRate.sampleSize ?? sellerResponseRate.totalInquiries ?? 0) >= 5
+                      ? ` • ${Math.round(sellerResponseRate.responseRate)}% Inquiry Response`
                       : ""}
                   </p>
                 </div>
@@ -940,6 +1013,7 @@ export default function ProductDetail() {
         <ReportButton targetType="PRODUCT" targetId={product.id} />
       </div>
 
+      {b2c && <FrequentlyBoughtTogether currentProduct={product} />}
       {product.seller && <ProductReviews productId={product.id} sellerId={product.seller.id} />}
       <ProductQnA productId={product.id} isOwner={user?.role === "SELLER" && user.id === product.seller?.userId} />
       {/* AI Major v5 upgrade package: checks this product against other
@@ -1002,32 +1076,44 @@ export default function ProductDetail() {
                 <form
                   onSubmit={async (e) => {
                     e.preventDefault();
+                    setProposalError("");
                     try {
-                      if (product.seller?.id && user) {
+                      if (product.seller?.id && user?.role === "BUYER") {
                         await api.post("/inquiries", {
                           sellerId: product.seller.id,
                           productId: product.id,
                           name: propCompany || user.name,
-                          phone: propPhone || user.phone || "9999999999",
-                          message: `Technical Proposal Request (${propCapacity || "Standard output"}): ${propRequirement || "Please send commercial proposal & layout"} — Work email: ${propEmail}`,
+                          phone: propPhone.trim() || user.phone || "",
+                          message: `Technical Proposal Request (${propCapacity || "Standard output"}): ${propRequirement || "Please send commercial proposal & layout"} — Work email: ${propEmail || user.email}`,
                         });
-                      } else if (product.category?.id) {
+                      } else if (product.category?.id && user?.role === "BUYER") {
                         await api.post("/inquiries/buy-requirements", {
                           categoryId: product.category.id,
                           description: `Proposal Request for ${product.name} (${propCapacity}): ${propRequirement} — ${propCompany} (${propEmail}, ${propPhone})`,
                         });
+                      } else {
+                        await api.post("/inquiries/public-intake", {
+                          name: propCompany || user?.name || "Engineering Prospect",
+                          company: propCompany || undefined,
+                          email: propEmail.trim() || user?.email || "",
+                          phone: propPhone.trim() || user?.phone || "",
+                          subject: `Technical Proposal: ${product.name}`,
+                          message: `Technical Proposal Request (${propCapacity || "Standard output"}): ${propRequirement || "Please send commercial proposal & layout"}`,
+                          source: "CONTACT_US",
+                        });
                       }
-                    } catch {
-                      // Fall back to /post-requirement if guest
-                      if (!user) {
-                        navigate(`/post-requirement?product=${encodeURIComponent(product.name)}`);
-                        return;
-                      }
+                      setProposalSubmitted(true);
+                    } catch (err: any) {
+                      setProposalError(err?.response?.data?.error || "Could not submit proposal request. Please review your contact details or post an RFQ.");
                     }
-                    setProposalSubmitted(true);
                   }}
                   className="space-y-3"
                 >
+                  {proposalError && (
+                    <div className="p-2.5 rounded-xl bg-red-500/15 border border-red-400/40 text-xs text-red-200">
+                      {proposalError}
+                    </div>
+                  )}
                   <div className="grid grid-cols-2 gap-3">
                     <input
                       type="text"

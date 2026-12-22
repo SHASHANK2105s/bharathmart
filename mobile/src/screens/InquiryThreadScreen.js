@@ -12,13 +12,14 @@ import { useTheme } from '../context/ThemeContext';
 // RequestSampleButton sitting inside BuyerDashboard's Inquiries tab —
 // didn't exist yet).
 export default function InquiryThreadScreen({ route }) {
-  const { inquiryId } = route.params;
+  const { inquiryId } = route?.params || {};
   const { token } = useAuth();
   const { theme } = useTheme();
   const styles = getStyles(theme);
 
   const [thread, setThread] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
   const [busy, setBusy] = useState(false);
 
   const [showCounterForm, setShowCounterForm] = useState(false);
@@ -32,6 +33,11 @@ export default function InquiryThreadScreen({ route }) {
   const [showSampleForm, setShowSampleForm] = useState(false);
 
   const load = useCallback(async () => {
+    if (!token || !inquiryId) {
+      setLoading(false);
+      return;
+    }
+    setErrorMsg('');
     try {
       const quotations = await api.inquiryQuotations(token, inquiryId);
       if (quotations.length === 0) {
@@ -45,6 +51,8 @@ export default function InquiryThreadScreen({ route }) {
         const full = await api.quotationThread(token, quotations[0].id);
         setThread(full);
       }
+    } catch (err) {
+      setErrorMsg(err?.message || 'Unable to load negotiation thread.');
     } finally {
       setLoading(false);
     }
@@ -52,6 +60,10 @@ export default function InquiryThreadScreen({ route }) {
 
   useEffect(() => {
     load();
+    if (!token || !inquiryId) {
+      setSample('none');
+      return;
+    }
     api
       .mySamples(token)
       .then((samples) => {
@@ -122,7 +134,9 @@ export default function InquiryThreadScreen({ route }) {
     }
   }
 
+  if (!token || !inquiryId) return <Text style={[styles.empty, { marginTop: 40 }]}>Sign in or select an inquiry to view negotiations.</Text>;
   if (loading) return <Text style={[styles.empty, { marginTop: 40 }]}>Loading…</Text>;
+  if (errorMsg) return <Text style={[styles.empty, { marginTop: 40, color: '#DC2626' }]}>{errorMsg}</Text>;
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={{ padding: 16 }}>

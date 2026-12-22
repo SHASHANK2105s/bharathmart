@@ -1,6 +1,6 @@
 const FAQS = [
   {
-    q: "Is TechnoMart free for buyers?",
+    q: "Is BharathMart free for buyers?",
     a: "Yes. Searching, browsing, and sending inquiries is always free for buyers.",
   },
   {
@@ -8,7 +8,7 @@ const FAQS = [
     a: 'Use the "Get Best Price" button on any product, or "Send Inquiry" on a seller\'s storefront page. Sellers respond directly — you\'ll see their reply in your buyer dashboard.',
   },
   {
-    q: "What are TechnoMart Verified sellers?",
+    q: "What are BharathMart Verified sellers?",
     a: "Sellers who've completed our business verification (GST + company details) get a Verified badge on their storefront and listings.",
   },
   {
@@ -16,7 +16,7 @@ const FAQS = [
     a: "Free, Silver, Gold, and Platinum tiers control how many leads a seller receives and how prominently their listings appear in search. See a seller's dashboard for current plan details.",
   },
   {
-    q: "Can I buy directly through TechnoMart?",
+    q: "Can I buy directly through BharathMart?",
     a: "Most transactions happen off-platform after you connect with a seller, since MOQs and pricing are often negotiated. A direct \"Buy Now\" checkout is available on select listings.",
   },
 ];

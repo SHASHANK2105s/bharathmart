@@ -63,8 +63,22 @@ export default function SupplierPanel() {
   const [activeTab, setActiveTab] = useState<"tenders" | "pos" | "mtc" | "invoices">("tenders");
   const [tenderApplied, setTenderApplied] = useState<string | null>(null);
   const [tenders, setTenders] = useState<ProcurementTender[]>(SAMPLE_TENDERS);
+  const [purchaseOrders, setPurchaseOrders] = useState<
+    { poNumber: string; item: string; qty: string; status: string; due: string; totalAmount?: number }[]
+  >([
+    { poNumber: "PO-TP-2024-9912", item: "SS304 2B Sheets 2.0mm x 1250mm x 2500mm", qty: "12 Metric Tons", status: "In Transit to Coimbatore", due: "22 Nov 2024" },
+    { poNumber: "PO-TP-2024-9844", item: "Delta B3 750W AC Servo Motor + Drive Sets", qty: "24 Sets", status: "Gate Inward Passed", due: "Received" },
+  ]);
+  const [biddingTenderId, setBiddingTenderId] = useState<string | null>(null);
+  const [bidForm, setBidForm] = useState({ bidPricePerUnit: "", totalBidAmount: "", leadTimeDays: "14", notes: "" });
+  const [bidError, setBidError] = useState("");
+  const [bidSubmitting, setBidSubmitting] = useState(false);
+  const [mtcUploading, setMtcUploading] = useState(false);
+  const [mtcUrl, setMtcUrl] = useState("");
+  const [mtcError, setMtcError] = useState("");
 
-  useEffect(() => {
+  function loadSupplierPortal() {
+    if (!user) return;
     api.get("/portal/supplier/tenders")
       .then((res) => {
         if (res.data?.tenders && res.data.tenders.length > 0) {
@@ -78,17 +92,102 @@ export default function SupplierPanel() {
             status: t.status === "OPEN" ? "OPEN" : "REVIEWING",
           })));
         }
+        if (Array.isArray(res.data?.purchaseOrders) && res.data.purchaseOrders.length > 0) {
+          setPurchaseOrders(
+            res.data.purchaseOrders.map((po: any) => ({
+              poNumber: po.poNumber || po.id,
+              item: po.itemsSummary || po.description || "OEM Component Batch",
+              qty: po.quantity ? `${po.quantity} units` : "Batch Lot",
+              status: po.status || "CONFIRMED",
+              due: po.expectedDelivery ? new Date(po.expectedDelivery).toLocaleDateString("en-IN") : "Scheduled",
+              totalAmount: po.totalAmount,
+            }))
+          );
+        }
       })
-      .catch(() => {});
-  }, []);
+      .catch((err: any) => {
+        setBidError(err?.response?.data?.error || "Showing sample tender preview; live tenders unavailable.");
+      });
+  }
+
+  useEffect(() => {
+    loadSupplierPortal();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user]);
+
+  async function submitTenderBid(tender: ProcurementTender) {
+    setBidError("");
+    setBidSubmitting(true);
+    try {
+      await api.post("/portal/supplier/bid", {
+        tenderId: tender.id,
+        bidPricePerUnit: Number(bidForm.bidPricePerUnit),
+        totalBidAmount: Number(bidForm.totalBidAmount),
+        leadTimeDays: Number(bidForm.leadTimeDays) || 14,
+        notes: bidForm.notes.trim() || undefined,
+        mtcSampleUrl: mtcUrl || undefined,
+      });
+      setTenderApplied(tender.title);
+      setBiddingTenderId(null);
+      setBidForm({ bidPricePerUnit: "", totalBidAmount: "", leadTimeDays: "14", notes: "" });
+      loadSupplierPortal();
+    } catch (err: any) {
+      setBidError(err?.response?.data?.error || "Could not register tender quotation.");
+    } finally {
+      setBidSubmitting(false);
+    }
+  }
+
+  function downloadPoSummary(po: { poNumber: string; item: string; qty: string; status: string; due: string; totalAmount?: number }) {
+    const content = [
+      `BharathMart / Technopac Purchase Order Summary`,
+      `PO Number: ${po.poNumber}`,
+      `Item: ${po.item}`,
+      `Quantity: ${po.qty}`,
+      `Status: ${po.status}`,
+      `Delivery Due: ${po.due}`,
+      po.totalAmount ? `Total Amount: ₹${po.totalAmount.toLocaleString("en-IN")}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${po.poNumber}.txt`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
+  async function handleMtcUpload(file: File | undefined) {
+    if (!file) return;
+    setMtcError("");
+    setMtcUploading(true);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await api.post("/uploads/requirement-doc", form);
+      setMtcUrl(res.data?.url || "uploaded");
+    } catch (err: any) {
+      setMtcError(err?.response?.data?.error || "Failed to upload MTC certificate.");
+    } finally {
+      setMtcUploading(false);
+    }
+  }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 py-8 px-4 sm:px-6 lg:px-8">
-      <div className="fixed inset-0 bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:24px_24px] opacity-40 pointer-events-none" />
-
-      <div className="max-w-7xl mx-auto relative z-10 space-y-6">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+      <div className="space-y-6 text-slate-100">
+        {!user && (
+          <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900 flex items-center justify-between gap-2">
+            <span>Sign in as a verified OEM Supplier to submit live bids and MTC certificates.</span>
+            <Link to="/login" className="px-3 py-1 rounded-lg bg-[#0F172A] text-white font-semibold shrink-0">
+              Sign In
+            </Link>
+          </div>
+        )}
         {/* Top Header */}
-        <div className="bg-slate-900/90 border border-white/10 rounded-3xl p-6 sm:p-8 backdrop-blur-md shadow-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <div className="bg-[#0F172A] border border-slate-800 rounded-2xl p-6 sm:p-8 shadow-lg flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div>
             <div className="flex items-center gap-2 mb-2">
               <span className="px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-400 text-xs font-mono uppercase font-bold border border-emerald-500/30 flex items-center gap-1.5">
@@ -188,15 +287,77 @@ export default function SupplierPanel() {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-end gap-3 pt-2">
-                    <button
-                      onClick={() => setTenderApplied(tender.title)}
-                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-md"
-                    >
-                      <span>Submit Commercial Tender Quotation</span>
-                      <ArrowRight size={13} />
-                    </button>
-                  </div>
+                  {bidError && biddingTenderId === tender.id && (
+                    <p className="text-xs text-red-400">{bidError}</p>
+                  )}
+
+                  {biddingTenderId === tender.id ? (
+                    <div className="bg-black/30 border border-emerald-500/30 rounded-xl p-3 space-y-2">
+                      <div className="grid sm:grid-cols-3 gap-2">
+                        <input
+                          type="number"
+                          min="1"
+                          placeholder="Unit price (₹)"
+                          value={bidForm.bidPricePerUnit}
+                          onChange={(e) => setBidForm((p) => ({ ...p, bidPricePerUnit: e.target.value }))}
+                          className="bg-slate-950 border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                        />
+                        <input
+                          type="number"
+                          min="1"
+                          placeholder="Total bid amount (₹)"
+                          value={bidForm.totalBidAmount}
+                          onChange={(e) => setBidForm((p) => ({ ...p, totalBidAmount: e.target.value }))}
+                          className="bg-slate-950 border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                        />
+                        <input
+                          type="number"
+                          min="1"
+                          placeholder="Lead time (days)"
+                          value={bidForm.leadTimeDays}
+                          onChange={(e) => setBidForm((p) => ({ ...p, leadTimeDays: e.target.value }))}
+                          className="bg-slate-950 border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                        />
+                      </div>
+                      <input
+                        placeholder="Commercial notes / ISO compliance reference (optional)"
+                        value={bidForm.notes}
+                        onChange={(e) => setBidForm((p) => ({ ...p, notes: e.target.value }))}
+                        className="w-full bg-slate-950 border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                      />
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setBiddingTenderId(null)}
+                          className="px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white rounded-lg text-xs"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={bidSubmitting}
+                          onClick={() => submitTenderBid(tender)}
+                          className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold disabled:opacity-50"
+                        >
+                          {bidSubmitting ? "Submitting..." : "Confirm & Submit Bid"}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-end gap-3 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBidError("");
+                          setBiddingTenderId(tender.id);
+                        }}
+                        className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-md"
+                      >
+                        <span>Submit Commercial Tender Quotation</span>
+                        <ArrowRight size={13} />
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -208,10 +369,7 @@ export default function SupplierPanel() {
           <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-6 space-y-6">
             <h3 className="text-lg font-bold text-white">Active Purchase Orders (PO)</h3>
             <div className="divide-y divide-white/5">
-              {[
-                { poNumber: "PO-TP-2024-9912", item: "SS304 2B Sheets 2.0mm x 1250mm x 2500mm", qty: "12 Metric Tons", status: "In Transit to Coimbatore", due: "22 Nov 2024" },
-                { poNumber: "PO-TP-2024-9844", item: "Delta B3 750W AC Servo Motor + Drive Sets", qty: "24 Sets", status: "Gate Inward Passed", due: "Received" },
-              ].map((po, idx) => (
+              {purchaseOrders.map((po, idx) => (
                 <div key={idx} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <span className="font-mono text-xs font-bold text-emerald-400 block mb-0.5">{po.poNumber}</span>
@@ -223,7 +381,8 @@ export default function SupplierPanel() {
                       {po.status}
                     </span>
                     <button
-                      onClick={() => alert(`Downloading PO PDF: ${po.poNumber}`)}
+                      type="button"
+                      onClick={() => downloadPoSummary(po)}
                       className="px-3.5 py-1.5 bg-white/10 hover:bg-white/20 text-white rounded-lg text-xs font-semibold transition"
                     >
                       Download PO
@@ -246,12 +405,18 @@ export default function SupplierPanel() {
               <Upload size={32} className="mx-auto text-emerald-400" />
               <p className="text-sm font-bold text-white">Upload Material Test Certificate (MTC) PDF</p>
               <p className="text-xs text-slate-400">Attach batch heat number, carbon % and tensile yield report</p>
-              <button
-                onClick={() => alert("Upload simulation: File selected for QA verification.")}
-                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl transition"
-              >
-                Browse & Upload MTC
-              </button>
+              <label className="inline-block cursor-pointer px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl transition">
+                {mtcUploading ? "Uploading MTC..." : "Browse & Upload MTC"}
+                <input
+                  type="file"
+                  accept="application/pdf,image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  disabled={mtcUploading}
+                  onChange={(e) => handleMtcUpload(e.target.files?.[0])}
+                />
+              </label>
+              {mtcUrl && <p className="text-xs text-emerald-300">MTC uploaded &amp; attached to vendor quotations ✓</p>}
+              {mtcError && <p className="text-xs text-red-400">{mtcError}</p>}
             </div>
           </div>
         )}

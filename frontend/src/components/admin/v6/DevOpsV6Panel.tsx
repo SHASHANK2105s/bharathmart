@@ -194,23 +194,23 @@ export default function DevOpsV6Panel() {
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <div className="card p-4">
               <p className="text-[11px] text-gray-500">App Version</p>
-              <p className="text-lg font-bold font-mono">{data.applicationVersion}</p>
-              <p className="text-[11px] text-gray-400">ENV: {data.nodeEnv}</p>
+              <p className="text-lg font-bold font-mono">{data.applicationVersion || "v6"}</p>
+              <p className="text-[11px] text-gray-400">ENV: {data.nodeEnv || "unknown"}</p>
             </div>
             <div className="card p-4">
               <p className="text-[11px] text-gray-500">Production Status</p>
-              <div className="mt-1"><V6StatusChip label={data.environments.production.status} tone={toneForStatus(data.environments.production.status)} /></div>
-              <p className="text-[11px] text-gray-400 mt-1">{data.environments.production.domain}</p>
+              <div className="mt-1"><V6StatusChip label={data.environments?.production?.status || "UNKNOWN"} tone={toneForStatus(data.environments?.production?.status || "UNKNOWN")} /></div>
+              <p className="text-[11px] text-gray-400 mt-1">{data.environments?.production?.domain || "-"}</p>
             </div>
             <div className="card p-4">
               <p className="text-[11px] text-gray-500">Staging Status</p>
-              <div className="mt-1"><V6StatusChip label={data.environments.staging.status} tone={toneForStatus(data.environments.staging.status)} /></div>
-              <p className="text-[11px] text-gray-400 mt-1">{data.environments.staging.versionTag}</p>
+              <div className="mt-1"><V6StatusChip label={data.environments?.staging?.status || "UNKNOWN"} tone={toneForStatus(data.environments?.staging?.status || "UNKNOWN")} /></div>
+              <p className="text-[11px] text-gray-400 mt-1">{data.environments?.staging?.versionTag || "-"}</p>
             </div>
             <div className="card p-4">
               <p className="text-[11px] text-gray-500">Failed Deploy Events</p>
-              <p className={`text-lg font-bold ${data.failedDeploymentEventsCount > 0 ? "text-red-600" : "text-emerald-600"}`}>
-                {data.failedDeploymentEventsCount}
+              <p className={`text-lg font-bold ${(data.failedDeploymentEventsCount ?? 0) > 0 ? "text-red-600" : "text-emerald-600"}`}>
+                {data.failedDeploymentEventsCount ?? 0}
               </p>
             </div>
           </div>
@@ -219,24 +219,24 @@ export default function DevOpsV6Panel() {
             <div className="card p-4 space-y-1">
               <div className="flex justify-between items-center">
                 <span className="font-semibold text-xs">Backend &amp; API</span>
-                <V6StatusChip label={data.health.backend.status} tone="good" />
+                <V6StatusChip label={data.health?.backend?.status || "UNKNOWN"} tone="good" />
               </div>
-              <p className="text-xs text-gray-500">Uptime: {data.health.backend.uptimeSeconds}s · P95: {data.health.backend.apiP95LatencyMs}ms · Err: {data.health.backend.apiErrorRatePct}%</p>
+              <p className="text-xs text-gray-500">Uptime: {data.health?.backend?.uptimeSeconds ?? 0}s · P95: {data.health?.backend?.apiP95LatencyMs ?? 0}ms · Err: {data.health?.backend?.apiErrorRatePct ?? 0}%</p>
             </div>
             <div className="card p-4 space-y-1">
               <div className="flex justify-between items-center">
                 <span className="font-semibold text-xs">PostgreSQL &amp; Migrations</span>
-                <V6StatusChip label={data.health.database.status} tone={toneForStatus(data.health.database.status)} />
+                <V6StatusChip label={data.health?.database?.status || "UNKNOWN"} tone={toneForStatus(data.health?.database?.status || "UNKNOWN")} />
               </div>
-              <p className="text-xs text-gray-500">Latency: {data.health.database.latencyMs}ms · Applied: {data.health.database.appliedMigrationsCount}</p>
+              <p className="text-xs text-gray-500">Latency: {data.health?.database?.latencyMs ?? 0}ms · Applied: {data.health?.database?.appliedMigrationsCount ?? 0}</p>
             </div>
             <div className="card p-4 space-y-1">
               <div className="flex justify-between items-center">
                 <span className="font-semibold text-xs">Redis &amp; SSL</span>
-                <V6StatusChip label={data.health.redis.status} tone={toneForStatus(data.health.redis.status)} />
+                <V6StatusChip label={data.health?.redis?.status || "UNKNOWN"} tone={toneForStatus(data.health?.redis?.status || "UNKNOWN")} />
               </div>
               <p className="text-xs text-gray-500">
-                SSL ({data.sslAndDomain.hostname}): {data.sslAndDomain.daysRemaining != null ? `${data.sslAndDomain.daysRemaining}d left` : data.sslAndDomain.error}
+                SSL ({data.sslAndDomain?.hostname || "-"}): {data.sslAndDomain?.daysRemaining != null ? `${data.sslAndDomain.daysRemaining}d left` : (data.sslAndDomain?.error || "Not checked")}
               </p>
             </div>
           </div>
@@ -244,7 +244,7 @@ export default function DevOpsV6Panel() {
           <div className="grid md:grid-cols-2 gap-4">
             <div className="card p-4 space-y-2">
               <h3 className="font-semibold text-xs uppercase tracking-wider text-gray-500">AI Services Health</h3>
-              {data.health.aiServices.map((ai: any) => (
+              {(data.health?.aiServices || []).map((ai: any) => (
                 <div key={ai.key} className="flex items-center justify-between text-xs border-b border-gray-100 dark:border-dark-border pb-1.5">
                   <span>{ai.name}</span>
                   <div className="flex items-center gap-2">
@@ -256,7 +256,7 @@ export default function DevOpsV6Panel() {
             </div>
             <div className="card p-4 space-y-2">
               <h3 className="font-semibold text-xs uppercase tracking-wider text-gray-500">Recent Prisma Migrations</h3>
-              {data.migrations.slice(0, 6).map((m: any) => (
+              {(data.migrations || []).slice(0, 6).map((m: any) => (
                 <div key={m.name} className="flex items-center justify-between text-xs border-b border-gray-100 dark:border-dark-border pb-1.5">
                   <span className="font-mono text-[11px] truncate max-w-[240px]">{m.name}</span>
                   <V6StatusChip label={m.status} tone={toneForStatus(m.status)} />

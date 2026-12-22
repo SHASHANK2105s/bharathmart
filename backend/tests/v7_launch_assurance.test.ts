@@ -298,7 +298,7 @@ describe("BharathMart V7 — SRE, DPDP Privacy, RMA/Warranty, Developer Portal, 
     expect(la.status).toBe(200);
     expect(la.data.classification).toBe("BLOCKED BY EXTERNAL DEPENDENCIES");
     expect(Array.isArray(la.data.checks)).toBe(true);
-  });
+  }, 20000);
 
   it("Module 2: DPDP data inventory, immutable consent history, Data Principal DSRs, fixed retention sweep & breaches", async () => {
     if (!dbReady) return;

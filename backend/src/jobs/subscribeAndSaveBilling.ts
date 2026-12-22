@@ -10,7 +10,7 @@ import cron from "node-cron";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { notify } from "../lib/notify";
-import { chargeSavedToken } from "../utils/paymentAdapter";
+import { chargeSavedToken, createRefund } from "../utils/paymentAdapter";
 import { checkLowStock } from "../utils/stockAlerts";
 import { withCronLease } from "../services/cronLock.service";
 import { raiseOperationalAlert } from "../services/observability.service";
@@ -90,7 +90,8 @@ async function processOne(sub: DueSubscription) {
     return;
   }
 
-  const amount = price * sub.quantity;
+  const discountedUnitPrice = Math.round(price * 0.95 * 100) / 100;
+  const amount = Math.round(discountedUnitPrice * sub.quantity * 100) / 100;
   const receipt = `subscribe_${sub.id}_${Date.now()}`;
 
   let paymentId: string;
@@ -143,7 +144,7 @@ async function processOne(sub: DueSubscription) {
           orderId: created.id,
           productId: sub.productId,
           quantity: sub.quantity,
-          price,
+          price: discountedUnitPrice,
           hsnCode: sub.product.hsnCode,
           gstRatePercent: sub.product.gstRatePercent,
           variantId: sub.variantId,
@@ -153,23 +154,31 @@ async function processOne(sub: DueSubscription) {
       return created;
     });
   } catch (err) {
-    // The charge above already succeeded — an out-of-stock race losing
-    // here after a successful charge is a real (if rare) money-took-but-
-    // no-order-placed edge case worth flagging loudly rather than
-    // silently swallowing, even though there's no automatic refund-on-
-    // race wired up here (see this phase's "deliberately out of scope").
-    console.error(`Subscribe & Save order creation failed AFTER a successful charge (payment ${paymentId}) for subscription ${sub.id}:`, err);
+    let autoRefundStatus = "not_attempted";
+    try {
+      const ref = await createRefund(paymentId, amount);
+      autoRefundStatus = `refunded:${ref.refundId}`;
+    } catch (refundErr) {
+      console.error(`Subscribe & Save automatic refund failed for payment ${paymentId}:`, refundErr);
+      autoRefundStatus = "refund_failed";
+    }
+    console.error(`Subscribe & Save order creation failed AFTER a successful charge (payment ${paymentId}, ${autoRefundStatus}) for subscription ${sub.id}:`, err);
     await raiseOperationalAlert({
       alertKey: `SUB_SAVE_ORPHAN_CHARGE_${sub.id}_${paymentId}`,
       category: "REFUND",
-      severity: "CRITICAL",
+      severity: autoRefundStatus.startsWith("refunded:") ? "HIGH" : "CRITICAL",
       title: `Subscribe & Save charged without order (Payment ${paymentId})`,
-      description: `Subscription ${sub.id} charged ₹${amount} before stock race failure; requires immediate refund/reconciliation.`,
+      description: `Subscription ${sub.id} charged ₹${amount} before stock race failure; auto-refund status: ${autoRefundStatus}.`,
       entityType: "SubscribeAndSave",
       entityId: sub.id,
       drillDownPath: "/admin?tab=reconciliation",
     });
-    await recordFailure(sub, "Payment succeeded but the order couldn't be created — contact support referencing this subscription");
+    await recordFailure(
+      sub,
+      autoRefundStatus.startsWith("refunded:")
+        ? "Item went out of stock during billing; your recurring charge was automatically refunded."
+        : "Payment succeeded but the order couldn't be created — contact support referencing this subscription"
+    );
     return;
   }
 

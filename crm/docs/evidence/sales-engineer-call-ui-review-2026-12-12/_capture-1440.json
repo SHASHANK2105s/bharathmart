@@ -1,0 +1,4116 @@
+{
+ "rows": [
+  {
+   "width": "1440",
+   "folder": "01-dashboard",
+   "file": "01-dashboard/01-my-day-dashboard-1440.png",
+   "full": "01-dashboard/01-my-day-dashboard-1440-full.png",
+   "screen": "My Day",
+   "purpose": "-",
+   "outcome": "-",
+   "metrics": {
+    "interactive": 40,
+    "small": 6,
+    "fields": [],
+    "tiles": 0,
+    "extraScroll": 1792,
+    "dialogs": 0,
+    "nameRepeats": 0,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "01-dashboard",
+   "file": "01-dashboard/02-my-work-queue-all-1440.png",
+   "full": "01-dashboard/02-my-work-queue-all-1440-full.png",
+   "screen": "My Work Queue (all)",
+   "purpose": "-",
+   "outcome": "-",
+   "metrics": {
+    "interactive": 40,
+    "small": 6,
+    "fields": [],
+    "tiles": 0,
+    "extraScroll": 1792,
+    "dialogs": 0,
+    "nameRepeats": 0,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "01-dashboard",
+   "file": "01-dashboard/03-work-queue-filter-overdue-1440.png",
+   "full": "01-dashboard/03-work-queue-filter-overdue-1440-full.png",
+   "screen": "My Work Queue filtered: overdue",
+   "purpose": "-",
+   "outcome": "-",
+   "metrics": {
+    "interactive": 22,
+    "small": 6,
+    "fields": [],
+    "tiles": 0,
+    "extraScroll": 404,
+    "dialogs": 0,
+    "nameRepeats": 0,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "01-dashboard",
+   "file": "01-dashboard/03-work-queue-filter-payment-follow-ups-1440.png",
+   "full": "01-dashboard/03-work-queue-filter-payment-follow-ups-1440-full.png",
+   "screen": "My Work Queue filtered: payment-follow-ups",
+   "purpose": "-",
+   "outcome": "-",
+   "metrics": {
+    "interactive": 21,
+    "small": 7,
+    "fields": [],
+    "tiles": 0,
+    "extraScroll": 262,
+    "dialogs": 0,
+    "nameRepeats": 0,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "01-dashboard",
+   "file": "01-dashboard/03-work-queue-filter-design-requests-1440.png",
+   "full": "01-dashboard/03-work-queue-filter-design-requests-1440-full.png",
+   "screen": "My Work Queue filtered: design-requests",
+   "purpose": "-",
+   "outcome": "-",
+   "metrics": {
+    "interactive": 21,
+    "small": 7,
+    "fields": [],
+    "tiles": 0,
+    "extraScroll": 252,
+    "dialogs": 0,
+    "nameRepeats": 0,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "01-dashboard",
+   "file": "01-dashboard/03-work-queue-filter-po-awaited-1440.png",
+   "full": "01-dashboard/03-work-queue-filter-po-awaited-1440-full.png",
+   "screen": "My Work Queue filtered: po-awaited",
+   "purpose": "-",
+   "outcome": "-",
+   "metrics": {
+    "interactive": 20,
+    "small": 7,
+    "fields": [],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 0,
+    "nameRepeats": 0,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "01-dashboard",
+   "file": "01-dashboard/04-calls-and-follow-ups-page-1440.png",
+   "full": "01-dashboard/04-calls-and-follow-ups-page-1440-full.png",
+   "screen": "Calls & Follow-ups (menu)",
+   "purpose": "-",
+   "outcome": "-",
+   "metrics": {
+    "interactive": 51,
+    "small": 51,
+    "fields": [
+     "MACHINE TYPE"
+    ],
+    "tiles": 0,
+    "extraScroll": 799,
+    "dialogs": 0,
+    "nameRepeats": 0,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "01-dashboard",
+   "file": "01-dashboard/05-my-enquiries-list-1440.png",
+   "full": "01-dashboard/05-my-enquiries-list-1440-full.png",
+   "screen": "My Enquiries list",
+   "purpose": "-",
+   "outcome": "-",
+   "metrics": {
+    "interactive": 122,
+    "small": 122,
+    "fields": [
+     "Search enquiries and leads",
+     "leadQuickFilter",
+     "Saved views",
+     "Records per page"
+    ],
+    "tiles": 0,
+    "extraScroll": 1337,
+    "dialogs": 0,
+    "nameRepeats": 0,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "02-call-interface",
+   "file": "02-call-interface/01-customer-enquiry-details-before-call-1440.png",
+   "full": "02-call-interface/01-customer-enquiry-details-before-call-1440-full.png",
+   "screen": "Call card on open: customer header, Call button, step 1",
+   "purpose": "New enquiry",
+   "outcome": "-",
+   "lead": "ENQ-DEMO-11",
+   "note": "The green Call button is a tel: link on the engineer's own phone; there is no separate in-call screen without a telephony provider.",
+   "metrics": {
+    "interactive": 14,
+    "small": 5,
+    "fields": [
+     "Call status required",
+     "Customer response required"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "02-call-interface",
+   "file": "02-call-interface/02-requirements-tab-1440.png",
+   "full": "02-call-interface/02-requirements-tab-1440-full.png",
+   "screen": "Requirements tab (technical requirement)",
+   "purpose": "New enquiry",
+   "outcome": "-",
+   "lead": "ENQ-DEMO-11",
+   "metrics": {
+    "interactive": 90,
+    "small": 72,
+    "fields": [
+     "What will be packed",
+     "Pack size",
+     "Output",
+     "Output unit",
+     "hours a day",
+     "Later / future output",
+     "Customer\u2019s budget (\u20b9) optional; enter only what the customer",
+     "Model the customer named optional",
+     "Anything else optional"
+    ],
+    "tiles": 0,
+    "extraScroll": 1131,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "02-call-interface",
+   "file": "02-call-interface/03-sales-tab-1440.png",
+   "full": "02-call-interface/03-sales-tab-1440-full.png",
+   "screen": "Sales tab (quotation, design, help)",
+   "purpose": "New enquiry",
+   "outcome": "-",
+   "lead": "ENQ-DEMO-11",
+   "metrics": {
+    "interactive": 27,
+    "small": 16,
+    "fields": [
+     "Machine 1",
+     "Quantity for machine 1",
+     "Send to State Head for approval before sharing with the cust"
+    ],
+    "tiles": 0,
+    "extraScroll": 473,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "02-call-interface",
+   "file": "02-call-interface/04-history-tab-customer-history-1440.png",
+   "full": "02-call-interface/04-history-tab-customer-history-1440-full.png",
+   "screen": "History tab (customer history, previous calls)",
+   "purpose": "New enquiry",
+   "outcome": "-",
+   "lead": "ENQ-DEMO-11",
+   "metrics": {
+    "interactive": 14,
+    "small": 7,
+    "fields": [],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "02-call-interface",
+   "file": "02-call-interface/05-call-tab-again-1440.png",
+   "full": "02-call-interface/05-call-tab-again-1440-full.png",
+   "screen": "Call & follow-up tab",
+   "purpose": "New enquiry",
+   "outcome": "-",
+   "lead": "ENQ-DEMO-11",
+   "metrics": {
+    "interactive": 14,
+    "small": 5,
+    "fields": [
+     "Call status required",
+     "Customer response required"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "02-call-interface",
+   "file": "02-call-interface/06-previous-call-history-filter-1440.png",
+   "full": "02-call-interface/06-previous-call-history-filter-1440-full.png",
+   "screen": "History: calls only",
+   "purpose": "New enquiry",
+   "outcome": "-",
+   "lead": "ENQ-DEMO-11",
+   "note": "History buttons: All | Calls & messages | Quotations | Orders & payments | Visits | Other",
+   "metrics": {
+    "interactive": 14,
+    "small": 7,
+    "fields": [],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "02-call-interface",
+   "file": "02-call-interface/07-customer-at-a-glance-score-chip-1440.png",
+   "full": "02-call-interface/07-customer-at-a-glance-score-chip-1440-full.png",
+   "screen": "Customer at a glance (header) + HOT/WARM/COLD chip",
+   "purpose": "New enquiry",
+   "outcome": "-",
+   "lead": "ENQ-DEMO-11",
+   "note": "No clickable HOT/WARM/COLD chip found",
+   "metrics": {
+    "interactive": 14,
+    "small": 5,
+    "fields": [
+     "Call status required",
+     "Customer response required"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "02-call-interface",
+   "file": "02-call-interface/08-picked-up-outcome-window-1440.png",
+   "full": "02-call-interface/08-picked-up-outcome-window-1440-full.png",
+   "screen": "After \"Picked up\": outcome window",
+   "purpose": "New enquiry",
+   "outcome": "-",
+   "lead": "ENQ-DEMO-11",
+   "metrics": {
+    "interactive": 11,
+    "small": 1,
+    "fields": [],
+    "tiles": 10,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "02-call-interface",
+   "file": "02-call-interface/09-not-picked-up-outcome-window-1440.png",
+   "full": "02-call-interface/09-not-picked-up-outcome-window-1440-full.png",
+   "screen": "After \"Did not pick up\": outcome window",
+   "purpose": "New enquiry",
+   "outcome": "-",
+   "lead": "ENQ-DEMO-11",
+   "metrics": {
+    "interactive": 7,
+    "small": 1,
+    "fields": [],
+    "tiles": 6,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "02-call-interface",
+   "file": "02-call-interface/10-next-action-display-payment-customer-1440.png",
+   "full": "02-call-interface/10-next-action-display-payment-customer-1440-full.png",
+   "screen": "Card with next actions (customer with an order)",
+   "purpose": "Payment follow-up",
+   "outcome": "-",
+   "lead": "ENQ-DEMO-T6",
+   "metrics": {
+    "interactive": 16,
+    "small": 7,
+    "fields": [
+     "Call status required",
+     "Customer response required"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/a-connected-00-outcome-list-1440.png",
+   "full": "03-new-enquiry-outcomes/a-connected-00-outcome-list-1440-full.png",
+   "screen": "Outcome window (step 2 of 3)",
+   "purpose": "New enquiry (no requirement yet), connected",
+   "outcome": "(list of 10)",
+   "lead": "ENQ-DEMO-11",
+   "list": "Interested | Wants quotation | Wants a visit | Call me later | Follow up later | Call got disconnected | Price too high | Language barrier | Not interested | Invalid / wrong number",
+   "metrics": {
+    "interactive": 11,
+    "small": 1,
+    "fields": [],
+    "tiles": 10,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/a-connected-01-interested-1440.png",
+   "full": "03-new-enquiry-outcomes/a-connected-01-interested-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "New enquiry (no requirement yet), connected",
+   "outcome": "Interested",
+   "key": "requirement",
+   "lead": "ENQ-DEMO-11",
+   "note": "",
+   "metrics": {
+    "interactive": 6,
+    "small": 4,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/a-connected-02-wants-quotation-1440.png",
+   "full": "03-new-enquiry-outcomes/a-connected-02-wants-quotation-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "New enquiry (no requirement yet), connected",
+   "outcome": "Wants quotation",
+   "key": "quote",
+   "lead": "ENQ-DEMO-11",
+   "note": "",
+   "metrics": {
+    "interactive": 6,
+    "small": 4,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/a-connected-03-wants-a-visit-1440.png",
+   "full": "03-new-enquiry-outcomes/a-connected-03-wants-a-visit-1440-full.png",
+   "screen": "After choosing the outcome",
+   "purpose": "New enquiry (no requirement yet), connected",
+   "outcome": "Wants a visit",
+   "key": "visit",
+   "lead": "ENQ-DEMO-11",
+   "note": "Tile shown as locked",
+   "metrics": {
+    "interactive": 11,
+    "small": 1,
+    "fields": [],
+    "tiles": 10,
+    "extraScroll": 275,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/a-connected-04-call-me-later-1440.png",
+   "full": "03-new-enquiry-outcomes/a-connected-04-call-me-later-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "New enquiry (no requirement yet), connected",
+   "outcome": "Call me later",
+   "key": "callback",
+   "lead": "ENQ-DEMO-11",
+   "note": "",
+   "metrics": {
+    "interactive": 11,
+    "small": 9,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/a-connected-05-follow-up-later-1440.png",
+   "full": "03-new-enquiry-outcomes/a-connected-05-follow-up-later-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "New enquiry (no requirement yet), connected",
+   "outcome": "Follow up later",
+   "key": "followup",
+   "lead": "ENQ-DEMO-11",
+   "note": "",
+   "metrics": {
+    "interactive": 22,
+    "small": 19,
+    "fields": [
+     "Hot lead: likely to buy soon (the follow-up is marked HOT)",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Follow-up date and time required (it goes on your My Day and",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 225,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/a-connected-06-call-got-disconnected-1440.png",
+   "full": "03-new-enquiry-outcomes/a-connected-06-call-got-disconnected-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "New enquiry (no requirement yet), connected",
+   "outcome": "Call got disconnected",
+   "key": "disconnected",
+   "lead": "ENQ-DEMO-11",
+   "note": "",
+   "metrics": {
+    "interactive": 11,
+    "small": 9,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/a-connected-07-price-too-high-1440.png",
+   "full": "03-new-enquiry-outcomes/a-connected-07-price-too-high-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "New enquiry (no requirement yet), connected",
+   "outcome": "Price too high",
+   "key": "cost_high",
+   "lead": "ENQ-DEMO-11",
+   "note": "",
+   "metrics": {
+    "interactive": 14,
+    "small": 9,
+    "fields": [
+     "Related quotation (optional)",
+     "Customer's budget / expected price (\u20b9)",
+     "Discount requested (%)",
+     "Competitor (optional)",
+     "Competitor price (\u20b9)",
+     "Why does the customer feel the price is high? required",
+     "Sales Engineer's observation (optional)",
+     "Supporting document (optional, up to 10 MB)",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 385,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/a-connected-08-language-barrier-1440.png",
+   "full": "03-new-enquiry-outcomes/a-connected-08-language-barrier-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "New enquiry (no requirement yet), connected",
+   "outcome": "Language barrier",
+   "key": "language",
+   "lead": "ENQ-DEMO-11",
+   "note": "",
+   "metrics": {
+    "interactive": 7,
+    "small": 5,
+    "fields": [
+     "Which language does the customer speak? required",
+     "Note for the next salesman",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/a-connected-09-not-interested-1440.png",
+   "full": "03-new-enquiry-outcomes/a-connected-09-not-interested-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "New enquiry (no requirement yet), connected",
+   "outcome": "Not interested",
+   "key": "not_interested",
+   "lead": "ENQ-DEMO-11",
+   "note": "",
+   "metrics": {
+    "interactive": 6,
+    "small": 4,
+    "fields": [
+     "Reason",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/a-connected-10-invalid-wrong-number-1440.png",
+   "full": "03-new-enquiry-outcomes/a-connected-10-invalid-wrong-number-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "New enquiry (no requirement yet), connected",
+   "outcome": "Invalid / wrong number",
+   "key": "wrong_number",
+   "lead": "ENQ-DEMO-11",
+   "note": "",
+   "metrics": {
+    "interactive": 5,
+    "small": 3,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/b-not-connected-00-outcome-list-1440.png",
+   "full": "03-new-enquiry-outcomes/b-not-connected-00-outcome-list-1440-full.png",
+   "screen": "Outcome window (step 2 of 3)",
+   "purpose": "New enquiry, not connected",
+   "outcome": "(list of 6)",
+   "lead": "ENQ-DEMO-11",
+   "list": "No answer | Busy / call cut | Switched off | Not reachable | Plan a follow-up | Invalid / wrong number",
+   "metrics": {
+    "interactive": 7,
+    "small": 1,
+    "fields": [],
+    "tiles": 6,
+    "extraScroll": 221,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/b-not-connected-01-no-answer-1440.png",
+   "full": "03-new-enquiry-outcomes/b-not-connected-01-no-answer-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "New enquiry, not connected",
+   "outcome": "No answer",
+   "key": "rnr",
+   "lead": "ENQ-DEMO-11",
+   "note": "",
+   "metrics": {
+    "interactive": 12,
+    "small": 10,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/b-not-connected-02-busy-call-cut-1440.png",
+   "full": "03-new-enquiry-outcomes/b-not-connected-02-busy-call-cut-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "New enquiry, not connected",
+   "outcome": "Busy / call cut",
+   "key": "busy_callback",
+   "lead": "ENQ-DEMO-11",
+   "note": "",
+   "metrics": {
+    "interactive": 12,
+    "small": 10,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/b-not-connected-03-switched-off-1440.png",
+   "full": "03-new-enquiry-outcomes/b-not-connected-03-switched-off-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "New enquiry, not connected",
+   "outcome": "Switched off",
+   "key": "switched_off",
+   "lead": "ENQ-DEMO-11",
+   "note": "",
+   "metrics": {
+    "interactive": 12,
+    "small": 10,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/b-not-connected-04-not-reachable-1440.png",
+   "full": "03-new-enquiry-outcomes/b-not-connected-04-not-reachable-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "New enquiry, not connected",
+   "outcome": "Not reachable",
+   "key": "not_reachable",
+   "lead": "ENQ-DEMO-11",
+   "note": "",
+   "metrics": {
+    "interactive": 12,
+    "small": 10,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/b-not-connected-05-plan-a-follow-up-1440.png",
+   "full": "03-new-enquiry-outcomes/b-not-connected-05-plan-a-follow-up-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "New enquiry, not connected",
+   "outcome": "Plan a follow-up",
+   "key": "nc_followup",
+   "lead": "ENQ-DEMO-11",
+   "note": "",
+   "metrics": {
+    "interactive": 22,
+    "small": 19,
+    "fields": [
+     "Hot lead: likely to buy soon (the follow-up is marked HOT)",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Follow-up date and time required (it goes on your My Day and",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 258,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/b-not-connected-06-invalid-wrong-number-1440.png",
+   "full": "03-new-enquiry-outcomes/b-not-connected-06-invalid-wrong-number-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "New enquiry, not connected",
+   "outcome": "Invalid / wrong number",
+   "key": "wrong_number",
+   "lead": "ENQ-DEMO-11",
+   "note": "",
+   "metrics": {
+    "interactive": 5,
+    "small": 3,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/c-with-requirement-connected-00-outcome-list-1440.png",
+   "full": "03-new-enquiry-outcomes/c-with-requirement-connected-00-outcome-list-1440-full.png",
+   "screen": "Outcome window (step 2 of 3)",
+   "purpose": "Follow-up enquiry with requirement saved, connected",
+   "outcome": "(list of 10)",
+   "lead": "ENQ-DEMO-T3",
+   "list": "Interested | Wants quotation | Wants a visit | Call me later | Follow up later | Call got disconnected | Price too high | Language barrier | Not interested | Invalid / wrong number",
+   "metrics": {
+    "interactive": 11,
+    "small": 1,
+    "fields": [],
+    "tiles": 10,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/c-with-requirement-connected-01-interested-1440.png",
+   "full": "03-new-enquiry-outcomes/c-with-requirement-connected-01-interested-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Follow-up enquiry with requirement saved, connected",
+   "outcome": "Interested",
+   "key": "requirement",
+   "lead": "ENQ-DEMO-T3",
+   "note": "",
+   "metrics": {
+    "interactive": 6,
+    "small": 4,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/c-with-requirement-connected-02-wants-quotation-1440.png",
+   "full": "03-new-enquiry-outcomes/c-with-requirement-connected-02-wants-quotation-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Follow-up enquiry with requirement saved, connected",
+   "outcome": "Wants quotation",
+   "key": "quote",
+   "lead": "ENQ-DEMO-T3",
+   "note": "",
+   "metrics": {
+    "interactive": 6,
+    "small": 4,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/c-with-requirement-connected-03-wants-a-visit-1440.png",
+   "full": "03-new-enquiry-outcomes/c-with-requirement-connected-03-wants-a-visit-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Follow-up enquiry with requirement saved, connected",
+   "outcome": "Wants a visit",
+   "key": "visit",
+   "lead": "ENQ-DEMO-T3",
+   "note": "",
+   "metrics": {
+    "interactive": 8,
+    "small": 3,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/c-with-requirement-connected-04-call-me-later-1440.png",
+   "full": "03-new-enquiry-outcomes/c-with-requirement-connected-04-call-me-later-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Follow-up enquiry with requirement saved, connected",
+   "outcome": "Call me later",
+   "key": "callback",
+   "lead": "ENQ-DEMO-T3",
+   "note": "",
+   "metrics": {
+    "interactive": 11,
+    "small": 9,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/c-with-requirement-connected-05-follow-up-later-1440.png",
+   "full": "03-new-enquiry-outcomes/c-with-requirement-connected-05-follow-up-later-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Follow-up enquiry with requirement saved, connected",
+   "outcome": "Follow up later",
+   "key": "followup",
+   "lead": "ENQ-DEMO-T3",
+   "note": "",
+   "metrics": {
+    "interactive": 22,
+    "small": 19,
+    "fields": [
+     "Hot lead: likely to buy soon (the follow-up is marked HOT)",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Follow-up date and time required (it goes on your My Day and",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 225,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/c-with-requirement-connected-06-call-got-disconnected-1440.png",
+   "full": "03-new-enquiry-outcomes/c-with-requirement-connected-06-call-got-disconnected-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Follow-up enquiry with requirement saved, connected",
+   "outcome": "Call got disconnected",
+   "key": "disconnected",
+   "lead": "ENQ-DEMO-T3",
+   "note": "",
+   "metrics": {
+    "interactive": 11,
+    "small": 9,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/c-with-requirement-connected-07-price-too-high-1440.png",
+   "full": "03-new-enquiry-outcomes/c-with-requirement-connected-07-price-too-high-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Follow-up enquiry with requirement saved, connected",
+   "outcome": "Price too high",
+   "key": "cost_high",
+   "lead": "ENQ-DEMO-T3",
+   "note": "",
+   "metrics": {
+    "interactive": 14,
+    "small": 9,
+    "fields": [
+     "Related quotation (optional)",
+     "Customer's budget / expected price (\u20b9)",
+     "Discount requested (%)",
+     "Competitor (optional)",
+     "Competitor price (\u20b9)",
+     "Why does the customer feel the price is high? required",
+     "Sales Engineer's observation (optional)",
+     "Supporting document (optional, up to 10 MB)",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 385,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/c-with-requirement-connected-08-language-barrier-1440.png",
+   "full": "03-new-enquiry-outcomes/c-with-requirement-connected-08-language-barrier-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Follow-up enquiry with requirement saved, connected",
+   "outcome": "Language barrier",
+   "key": "language",
+   "lead": "ENQ-DEMO-T3",
+   "note": "",
+   "metrics": {
+    "interactive": 7,
+    "small": 5,
+    "fields": [
+     "Which language does the customer speak? required",
+     "Note for the next salesman",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/c-with-requirement-connected-09-not-interested-1440.png",
+   "full": "03-new-enquiry-outcomes/c-with-requirement-connected-09-not-interested-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Follow-up enquiry with requirement saved, connected",
+   "outcome": "Not interested",
+   "key": "not_interested",
+   "lead": "ENQ-DEMO-T3",
+   "note": "",
+   "metrics": {
+    "interactive": 6,
+    "small": 4,
+    "fields": [
+     "Reason",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "03-new-enquiry-outcomes",
+   "file": "03-new-enquiry-outcomes/c-with-requirement-connected-10-invalid-wrong-number-1440.png",
+   "full": "03-new-enquiry-outcomes/c-with-requirement-connected-10-invalid-wrong-number-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Follow-up enquiry with requirement saved, connected",
+   "outcome": "Invalid / wrong number",
+   "key": "wrong_number",
+   "lead": "ENQ-DEMO-T3",
+   "note": "",
+   "metrics": {
+    "interactive": 5,
+    "small": 3,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "04-quotation-outcomes",
+   "file": "04-quotation-outcomes/a-connected-00-outcome-list-1440.png",
+   "full": "04-quotation-outcomes/a-connected-00-outcome-list-1440-full.png",
+   "screen": "Outcome window (step 2 of 3)",
+   "purpose": "Quotation follow-up, connected",
+   "outcome": "(list of 11)",
+   "lead": "ENQ-DEMO-T5",
+   "list": "Accepted - confirm the order | PO awaited | Not interested | Price too high | Wants quotation | Wants technical specifications | Wants a visit | Follow up later | Call me later | Call got disconnected | Language barrier",
+   "metrics": {
+    "interactive": 12,
+    "small": 1,
+    "fields": [],
+    "tiles": 11,
+    "extraScroll": 237,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "04-quotation-outcomes",
+   "file": "04-quotation-outcomes/a-connected-01-accepted-confirm-the-order-1440.png",
+   "full": "04-quotation-outcomes/a-connected-01-accepted-confirm-the-order-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Quotation follow-up, connected",
+   "outcome": "Accepted - confirm the order",
+   "key": "order_confirmed",
+   "lead": "ENQ-DEMO-T5",
+   "note": "",
+   "metrics": {
+    "interactive": 5,
+    "small": 3,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 221,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "04-quotation-outcomes",
+   "file": "04-quotation-outcomes/a-connected-02-po-awaited-1440.png",
+   "full": "04-quotation-outcomes/a-connected-02-po-awaited-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Quotation follow-up, connected",
+   "outcome": "PO awaited",
+   "key": "po_awaited",
+   "lead": "ENQ-DEMO-T5",
+   "note": "",
+   "metrics": {
+    "interactive": 11,
+    "small": 9,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "04-quotation-outcomes",
+   "file": "04-quotation-outcomes/a-connected-03-not-interested-1440.png",
+   "full": "04-quotation-outcomes/a-connected-03-not-interested-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Quotation follow-up, connected",
+   "outcome": "Not interested",
+   "key": "not_interested",
+   "lead": "ENQ-DEMO-T5",
+   "note": "",
+   "metrics": {
+    "interactive": 6,
+    "small": 4,
+    "fields": [
+     "Reason",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "04-quotation-outcomes",
+   "file": "04-quotation-outcomes/a-connected-04-price-too-high-1440.png",
+   "full": "04-quotation-outcomes/a-connected-04-price-too-high-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Quotation follow-up, connected",
+   "outcome": "Price too high",
+   "key": "cost_high",
+   "lead": "ENQ-DEMO-T5",
+   "note": "",
+   "metrics": {
+    "interactive": 14,
+    "small": 9,
+    "fields": [
+     "Related quotation (optional)",
+     "Customer's budget / expected price (\u20b9)",
+     "Discount requested (%)",
+     "Competitor (optional)",
+     "Competitor price (\u20b9)",
+     "Why does the customer feel the price is high? required",
+     "Sales Engineer's observation (optional)",
+     "Supporting document (optional, up to 10 MB)",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 385,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "04-quotation-outcomes",
+   "file": "04-quotation-outcomes/a-connected-05-wants-quotation-1440.png",
+   "full": "04-quotation-outcomes/a-connected-05-wants-quotation-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Quotation follow-up, connected",
+   "outcome": "Wants quotation",
+   "key": "quote",
+   "lead": "ENQ-DEMO-T5",
+   "note": "",
+   "metrics": {
+    "interactive": 6,
+    "small": 4,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "04-quotation-outcomes",
+   "file": "04-quotation-outcomes/a-connected-06-wants-technical-specifications-1440.png",
+   "full": "04-quotation-outcomes/a-connected-06-wants-technical-specifications-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Quotation follow-up, connected",
+   "outcome": "Wants technical specifications",
+   "key": "tech_specs",
+   "lead": "ENQ-DEMO-T5",
+   "note": "",
+   "metrics": {
+    "interactive": 18,
+    "small": 15,
+    "fields": [
+     "Which machine?",
+     "What does the customer want to know? required",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 237,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "04-quotation-outcomes",
+   "file": "04-quotation-outcomes/a-connected-07-wants-a-visit-1440.png",
+   "full": "04-quotation-outcomes/a-connected-07-wants-a-visit-1440-full.png",
+   "screen": "After choosing the outcome",
+   "purpose": "Quotation follow-up, connected",
+   "outcome": "Wants a visit",
+   "key": "visit",
+   "lead": "ENQ-DEMO-T5",
+   "note": "Tile shown as locked",
+   "metrics": {
+    "interactive": 12,
+    "small": 1,
+    "fields": [],
+    "tiles": 11,
+    "extraScroll": 742,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "04-quotation-outcomes",
+   "file": "04-quotation-outcomes/a-connected-08-follow-up-later-1440.png",
+   "full": "04-quotation-outcomes/a-connected-08-follow-up-later-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Quotation follow-up, connected",
+   "outcome": "Follow up later",
+   "key": "followup",
+   "lead": "ENQ-DEMO-T5",
+   "note": "",
+   "metrics": {
+    "interactive": 22,
+    "small": 19,
+    "fields": [
+     "Hot lead: likely to buy soon (the follow-up is marked HOT)",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Follow-up date and time required (it goes on your My Day and",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 225,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "04-quotation-outcomes",
+   "file": "04-quotation-outcomes/a-connected-09-call-me-later-1440.png",
+   "full": "04-quotation-outcomes/a-connected-09-call-me-later-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Quotation follow-up, connected",
+   "outcome": "Call me later",
+   "key": "callback",
+   "lead": "ENQ-DEMO-T5",
+   "note": "",
+   "metrics": {
+    "interactive": 11,
+    "small": 9,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "04-quotation-outcomes",
+   "file": "04-quotation-outcomes/a-connected-10-call-got-disconnected-1440.png",
+   "full": "04-quotation-outcomes/a-connected-10-call-got-disconnected-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Quotation follow-up, connected",
+   "outcome": "Call got disconnected",
+   "key": "disconnected",
+   "lead": "ENQ-DEMO-T5",
+   "note": "",
+   "metrics": {
+    "interactive": 11,
+    "small": 9,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "04-quotation-outcomes",
+   "file": "04-quotation-outcomes/a-connected-11-language-barrier-1440.png",
+   "full": "04-quotation-outcomes/a-connected-11-language-barrier-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Quotation follow-up, connected",
+   "outcome": "Language barrier",
+   "key": "language",
+   "lead": "ENQ-DEMO-T5",
+   "note": "",
+   "metrics": {
+    "interactive": 7,
+    "small": 5,
+    "fields": [
+     "Which language does the customer speak? required",
+     "Note for the next salesman",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "04-quotation-outcomes",
+   "file": "04-quotation-outcomes/b-not-connected-00-outcome-list-1440.png",
+   "full": "04-quotation-outcomes/b-not-connected-00-outcome-list-1440-full.png",
+   "screen": "Outcome window (step 2 of 3)",
+   "purpose": "Quotation follow-up, not connected",
+   "outcome": "(list of 6)",
+   "lead": "ENQ-DEMO-T5",
+   "list": "No answer | Busy / call cut | Switched off | Not reachable | Plan a follow-up | Invalid / wrong number",
+   "metrics": {
+    "interactive": 7,
+    "small": 1,
+    "fields": [],
+    "tiles": 6,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "04-quotation-outcomes",
+   "file": "04-quotation-outcomes/b-not-connected-01-no-answer-1440.png",
+   "full": "04-quotation-outcomes/b-not-connected-01-no-answer-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Quotation follow-up, not connected",
+   "outcome": "No answer",
+   "key": "rnr",
+   "lead": "ENQ-DEMO-T5",
+   "note": "",
+   "metrics": {
+    "interactive": 12,
+    "small": 10,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "04-quotation-outcomes",
+   "file": "04-quotation-outcomes/b-not-connected-02-busy-call-cut-1440.png",
+   "full": "04-quotation-outcomes/b-not-connected-02-busy-call-cut-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Quotation follow-up, not connected",
+   "outcome": "Busy / call cut",
+   "key": "busy_callback",
+   "lead": "ENQ-DEMO-T5",
+   "note": "",
+   "metrics": {
+    "interactive": 12,
+    "small": 10,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "04-quotation-outcomes",
+   "file": "04-quotation-outcomes/b-not-connected-03-switched-off-1440.png",
+   "full": "04-quotation-outcomes/b-not-connected-03-switched-off-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Quotation follow-up, not connected",
+   "outcome": "Switched off",
+   "key": "switched_off",
+   "lead": "ENQ-DEMO-T5",
+   "note": "",
+   "metrics": {
+    "interactive": 12,
+    "small": 10,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "04-quotation-outcomes",
+   "file": "04-quotation-outcomes/b-not-connected-04-not-reachable-1440.png",
+   "full": "04-quotation-outcomes/b-not-connected-04-not-reachable-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Quotation follow-up, not connected",
+   "outcome": "Not reachable",
+   "key": "not_reachable",
+   "lead": "ENQ-DEMO-T5",
+   "note": "",
+   "metrics": {
+    "interactive": 12,
+    "small": 10,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "04-quotation-outcomes",
+   "file": "04-quotation-outcomes/b-not-connected-05-plan-a-follow-up-1440.png",
+   "full": "04-quotation-outcomes/b-not-connected-05-plan-a-follow-up-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Quotation follow-up, not connected",
+   "outcome": "Plan a follow-up",
+   "key": "nc_followup",
+   "lead": "ENQ-DEMO-T5",
+   "note": "",
+   "metrics": {
+    "interactive": 22,
+    "small": 19,
+    "fields": [
+     "Hot lead: likely to buy soon (the follow-up is marked HOT)",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Follow-up date and time required (it goes on your My Day and",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 258,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "04-quotation-outcomes",
+   "file": "04-quotation-outcomes/b-not-connected-06-invalid-wrong-number-1440.png",
+   "full": "04-quotation-outcomes/b-not-connected-06-invalid-wrong-number-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Quotation follow-up, not connected",
+   "outcome": "Invalid / wrong number",
+   "key": "wrong_number",
+   "lead": "ENQ-DEMO-T5",
+   "note": "",
+   "metrics": {
+    "interactive": 5,
+    "small": 3,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "05-design-outcomes",
+   "file": "05-design-outcomes/a-connected-00-outcome-list-1440.png",
+   "full": "05-design-outcomes/a-connected-00-outcome-list-1440-full.png",
+   "screen": "Outcome window (step 2 of 3)",
+   "purpose": "Design follow-up, connected",
+   "outcome": "(list of 7)",
+   "lead": "ENQ-0155",
+   "list": "Design approved | Design changes required | Customer confirmation pending | Wants technical specifications | Call me later | Call got disconnected | Language barrier",
+   "metrics": {
+    "interactive": 8,
+    "small": 1,
+    "fields": [],
+    "tiles": 7,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "05-design-outcomes",
+   "file": "05-design-outcomes/a-connected-01-design-approved-1440.png",
+   "full": "05-design-outcomes/a-connected-01-design-approved-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Design follow-up, connected",
+   "outcome": "Design approved",
+   "key": "design_approved",
+   "lead": "ENQ-0155",
+   "note": "",
+   "metrics": {
+    "interactive": 5,
+    "small": 3,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "05-design-outcomes",
+   "file": "05-design-outcomes/a-connected-02-design-changes-required-1440.png",
+   "full": "05-design-outcomes/a-connected-02-design-changes-required-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Design follow-up, connected",
+   "outcome": "Design changes required",
+   "key": "design_changes",
+   "lead": "ENQ-0155",
+   "note": "",
+   "metrics": {
+    "interactive": 11,
+    "small": 9,
+    "fields": [
+     "What does the customer want changed? required",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "05-design-outcomes",
+   "file": "05-design-outcomes/a-connected-03-customer-confirmation-pending-1440.png",
+   "full": "05-design-outcomes/a-connected-03-customer-confirmation-pending-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Design follow-up, connected",
+   "outcome": "Customer confirmation pending",
+   "key": "design_pending",
+   "lead": "ENQ-0155",
+   "note": "",
+   "metrics": {
+    "interactive": 11,
+    "small": 9,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "05-design-outcomes",
+   "file": "05-design-outcomes/a-connected-04-wants-technical-specifications-1440.png",
+   "full": "05-design-outcomes/a-connected-04-wants-technical-specifications-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Design follow-up, connected",
+   "outcome": "Wants technical specifications",
+   "key": "tech_specs",
+   "lead": "ENQ-0155",
+   "note": "",
+   "metrics": {
+    "interactive": 18,
+    "small": 15,
+    "fields": [
+     "Which machine?",
+     "What does the customer want to know? required",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 237,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "05-design-outcomes",
+   "file": "05-design-outcomes/a-connected-05-call-me-later-1440.png",
+   "full": "05-design-outcomes/a-connected-05-call-me-later-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Design follow-up, connected",
+   "outcome": "Call me later",
+   "key": "callback",
+   "lead": "ENQ-0155",
+   "note": "",
+   "metrics": {
+    "interactive": 11,
+    "small": 9,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "05-design-outcomes",
+   "file": "05-design-outcomes/a-connected-06-call-got-disconnected-1440.png",
+   "full": "05-design-outcomes/a-connected-06-call-got-disconnected-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Design follow-up, connected",
+   "outcome": "Call got disconnected",
+   "key": "disconnected",
+   "lead": "ENQ-0155",
+   "note": "",
+   "metrics": {
+    "interactive": 11,
+    "small": 9,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "05-design-outcomes",
+   "file": "05-design-outcomes/a-connected-07-language-barrier-1440.png",
+   "full": "05-design-outcomes/a-connected-07-language-barrier-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Design follow-up, connected",
+   "outcome": "Language barrier",
+   "key": "language",
+   "lead": "ENQ-0155",
+   "note": "",
+   "metrics": {
+    "interactive": 7,
+    "small": 5,
+    "fields": [
+     "Which language does the customer speak? required",
+     "Note for the next salesman",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "06-payment-outcomes",
+   "file": "06-payment-outcomes/a-connected-00-outcome-list-1440.png",
+   "full": "06-payment-outcomes/a-connected-00-outcome-list-1440-full.png",
+   "screen": "Outcome window (step 2 of 3)",
+   "purpose": "Payment follow-up, connected",
+   "outcome": "(list of 9)",
+   "lead": "ENQ-DEMO-T6",
+   "list": "Payment made: report it | Partial payment made: report it | Payment promised on a date | Payment delayed | Payment issue / problem | Wants quotation | Follow up later | Call me later | Language barrier",
+   "metrics": {
+    "interactive": 10,
+    "small": 1,
+    "fields": [],
+    "tiles": 9,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "06-payment-outcomes",
+   "file": "06-payment-outcomes/a-connected-01-payment-made-report-it-1440.png",
+   "full": "06-payment-outcomes/a-connected-01-payment-made-report-it-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Payment follow-up, connected",
+   "outcome": "Payment made: report it",
+   "key": "payment_done",
+   "lead": "ENQ-DEMO-T6",
+   "note": "",
+   "metrics": {
+    "interactive": 5,
+    "small": 3,
+    "fields": [
+     "Remarks (e.g. \"paid by NEFT this morning\")",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "06-payment-outcomes",
+   "file": "06-payment-outcomes/a-connected-02-partial-payment-made-report-it-1440.png",
+   "full": "06-payment-outcomes/a-connected-02-partial-payment-made-report-it-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Payment follow-up, connected",
+   "outcome": "Partial payment made: report it",
+   "key": "payment_partial",
+   "lead": "ENQ-DEMO-T6",
+   "note": "",
+   "metrics": {
+    "interactive": 5,
+    "small": 3,
+    "fields": [
+     "Remarks (e.g. \"paid by NEFT this morning\")",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "06-payment-outcomes",
+   "file": "06-payment-outcomes/a-connected-03-payment-promised-on-a-date-1440.png",
+   "full": "06-payment-outcomes/a-connected-03-payment-promised-on-a-date-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Payment follow-up, connected",
+   "outcome": "Payment promised on a date",
+   "key": "payment_promised",
+   "lead": "ENQ-DEMO-T6",
+   "note": "",
+   "metrics": {
+    "interactive": 11,
+    "small": 9,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Customer will pay on required (you get a reminder call that ",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "06-payment-outcomes",
+   "file": "06-payment-outcomes/a-connected-04-payment-delayed-1440.png",
+   "full": "06-payment-outcomes/a-connected-04-payment-delayed-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Payment follow-up, connected",
+   "outcome": "Payment delayed",
+   "key": "payment_delayed",
+   "lead": "ENQ-DEMO-T6",
+   "note": "",
+   "metrics": {
+    "interactive": 11,
+    "small": 9,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "06-payment-outcomes",
+   "file": "06-payment-outcomes/a-connected-05-payment-issue-problem-1440.png",
+   "full": "06-payment-outcomes/a-connected-05-payment-issue-problem-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Payment follow-up, connected",
+   "outcome": "Payment issue / problem",
+   "key": "payment_issue",
+   "lead": "ENQ-DEMO-T6",
+   "note": "",
+   "metrics": {
+    "interactive": 5,
+    "small": 3,
+    "fields": [
+     "What is the payment problem? required",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "06-payment-outcomes",
+   "file": "06-payment-outcomes/a-connected-06-wants-quotation-1440.png",
+   "full": "06-payment-outcomes/a-connected-06-wants-quotation-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Payment follow-up, connected",
+   "outcome": "Wants quotation",
+   "key": "quote",
+   "lead": "ENQ-DEMO-T6",
+   "note": "",
+   "metrics": {
+    "interactive": 6,
+    "small": 4,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "06-payment-outcomes",
+   "file": "06-payment-outcomes/a-connected-07-follow-up-later-1440.png",
+   "full": "06-payment-outcomes/a-connected-07-follow-up-later-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Payment follow-up, connected",
+   "outcome": "Follow up later",
+   "key": "followup",
+   "lead": "ENQ-DEMO-T6",
+   "note": "",
+   "metrics": {
+    "interactive": 22,
+    "small": 19,
+    "fields": [
+     "Hot lead: likely to buy soon (the follow-up is marked HOT)",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Follow-up date and time required (it goes on your My Day and",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 272,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "06-payment-outcomes",
+   "file": "06-payment-outcomes/a-connected-08-call-me-later-1440.png",
+   "full": "06-payment-outcomes/a-connected-08-call-me-later-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Payment follow-up, connected",
+   "outcome": "Call me later",
+   "key": "callback",
+   "lead": "ENQ-DEMO-T6",
+   "note": "",
+   "metrics": {
+    "interactive": 11,
+    "small": 9,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "06-payment-outcomes",
+   "file": "06-payment-outcomes/a-connected-09-language-barrier-1440.png",
+   "full": "06-payment-outcomes/a-connected-09-language-barrier-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Payment follow-up, connected",
+   "outcome": "Language barrier",
+   "key": "language",
+   "lead": "ENQ-DEMO-T6",
+   "note": "",
+   "metrics": {
+    "interactive": 7,
+    "small": 5,
+    "fields": [
+     "Which language does the customer speak? required",
+     "Note for the next salesman",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "06-payment-outcomes",
+   "file": "06-payment-outcomes/b-not-connected-00-outcome-list-1440.png",
+   "full": "06-payment-outcomes/b-not-connected-00-outcome-list-1440-full.png",
+   "screen": "Outcome window (step 2 of 3)",
+   "purpose": "Payment follow-up, not connected",
+   "outcome": "(list of 6)",
+   "lead": "ENQ-DEMO-T6",
+   "list": "No answer | Busy / call cut | Switched off | Not reachable | Plan a follow-up | Invalid / wrong number",
+   "metrics": {
+    "interactive": 7,
+    "small": 1,
+    "fields": [],
+    "tiles": 6,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "06-payment-outcomes",
+   "file": "06-payment-outcomes/b-not-connected-01-no-answer-1440.png",
+   "full": "06-payment-outcomes/b-not-connected-01-no-answer-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Payment follow-up, not connected",
+   "outcome": "No answer",
+   "key": "rnr",
+   "lead": "ENQ-DEMO-T6",
+   "note": "",
+   "metrics": {
+    "interactive": 12,
+    "small": 10,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "06-payment-outcomes",
+   "file": "06-payment-outcomes/b-not-connected-02-busy-call-cut-1440.png",
+   "full": "06-payment-outcomes/b-not-connected-02-busy-call-cut-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Payment follow-up, not connected",
+   "outcome": "Busy / call cut",
+   "key": "busy_callback",
+   "lead": "ENQ-DEMO-T6",
+   "note": "",
+   "metrics": {
+    "interactive": 12,
+    "small": 10,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "06-payment-outcomes",
+   "file": "06-payment-outcomes/b-not-connected-03-switched-off-1440.png",
+   "full": "06-payment-outcomes/b-not-connected-03-switched-off-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Payment follow-up, not connected",
+   "outcome": "Switched off",
+   "key": "switched_off",
+   "lead": "ENQ-DEMO-T6",
+   "note": "",
+   "metrics": {
+    "interactive": 12,
+    "small": 10,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 221,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "06-payment-outcomes",
+   "file": "06-payment-outcomes/b-not-connected-04-not-reachable-1440.png",
+   "full": "06-payment-outcomes/b-not-connected-04-not-reachable-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Payment follow-up, not connected",
+   "outcome": "Not reachable",
+   "key": "not_reachable",
+   "lead": "ENQ-DEMO-T6",
+   "note": "",
+   "metrics": {
+    "interactive": 12,
+    "small": 10,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "06-payment-outcomes",
+   "file": "06-payment-outcomes/b-not-connected-05-plan-a-follow-up-1440.png",
+   "full": "06-payment-outcomes/b-not-connected-05-plan-a-follow-up-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Payment follow-up, not connected",
+   "outcome": "Plan a follow-up",
+   "key": "nc_followup",
+   "lead": "ENQ-DEMO-T6",
+   "note": "",
+   "metrics": {
+    "interactive": 22,
+    "small": 19,
+    "fields": [
+     "Hot lead: likely to buy soon (the follow-up is marked HOT)",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Follow-up date and time required (it goes on your My Day and",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 305,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "06-payment-outcomes",
+   "file": "06-payment-outcomes/b-not-connected-06-invalid-wrong-number-1440.png",
+   "full": "06-payment-outcomes/b-not-connected-06-invalid-wrong-number-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Payment follow-up, not connected",
+   "outcome": "Invalid / wrong number",
+   "key": "wrong_number",
+   "lead": "ENQ-DEMO-T6",
+   "note": "",
+   "metrics": {
+    "interactive": 5,
+    "small": 3,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/a-amc-connected-00-outcome-list-1440.png",
+   "full": "07-other-call-outcomes/a-amc-connected-00-outcome-list-1440-full.png",
+   "screen": "Outcome window (step 2 of 3)",
+   "purpose": "AMC call (existing customer), connected",
+   "outcome": "(list of 8)",
+   "lead": "ENQ-DEMO-T6",
+   "list": "Interested in renewal | Renewal quotation required | Renewal postponed | Not interested in renewal | Needs spare parts | Needs service help | Follow up later | Call me later",
+   "metrics": {
+    "interactive": 9,
+    "small": 1,
+    "fields": [],
+    "tiles": 8,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/a-amc-connected-01-interested-in-renewal-1440.png",
+   "full": "07-other-call-outcomes/a-amc-connected-01-interested-in-renewal-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "AMC call (existing customer), connected",
+   "outcome": "Interested in renewal",
+   "key": "amc_renew",
+   "lead": "ENQ-DEMO-T6",
+   "note": "",
+   "metrics": {
+    "interactive": 5,
+    "small": 3,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/a-amc-connected-02-renewal-quotation-required-1440.png",
+   "full": "07-other-call-outcomes/a-amc-connected-02-renewal-quotation-required-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "AMC call (existing customer), connected",
+   "outcome": "Renewal quotation required",
+   "key": "amc_quote",
+   "lead": "ENQ-DEMO-T6",
+   "note": "",
+   "metrics": {
+    "interactive": 5,
+    "small": 3,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/a-amc-connected-03-renewal-postponed-1440.png",
+   "full": "07-other-call-outcomes/a-amc-connected-03-renewal-postponed-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "AMC call (existing customer), connected",
+   "outcome": "Renewal postponed",
+   "key": "amc_later",
+   "lead": "ENQ-DEMO-T6",
+   "note": "",
+   "metrics": {
+    "interactive": 11,
+    "small": 9,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/a-amc-connected-04-not-interested-in-renewal-1440.png",
+   "full": "07-other-call-outcomes/a-amc-connected-04-not-interested-in-renewal-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "AMC call (existing customer), connected",
+   "outcome": "Not interested in renewal",
+   "key": "amc_no",
+   "lead": "ENQ-DEMO-T6",
+   "note": "",
+   "metrics": {
+    "interactive": 5,
+    "small": 3,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/a-amc-connected-05-needs-spare-parts-1440.png",
+   "full": "07-other-call-outcomes/a-amc-connected-05-needs-spare-parts-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "AMC call (existing customer), connected",
+   "outcome": "Needs spare parts",
+   "key": "amc_spares",
+   "lead": "ENQ-DEMO-T6",
+   "note": "",
+   "metrics": {
+    "interactive": 5,
+    "small": 3,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/a-amc-connected-06-needs-service-help-1440.png",
+   "full": "07-other-call-outcomes/a-amc-connected-06-needs-service-help-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "AMC call (existing customer), connected",
+   "outcome": "Needs service help",
+   "key": "amc_service",
+   "lead": "ENQ-DEMO-T6",
+   "note": "",
+   "metrics": {
+    "interactive": 5,
+    "small": 3,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/a-amc-connected-07-follow-up-later-1440.png",
+   "full": "07-other-call-outcomes/a-amc-connected-07-follow-up-later-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "AMC call (existing customer), connected",
+   "outcome": "Follow up later",
+   "key": "followup",
+   "lead": "ENQ-DEMO-T6",
+   "note": "",
+   "metrics": {
+    "interactive": 22,
+    "small": 19,
+    "fields": [
+     "Hot lead: likely to buy soon (the follow-up is marked HOT)",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Follow-up date and time required (it goes on your My Day and",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 318,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/a-amc-connected-08-call-me-later-1440.png",
+   "full": "07-other-call-outcomes/a-amc-connected-08-call-me-later-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "AMC call (existing customer), connected",
+   "outcome": "Call me later",
+   "key": "callback",
+   "lead": "ENQ-DEMO-T6",
+   "note": "",
+   "metrics": {
+    "interactive": 11,
+    "small": 9,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/b-po-connected-00-outcome-list-1440.png",
+   "full": "07-other-call-outcomes/b-po-connected-00-outcome-list-1440-full.png",
+   "screen": "Outcome window (step 2 of 3)",
+   "purpose": "PO follow-up (quotation accepted, no PO), connected",
+   "outcome": "(list of 10)",
+   "lead": "ENQ-DEMO-T10",
+   "list": "Interested | Wants quotation | Wants a visit | Call me later | Follow up later | Call got disconnected | Price too high | Language barrier | Not interested | Invalid / wrong number",
+   "metrics": {
+    "interactive": 11,
+    "small": 1,
+    "fields": [],
+    "tiles": 10,
+    "extraScroll": 221,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/b-po-connected-01-interested-1440.png",
+   "full": "07-other-call-outcomes/b-po-connected-01-interested-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "PO follow-up (quotation accepted, no PO), connected",
+   "outcome": "Interested",
+   "key": "requirement",
+   "lead": "ENQ-DEMO-T10",
+   "note": "",
+   "metrics": {
+    "interactive": 6,
+    "small": 4,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/b-po-connected-02-wants-quotation-1440.png",
+   "full": "07-other-call-outcomes/b-po-connected-02-wants-quotation-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "PO follow-up (quotation accepted, no PO), connected",
+   "outcome": "Wants quotation",
+   "key": "quote",
+   "lead": "ENQ-DEMO-T10",
+   "note": "",
+   "metrics": {
+    "interactive": 6,
+    "small": 4,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/b-po-connected-03-wants-a-visit-1440.png",
+   "full": "07-other-call-outcomes/b-po-connected-03-wants-a-visit-1440-full.png",
+   "screen": "After choosing the outcome",
+   "purpose": "PO follow-up (quotation accepted, no PO), connected",
+   "outcome": "Wants a visit",
+   "key": "visit",
+   "lead": "ENQ-DEMO-T10",
+   "note": "Tile shown as locked",
+   "metrics": {
+    "interactive": 11,
+    "small": 1,
+    "fields": [],
+    "tiles": 10,
+    "extraScroll": 275,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/b-po-connected-04-call-me-later-1440.png",
+   "full": "07-other-call-outcomes/b-po-connected-04-call-me-later-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "PO follow-up (quotation accepted, no PO), connected",
+   "outcome": "Call me later",
+   "key": "callback",
+   "lead": "ENQ-DEMO-T10",
+   "note": "",
+   "metrics": {
+    "interactive": 11,
+    "small": 9,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/b-po-connected-05-follow-up-later-1440.png",
+   "full": "07-other-call-outcomes/b-po-connected-05-follow-up-later-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "PO follow-up (quotation accepted, no PO), connected",
+   "outcome": "Follow up later",
+   "key": "followup",
+   "lead": "ENQ-DEMO-T10",
+   "note": "",
+   "metrics": {
+    "interactive": 22,
+    "small": 19,
+    "fields": [
+     "Hot lead: likely to buy soon (the follow-up is marked HOT)",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Follow-up date and time required (it goes on your My Day and",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 225,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/b-po-connected-06-call-got-disconnected-1440.png",
+   "full": "07-other-call-outcomes/b-po-connected-06-call-got-disconnected-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "PO follow-up (quotation accepted, no PO), connected",
+   "outcome": "Call got disconnected",
+   "key": "disconnected",
+   "lead": "ENQ-DEMO-T10",
+   "note": "",
+   "metrics": {
+    "interactive": 11,
+    "small": 9,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/b-po-connected-07-price-too-high-1440.png",
+   "full": "07-other-call-outcomes/b-po-connected-07-price-too-high-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "PO follow-up (quotation accepted, no PO), connected",
+   "outcome": "Price too high",
+   "key": "cost_high",
+   "lead": "ENQ-DEMO-T10",
+   "note": "",
+   "metrics": {
+    "interactive": 14,
+    "small": 9,
+    "fields": [
+     "Related quotation (optional)",
+     "Customer's budget / expected price (\u20b9)",
+     "Discount requested (%)",
+     "Competitor (optional)",
+     "Competitor price (\u20b9)",
+     "Why does the customer feel the price is high? required",
+     "Sales Engineer's observation (optional)",
+     "Supporting document (optional, up to 10 MB)",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 385,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/b-po-connected-08-language-barrier-1440.png",
+   "full": "07-other-call-outcomes/b-po-connected-08-language-barrier-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "PO follow-up (quotation accepted, no PO), connected",
+   "outcome": "Language barrier",
+   "key": "language",
+   "lead": "ENQ-DEMO-T10",
+   "note": "",
+   "metrics": {
+    "interactive": 7,
+    "small": 5,
+    "fields": [
+     "Which language does the customer speak? required",
+     "Note for the next salesman",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/b-po-connected-09-not-interested-1440.png",
+   "full": "07-other-call-outcomes/b-po-connected-09-not-interested-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "PO follow-up (quotation accepted, no PO), connected",
+   "outcome": "Not interested",
+   "key": "not_interested",
+   "lead": "ENQ-DEMO-T10",
+   "note": "",
+   "metrics": {
+    "interactive": 6,
+    "small": 4,
+    "fields": [
+     "Reason",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/b-po-connected-10-invalid-wrong-number-1440.png",
+   "full": "07-other-call-outcomes/b-po-connected-10-invalid-wrong-number-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "PO follow-up (quotation accepted, no PO), connected",
+   "outcome": "Invalid / wrong number",
+   "key": "wrong_number",
+   "lead": "ENQ-DEMO-T10",
+   "note": "",
+   "metrics": {
+    "interactive": 5,
+    "small": 3,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/c-approval-connected-00-outcome-list-1440.png",
+   "full": "07-other-call-outcomes/c-approval-connected-00-outcome-list-1440-full.png",
+   "screen": "Outcome window (step 2 of 3)",
+   "purpose": "Quotation waiting for approval, connected",
+   "outcome": "(list of 10)",
+   "lead": "ENQ-DEMO-T8",
+   "list": "Interested | Wants quotation | Wants a visit | Call me later | Follow up later | Call got disconnected | Price too high | Language barrier | Not interested | Invalid / wrong number",
+   "metrics": {
+    "interactive": 11,
+    "small": 1,
+    "fields": [],
+    "tiles": 10,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/c-approval-connected-01-interested-1440.png",
+   "full": "07-other-call-outcomes/c-approval-connected-01-interested-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Quotation waiting for approval, connected",
+   "outcome": "Interested",
+   "key": "requirement",
+   "lead": "ENQ-DEMO-T8",
+   "note": "",
+   "metrics": {
+    "interactive": 6,
+    "small": 4,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/c-approval-connected-02-wants-quotation-1440.png",
+   "full": "07-other-call-outcomes/c-approval-connected-02-wants-quotation-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Quotation waiting for approval, connected",
+   "outcome": "Wants quotation",
+   "key": "quote",
+   "lead": "ENQ-DEMO-T8",
+   "note": "",
+   "metrics": {
+    "interactive": 6,
+    "small": 4,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 221,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/c-approval-connected-03-wants-a-visit-1440.png",
+   "full": "07-other-call-outcomes/c-approval-connected-03-wants-a-visit-1440-full.png",
+   "screen": "After choosing the outcome",
+   "purpose": "Quotation waiting for approval, connected",
+   "outcome": "Wants a visit",
+   "key": "visit",
+   "lead": "ENQ-DEMO-T8",
+   "note": "Tile shown as locked",
+   "metrics": {
+    "interactive": 11,
+    "small": 1,
+    "fields": [],
+    "tiles": 10,
+    "extraScroll": 275,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/c-approval-connected-04-call-me-later-1440.png",
+   "full": "07-other-call-outcomes/c-approval-connected-04-call-me-later-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Quotation waiting for approval, connected",
+   "outcome": "Call me later",
+   "key": "callback",
+   "lead": "ENQ-DEMO-T8",
+   "note": "",
+   "metrics": {
+    "interactive": 11,
+    "small": 9,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/c-approval-connected-05-follow-up-later-1440.png",
+   "full": "07-other-call-outcomes/c-approval-connected-05-follow-up-later-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Quotation waiting for approval, connected",
+   "outcome": "Follow up later",
+   "key": "followup",
+   "lead": "ENQ-DEMO-T8",
+   "note": "",
+   "metrics": {
+    "interactive": 22,
+    "small": 19,
+    "fields": [
+     "Hot lead: likely to buy soon (the follow-up is marked HOT)",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Follow-up date and time required (it goes on your My Day and",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 225,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/c-approval-connected-06-call-got-disconnected-1440.png",
+   "full": "07-other-call-outcomes/c-approval-connected-06-call-got-disconnected-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Quotation waiting for approval, connected",
+   "outcome": "Call got disconnected",
+   "key": "disconnected",
+   "lead": "ENQ-DEMO-T8",
+   "note": "",
+   "metrics": {
+    "interactive": 11,
+    "small": 9,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/c-approval-connected-07-price-too-high-1440.png",
+   "full": "07-other-call-outcomes/c-approval-connected-07-price-too-high-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Quotation waiting for approval, connected",
+   "outcome": "Price too high",
+   "key": "cost_high",
+   "lead": "ENQ-DEMO-T8",
+   "note": "",
+   "metrics": {
+    "interactive": 14,
+    "small": 9,
+    "fields": [
+     "Related quotation (optional)",
+     "Customer's budget / expected price (\u20b9)",
+     "Discount requested (%)",
+     "Competitor (optional)",
+     "Competitor price (\u20b9)",
+     "Why does the customer feel the price is high? required",
+     "Sales Engineer's observation (optional)",
+     "Supporting document (optional, up to 10 MB)",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 385,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/c-approval-connected-08-language-barrier-1440.png",
+   "full": "07-other-call-outcomes/c-approval-connected-08-language-barrier-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Quotation waiting for approval, connected",
+   "outcome": "Language barrier",
+   "key": "language",
+   "lead": "ENQ-DEMO-T8",
+   "note": "",
+   "metrics": {
+    "interactive": 7,
+    "small": 5,
+    "fields": [
+     "Which language does the customer speak? required",
+     "Note for the next salesman",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 221,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/c-approval-connected-09-not-interested-1440.png",
+   "full": "07-other-call-outcomes/c-approval-connected-09-not-interested-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Quotation waiting for approval, connected",
+   "outcome": "Not interested",
+   "key": "not_interested",
+   "lead": "ENQ-DEMO-T8",
+   "note": "",
+   "metrics": {
+    "interactive": 6,
+    "small": 4,
+    "fields": [
+     "Reason",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "07-other-call-outcomes",
+   "file": "07-other-call-outcomes/c-approval-connected-10-invalid-wrong-number-1440.png",
+   "full": "07-other-call-outcomes/c-approval-connected-10-invalid-wrong-number-1440-full.png",
+   "screen": "Outcome details (step 3 of 3)",
+   "purpose": "Quotation waiting for approval, connected",
+   "outcome": "Invalid / wrong number",
+   "key": "wrong_number",
+   "lead": "ENQ-DEMO-T8",
+   "note": "",
+   "metrics": {
+    "interactive": 5,
+    "small": 3,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "08-related-workflows",
+   "file": "08-related-workflows/01-interested-requirement-collection-1440.png",
+   "full": "08-related-workflows/01-interested-requirement-collection-1440-full.png",
+   "screen": "Interested \u2192 requirement",
+   "purpose": "New enquiry",
+   "outcome": "Interested",
+   "lead": "ENQ-DEMO-11",
+   "metrics": {
+    "interactive": 6,
+    "small": 4,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "08-related-workflows",
+   "file": "08-related-workflows/02-technical-requirement-form-machine-questions-1440.png",
+   "full": "08-related-workflows/02-technical-requirement-form-machine-questions-1440-full.png",
+   "screen": "Requirements tab: machine questions",
+   "purpose": "New enquiry",
+   "outcome": "-",
+   "lead": "ENQ-DEMO-11",
+   "note": "Pressed \"+ Add\"",
+   "metrics": {
+    "interactive": 90,
+    "small": 72,
+    "fields": [
+     "What will be packed",
+     "Pack size",
+     "Output",
+     "Output unit",
+     "hours a day",
+     "Later / future output",
+     "Customer\u2019s budget (\u20b9) optional; enter only what the customer",
+     "Model the customer named optional",
+     "Anything else optional"
+    ],
+    "tiles": 0,
+    "extraScroll": 1158,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "08-related-workflows",
+   "file": "08-related-workflows/03-quotation-request-wants-quotation-1440.png",
+   "full": "08-related-workflows/03-quotation-request-wants-quotation-1440-full.png",
+   "screen": "Wants quotation \u2192 quotation questions",
+   "purpose": "New enquiry",
+   "outcome": "Wants quotation",
+   "lead": "ENQ-DEMO-11",
+   "metrics": {
+    "interactive": 6,
+    "small": 4,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "08-related-workflows",
+   "file": "08-related-workflows/04-callback-date-time-hot-tick-1440.png",
+   "full": "08-related-workflows/04-callback-date-time-hot-tick-1440-full.png",
+   "screen": "Call me later \u2192 call-back date/time (+ HOT tick)",
+   "purpose": "New enquiry",
+   "outcome": "Call me later",
+   "lead": "ENQ-DEMO-11",
+   "metrics": {
+    "interactive": 11,
+    "small": 9,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "08-related-workflows",
+   "file": "08-related-workflows/05-callback-change-date-time-1440.png",
+   "full": "08-related-workflows/05-callback-change-date-time-1440-full.png",
+   "screen": "Call-back: change date and time",
+   "purpose": "New enquiry",
+   "outcome": "Call me later",
+   "lead": "ENQ-DEMO-11",
+   "metrics": {
+    "interactive": 11,
+    "small": 9,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "08-related-workflows",
+   "file": "08-related-workflows/06-follow-up-later-how-and-why-1440.png",
+   "full": "08-related-workflows/06-follow-up-later-how-and-why-1440-full.png",
+   "screen": "Follow up later \u2192 how / why / when",
+   "purpose": "New enquiry",
+   "outcome": "Follow up later",
+   "lead": "ENQ-DEMO-11",
+   "metrics": {
+    "interactive": 22,
+    "small": 19,
+    "fields": [
+     "Hot lead: likely to buy soon (the follow-up is marked HOT)",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Follow-up date and time required (it goes on your My Day and",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 225,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "08-related-workflows",
+   "file": "08-related-workflows/07-language-reassignment-1440.png",
+   "full": "08-related-workflows/07-language-reassignment-1440-full.png",
+   "screen": "Language barrier \u2192 hand over to a salesman who speaks it",
+   "purpose": "New enquiry",
+   "outcome": "Language barrier",
+   "lead": "ENQ-DEMO-11",
+   "metrics": {
+    "interactive": 7,
+    "small": 5,
+    "fields": [
+     "Which language does the customer speak? required",
+     "Note for the next salesman",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "08-related-workflows",
+   "file": "08-related-workflows/08-wrong-number-verification-1440.png",
+   "full": "08-related-workflows/08-wrong-number-verification-1440-full.png",
+   "screen": "Wrong number \u2192 number flagged to Inside Sales",
+   "purpose": "New enquiry",
+   "outcome": "Wrong number",
+   "lead": "ENQ-DEMO-11",
+   "metrics": {
+    "interactive": 5,
+    "small": 3,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "08-related-workflows",
+   "file": "08-related-workflows/09-field-visit-request-locked-no-requirement-1440.png",
+   "full": "08-related-workflows/09-field-visit-request-locked-no-requirement-1440-full.png",
+   "screen": "Wants a visit (no requirement saved yet)",
+   "purpose": "New enquiry",
+   "outcome": "Wants a visit",
+   "lead": "ENQ-DEMO-11",
+   "metrics": {
+    "interactive": 11,
+    "small": 1,
+    "fields": [],
+    "tiles": 10,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "08-related-workflows",
+   "file": "08-related-workflows/10-field-visit-request-booking-1440.png",
+   "full": "08-related-workflows/10-field-visit-request-booking-1440-full.png",
+   "screen": "Wants a visit \u2192 appointment booking",
+   "purpose": "Follow-up with requirement",
+   "outcome": "Wants a visit",
+   "lead": "ENQ-DEMO-T3",
+   "metrics": {
+    "interactive": 8,
+    "small": 3,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 201,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "08-related-workflows",
+   "file": "08-related-workflows/11-designer-request-entry-in-sales-tab-1440.png",
+   "full": "08-related-workflows/11-designer-request-entry-in-sales-tab-1440-full.png",
+   "screen": "Sales tab: Design block (ask the designer)",
+   "purpose": "New enquiry",
+   "outcome": "-",
+   "lead": "ENQ-DEMO-11",
+   "metrics": {
+    "interactive": 27,
+    "small": 16,
+    "fields": [
+     "Machine 1",
+     "Quantity for machine 1",
+     "Send to State Head for approval before sharing with the cust"
+    ],
+    "tiles": 0,
+    "extraScroll": 473,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "08-related-workflows",
+   "file": "08-related-workflows/12-designer-request-form-1440.png",
+   "full": "08-related-workflows/12-designer-request-form-1440-full.png",
+   "screen": "New design request form (Design Requests page)",
+   "purpose": "New enquiry",
+   "outcome": "-",
+   "lead": "ENQ-DEMO-11",
+   "metrics": {
+    "interactive": 11,
+    "small": 2,
+    "fields": [
+     "Customer",
+     "What does the customer need? required",
+     "Urgent",
+     "Needed by"
+    ],
+    "tiles": 0,
+    "extraScroll": 60,
+    "dialogs": 0,
+    "nameRepeats": 0,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "08-related-workflows",
+   "file": "08-related-workflows/13-design-block-drawing-ready-1440.png",
+   "full": "08-related-workflows/13-design-block-drawing-ready-1440-full.png",
+   "screen": "Sales tab: design drawing ready to share",
+   "purpose": "Design follow-up",
+   "outcome": "-",
+   "lead": "ENQ-0155",
+   "metrics": {
+    "interactive": 27,
+    "small": 16,
+    "fields": [
+     "Machine 1",
+     "Quantity for machine 1",
+     "Send to State Head for approval before sharing with the cust"
+    ],
+    "tiles": 0,
+    "extraScroll": 515,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "08-related-workflows",
+   "file": "08-related-workflows/14-quotation-in-sales-tab-1440.png",
+   "full": "08-related-workflows/14-quotation-in-sales-tab-1440-full.png",
+   "screen": "Sales tab: sent quotation",
+   "purpose": "Quotation follow-up",
+   "outcome": "-",
+   "lead": "ENQ-DEMO-T5",
+   "metrics": {
+    "interactive": 35,
+    "small": 24,
+    "fields": [
+     "After sending, call the customer back",
+     "Expected order date",
+     "Machine 1",
+     "Quantity for machine 1",
+     "Send to State Head for approval before sharing with the cust"
+    ],
+    "tiles": 0,
+    "extraScroll": 757,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "08-related-workflows",
+   "file": "08-related-workflows/15-discount-request-price-too-high-1440.png",
+   "full": "08-related-workflows/15-discount-request-price-too-high-1440-full.png",
+   "screen": "Price too high \u2192 discount / approval",
+   "purpose": "Quotation follow-up",
+   "outcome": "Price too high",
+   "lead": "ENQ-DEMO-T5",
+   "metrics": {
+    "interactive": 14,
+    "small": 9,
+    "fields": [
+     "Related quotation (optional)",
+     "Customer's budget / expected price (\u20b9)",
+     "Discount requested (%)",
+     "Competitor (optional)",
+     "Competitor price (\u20b9)",
+     "Why does the customer feel the price is high? required",
+     "Sales Engineer's observation (optional)",
+     "Supporting document (optional, up to 10 MB)",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 385,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "08-related-workflows",
+   "file": "08-related-workflows/16-po-follow-up-1440.png",
+   "full": "08-related-workflows/16-po-follow-up-1440-full.png",
+   "screen": "PO awaited \u2192 follow-up date",
+   "purpose": "Quotation follow-up",
+   "outcome": "PO awaited",
+   "lead": "ENQ-DEMO-T5",
+   "metrics": {
+    "interactive": 11,
+    "small": 9,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 60,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "08-related-workflows",
+   "file": "08-related-workflows/17-po-customer-sales-tab-1440.png",
+   "full": "08-related-workflows/17-po-customer-sales-tab-1440-full.png",
+   "screen": "Sales tab: accepted quotation, PO awaited",
+   "purpose": "PO follow-up",
+   "outcome": "-",
+   "lead": "ENQ-DEMO-T10",
+   "metrics": {
+    "interactive": 33,
+    "small": 22,
+    "fields": [
+     "Machine 1",
+     "Quantity for machine 1",
+     "Send to State Head for approval before sharing with the cust"
+    ],
+    "tiles": 0,
+    "extraScroll": 606,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "08-related-workflows",
+   "file": "08-related-workflows/18-payment-made-report-payment-1440.png",
+   "full": "08-related-workflows/18-payment-made-report-payment-1440-full.png",
+   "screen": "Payment made \u2192 report it",
+   "purpose": "Payment follow-up",
+   "outcome": "Payment made",
+   "lead": "ENQ-DEMO-T6",
+   "metrics": {
+    "interactive": 5,
+    "small": 3,
+    "fields": [
+     "Remarks (e.g. \"paid by NEFT this morning\")",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 60,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "08-related-workflows",
+   "file": "08-related-workflows/20-state-head-assistance-block-1440.png",
+   "full": "08-related-workflows/20-state-head-assistance-block-1440-full.png",
+   "screen": "Sales tab: Management help block",
+   "purpose": "Any",
+   "outcome": "-",
+   "lead": "ENQ-DEMO-T6",
+   "metrics": {
+    "interactive": 35,
+    "small": 24,
+    "fields": [
+     "After sending, call the customer back",
+     "Machine 1",
+     "Quantity for machine 1",
+     "Send to State Head for approval before sharing with the cust"
+    ],
+    "tiles": 0,
+    "extraScroll": 1044,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "08-related-workflows",
+   "file": "08-related-workflows/21-state-head-help-form-1440.png",
+   "full": "08-related-workflows/21-state-head-help-form-1440-full.png",
+   "screen": "Ask the State Head for help",
+   "purpose": "Any",
+   "outcome": "-",
+   "lead": "ENQ-DEMO-T6",
+   "metrics": {
+    "interactive": 37,
+    "small": 24,
+    "fields": [
+     "After sending, call the customer back",
+     "Machine 1",
+     "Quantity for machine 1",
+     "Send to State Head for approval before sharing with the cust",
+     "What help do you need from the State Head? required",
+     "Urgent"
+    ],
+    "tiles": 0,
+    "extraScroll": 1239,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "08-related-workflows",
+   "file": "08-related-workflows/22-ownership-transfer-form-1440.png",
+   "full": "08-related-workflows/22-ownership-transfer-form-1440-full.png",
+   "screen": "Request ownership transfer",
+   "purpose": "Any",
+   "outcome": "-",
+   "lead": "ENQ-DEMO-T6",
+   "metrics": {
+    "interactive": 37,
+    "small": 24,
+    "fields": [
+     "After sending, call the customer back",
+     "Machine 1",
+     "Quantity for machine 1",
+     "Send to State Head for approval before sharing with the cust",
+     "Why should the State Head take over this customer? required",
+     "Urgent"
+    ],
+    "tiles": 0,
+    "extraScroll": 1239,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "08-related-workflows",
+   "file": "08-related-workflows/23-customer-closure-not-interested-1440.png",
+   "full": "08-related-workflows/23-customer-closure-not-interested-1440-full.png",
+   "screen": "Not interested \u2192 closure reason",
+   "purpose": "New enquiry",
+   "outcome": "Not interested",
+   "lead": "ENQ-DEMO-11",
+   "metrics": {
+    "interactive": 6,
+    "small": 4,
+    "fields": [
+     "Reason",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 60,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "10-errors-and-edge-cases",
+   "file": "10-errors-and-edge-cases/01-save-without-customer-response-1440.png",
+   "full": "10-errors-and-edge-cases/01-save-without-customer-response-1440-full.png",
+   "screen": "Save pressed with no customer response",
+   "purpose": "New enquiry",
+   "outcome": "(none)",
+   "lead": "ENQ-DEMO-11",
+   "metrics": {
+    "interactive": 16,
+    "small": 9,
+    "fields": [
+     "Call status required",
+     "Customer response required"
+    ],
+    "tiles": 0,
+    "extraScroll": 60,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": [
+     "Choose the customer response."
+    ]
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "10-errors-and-edge-cases",
+   "file": "10-errors-and-edge-cases/02-not-interested-without-reason-1440.png",
+   "full": "10-errors-and-edge-cases/02-not-interested-without-reason-1440-full.png",
+   "screen": "Not interested saved without a reason",
+   "purpose": "New enquiry",
+   "outcome": "Not interested",
+   "lead": "ENQ-DEMO-11",
+   "metrics": {
+    "interactive": 11,
+    "small": 2,
+    "fields": [
+     "Customer",
+     "What does the customer need? required",
+     "Urgent",
+     "Needed by"
+    ],
+    "tiles": 0,
+    "extraScroll": 60,
+    "dialogs": 0,
+    "nameRepeats": 0,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "10-errors-and-edge-cases",
+   "file": "10-errors-and-edge-cases/03-follow-up-later-missing-fields-1440.png",
+   "full": "10-errors-and-edge-cases/03-follow-up-later-missing-fields-1440-full.png",
+   "screen": "Follow up later saved without how / why",
+   "purpose": "New enquiry",
+   "outcome": "Follow up later",
+   "lead": "ENQ-DEMO-11",
+   "metrics": {
+    "interactive": 22,
+    "small": 19,
+    "fields": [
+     "Hot lead: likely to buy soon (the follow-up is marked HOT)",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Follow-up date and time required (it goes on your My Day and",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 258,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": [
+     "Choose why you will follow up."
+    ]
+   },
+   "note": " Customer shows \"Lost\": the previous test (Not interested without a reason) was saved, because that save is not blocked."
+  },
+  {
+   "width": "1440",
+   "folder": "10-errors-and-edge-cases",
+   "file": "10-errors-and-edge-cases/04-interested-without-requirement-1440.png",
+   "full": "10-errors-and-edge-cases/04-interested-without-requirement-1440-full.png",
+   "screen": "Interested saved before the requirement",
+   "purpose": "New enquiry",
+   "outcome": "Interested",
+   "lead": "ENQ-DEMO-11",
+   "metrics": {
+    "interactive": 90,
+    "small": 72,
+    "fields": [
+     "What will be packed",
+     "Pack size",
+     "Output",
+     "Output unit",
+     "hours a day",
+     "Later / future output",
+     "Customer\u2019s budget (\u20b9) optional; enter only what the customer",
+     "Model the customer named optional",
+     "Anything else optional"
+    ],
+    "tiles": 0,
+    "extraScroll": 1191,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   },
+   "note": " Customer shows \"Lost\": the previous test (Not interested without a reason) was saved, because that save is not blocked. This save also went through: an \"Interested\" call was recorded on the closed enquiry without reopening it."
+  },
+  {
+   "width": "1440",
+   "folder": "10-errors-and-edge-cases",
+   "file": "10-errors-and-edge-cases/05-design-changes-without-note-1440.png",
+   "full": "10-errors-and-edge-cases/05-design-changes-without-note-1440-full.png",
+   "screen": "Design changes saved without saying what",
+   "purpose": "Design follow-up",
+   "outcome": "Design changes required",
+   "lead": "ENQ-0155",
+   "metrics": {
+    "interactive": 11,
+    "small": 9,
+    "fields": [
+     "What does the customer want changed? required",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 79,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": [
+     "Choose when to call back: date and time."
+    ]
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "10-errors-and-edge-cases",
+   "file": "10-errors-and-edge-cases/06-po-awaited-without-follow-up-date-1440.png",
+   "full": "10-errors-and-edge-cases/06-po-awaited-without-follow-up-date-1440-full.png",
+   "screen": "PO awaited saved with the follow-up date cleared",
+   "purpose": "Quotation follow-up",
+   "outcome": "PO awaited",
+   "lead": "ENQ-DEMO-T5",
+   "metrics": {
+    "interactive": 11,
+    "small": 9,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 79,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": [
+     "Choose when to call back: date and time."
+    ]
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "10-errors-and-edge-cases",
+   "file": "10-errors-and-edge-cases/07-closing-card-with-unsaved-call-1440.png",
+   "full": "10-errors-and-edge-cases/07-closing-card-with-unsaved-call-1440-full.png",
+   "screen": "Closing the card with a call started but not saved",
+   "purpose": "New enquiry",
+   "outcome": "-",
+   "lead": "ENQ-DEMO-11",
+   "metrics": {
+    "interactive": 18,
+    "small": 11,
+    "fields": [
+     "Call status required",
+     "Customer response required"
+    ],
+    "tiles": 0,
+    "extraScroll": 60,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "10-errors-and-edge-cases",
+   "file": "10-errors-and-edge-cases/11-call-me-later-without-callback-date-1440.png",
+   "full": "10-errors-and-edge-cases/11-call-me-later-without-callback-date-1440-full.png",
+   "screen": "Call me later saved without a call-back date",
+   "purpose": "New enquiry",
+   "outcome": "Call me later",
+   "lead": "ENQ-DEMO-21",
+   "note": "",
+   "metrics": {
+    "interactive": 11,
+    "small": 9,
+    "fields": [
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker",
+     "Reschedule the call: call back on required",
+     "Time"
+    ],
+    "tiles": 0,
+    "extraScroll": 79,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": [
+     "Choose when to call back: date and time."
+    ]
+   }
+  }
+ ],
+ "missed": [],
+ "errs": []
+}

@@ -90,9 +90,11 @@ export default function CommandCenterTab({ onNavigateTab }: { onNavigateTab?: (t
   const [resolutionNote, setResolutionNote] = useState("");
   const [assigneeId, setAssigneeId] = useState("");
   const [staffUsers, setStaffUsers] = useState<Array<{ id: string; name: string; email: string }>>([]);
+  const [errorMsg, setErrorMsg] = useState("");
 
   async function load(sync = false) {
     setLoading(true);
+    setErrorMsg("");
     try {
       const res = await api.get<CommandCenterSnapshot>("/admin/v3/command-center", {
         params: {
@@ -106,6 +108,8 @@ export default function CommandCenterTab({ onNavigateTab }: { onNavigateTab?: (t
         },
       });
       setData(res.data);
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.error || "Failed to load command center snapshot.");
     } finally {
       setLoading(false);
     }
@@ -202,16 +206,19 @@ export default function CommandCenterTab({ onNavigateTab }: { onNavigateTab?: (t
       ]
     : [];
 
+  const criticalTiles = metricTiles.filter((t) => t.warn);
+  const routineTiles = metricTiles.filter((t) => !t.warn);
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold flex items-center gap-2">
+          <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <ShieldAlert size={20} className="text-brand-blue" />
             Marketplace Command Center &amp; Exception Queue
           </h2>
-          <p className="text-xs text-gray-500 dark:text-dark-textMuted">
-            Real-time operational health across orders, payments, refunds, logistics, jobs, integrations, and security.
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Active critical alerts prioritized above platform health telemetry.
           </p>
         </div>
         <div className="flex gap-2">
@@ -225,22 +232,53 @@ export default function CommandCenterTab({ onNavigateTab }: { onNavigateTab?: (t
         </div>
       </div>
 
-      {/* 17 Live Operational Health Tiles */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        {metricTiles.map((tile) => (
-          <button
-            key={tile.label}
-            type="button"
-            onClick={() => onNavigateTab?.(tile.tab)}
-            className={`card p-3 text-left hover:border-brand-blue/50 transition ${tile.warn ? "border-red-300 bg-red-50/40 dark:bg-red-950/20" : ""}`}
-          >
-            <p className="text-[11px] text-gray-500 dark:text-dark-textMuted truncate">{tile.label}</p>
-            <p className={`text-base font-bold mt-1 ${tile.warn ? "text-red-600 dark:text-red-400" : ""}`}>
-              {tile.value}
-            </p>
-          </button>
-        ))}
-      </div>
+      {errorMsg && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700">{errorMsg}</div>
+      )}
+
+      {/* Priority Critical Alert Signals (distinct visual prominence) */}
+      {criticalTiles.length > 0 && (
+        <div className="rounded-xl border border-red-200 dark:border-red-900/70 bg-red-50/70 dark:bg-red-950/30 p-4 space-y-2.5">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-red-700 dark:text-red-300">
+            Immediate Attention Required ({criticalTiles.length})
+          </p>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+            {criticalTiles.map((tile) => (
+              <button
+                key={tile.label}
+                type="button"
+                onClick={() => onNavigateTab?.(tile.tab)}
+                className="rounded-lg bg-white dark:bg-slate-900 border border-red-300 dark:border-red-800 p-3 text-left hover:border-red-500 transition shadow-xs"
+              >
+                <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 truncate">{tile.label}</p>
+                <p className="text-lg font-bold text-red-600 dark:text-red-400 mt-0.5 tabular-nums">{tile.value}</p>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Routine Platform Telemetry Grid */}
+      {routineTiles.length > 0 && (
+        <details className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4" open>
+          <summary className="cursor-pointer text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 select-none">
+            Live Platform Telemetry ({routineTiles.length} healthy signals)
+          </summary>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 mt-3">
+            {routineTiles.map((tile) => (
+              <button
+                key={tile.label}
+                type="button"
+                onClick={() => onNavigateTab?.(tile.tab)}
+                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 p-2.5 text-left hover:border-brand-blue/50 transition"
+              >
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{tile.label}</p>
+                <p className="text-sm font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums">{tile.value}</p>
+              </button>
+            ))}
+          </div>
+        </details>
+      )}
 
       {/* Filters */}
       <div className="card p-4 flex flex-wrap gap-2 items-center">

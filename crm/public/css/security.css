@@ -1,0 +1,29 @@
+/* Sign-in security (3 Nov 2026): security code step, forgot password, Setup > Security & sign-in, user menu. */
+.login-link { background: none; border: 0; padding: 6px 0; margin-top: 8px; color: #0b5ea8; font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; }
+.login-link:disabled { color: #94a3b8; cursor: default; text-decoration: none; }
+.login-row { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.login-step-note { font-size: 13.5px; line-height: 1.5; color: #334155; margin: 0 0 12px; }
+.login-check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #334155; margin: 4px 0 12px; }
+#li_otp, #fp_code { letter-spacing: 6px; font-size: 18px; text-align: center; }
+
+.sec-logout-all { display: block; width: 100%; margin-top: 8px; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #b91c1c; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.sec-logout-all:hover { background: #fef2f2; }
+
+.sec-root { max-width: 980px; }
+.sec-h { font-size: 18px; margin: 0 0 6px; }
+.sec-h3 { font-size: 15px; margin: 20px 0 8px; }
+.sec-note { color: #475569; font-size: 13px; line-height: 1.5; }
+.sec-sub { color: #64748b; font-size: 12px; }
+.sec-box { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 14px 12px; margin: 12px 0; }
+.sec-box legend { font-weight: 600; padding: 0 4px; }
+.sec-row { display: flex; align-items: flex-start; gap: 8px; margin: 6px 0; font-size: 14px; }
+.sec-field { display: block; font-size: 13px; color: #334155; margin-top: 10px; }
+.sec-field input { display: block; width: 140px; margin-top: 4px; padding: 7px 8px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; }
+.sec-test { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: #f8fafc; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sec-test .sec-note { flex-basis: 100%; margin: 0; }
+.sec-test input { width: 160px; padding: 7px 8px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; letter-spacing: 3px; }
+.sec-actions { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+.sec-table-wrap { overflow-x: auto; }
+.sec-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.sec-table th, .sec-table td { text-align: left; padding: 8px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+.sec-table th { color: #475569; font-weight: 600; background: #f8fafc; }

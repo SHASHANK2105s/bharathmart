@@ -2,6 +2,8 @@ import { Router } from "express";
 import multer from "multer";
 import { prisma } from "../lib/prisma";
 import { AuthedRequest, optionalAuth, requireAuth } from "../middleware/auth";
+import { scanUploads } from "../middleware/malwareScan";
+import { InvalidFileTypeError, verifyUploadedFile } from "../utils/fileValidation";
 import { hashDistance, hashImageBuffer, hashImageUrl, mapWithConcurrency } from "../utils/imageHash";
 import { expandMultilingualQuery, findFuzzySuggestion } from "../utils/searchHelpers";
 
@@ -104,9 +106,10 @@ async function findKeywordMatches(keywords: string[]): Promise<ProductWithRelati
 // 500-ing or going blank because of a decode hiccup or an unreachable
 // image host — and keeps the request/response contract identical to
 // before so the frontend (VisualSearchModal.tsx) needs no changes.
-router.post("/visual", upload.single("image"), async (req, res, next) => {
+router.post("/visual", upload.single("image"), scanUploads, async (req, res, next) => {
   try {
     if (!req.file) return res.status(400).json({ error: "No image file provided (field name: image)" });
+    await verifyUploadedFile(req.file.buffer, "image");
 
     const hint = typeof req.body?.hint === "string" ? req.body.hint : "";
     const rawKeywordSource = `${req.file.originalname} ${hint}`;
@@ -159,6 +162,9 @@ router.post("/visual", upload.single("image"), async (req, res, next) => {
       products,
     });
   } catch (err) {
+    if (err instanceof InvalidFileTypeError) {
+      return res.status(400).json({ error: err.message });
+    }
     next(err);
   }
 });

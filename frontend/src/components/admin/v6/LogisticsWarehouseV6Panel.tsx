@@ -11,7 +11,7 @@ export default function LogisticsWarehouseV6Panel() {
   const [subTab, setSubTab] = useState<"fulfilment" | "warehouses" | "adjustments" | "exceptions" | "sla">("fulfilment");
 
   const [excForm, setExcForm] = useState({ orderId: "", exceptionType: "FAILED_DELIVERY", courierName: "", awbNumber: "", claimAmountInr: "" });
-  const [staffForm, setStaffForm] = useState({ warehouseId: "", userId: "", staffRole: "PICKER", shift: "DAY" });
+  const [staffForm, setStaffForm] = useState({ warehouseId: "", userId: "", staffRole: "PACKER", shift: "DAY" });
 
   async function loadAll() {
     setLoading(true);
@@ -171,7 +171,7 @@ export default function LogisticsWarehouseV6Panel() {
               </select>
               <input required value={staffForm.userId} onChange={(e) => setStaffForm({ ...staffForm, userId: e.target.value })} placeholder="Staff User ID" className="input-glass" />
               <select value={staffForm.staffRole} onChange={(e) => setStaffForm({ ...staffForm, staffRole: e.target.value })} className="input-glass">
-                {["SUPERVISOR", "PICKER", "PACKER", "DISPATCHER", "AUDITOR"].map((r) => <option key={r} value={r}>{r}</option>)}
+                {["SUPERVISOR", "PACKER", "DISPATCHER", "INVENTORY_CLERK"].map((r) => <option key={r} value={r}>{r}</option>)}
               </select>
               <button type="submit" className="btn-blue text-xs px-3">Assign Staff ({staffForm.shift})</button>
             </form>

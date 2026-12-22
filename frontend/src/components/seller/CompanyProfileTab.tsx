@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Building2, Image as ImageIcon, Check, ShieldCheck, FileText, BadgeCheck, Globe2, ScanSearch, AlertTriangle } from "lucide-react";
 import { api } from "../../api/client";
+import { openProtectedFile } from "../../utils/privateFile";
 import { SellerProfile } from "../../types";
 
 interface TrustBadgeRequest {
@@ -219,14 +220,14 @@ export default function CompanyProfileTab({ onProfileSaved }: CompanyProfileTabP
       <div className="card p-5 space-y-3">
         <h3 className="font-semibold text-sm">Company Profile</h3>
 
-        <label className="block text-xs font-semibold text-brand-text/70">Company name</label>
+        <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">Company name</label>
         <input
           value={form.companyName}
           onChange={(e) => setForm({ ...form, companyName: e.target.value })}
           className="input-glass w-full"
         />
 
-        <label className="block text-xs font-semibold text-brand-text/70">About Us</label>
+        <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">About Us</label>
         <textarea
           rows={4}
           value={form.aboutUs}
@@ -237,7 +238,7 @@ export default function CompanyProfileTab({ onProfileSaved }: CompanyProfileTabP
 
         <div className="grid grid-cols-2 gap-2">
           <div>
-            <label className="block text-xs font-semibold text-brand-text/70">GST number</label>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">GST number</label>
             <input
               value={form.gstNo}
               onChange={(e) => setForm({ ...form, gstNo: e.target.value })}
@@ -245,7 +246,7 @@ export default function CompanyProfileTab({ onProfileSaved }: CompanyProfileTabP
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-brand-text/70">Years in business</label>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">Years in business</label>
             <input
               type="number"
               min={0}
@@ -256,7 +257,7 @@ export default function CompanyProfileTab({ onProfileSaved }: CompanyProfileTabP
           </div>
         </div>
 
-        <label className="block text-xs font-semibold text-brand-text/70">Address</label>
+        <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">Address</label>
         <input
           value={form.address}
           onChange={(e) => setForm({ ...form, address: e.target.value })}
@@ -265,7 +266,7 @@ export default function CompanyProfileTab({ onProfileSaved }: CompanyProfileTabP
 
         <div className="grid grid-cols-2 gap-2">
           <div>
-            <label className="block text-xs font-semibold text-brand-text/70">City</label>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">City</label>
             <input
               value={form.city}
               onChange={(e) => setForm({ ...form, city: e.target.value })}
@@ -273,7 +274,7 @@ export default function CompanyProfileTab({ onProfileSaved }: CompanyProfileTabP
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-brand-text/70">State</label>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">State</label>
             <input
               value={form.state}
               onChange={(e) => setForm({ ...form, state: e.target.value })}
@@ -327,14 +328,13 @@ export default function CompanyProfileTab({ onProfileSaved }: CompanyProfileTabP
             <p className="text-xs text-gray-500 dark:text-dark-textMuted mb-3">Document submitted — awaiting admin review.</p>
           )}
           {verification.docUrl && (
-            <a
-              href={verification.docUrl}
-              target="_blank"
-              rel="noreferrer"
+            <button
+              type="button"
+              onClick={() => openProtectedFile(api, verification.docUrl!).catch(() => setDocError("Failed to open submitted document."))}
               className="text-xs text-brand-blue underline flex items-center gap-1 mb-3"
             >
               <FileText size={13} /> View submitted document
-            </a>
+            </button>
           )}
           {docError && <p className="text-brand-red text-xs mb-2">{docError}</p>}
           <label className="btn-secondary text-sm cursor-pointer inline-block">
@@ -408,17 +408,16 @@ export default function CompanyProfileTab({ onProfileSaved }: CompanyProfileTabP
         <div className="card p-5">
           <h3 className="font-semibold text-sm mb-3">Tiered Trust Badges</h3>
           <p className="text-xs text-gray-500 dark:text-dark-textMuted mb-4">
-            Paid, independently-reviewed badges shown on your storefront and product listings — beyond the free GST/KYC
-            Verified flag above.
+            BharathMart-native verification seals shown on your storefront, Buy Box, and product cards — building on your free Business KYC Verified flag above.
           </p>
 
-          {/* TrustSEAL */}
+          {/* BharathAssure™ Verification Seal */}
           <div className="flex items-start justify-between gap-3 pb-4 mb-4 border-b border-gray-100">
             <div>
               <p className="text-sm font-semibold flex items-center gap-1.5">
-                <BadgeCheck size={15} className="text-brand-yellow" /> TrustSEAL
+                <BadgeCheck size={15} className="text-[#F97316]" /> BharathAssure™ Verified Seal
               </p>
-              <p className="text-xs text-gray-500 dark:text-dark-textMuted mt-0.5">Requires GST/KYC verification and a Gold or Platinum plan.</p>
+              <p className="text-xs text-gray-500 dark:text-dark-textMuted mt-0.5">Audited plant/office &amp; Buyer Protection crest. Requires GST/KYC verification and a Gold or Platinum plan.</p>
               {trustBadgeTier === "TRUSTSEAL" || trustBadgeTier === "VERIFIED_EXPORTER" ? (
                 <p className="text-xs text-brand-blue mt-1">Approved ✓</p>
               ) : pendingTrustseal ? (
@@ -439,17 +438,17 @@ export default function CompanyProfileTab({ onProfileSaved }: CompanyProfileTabP
                 disabled={trustBusy === "TRUSTSEAL"}
                 className="btn-secondary text-xs py-1.5 px-3 shrink-0"
               >
-                {trustBusy === "TRUSTSEAL" ? "Submitting…" : "Request"}
+                {trustBusy === "TRUSTSEAL" ? "Submitting…" : "Request BharathAssure"}
               </button>
             )}
           </div>
 
-          {/* Verified Exporter */}
+          {/* Global Exporter */}
           <div>
             <p className="text-sm font-semibold flex items-center gap-1.5">
-              <Globe2 size={15} className="text-brand-blue" /> Verified Exporter
+              <Globe2 size={15} className="text-brand-blue" /> Global Exporter Seal
             </p>
-            <p className="text-xs text-gray-500 dark:text-dark-textMuted mt-0.5">Requires TrustSEAL approval and your Import Export Code (IEC).</p>
+            <p className="text-xs text-gray-500 dark:text-dark-textMuted mt-0.5">Requires BharathAssure™ approval and your Import Export Code (IEC).</p>
             {trustBadgeTier === "VERIFIED_EXPORTER" ? (
               <p className="text-xs text-brand-blue mt-1">Approved ✓</p>
             ) : pendingExporter ? (
@@ -479,7 +478,7 @@ export default function CompanyProfileTab({ onProfileSaved }: CompanyProfileTabP
                   </div>
                 )}
                 {trustBadgeTier === "NONE" && (
-                  <p className="text-xs text-gray-400 mt-1">Get TrustSEAL approved first.</p>
+                  <p className="text-xs text-gray-400 mt-1">Get BharathAssure™ approved first.</p>
                 )}
               </>
             )}

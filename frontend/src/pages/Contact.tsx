@@ -1,9 +1,14 @@
 import { useState, FormEvent } from "react";
 import { Mail, Phone, MapPin, Clock, MessageCircle, Send, CheckCircle2, Globe2, Building2, Sparkles, Navigation, ExternalLink, Youtube, Instagram, Facebook } from "lucide-react";
 import { TECHNOPAC_COMPANY, MACHINERY_CATEGORIES } from "../data/technopacData";
+import { api } from "../api/client";
+import { ServicesBackground } from "../components/backgrounds/MarketplaceBackgrounds";
 
 export default function Contact() {
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  const [referenceId, setReferenceId] = useState("");
   const [formData, setFormData] = useState({
     name: "",
     email: "",
@@ -14,21 +19,40 @@ export default function Contact() {
     message: "",
   });
 
-  function handleSubmit(e: FormEvent) {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    setSubmitted(true);
+    setSubmitting(true);
+    setSubmitError("");
+    try {
+      const res = await api.post("/inquiries/public-intake", {
+        name: formData.name.trim(),
+        company: formData.companyName.trim() || undefined,
+        email: formData.email.trim(),
+        phone: formData.phone.trim(),
+        subject: `${formData.machineryType}${formData.targetCapacity ? ` (${formData.targetCapacity})` : ""}`,
+        message: formData.message.trim() || "Engineering & machinery quotation inquiry.",
+        source: "CONTACT_US",
+      });
+      setReferenceId(res.data?.referenceId || "");
+      setSubmitted(true);
+    } catch (err: any) {
+      setSubmitError(err?.response?.data?.error || "Could not submit inquiry. Please verify your contact details and try again.");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
     <div className="w-full min-w-full">
       {/* Hero Banner */}
-      <section className="relative overflow-hidden bg-gradient-to-br from-[#0B0F1A] via-[#101C38] to-[#1A3FA0] text-white py-14 md:py-20 px-4 sm:px-6 lg:px-8">
+      <section className="relative overflow-hidden bg-[#0D1B34] text-white py-14 md:py-20 px-4 sm:px-6 lg:px-8">
+        <ServicesBackground priority="high" overlay="navy" />
         <div className="max-w-7xl mx-auto relative z-10 text-center md:text-left">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 backdrop-blur-md border border-white/20 text-blue-200 text-xs sm:text-sm font-medium mb-4">
             <Sparkles size={16} className="text-yellow-400" />
             <span>Connect with Technopac Engineering Team</span>
           </div>
-          <h1 className="font-display font-extrabold text-3xl sm:text-4xl md:text-6xl tracking-tight mb-4">
+          <h1 className="font-display font-extrabold text-3xl sm:text-4xl md:text-6xl tracking-tight text-white mb-4">
             Contact Technopac <br />
             <span className="bg-gradient-to-r from-blue-400 via-indigo-200 to-white bg-clip-text text-transparent">
               Packaging & Processing Solutions
@@ -232,7 +256,7 @@ export default function Contact() {
                   Inquiry Submitted Successfully!
                 </h3>
                 <p className="text-sm text-emerald-800 dark:text-emerald-300 max-w-md mx-auto leading-relaxed">
-                  Thank you, <strong>{formData.name || "valued client"}</strong>. Your technical packaging inquiry has been assigned to our Coimbatore engineering desk. A specialist will contact you within 24 hours.
+                  Thank you, <strong>{formData.name || "valued client"}</strong>. Your technical packaging inquiry{referenceId ? ` (${referenceId})` : ""} has been assigned to our Coimbatore engineering desk. A specialist will contact you within 24 hours.
                 </p>
                 <div className="pt-2">
                   <button
@@ -245,6 +269,11 @@ export default function Contact() {
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-5">
+                {submitError && (
+                  <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
+                    {submitError}
+                  </div>
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                   <div>
                     <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 dark:text-gray-300 mb-1.5">
@@ -352,9 +381,10 @@ export default function Contact() {
 
                 <button
                   type="submit"
-                  className="w-full py-4 px-6 rounded-xl font-bold bg-brand-blue hover:bg-blue-700 text-white shadow-lg hover:shadow-blue-600/30 transition-all flex items-center justify-center gap-2 text-sm sm:text-base"
+                  disabled={submitting}
+                  className="w-full py-4 px-6 rounded-xl font-bold bg-brand-blue hover:bg-blue-700 text-white shadow-lg hover:shadow-blue-600/30 transition-all flex items-center justify-center gap-2 text-sm sm:text-base disabled:opacity-60"
                 >
-                  <Send size={18} /> Submit Requirement for Technical Review
+                  <Send size={18} /> {submitting ? "Submitting Requirement..." : "Submit Requirement for Technical Review"}
                 </button>
 
                 <p className="text-[11px] text-gray-500 dark:text-dark-textMuted text-center">

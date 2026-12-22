@@ -252,8 +252,8 @@ export default function EscrowMilestoneTracker({ orderId, isSeller = false, isAd
                         </button>
                       )}
 
-                      {/* Buyer or Admin can Release Milestone */}
-                      {(!isSeller || isAdmin) && (
+                      {/* Buyer or Admin can Release Milestone; Sellers see Vault Lock indicator */}
+                      {!isSeller || isAdmin ? (
                         <button
                           onClick={() => handleRelease(ms.id)}
                           disabled={actionBusy === ms.id}
@@ -262,9 +262,7 @@ export default function EscrowMilestoneTracker({ orderId, isSeller = false, isAd
                           <DollarSign size={13} />
                           {actionBusy === ms.id ? "Releasing..." : `Release ₹${ms.amount.toLocaleString("en-IN")}`}
                         </button>
-                      )}
-
-                      {!isSeller && !isAdmin && (
+                      ) : (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 font-bold text-xs">
                           <Lock size={12} /> Locked in Vault
                         </span>

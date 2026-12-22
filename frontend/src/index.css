@@ -34,16 +34,33 @@ body {
   background-color: #f8fafc;
   color: #0f172a;
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
   width: 100%;
   min-width: 100%;
   margin: 0;
   padding: 0;
-  background-image:
-    radial-gradient(ellipse 70% 40% at 50% -5%, rgba(16, 185, 129, 0.08), transparent 70%),
-    radial-gradient(ellipse 50% 35% at 95% 20%, rgba(37, 99, 235, 0.06), transparent 60%);
-  background-attachment: fixed;
-  background-repeat: no-repeat;
+}
+
+/* Sleek operational scrollbars across sidebars and tables */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.45);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.7);
+}
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(71, 85, 105, 0.65);
 }
 
 #root {
@@ -55,25 +72,8 @@ body {
 }
 
 .dark body {
-  background-color: #040812;
-  color: #F8FAFC;
-  background-image:
-    /* Layer 1: BharathMart Emerald Aurora Top Center */
-    radial-gradient(ellipse 70% 40% at 50% -5%, rgba(16, 185, 129, 0.28), transparent 70%),
-    /* Layer 2: Electric Cyan Beam Top Right */
-    radial-gradient(ellipse 50% 35% at 95% 20%, rgba(6, 182, 212, 0.22), transparent 60%),
-    /* Layer 3: Deep Royal Cobalt Core Mid-Left */
-    radial-gradient(ellipse 55% 45% at 5% 55%, rgba(37, 99, 235, 0.18), transparent 65%),
-    /* Layer 4: Warm Gold Engineering Pulse Bottom Right */
-    radial-gradient(ellipse 45% 30% at 85% 80%, rgba(245, 158, 11, 0.12), transparent 60%),
-    /* Layer 5: High-Tech Cyber Dot Matrix (30px) */
-    radial-gradient(circle at 1.5px 1.5px, rgba(16, 185, 129, 0.18) 1.5px, transparent 0),
-    /* Layer 6: Ultra-Fine Engineering Grid Lines (60px) */
-    linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
-  background-size: auto, auto, auto, auto, 30px 30px, 60px 60px, 60px 60px;
-  background-attachment: fixed, fixed, fixed, fixed, fixed, fixed, fixed;
-  background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, repeat, repeat, repeat;
+  background-color: #0b1120;
+  color: #f8fafc;
 }
 
 h1, h2, h3, h4 {
@@ -81,34 +81,28 @@ h1, h2, h3, h4 {
 }
 
 /* ============================================================
-   HIGH-CONTRAST LIGHT + DARK ADAPTIVE GLASS SYSTEM
+   CLEAN ENTERPRISE MARKETPLACE SURFACE SYSTEM
    ============================================================ */
 
-/* ---- Glass panel (cards, asides, table cells that act as cards) ---- */
+/* ---- Enterprise surface card ---- */
 .card {
-  @apply relative bg-white/90 text-slate-900 backdrop-blur-xl rounded-2xl border border-slate-200/80
-         shadow-[0_8px_30px_rgba(15,23,42,0.06)]
-         ring-1 ring-slate-900/5
-         dark:bg-slate-900/80 dark:text-slate-100 dark:border-white/10
-         dark:shadow-[0_12px_40px_rgba(0,0,0,0.5)] dark:ring-white/10
-         transition-all duration-300 ease-out overflow-hidden;
+  @apply relative bg-white text-slate-900 rounded-2xl border border-slate-200/85
+         shadow-[0_1px_2px_rgba(15,23,42,0.04),0_4px_16px_rgba(15,23,42,0.03)]
+         dark:bg-slate-900 dark:text-slate-100 dark:border-slate-800/90
+         dark:shadow-[0_4px_20px_rgba(0,0,0,0.35)]
+         transition-all duration-200 ease-out overflow-hidden;
   isolation: isolate;
 }
 
-.card::before {
-  content: "";
-  @apply absolute inset-x-0 top-0 h-1/2 pointer-events-none;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0) 100%);
-  z-index: -1;
+.card:hover {
+  @apply border-slate-300/95 shadow-[0_8px_24px_rgba(15,23,42,0.07),0_2px_6px_rgba(15,23,42,0.04)]
+         dark:bg-slate-900 dark:border-slate-700
+         dark:shadow-[0_10px_28px_rgba(0,0,0,0.45)];
 }
 
-.card:hover {
-  @apply -translate-y-1 bg-white border-emerald-500/40
-         shadow-[0_16px_40px_rgba(16,185,129,0.12)]
-         dark:bg-slate-900/95 dark:backdrop-blur-2xl
-         dark:border-emerald-500/50
-         dark:shadow-[0_20px_50px_rgba(16,185,129,0.25)]
-         ring-emerald-500/30;
+.section-kicker {
+  @apply inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.08em]
+         text-brand-blue dark:text-blue-400;
 }
 
 /* ---- Glass buttons ---- */
@@ -157,47 +151,28 @@ h1, h2, h3, h4 {
   @apply opacity-60 cursor-not-allowed hover:translate-y-0 hover:brightness-100;
 }
 
-/* ---- Glass form inputs ---- */
-.input-glass {
-  @apply bg-white/60 backdrop-blur-sm border border-white/60 rounded-xl
-         px-3 py-2 text-sm text-brand-text placeholder:text-gray-400
-         shadow-[inset_0_1px_3px_rgba(31,36,48,0.06)]
-         transition-all duration-150
-         focus:outline-none focus:bg-white/80 focus:border-brand-blue/50
-         focus:ring-2 focus:ring-brand-blue/25
-         disabled:bg-white/30 disabled:text-gray-400
-         dark:bg-dark-surface2/70 dark:border-dark-border dark:text-dark-text
-         dark:placeholder:text-dark-textMuted dark:focus:bg-dark-surface2
-         dark:disabled:bg-dark-surface/40 dark:disabled:text-dark-textMuted;
-}
-
-/* ---- Sticky glass navigation ---- */
-.glass-nav {
-  @apply sticky top-0 z-30 bg-white/70 backdrop-blur-lg
-         border-b border-white/50
-         shadow-[0_4px_24px_rgba(31,36,48,0.08)]
-         dark:bg-dark-surface/80 dark:border-dark-border;
-}
-
-/* Header's Ashoka Chakra background video - full-bleed coverage across entire screen all the way past logout */
-.ashoka-chakra-video,
-.technomart-header-video {
-  position: absolute;
-  inset: 0;
-  width: 100% !important;
-  min-width: 100% !important;
-  height: 100% !important;
-  min-height: 100% !important;
-  object-fit: fill !important;
-  object-position: center center !important;
-}
-
-/* Header's ambient cyber network background video — respect reduced-motion */
-@media (prefers-reduced-motion: reduce) {
-  .technomart-header-video,
-  .ashoka-chakra-video {
-    display: none;
+/* ---- Enterprise form inputs ---- */
+@layer components {
+  .input-glass {
+    @apply bg-white border border-slate-200/95 rounded-xl
+           px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400
+           shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all duration-150
+           hover:border-slate-300
+           focus:outline-none focus:border-brand-blue
+           focus:ring-2 focus:ring-brand-blue/20
+           disabled:bg-slate-100 disabled:text-slate-400
+           dark:bg-dark-surface2 dark:border-dark-border dark:text-dark-text
+           dark:placeholder:text-dark-textMuted dark:hover:border-slate-600 dark:focus:bg-dark-surface2
+           dark:disabled:bg-dark-surface/40 dark:disabled:text-dark-textMuted;
   }
+}
+
+/* ---- Sticky navigation bar ---- */
+.glass-nav {
+  @apply sticky top-0 z-30 bg-white/95 backdrop-blur-md
+         border-b border-slate-200
+         shadow-sm
+         dark:bg-dark-surface/95 dark:border-dark-border;
 }
 
 /* ---- Frosted modal sheet + dimmed blurred backdrop ---- */
@@ -296,19 +271,19 @@ input[type="password"]::-ms-clear {
          dark:bg-dark-surface2/80 dark:border-dark-border dark:ring-white/5;
 }
 
-/* ---- Glass tab / segmented control buttons ---- */
+/* ---- Tab / segmented control buttons ---- */
 .tab-glass {
-  @apply px-4 py-2 rounded-xl text-sm font-semibold transition-all duration-200
-         bg-white/50 backdrop-blur-md border border-white/50 text-brand-text
-         hover:bg-white/70 hover:-translate-y-0.5
-         dark:bg-dark-surface/60 dark:border-dark-border dark:text-dark-text
+  @apply px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-150
+         bg-white border border-slate-200/90 text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.03)]
+         hover:bg-slate-50 hover:border-slate-300 hover:text-slate-900
+         dark:bg-dark-surface dark:border-dark-border dark:text-dark-text
          dark:hover:bg-dark-surface2;
 }
 
 .tab-glass-active {
-  @apply px-4 py-2 rounded-xl text-sm font-semibold transition-all duration-200
-         bg-hero-gradient text-white border border-white/40 ring-1 ring-white/40
-         shadow-[0_8px_20px_rgba(26,63,160,0.35)] -translate-y-0.5;
+  @apply px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-150
+         bg-[#0F172A] text-white border border-[#0F172A] shadow-sm ring-2 ring-slate-900/10
+         dark:bg-brand-blue dark:border-brand-blue dark:ring-blue-500/20;
 }
 
 /* ---- Decorative blurred background blobs (for glass to read against) ---- */

@@ -1,0 +1,40 @@
+/* Purchase / Stores / Spare Parts panel (12 Dec 2026, public/js/pur-panel-ui.js). Builds on prod.css + three-panel.css;
+   everything here is scoped to the Purchase panel (#tpPup) or its own forms (.pur-modal-wide). */
+#tpPup .prod-p-red, .pur-modal-wide .prod-p-red { background: #fde8e8; color: #b91c1c; }
+#tpPup .prod-p-slate, .pur-modal-wide .prod-p-slate { background: #eef1f5; color: #475569; }
+#tpPup .tp-cards.tp-cards-9 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (min-width: 1500px) { #tpPup .tp-cards.tp-cards-9 { grid-template-columns: repeat(9, minmax(0, 1fr)); } #tpPup .tp-cards.tp-cards-9 .tp-card-v { font-size: 22px; } }
+#tpPup .tp-cards.tp-cards-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1100px) { #tpPup .tp-cards.tp-cards-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+#tpPup .tp-card { min-height: 84px; }
+#tpPup .prod-table-wrap { overflow-x: auto; }
+#tpPup .tp-table th, #tpPup .tp-table td { font-size: 12.5px; }
+#tpPup .tp-table td small { color: #5b6678; }
+#tpPup .prod-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0 10px; }
+#tpPup .pur-totals { max-width: 320px; margin: 10px 0 0 auto; }
+#tpPup .tp-box + .tp-box { margin-top: 12px; }
+#tpPup > .tp-body > .card.tp-box { margin-bottom: 12px; }
+.pur-check { display: inline-flex !important; gap: 6px; align-items: center; font-size: 13px; }
+.pur-check input { width: auto !important; }
+/* Wide form (line editors: purchase request, purchase order, goods receipt, inspection, amendment) */
+.tp-modal.pur-modal-wide { width: min(980px, 100%); }
+.pur-modal-wide .pur-form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.pur-modal-wide table input, .pur-modal-wide table select { width: auto; max-width: 100%; }
+.pur-modal-wide .prod-table-wrap { overflow-x: auto; }
+.pur-modal-wide .pur-totals { max-width: 360px; margin-left: auto; }
+.tp-modal-err:not([hidden]) { color: #b91c1c; font-size: 13px; margin: 0; }
+/* Long section names in the Purchase sidebar wrap instead of being cut off (same as the three panels). */
+body.shd-wide #shdNav:has([data-shd-view^="pup>"]) .shd-nav-item span { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.2; }
+/* Dashboard rows: 3 small boxes, then pairs of tables, then the movement list (no half-empty rows on wide screens) */
+#tpPup .pur-grid3, #tpPup .pur-grid2 { display: grid; gap: 12px; margin-bottom: 12px; }
+#tpPup .pur-grid3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#tpPup .pur-grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#tpPup .pur-grid3 > .tp-box, #tpPup .pur-grid2 > .tp-box { margin: 0; }
+@media (max-width: 1100px) { #tpPup .pur-grid3, #tpPup .pur-grid2 { grid-template-columns: 1fr; } }
+#tpPup .pur-item { min-width: 150px; }
+#tpPup .pur-item .pp-link { padding: 0; text-align: left; }
+#tpPup .tp-table td small { white-space: nowrap; }
+#tpPup .tp-table .prod-pill { white-space: nowrap; }
+.pur-modal-wide .pur-form-grid { align-items: end; }
+.pur-modal-wide .pur-form-grid input:not([type="checkbox"]), .pur-modal-wide .pur-form-grid select { height: 36px; }
+.pur-modal-wide .pur-form-grid .pur-check { padding-bottom: 8px; }

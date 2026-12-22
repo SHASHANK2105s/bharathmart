@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { ShieldIcon, TruckIcon } from './AppIcons';
 
-export default function MobileBuyBox({ product }) {
+export default function MobileBuyBox({ product, onWinnerLoaded }) {
   const { user, token } = useAuth();
   const { addToCart } = useCart();
 
@@ -28,7 +28,9 @@ export default function MobileBuyBox({ product }) {
     try {
       const data = await api.getBuyBox(product.id);
       setBuyBox(data);
+      onWinnerLoaded?.(data?.winner || null);
     } catch {
+      onWinnerLoaded?.(null);
       // Graceful fallback if endpoint unreachable or no offers
     } finally {
       setLoading(false);
@@ -201,7 +203,7 @@ export default function MobileBuyBox({ product }) {
             <View style={{ flex: 1 }}>
               <Text style={styles.sellYoursTitle}>🏷️ Have this product in stock?</Text>
               <Text style={styles.sellYoursSubtitle}>
-                Sell yours on TechnoMart without creating a duplicate listing.
+                Sell yours on BharathMart without creating a duplicate listing.
               </Text>
             </View>
             <TouchableOpacity

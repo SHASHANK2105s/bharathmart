@@ -7,7 +7,6 @@ import FloatingWhatsappButton from "./components/FloatingWhatsappButton";
 import LoginPromptModal from "./components/LoginPromptModal";
 import CookieConsentBanner from "./components/CookieConsentBanner";
 import MobileBottomNav from "./components/MobileBottomNav";
-import MotionCursorAura from "./components/motion/MotionCursorAura";
 import RouteErrorBoundary from "./components/RouteErrorBoundary";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 const Home = lazy(() => import("./pages/Home"));
@@ -54,6 +53,7 @@ const Suppliers = lazy(() => import("./pages/Suppliers"));
 const Sell = lazy(() => import("./pages/Sell"));
 const AppDownload = lazy(() => import("./pages/AppDownload"));
 const BookService = lazy(() => import("./pages/BookService"));
+const ServiceMarketplace = lazy(() => import("./pages/ServiceMarketplace"));
 const Careers = lazy(() => import("./pages/Careers"));
 const Testimonials = lazy(() => import("./pages/Testimonials"));
 const RoiCalculator = lazy(() => import("./pages/RoiCalculator"));
@@ -62,6 +62,10 @@ const ServicePanel = lazy(() => import("./pages/ServicePanel"));
 const SupplierPanel = lazy(() => import("./pages/SupplierPanel"));
 const FatPortal = lazy(() => import("./pages/FatPortal"));
 const DistributorPortal = lazy(() => import("./pages/DistributorPortal"));
+const AgentDashboard = lazy(() => import("./pages/AgentDashboard"));
+const AffiliatePortal = lazy(() => import("./pages/AffiliatePortal"));
+const DeliveryPortal = lazy(() => import("./pages/DeliveryPortal"));
+const DeveloperPortal = lazy(() => import("./pages/DeveloperPortal"));
 const ChatPage = lazy(() => import("./pages/ChatPage"));
 const SharedQuotationPage = lazy(() => import("./pages/SharedQuotationPage"));
 
@@ -72,8 +76,24 @@ export default function App() {
   // Header/Footer/decorative blobs/compare bar/WhatsApp button entirely
   // and let AdminPanel render full-bleed; every other route keeps the
   // normal storefront chrome exactly as before.
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const isAdminConsole = pathname.startsWith("/admin");
+  const isSellerConsole = pathname.startsWith("/dashboard/seller");
+
+  useEffect(() => {
+    const params = new URLSearchParams(search);
+    const aff = params.get("aff")?.trim().toUpperCase();
+    const slug = params.get("slug")?.trim();
+    if (aff && aff.length >= 3) {
+      const prev = localStorage.getItem("bharathmart_aff_tracked");
+      localStorage.setItem("bharathmart_aff_code", aff);
+      const trackKey = `${aff}:${slug || ""}`;
+      if (prev !== trackKey) {
+        localStorage.setItem("bharathmart_aff_tracked", trackKey);
+        api.post("/ecosystem/affiliates/track-click", { affiliateCode: aff, shortSlug: slug || undefined }).catch(() => undefined);
+      }
+    }
+  }, [search]);
 
   useEffect(() => {
     const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
@@ -107,17 +127,22 @@ export default function App() {
     );
   }
 
+  if (isSellerConsole) {
+    return (
+      <RouteErrorBoundary>
+        <Suspense fallback={<div className="py-24 text-center text-sm text-slate-400">Loading Seller Hub…</div>}>
+          <Routes>
+            <Route path="/dashboard/seller" element={<SellerDashboard />} />
+            <Route path="/dashboard/seller/*" element={<SellerDashboard />} />
+          </Routes>
+        </Suspense>
+      </RouteErrorBoundary>
+    );
+  }
+
   return (
     <ErrorBoundary fallbackTitle="BharathMart Core Framework Incident">
-      <div className="min-h-screen flex flex-col relative overflow-x-hidden w-full min-w-full">
-      {/* Sitewide High-Contrast Multi-Spectrum Ambient Atmospheric Canvas */}
-      <MotionCursorAura />
-      <div className="fixed inset-0 -z-10 overflow-hidden pointer-events-none">
-        <div className="decor-blob w-[38rem] h-[38rem] bg-emerald-500/20 -top-32 -left-20 rounded-full blur-[150px]" />
-        <div className="decor-blob w-[42rem] h-[42rem] bg-cyan-500/20 top-1/4 -right-28 rounded-full blur-[160px]" />
-        <div className="decor-blob w-[36rem] h-[36rem] bg-blue-600/18 bottom-1/3 -left-10 rounded-full blur-[150px]" />
-        <div className="decor-blob w-[32rem] h-[32rem] bg-amber-500/15 bottom-10 right-1/4 rounded-full blur-[140px]" />
-      </div>
+      <div className="min-h-screen flex flex-col relative overflow-x-hidden w-full min-w-full bg-[#F8FAFC] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
 
       <a
         href="#main-content"
@@ -153,7 +178,9 @@ export default function App() {
             <Route path="/about" element={<About />} />
             <Route path="/contact" element={<Contact />} />
             <Route path="/book-service" element={<BookService />} />
-            <Route path="/service" element={<Navigate to="/book-service" replace />} />
+            <Route path="/services" element={<ServiceMarketplace />} />
+            <Route path="/services/:id" element={<ServiceMarketplace />} />
+            <Route path="/service" element={<Navigate to="/services" replace />} />
             <Route path="/careers" element={<Careers />} />
             <Route path="/jobs" element={<Navigate to="/careers" replace />} />
             <Route path="/testimonials" element={<Testimonials />} />
@@ -168,6 +195,7 @@ export default function App() {
             <Route path="/service-portal" element={<Navigate to="/dashboard/service" replace />} />
 
             <Route path="/dashboard/supplier" element={<SupplierPanel />} />
+            <Route path="/supplier-portal" element={<SupplierPanel />} />
             <Route path="/portal/supplier" element={<Navigate to="/dashboard/supplier" replace />} />
             <Route path="/vendor-portal" element={<Navigate to="/dashboard/supplier" replace />} />
 
@@ -182,7 +210,13 @@ export default function App() {
             <Route path="/dashboard/seller" element={<SellerDashboard />} />
             <Route path="/dashboard/products" element={<Navigate to="/dashboard/seller?tab=products" replace />} />
             <Route path="/products/manage" element={<Navigate to="/dashboard/seller?tab=products" replace />} />
-            <Route path="/dashboard/agent" element={<ServicePanel />} />
+            <Route path="/dashboard/agent" element={<AgentDashboard />} />
+            <Route path="/dashboard/affiliate" element={<AffiliatePortal />} />
+            <Route path="/associates" element={<AffiliatePortal />} />
+            <Route path="/dashboard/delivery" element={<DeliveryPortal />} />
+            <Route path="/fleet-portal" element={<DeliveryPortal />} />
+            <Route path="/developer-portal" element={<DeveloperPortal />} />
+            <Route path="/sp-api" element={<DeveloperPortal />} />
             <Route path="/login" element={<Login />} />
             <Route path="/signup" element={<Signup />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />

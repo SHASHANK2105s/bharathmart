@@ -16,7 +16,8 @@
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <title>BharathMart — India Manufactures • Bharat Connects</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Poppins:wght@500;600;700;800&display=swap" rel="stylesheet" />
     <script>
       // Applied before React mounts so a dark-mode visitor never sees a
       // flash of the light theme on load. Mirrors the logic in
@@ -25,9 +26,9 @@
       (function () {
         try {
           var stored = localStorage.getItem("technomart-theme");
-          // Dark is now the default look for first-time visitors —
-          // mirrors src/context/ThemeContext.tsx's getInitialTheme().
-          var isDark = stored ? stored === "dark" : true;
+          // Enterprise light theme is the clean commercial default;
+          // dark mode remains available via the header ThemeToggle.
+          var isDark = stored === "dark";
           if (isDark) document.documentElement.classList.add("dark");
         } catch (e) {}
       })();

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { BharathAssureMark } from "./TrustBadges";
 import {
   Award,
   Store,
@@ -61,7 +62,7 @@ export default function BuyBoxMultiSeller({ product, onAddToCart, onWinnerLoaded
   const [loading, setLoading] = useState(true);
   const [showOtherOffers, setShowOtherOffers] = useState(false);
 
-  // "Sell yours on TechnoMart" state
+  // "Sell yours on BharathMart" state
   const [showSellForm, setShowSellForm] = useState(false);
   const [submittingOffer, setSubmittingOffer] = useState(false);
   const [offerError, setOfferError] = useState<string | null>(null);
@@ -77,7 +78,10 @@ export default function BuyBoxMultiSeller({ product, onAddToCart, onWinnerLoaded
     warranty: "1 Year Manufacturer Warranty",
   });
 
+  const [loadError, setLoadError] = useState(false);
+
   function loadBuyBox() {
+    setLoadError(false);
     api
       .get(`/products/${product.id}/buy-box`)
       .then((res) => {
@@ -86,7 +90,9 @@ export default function BuyBoxMultiSeller({ product, onAddToCart, onWinnerLoaded
           onWinnerLoaded(res.data.winner);
         }
       })
-      .catch(() => {})
+      .catch(() => {
+        setLoadError(true);
+      })
       .finally(() => setLoading(false));
   }
 
@@ -185,7 +191,7 @@ export default function BuyBoxMultiSeller({ product, onAddToCart, onWinnerLoaded
                   FREE Delivery
                 </span>
               )}
-              {winner.savingsVsHighest && winner.savingsVsHighest > 0 && (
+              {winner.savingsVsHighest != null && winner.savingsVsHighest > 0 && (
                 <span className="text-xs font-semibold text-emerald-700">
                   (Save ₹{winner.savingsVsHighest.toLocaleString("en-IN")} vs competitors)
                 </span>
@@ -200,11 +206,7 @@ export default function BuyBoxMultiSeller({ product, onAddToCart, onWinnerLoaded
               <span className="text-emerald-700 font-bold flex items-center gap-1">
                 <ShieldCheck size={14} />
                 <span>★ {winner.sellerRating || 4.5}</span>
-                {winner.trustBadgeTier === "TRUSTSEAL" && (
-                  <span className="text-[10px] bg-blue-100 text-blue-800 px-1.5 py-0.2 rounded font-bold">
-                    TrustSEAL
-                  </span>
-                )}
+                {winner.trustBadgeTier === "TRUSTSEAL" && <BharathAssureMark size="xs" />}
               </span>
               <span className="flex items-center gap-1 text-gray-600 font-medium">
                 <Truck size={14} className="text-gray-500" />
@@ -295,7 +297,7 @@ export default function BuyBoxMultiSeller({ product, onAddToCart, onWinnerLoaded
           <div>
             <h4 className="font-bold text-xs text-indigo-950 flex items-center gap-1.5">
               <Tag size={14} className="text-indigo-600" />
-              <span>Have this product in stock? Sell yours on TechnoMart</span>
+              <span>Have this product in stock? Sell yours on BharathMart</span>
             </h4>
             <p className="text-xs text-indigo-700/80 mt-0.5">
               List your offer against this canonical catalog listing without creating a duplicate product page.

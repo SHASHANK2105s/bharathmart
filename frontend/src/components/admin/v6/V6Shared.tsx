@@ -1,5 +1,5 @@
 import { ReactNode } from "react";
-import { AlertTriangle, Inbox, RefreshCw } from "lucide-react";
+import { AlertTriangle, Inbox } from "lucide-react";
 
 export function V6PanelShell({
   title,
@@ -34,14 +34,6 @@ export function V6PanelShell({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {actions}
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={loading}
-            className="tab-glass text-xs inline-flex items-center gap-1.5"
-          >
-            <RefreshCw size={13} className={loading ? "animate-spin" : ""} /> Refresh
-          </button>
         </div>
       </div>
 

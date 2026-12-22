@@ -17,11 +17,20 @@ export default function DisputesScreen({ navigation }) {
   const [disputes, setDisputes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
   const load = useCallback(async () => {
+    if (!token) {
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
+    setErrorMsg('');
     try {
       const data = await api.myDisputes(token);
-      setDisputes(data);
+      setDisputes(Array.isArray(data) ? data : []);
+    } catch (err) {
+      setErrorMsg(err?.message || 'Unable to load disputes.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -32,7 +41,9 @@ export default function DisputesScreen({ navigation }) {
     load();
   }, [load]);
 
+  if (!token) return <Text style={[styles.empty, { marginTop: 40 }]}>Please sign in to view your disputes.</Text>;
   if (loading) return <Text style={[styles.empty, { marginTop: 40 }]}>Loading…</Text>;
+  if (errorMsg) return <Text style={[styles.empty, { marginTop: 40, color: '#DC2626' }]}>{errorMsg}</Text>;
 
   return (
     <FlatList

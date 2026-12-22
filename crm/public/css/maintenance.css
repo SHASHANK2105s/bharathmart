@@ -1,0 +1,73 @@
+/* Super Admin → Maintenance (maintenance-ui.js). Same calm cards as the dashboard and Sales report. */
+#maintRoot .topbar { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+#maintRoot .topbar .sub { margin: 4px 0 0; color: #667085; font-size: 13.5px; }
+.mt-head-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.mt-err { background: #fef3f2; color: #b42318; border: 1px solid #fecdca; border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; }
+
+.mt-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+.mt-tile { background: #fff; border: 1px solid #e7e9ee; border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 3px; min-width: 0; border-top: 3px solid #d0d5dd; }
+.mt-tile .l { font-size: 12.5px; color: #667085; font-weight: 500; }
+.mt-tile .v { font-size: 19px; font-weight: 700; color: #101828; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-tile .s { font-size: 12px; color: #667085; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-tile.v-ok { border-top-color: #16a34a; }
+.mt-tile.v-warn { border-top-color: #f59e0b; }
+.mt-tile.v-problem { border-top-color: #dc2626; }
+.mt-tile.v-problem .s b, .mt-tile.v-warn .s b { color: #b42318; }
+.mt-skel { display: contents; }
+.mt-skel span { height: 72px; border-radius: 10px; background: linear-gradient(90deg, #eef0f3 25%, #f6f7f9 50%, #eef0f3 75%); background-size: 200% 100%; animation: mtSh 1.2s infinite; }
+@keyframes mtSh { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .mt-skel span { animation: none; } }
+
+.mt-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.mt-card { background: #fff; border: 1px solid #e7e9ee; border-radius: 12px; padding: 18px 20px; margin-bottom: 16px; min-width: 0; box-shadow: 0 1px 2px rgba(16, 24, 40, .05); }
+.mt-card > header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.mt-card h3 { margin: 0; font-size: 15px; font-weight: 600; color: #101828; }
+.mt-card header p { margin: 2px 0 0; font-size: 12.5px; color: #667085; }
+.mt-table-wrap { overflow-x: auto; }
+.mt-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.mt-table th { text-align: left; font-size: 11.5px; font-weight: 600; color: #667085; text-transform: uppercase; letter-spacing: .04em; padding: 6px 8px; border-bottom: 1px solid #e7e9ee; }
+.mt-table td { padding: 9px 8px; border-bottom: 1px solid #f2f4f7; vertical-align: top; color: #344054; }
+.mt-table .r { text-align: right; white-space: nowrap; }
+.mt-acts { display: flex; gap: 6px; justify-content: flex-end; }
+.mt-muted { font-size: 12px; color: #667085; }
+.mt-empty { color: #667085; font-size: 13px; padding: 16px 0; text-align: center; }
+.mt-res { font-size: 12.5px; margin-top: 4px; font-weight: 500; }
+.mt-res.ok { color: #067647; }
+.mt-res.bad { color: #b42318; }
+.mt-how { margin-top: 12px; font-size: 13px; color: #344054; }
+.mt-how summary { cursor: pointer; font-weight: 600; color: #2563eb; }
+.mt-how ol { margin: 8px 0 4px 18px; padding: 0; line-height: 1.6; }
+.mt-how code { background: #f2f4f7; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+
+.mt-sec { display: grid; gap: 2px; }
+.mt-sec-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid #f2f4f7; }
+.mt-sec-row:last-child { border-bottom: 0; }
+.mt-sec-row b { display: block; font-size: 13.5px; color: #101828; }
+.mt-sec-row span { font-size: 12.5px; color: #667085; }
+.mt-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: #fffaeb; border: 1px solid #fedf89; border-radius: 8px; padding: 8px 10px; margin: 6px 0; font-size: 13px; color: #7a2e0e; }
+.mt-confirm span { flex: 1 1 220px; }
+
+.mt-checks { list-style: none; margin: 0; padding: 0; }
+.mt-checks li { display: grid; grid-template-columns: 12px minmax(0, 1fr) 60px auto; gap: 12px; align-items: start; padding: 12px 4px; border-bottom: 1px solid #f2f4f7; }
+.mt-checks li:last-child { border-bottom: 0; }
+.mt-checks .dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; background: #16a34a; }
+.mt-checks .sev-warn .dot { background: #f59e0b; }
+.mt-checks .sev-problem .dot { background: #dc2626; }
+.mt-checks .sev-info .dot { background: #2563eb; }
+.mt-ck-main b { display: block; font-size: 13.5px; color: #101828; }
+.mt-ck-main span { display: block; font-size: 12.5px; color: #667085; margin-top: 2px; }
+.mt-ck-n { font-size: 18px; font-weight: 700; color: #101828; text-align: right; font-variant-numeric: tabular-nums; }
+.mt-ck-n.zero { color: #98a2b3; }
+.mt-ck-act { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+.mt-pill { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #f2f4f7; color: #344054; white-space: nowrap; }
+.mt-pill.ok { background: #ecfdf3; color: #067647; }
+.mt-pill.warn { background: #fffaeb; color: #b54708; }
+.mt-pill.bad { background: #fef3f2; color: #b42318; }
+
+@media (max-width: 1200px) { .mt-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1000px) { .mt-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) {
+  .mt-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mt-checks li { grid-template-columns: 12px minmax(0, 1fr) 44px; } .mt-ck-act { grid-column: 2 / -1; justify-content: flex-start; }
+  .mt-card { padding: 14px; }
+}

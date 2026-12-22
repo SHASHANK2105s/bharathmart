@@ -1,0 +1,6 @@
+# BHARATHMART — ENTERPRISE PROCUREMENT REPORT
+
+- **Buyer Organization, Departments & Multi-Level Approvals (`b2bProcurement.routes.ts`):** `BuyerProfile` -> `CompanyDepartment` (monthly/annual budgets) + `CompanyMember` (`PROCUREMENT_ADMIN`, `APPROVER`, `REQUESTER`, `VIEWER`, `approvalLimitInr`) -> `PurchaseRequisition` -> `ProcurementApprovalStep` -> `BuyerPurchaseOrder`.
+- **Repeatable & Budgeted Sourcing:** `ProcurementList` bulk-reorder, `RecurringProcurementSchedule` automated requisition generation, and per-account `NegotiatedContractPrice` (scoped strictly by `buyerProfileId` to eliminate cross-buyer leaks).
+- **End-to-End PO Lifecycle Completed (`commercialExpansion.routes.ts`):** Extended `BuyerPurchaseOrder` (`supplierStatus`, `supplierAcceptedAt`, `revisionNumber`, `invoiceReconciled`, `reconciledInvoiceNo`) + `PurchaseOrderShipment` (`DISPATCHED -> IN_TRANSIT -> DELIVERED`, automatic `PARTIALLY_FULFILLED` / `FULFILLED` rollups) + `BusinessPaymentTermApproval` (requiring dual verified KYC for `APPROVED_CREDIT`, `MILESTONE`, `PARTIAL`).
+- **Buyer Unified Portal (`BuyerDashboard.tsx`):** Houses `Procurement Hub`, `Business Profile`, `RFQ Dashboard`, `My Inquiries`, `Orders`, and the new `Services & Bookings` tab (`BuyerServicesTab.tsx`) with unified `MarketplaceTransaction` & `SavedCart` templates.

@@ -7,14 +7,19 @@ import {
   StyleSheet,
   Image,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCart } from '../context/CartContext';
 import { useTheme } from '../context/ThemeContext';
+import { useGstMode, computeGstBreakdown } from '../context/BusinessGstContext';
+import { resolveMediaUrl } from '../utils/productImage';
 import { TruckIcon, ShieldIcon, CheckCircleIcon } from '../components/AppIcons';
 
 export default function CartScreen({ navigation }) {
   const { items, savedItems = [], refresh, updateQty, removeItem, saveForLater, moveToCart, removeSaved } = useCart();
   const { theme } = useTheme();
-  const styles = getStyles(theme);
+  const { businessMode } = useGstMode();
+  const insets = useSafeAreaInsets();
+  const styles = getStyles(theme, insets);
 
   useEffect(() => {
     refresh();
@@ -26,18 +31,27 @@ export default function CartScreen({ navigation }) {
       : (item.Product?.priceFixed ?? item.Product?.priceMin ?? 0);
 
   const subtotal = items.reduce((sum, item) => sum + item.qty * itemPrice(item), 0);
+  const totalItcSavings = items.reduce((sum, item) => sum + computeGstBreakdown(itemPrice(item), item.Product?.gstRatePercent).gstAmount * item.qty, 0);
   const totalItemsCount = items.reduce((sum, item) => sum + item.qty, 0);
 
   const renderHeader = () => (
     <View>
       {/* Prime Free Delivery Banner */}
       <View style={styles.primeBanner}>
-        <CheckCircleIcon size={16} color="#10B981" />
+        <CheckCircleIcon size={16} color={subtotal >= 999 ? '#10B981' : '#D97706'} />
         <View style={{ marginLeft: 8, flex: 1 }}>
           <Text style={styles.primeBannerTitle}>
-            Your order qualifies for <Text style={{ color: '#10B981', fontWeight: '900' }}>FREE Delivery</Text>
+            {subtotal >= 999 ? (
+              <>
+                Your order qualifies for <Text style={{ color: '#10B981', fontWeight: '900' }}>FREE Delivery</Text>
+              </>
+            ) : (
+              <>
+                Add <Text style={{ color: '#D97706', fontWeight: '900' }}>₹{(999 - subtotal).toLocaleString('en-IN')}</Text> more for FREE Delivery
+              </>
+            )}
           </Text>
-          <Text style={styles.primeBannerSub}>Order in the next 3 hrs for Tomorrow delivery</Text>
+          <Text style={styles.primeBannerSub}>Fast verified carrier dispatch with transit protection</Text>
         </View>
       </View>
 
@@ -60,7 +74,7 @@ export default function CartScreen({ navigation }) {
 
         <View style={styles.buyerProtectionNote}>
           <ShieldIcon size={14} color="#059669" />
-          <Text style={styles.protectionText}>100% TechnoMart Buyer Protection & GST Invoicing</Text>
+          <Text style={styles.protectionText}>100% BharathMart Buyer Protection & GST Invoicing</Text>
         </View>
       </View>
     </View>
@@ -78,11 +92,16 @@ export default function CartScreen({ navigation }) {
 
         {savedItems.map((sItem) => {
           const sPrice = itemPrice(sItem);
+          const sImg = resolveMediaUrl(sItem.Product?.images?.[0]);
           return (
-            <View key={`saved-${sItem.id}:${sItem.variantId ?? ''}`} style={styles.savedCard}>
-              <View style={styles.itemTopRow}>
-                {sItem.Product?.images?.[0] ? (
-                  <Image source={{ uri: sItem.Product.images[0] }} style={styles.itemImage} resizeMode="cover" />
+            <View key={`saved-${sItem.id}:${sItem.variantId ?? ''}:${sItem.offerId ?? ''}`} style={styles.savedCard}>
+              <TouchableOpacity
+                style={styles.itemTopRow}
+                onPress={() => navigation.navigate('ProductDetail', { productId: sItem.id })}
+                activeOpacity={0.85}
+              >
+                {sImg ? (
+                  <Image source={{ uri: sImg }} style={styles.itemImage} resizeMode="cover" />
                 ) : (
                   <View style={[styles.itemImage, { backgroundColor: theme.surface2 }]} />
                 )}
@@ -95,19 +114,19 @@ export default function CartScreen({ navigation }) {
                     Sold by {sItem.Product?.seller?.companyName || 'Verified Supplier'}
                   </Text>
                 </View>
-              </View>
+              </TouchableOpacity>
 
               <View style={styles.savedActionsRow}>
                 <TouchableOpacity
                   style={styles.moveToCartBtn}
-                  onPress={() => moveToCart(sItem.id, sItem.variantId)}
+                  onPress={() => moveToCart(sItem.id, sItem.variantId, sItem.offerId)}
                 >
                   <Text style={styles.moveToCartBtnText}>Move to Cart</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
                   style={styles.deleteSavedBtn}
-                  onPress={() => removeSaved(sItem.id, sItem.variantId)}
+                  onPress={() => removeSaved(sItem.id, sItem.variantId, sItem.offerId)}
                 >
                   <Text style={styles.deleteText}>Delete</Text>
                 </TouchableOpacity>
@@ -125,16 +144,21 @@ export default function CartScreen({ navigation }) {
         data={items}
         keyExtractor={(item) => `${item.id}:${item.variantId ?? ''}:${item.offerId ?? ''}`}
         ListHeaderComponent={items.length > 0 ? renderHeader : null}
-        contentContainerStyle={{ padding: 12, paddingBottom: 24 }}
+        contentContainerStyle={{ padding: 12, paddingBottom: 100 + (insets?.bottom || 0) }}
         renderItem={({ item }) => {
           const price = itemPrice(item);
           const isBuyBox = !!item.offer;
+          const itemImg = resolveMediaUrl(item.Product?.images?.[0]);
 
           return (
             <View style={styles.itemCard}>
-              <View style={styles.itemTopRow}>
-                {item.Product?.images?.[0] ? (
-                  <Image source={{ uri: item.Product.images[0] }} style={styles.itemImage} resizeMode="cover" />
+              <TouchableOpacity
+                style={styles.itemTopRow}
+                onPress={() => navigation.navigate('ProductDetail', { productId: item.id })}
+                activeOpacity={0.85}
+              >
+                {itemImg ? (
+                  <Image source={{ uri: itemImg }} style={styles.itemImage} resizeMode="cover" />
                 ) : (
                   <View style={[styles.itemImage, { backgroundColor: theme.surface2 }]} />
                 )}
@@ -160,27 +184,29 @@ export default function CartScreen({ navigation }) {
                     </Text>
                   )}
 
-                  {/* Fast Delivery Promise */}
+                  {/* Delivery Promise */}
                   <View style={styles.deliveryBadge}>
                     <TruckIcon size={12} color="#059669" />
-                    <Text style={styles.deliveryText}>FREE Delivery Tomorrow</Text>
+                    <Text style={styles.deliveryText}>
+                      {subtotal >= 999 ? 'FREE Delivery Eligible' : 'Fast Tracked Courier'}
+                    </Text>
                   </View>
                 </View>
-              </View>
+              </TouchableOpacity>
 
               {/* Quantity Stepper & Actions */}
               <View style={styles.itemActionRow}>
                 <View style={styles.qtyBox}>
                   <TouchableOpacity
                     style={styles.qtyBtn}
-                    onPress={() => updateQty(item.id, Math.max(1, item.qty - 1), item.variantId)}
+                    onPress={() => updateQty(item.id, Math.max(1, item.qty - 1), item.variantId, item.offerId)}
                   >
                     <Text style={styles.qtyBtnText}>-</Text>
                   </TouchableOpacity>
                   <Text style={styles.qtyText}>{item.qty}</Text>
                   <TouchableOpacity
                     style={styles.qtyBtn}
-                    onPress={() => updateQty(item.id, item.qty + 1, item.variantId)}
+                    onPress={() => updateQty(item.id, item.qty + 1, item.variantId, item.offerId)}
                   >
                     <Text style={styles.qtyBtnText}>+</Text>
                   </TouchableOpacity>
@@ -188,14 +214,14 @@ export default function CartScreen({ navigation }) {
 
                 <TouchableOpacity
                   style={styles.deleteBtn}
-                  onPress={() => removeItem(item.id, item.variantId)}
+                  onPress={() => removeItem(item.id, item.variantId, item.offerId)}
                 >
                   <Text style={styles.deleteText}>Delete</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
                   style={styles.saveLaterBtn}
-                  onPress={() => saveForLater(item.id, item.variantId)}
+                  onPress={() => saveForLater(item.id, item.variantId, item.offerId)}
                 >
                   <Text style={styles.saveLaterText}>Save for later</Text>
                 </TouchableOpacity>
@@ -207,22 +233,39 @@ export default function CartScreen({ navigation }) {
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
             <Text style={{ fontSize: 50, marginBottom: 12 }}>🛒</Text>
-            <Text style={styles.emptyHeading}>Your TechnoMart Cart is empty</Text>
-            <Text style={styles.emptySub}>Explore thousands of industrial machinery, wholesale products, and electronics.</Text>
+            <Text style={styles.emptyHeading}>Your BharathMart Cart is empty</Text>
+            <Text style={styles.emptySub}>Explore thousands of industrial machinery, wholesale products, and services.</Text>
             <TouchableOpacity
               style={styles.shopNowBtn}
-              onPress={() => navigation.navigate('Home')}
+              onPress={() => navigation.navigate('Main', { screen: 'HomeTab' })}
             >
               <Text style={styles.shopNowBtnText}>Start Shopping ➔</Text>
             </TouchableOpacity>
           </View>
         }
       />
+      {items.length > 0 && (
+        <View style={[styles.stickyCheckoutBar, { paddingBottom: Math.max(insets?.bottom || 0, 12) }]}>
+          <View>
+            <Text style={styles.stickyLabel}>
+              Subtotal ({totalItemsCount}){businessMode && totalItcSavings > 0 ? ` • Save ₹${totalItcSavings.toLocaleString('en-IN')} ITC` : ''}
+            </Text>
+            <Text style={styles.stickyTotal}>₹{subtotal.toLocaleString('en-IN')}</Text>
+          </View>
+          <TouchableOpacity
+            style={styles.stickyBuyBtn}
+            onPress={() => navigation.navigate('Checkout')}
+            activeOpacity={0.9}
+          >
+            <Text style={styles.stickyBuyBtnText}>Proceed to Buy ➔</Text>
+          </TouchableOpacity>
+        </View>
+      )}
     </View>
   );
 }
 
-function getStyles(theme) {
+function getStyles(theme, insets = { bottom: 0 }) {
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: theme.bg },
     primeBanner: {
@@ -287,6 +330,25 @@ function getStyles(theme) {
       justifyContent: 'center',
       gap: 6,
     },
+    stickyCheckoutBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      backgroundColor: theme.surface,
+      borderTopWidth: 1,
+      borderTopColor: theme.border,
+    },
+    stickyLabel: { fontSize: 11, color: theme.textMuted, fontWeight: '600' },
+    stickyTotal: { fontSize: 17, fontWeight: '900', color: theme.blue },
+    stickyBuyBtn: {
+      backgroundColor: '#FF9900',
+      borderRadius: 10,
+      paddingHorizontal: 18,
+      paddingVertical: 11,
+    },
+    stickyBuyBtnText: { color: '#111827', fontSize: 13, fontWeight: '900' },
     protectionText: {
       fontSize: 11,
       fontWeight: '700',

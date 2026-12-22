@@ -70,7 +70,7 @@ export default function BoostTab({ initialProductId }: { initialProductId?: stri
           amount: Math.round(payment.amount * 100),
           currency: payment.currency,
           order_id: payment.razorpayOrderId,
-          name: "TechnoMart",
+          name: "BharathMart",
           description: `Boost listing for ${effectiveDays} days`,
           prefill: { name: user?.name, email: user?.email },
           theme: { color: "#1A3FA0" },
@@ -126,7 +126,7 @@ export default function BoostTab({ initialProductId }: { initialProductId?: stri
 
       <div className="card p-5 mb-8 max-w-xl space-y-3">
         <div>
-          <label className="block text-xs font-semibold text-brand-text/70 mb-1">Listing to boost</label>
+          <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Listing to boost</label>
           <select
             value={selectedProductId}
             onChange={(e) => setSelectedProductId(e.target.value)}
@@ -147,7 +147,7 @@ export default function BoostTab({ initialProductId }: { initialProductId?: stri
 
         {pricing && (
           <div>
-            <label className="block text-xs font-semibold text-brand-text/70 mb-1">Duration</label>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Duration</label>
             <div className="flex gap-2 flex-wrap mb-2">
               {pricing.presets.map((preset) => (
                 <button
@@ -160,7 +160,7 @@ export default function BoostTab({ initialProductId }: { initialProductId?: stri
                   className={`text-xs font-semibold py-1.5 px-3 rounded-xl border transition-all ${
                     !customDays.trim() && days === preset
                       ? "bg-brand-blue text-white border-brand-blue"
-                      : "bg-white/50 border-brand-blue/30 text-brand-blue hover:bg-brand-blue/10"
+                      : "bg-white dark:bg-slate-800 border-brand-blue/30 text-brand-blue hover:bg-brand-blue/10"
                   }`}
                 >
                   {preset} days
@@ -177,7 +177,7 @@ export default function BoostTab({ initialProductId }: { initialProductId?: stri
           </div>
         )}
 
-        <div className="flex items-center justify-between pt-2 border-t border-white/50">
+        <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-700">
           <span className="text-sm font-semibold">{amount != null ? `₹${amount.toLocaleString("en-IN")}` : "—"}</span>
           <button
             type="button"

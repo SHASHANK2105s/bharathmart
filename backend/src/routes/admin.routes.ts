@@ -12,8 +12,25 @@ import { fromPaise, toPaise } from "../utils/money";
 
 const router = Router();
 
-// All admin routes require ADMIN role.
-router.use(requireAuth, requireRole("ADMIN"));
+// All admin routes require authentication, with sub-route parity matching AdminPanel ROLE_ALLOWED_TABS.
+router.use(requireAuth, (req: AuthedRequest, res, next) => {
+  if (
+    req.path.startsWith("/sellers") &&
+    req.path !== "/sellers/auto-audit"
+  ) {
+    return requireRole("ADMIN", "CUSTOMER_SUCCESS_MANAGER")(req, res, next);
+  }
+  if (
+    req.path.startsWith("/products") &&
+    req.path !== "/products/auto-audit"
+  ) {
+    return requireRole("ADMIN", "CATALOGUE_MANAGER")(req, res, next);
+  }
+  if (req.method === "GET" && req.path === "/orders") {
+    return requireRole("ADMIN", "LOGISTICS_MANAGER")(req, res, next);
+  }
+  return requireRole("ADMIN")(req, res, next);
+});
 
 router.get("/sellers/pending", async (_req, res, next) => {
   try {
@@ -232,8 +249,8 @@ router.patch("/trust-badge-requests/:id/decision", async (req, res, next) => {
       type: "TRUST_BADGE_STATUS",
       message:
         decision === "APPROVED"
-          ? `Congratulations — your ${request.tier === "TRUSTSEAL" ? "TrustSEAL" : "Verified Exporter"} badge has been approved.`
-          : `Your ${request.tier === "TRUSTSEAL" ? "TrustSEAL" : "Verified Exporter"} badge request was not approved${note ? `: ${note}` : "."}`,
+          ? `Congratulations — your ${request.tier === "TRUSTSEAL" ? "BharathAssure™" : "Global Exporter"} seal has been approved.`
+          : `Your ${request.tier === "TRUSTSEAL" ? "BharathAssure™" : "Global Exporter"} seal request was not approved${note ? `: ${note}` : "."}`,
       link: "/dashboard/seller",
     });
 

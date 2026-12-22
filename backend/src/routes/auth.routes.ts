@@ -47,10 +47,17 @@ const zEmail = z
   .toLowerCase()
   .regex(EMAIL_REGEX, "Enter a valid email address (e.g. name@example.com)");
 
+function normalizeIndianPhone(raw: string): string {
+  const cleaned = raw.trim().replace(/[\s\-\(\)]/g, "");
+  const m = cleaned.match(/^(?:\+?91|0)?([6-9]\d{9})$/);
+  return m ? m[1] : cleaned;
+}
+
 const zPhone = z
   .string()
   .trim()
-  .regex(PHONE_REGEX, "Enter a valid 10-digit Indian mobile number starting with 6-9");
+  .transform(normalizeIndianPhone)
+  .refine((v) => PHONE_REGEX.test(v), "Enter a valid 10-digit Indian mobile number starting with 6-9");
 
 // Signup's phone field is optional (see the "Phone number (optional)"
 // field). Blank stays blank; anything actually typed still has to be a
@@ -60,7 +67,7 @@ const zPhoneOptional = z
   .string()
   .trim()
   .optional()
-  .transform((v) => (v ? v : undefined))
+  .transform((v) => (v ? normalizeIndianPhone(v) : undefined))
   .refine((v) => v === undefined || PHONE_REGEX.test(v), {
     message: "Enter a valid 10-digit Indian mobile number starting with 6-9, or leave it blank",
   });
@@ -184,6 +191,7 @@ export async function formatAuthUser(user: {
   let avatarUrl = user.avatarUrl ?? null;
   let companyName: string | null = null;
   let serviceArea: string | null = null;
+  let sellerTeamAccess: { sellerId: string; companyName: string; staffRole: string } | null = null;
 
   if (user.role === "SELLER") {
     try {
@@ -214,8 +222,26 @@ export async function formatAuthUser(user: {
     }
   }
 
+  if (user.role !== "SELLER") {
+    try {
+      const teamRow = await prisma.sellerTeamMember.findFirst({
+        where: { userId: user.id, status: "ACTIVE" },
+        include: { seller: { select: { id: true, companyName: true } } },
+      });
+      if (teamRow?.seller) {
+        sellerTeamAccess = {
+          sellerId: teamRow.seller.id,
+          companyName: teamRow.seller.companyName,
+          staffRole: teamRow.staffRole,
+        };
+      }
+    } catch {
+      // ignore during unit mock tests without sellerTeamMember
+    }
+  }
+
   const targetDashboard =
-    user.role === "SELLER"
+    user.role === "SELLER" || sellerTeamAccess
       ? "/dashboard/seller"
       : user.role === "CLIENT"
       ? "/dashboard/client"
@@ -227,6 +253,10 @@ export async function formatAuthUser(user: {
       ? "/distributor-portal"
       : user.role === "AGENT"
       ? "/dashboard/agent"
+      : user.role === "AFFILIATE"
+      ? "/dashboard/affiliate"
+      : user.role === "DELIVERY_PARTNER"
+      ? "/dashboard/delivery"
       : STAFF_ROLE_SET.has(user.role)
       ? "/admin"
       : "/dashboard/buyer";
@@ -242,6 +272,7 @@ export async function formatAuthUser(user: {
     avatarUrl,
     companyName,
     serviceArea,
+    sellerTeamAccess,
     targetDashboard,
     permissions: getStaticPermissionsForRole(user.role),
   };
@@ -249,13 +280,14 @@ export async function formatAuthUser(user: {
 
 const registerSchema = z.object({
   name: z.string().trim().min(2, "Enter your full name").max(100),
+  companyName: z.string().trim().min(2).max(120).optional(),
   email: zEmail,
   // Optional — matches the "Phone number (optional)" field on signup.
   // Agent signup still needs one (agents are found/contacted by phone) so
   // that role continues to require it below.
   phone: zPhoneOptional,
   password: zNewPassword,
-  role: z.enum(["BUYER", "SELLER", "AGENT"]).default("BUYER"),
+  role: z.enum(["BUYER", "SELLER", "AGENT", "CLIENT", "SUPPLIER", "DISTRIBUTOR", "AFFILIATE", "DELIVERY_PARTNER"]).default("BUYER"),
   // "I agree to receive product updates and special offers via
   // WhatsApp/SMS" checkbox — unchecked (false) by default.
   marketingOptIn: z.boolean().default(false),
@@ -286,6 +318,11 @@ const registerSchema = z.object({
   // referralCode, entered at signup. Optional, and silently ignored if it
   // doesn't match anyone — a bad/mistyped code shouldn't block signup the
   // way an invalid coupon blocks checkout.
+  // Optional Amazon Associates & Delivery Partner onboarding fields
+  channelName: z.string().trim().min(2).max(120).optional(),
+  platformType: z.enum(["CONTENT_CREATOR", "YOUTUBE", "BLOG_MEDIA", "CONSULTANT", "B2B_BROKER"]).optional(),
+  vehicleType: z.enum(["TWO_WHEELER", "CARGO_VAN", "MINI_TRUCK", "HEAVY_FREIGHT", "COURIER_FLEET"]).optional(),
+  vehicleRegNumber: z.string().trim().min(3).max(30).optional(),
   referralCode: z.string().trim().optional(),
 });
 
@@ -314,7 +351,7 @@ router.post("/register", authLimiter, async (req, res, next) => {
         marketingOptIn: data.marketingOptIn,
         // Agents don't have a meaningful segment — leave it at the column
         // default (B2C) rather than reading anything into it for them.
-        accountType: data.role === "BUYER" ? data.accountType : undefined,
+        accountType: data.role === "BUYER" || data.role === "CLIENT" ? data.accountType : undefined,
       },
     });
 
@@ -323,7 +360,7 @@ router.post("/register", authLimiter, async (req, res, next) => {
       const sellerProfile = await prisma.sellerProfile.create({
         data: {
           userId: user.id,
-          companyName: `${data.name}'s Business`,
+          companyName: data.companyName || `${data.name}'s Business`,
           accountType: data.accountType,
           gstNo: data.gstNo,
         },
@@ -352,6 +389,40 @@ router.post("/register", authLimiter, async (req, res, next) => {
         },
       });
     }
+
+    if (data.role === "AFFILIATE") {
+      const prefix = (data.channelName || data.name).replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 6) || "ASSOC";
+      await prisma.affiliateProfile.create({
+        data: {
+          userId: user.id,
+          affiliateCode: `BM${prefix}${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
+          channelName: data.channelName || data.companyName || `${data.name} Partner Hub`,
+          platformType: data.platformType || "CONTENT_CREATOR",
+        },
+      }).catch(() => undefined);
+    }
+
+    if (data.role === "DELIVERY_PARTNER") {
+      await prisma.deliveryPartnerProfile.create({
+        data: {
+          userId: user.id,
+          fullName: data.name,
+          phone: data.phone || "Pending Phone",
+          vehicleType: data.vehicleType || "CARGO_VAN",
+          vehicleRegNumber: (data.vehicleRegNumber || "PENDING-REG").toUpperCase(),
+          operatingCities: data.city ? [data.city] : ["Coimbatore"],
+          operatingStates: data.state ? [data.state] : ["Tamil Nadu"],
+        },
+      }).catch(() => undefined);
+    }
+
+    // Auto-activate any SellerTeamMember invitations waiting on this email
+    await prisma.sellerTeamMember
+      .updateMany({
+        where: { invitedEmail: data.email, status: "INVITED" },
+        data: { userId: user.id, status: "ACTIVE" },
+      })
+      .catch(() => undefined);
 
     // Phase 4 (buyer loyalty & referral program): link this signup to
     // whoever referred them, if the code matches a real user. No reward
@@ -712,8 +783,8 @@ router.post("/forgot-password", authLimiter, async (req, res, next) => {
       const resetLink = `${FRONTEND_URL}/reset-password?token=${raw}`;
       await sendEmail({
         to: user.email,
-        subject: "Reset your TechnoMart password",
-        text: `We got a request to reset your TechnoMart password. This link expires in 1 hour:\n\n${resetLink}\n\nIf you didn't request this, you can safely ignore this email.`,
+        subject: "Reset your BharathMart password",
+        text: `We got a request to reset your BharathMart password. This link expires in 1 hour:\n\n${resetLink}\n\nIf you didn't request this, you can safely ignore this email.`,
       });
     }
 
@@ -996,6 +1067,11 @@ const otpVerifySchema = z.object({
   city: z.string().min(2).max(100).optional(),
   state: z.string().min(2).max(100).optional(),
   gstNo: z.string().trim().min(3).max(20).optional(),
+  // Optional Amazon Associates & Delivery Partner onboarding fields
+  channelName: z.string().trim().min(2).max(120).optional(),
+  platformType: z.enum(["CONTENT_CREATOR", "YOUTUBE", "BLOG_MEDIA", "CONSULTANT", "B2B_BROKER"]).optional(),
+  vehicleType: z.enum(["TWO_WHEELER", "CARGO_VAN", "MINI_TRUCK", "HEAVY_FREIGHT", "COURIER_FLEET"]).optional(),
+  vehicleRegNumber: z.string().trim().min(3).max(30).optional(),
   referralCode: z.string().trim().optional(),
 });
 

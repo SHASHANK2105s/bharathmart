@@ -29,31 +29,48 @@ const STEPS = [
 ];
 
 export default function OrderDetailScreen({ route, navigation }) {
-  const { order } = route.params;
+  const order = route?.params?.order;
   const { token } = useAuth();
   const { theme } = useTheme();
   const { addToCart } = useCart();
   const styles = getStyles(theme);
 
-  const [currentOrder, setCurrentOrder] = useState(order);
+  const [currentOrder, setCurrentOrder] = useState(order || null);
   const [tracking, setTracking] = useState(null);
-  const [loadingTracking, setLoadingTracking] = useState(true);
+  const [trackingUnavailable, setTrackingUnavailable] = useState(false);
+  const [loadingTracking, setLoadingTracking] = useState(Boolean(order?.id));
   const [invoiceBusy, setInvoiceBusy] = useState(false);
   const [reordering, setReordering] = useState(false);
   const [cancelling, setCancelling] = useState(false);
 
   useEffect(() => {
+    if (!currentOrder?.id || !token) {
+      setLoadingTracking(false);
+      return;
+    }
     (async () => {
       try {
-        const tr = await api.getOrderTracking(token, currentOrder.id).catch(() => null);
+        const tr = await api.getOrderTracking(token, currentOrder.id);
         setTracking(tr);
+        setTrackingUnavailable(false);
       } catch {
-        // Fallback
+        setTrackingUnavailable(true);
       } finally {
         setLoadingTracking(false);
       }
     })();
-  }, [currentOrder.id, token]);
+  }, [currentOrder?.id, token]);
+
+  if (!currentOrder) {
+    return (
+      <View style={[styles.container, { justifyContent: 'center', alignItems: 'center', padding: 24 }]}>
+        <Text style={[styles.cardHeading, { textAlign: 'center', marginBottom: 8 }]}>Order details unavailable</Text>
+        <TouchableOpacity style={styles.invoiceBtn} onPress={() => navigation.goBack()}>
+          <Text style={styles.invoiceBtnText}>Go Back</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
 
   const currentStepIdx = Math.max(
     0,
@@ -211,6 +228,7 @@ export default function OrderDetailScreen({ route, navigation }) {
               </View>
               <Text style={styles.trackingStatusText}>
                 Status: {tracking?.currentStatus || currentOrder.status}
+                {trackingUnavailable ? ' (Live carrier feed pending)' : ''}
               </Text>
               <Text style={styles.estimatedDelivery}>
                 Estimated Delivery:{' '}
@@ -339,33 +357,34 @@ export default function OrderDetailScreen({ route, navigation }) {
           </Text>
         </TouchableOpacity>
 
-        {currentOrder.status === 'DELIVERED' && (order.items || []).length > 0 && (
+        {currentOrder.status === 'DELIVERED' && (currentOrder.items || []).length > 0 && (
           <TouchableOpacity
             style={styles.disputeLinkBtn}
             onPress={() => {
-              const firstItem = order.items[0];
+              const itemsList = currentOrder.items || [];
+              const submitRma = async (item) => {
+                try {
+                  const rma = await api.requestReturn(
+                    token,
+                    item.id,
+                    1,
+                    'Return or defect claim requested via mobile app',
+                  );
+                  Alert.alert('RMA Created', `RMA ${rma?.rmaNumber || rma?.id || 'submitted'} recorded.`);
+                } catch (err) {
+                  Alert.alert('Return Unavailable', err?.message || 'Could not submit return.');
+                }
+              };
+              const buttons = itemsList.slice(0, 3).map((it) => ({
+                text: `Return: ${it.product?.name || 'Item'}`,
+                onPress: () => submitRma(it),
+              }));
               Alert.alert(
                 'Request RMA Return',
-                `Submit return/claim for ${firstItem.product?.name || 'Order item'}?`,
-                [
-                  { text: 'Cancel', style: 'cancel' },
-                  {
-                    text: 'Submit Return',
-                    onPress: async () => {
-                      try {
-                        const rma = await api.requestReturn(
-                          token,
-                          firstItem.id,
-                          1,
-                          'Return or defect claim requested via mobile app',
-                        );
-                        Alert.alert('RMA Created', `RMA ${rma?.rmaNumber || rma?.id || 'submitted'} recorded.`);
-                      } catch (err) {
-                        Alert.alert('Return Unavailable', err?.response?.data?.error || 'Could not submit return.');
-                      }
-                    },
-                  },
-                ]
+                itemsList.length > 1
+                  ? 'Select the order item to submit a return or defect claim:'
+                  : `Submit return/claim for ${itemsList[0].product?.name || 'Order item'}?`,
+                [{ text: 'Cancel', style: 'cancel' }, ...buttons]
               );
             }}
           >

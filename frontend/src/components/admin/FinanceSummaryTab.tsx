@@ -224,7 +224,7 @@ export default function FinanceSummaryTab() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.setAttribute("download", `TechnoMart_GSTR8_TCS_Report_${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute("download", `BharathMart_GSTR8_TCS_Report_${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -406,7 +406,7 @@ export default function FinanceSummaryTab() {
                   <span className="font-bold text-emerald-400">{money(summary.tcsSec52Liability || 0)}</span>
                 </div>
                 <p className="text-[11px] text-gray-500 italic mt-1">
-                  * TechnoMart remits 1% TCS to Central/State tax accounts under GSTIN rules for online marketplaces.
+                  * BharathMart remits 1% TCS to Central/State tax accounts under GSTIN rules for online marketplaces.
                 </p>
               </div>
             </div>

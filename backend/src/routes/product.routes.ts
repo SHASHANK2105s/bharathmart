@@ -27,41 +27,67 @@ const DEFAULT_CATALOG_CACHE_KEY = "products:default:catalog";
 function buildProductWhere(
   query: Record<string, string | undefined>
 ): Prisma.ProductWhereInput {
-  const { q, category, brand, minPrice, maxPrice, minRating, city, sellerId, mode, minMoq, maxMoq, inStock, serviceRegion } = query;
-
-  const modeFilter: Prisma.ProductWhereInput =
-    mode === "B2B" || mode === "B2C" ? { seller: { accountType: mode as AccountType } } : {};
+  const { q, category, brand, minPrice, maxPrice, minRating, city, sellerId, mode, minMoq, maxMoq, inStock, serviceRegion, productType, installationAvailable, minWarrantyMonths, verifiedOnly } = query;
 
   const brandList = brand
     ? brand.split(",").map((b) => b.trim()).filter(Boolean)
     : [];
+  const andClauses: Prisma.ProductWhereInput[] = [];
+  if (q) {
+    andClauses.push({
+      OR: [
+        { name: { contains: q, mode: "insensitive" } },
+        { description: { contains: q, mode: "insensitive" } },
+        { brand: { contains: q, mode: "insensitive" } },
+      ],
+    });
+  }
+  if (inStock === "1" || inStock === "true") {
+    andClauses.push({
+      OR: [
+        { stock: { gt: 0 } },
+        { variants: { some: { stock: { gt: 0 } } } },
+        { seller: { accountType: "B2B" } },
+      ],
+    });
+  }
+  if (minPrice) {
+    andClauses.push({
+      OR: [{ priceMax: { gte: Number(minPrice) } }, { priceFixed: { gte: Number(minPrice) } }],
+    });
+  }
+  if (maxPrice) {
+    andClauses.push({
+      OR: [{ priceMin: { lte: Number(maxPrice) } }, { priceFixed: { lte: Number(maxPrice) } }],
+    });
+  }
+  if (minRating) andClauses.push({ seller: { rating: { gte: Number(minRating) } } });
+  if (city) andClauses.push({ seller: { city: { equals: city, mode: "insensitive" } } });
+  if (verifiedOnly === "1" || verifiedOnly === "true") {
+    andClauses.push({ seller: { verificationStatus: "VERIFIED" } });
+  }
+  if (mode === "B2B" || mode === "B2C") {
+    andClauses.push({ seller: { accountType: mode as AccountType } });
+  }
+  if (serviceRegion) {
+    andClauses.push({
+      seller: {
+        OR: [
+          { serviceRegions: { has: serviceRegion.trim() } },
+          { state: { equals: serviceRegion.trim(), mode: "insensitive" } },
+          { city: { equals: serviceRegion.trim(), mode: "insensitive" } },
+        ],
+      },
+    });
+  }
 
   return {
     status: sellerId ? undefined : "ACTIVE", // seller viewing own catalog can see all statuses via /mine
-    ...(q
-      ? {
-          OR: [
-            { name: { contains: q, mode: "insensitive" } },
-            { description: { contains: q, mode: "insensitive" } },
-            { brand: { contains: q, mode: "insensitive" } },
-          ],
-        }
-      : {}),
     ...(category ? { category: { slug: category } } : {}),
     ...(brandList.length > 0 ? { brand: { in: brandList, mode: "insensitive" } } : {}),
-    ...(minRating ? { seller: { rating: { gte: Number(minRating) } } } : {}),
-    ...(city ? { seller: { city: { equals: city, mode: "insensitive" } } } : {}),
-    ...(serviceRegion
-      ? {
-          seller: {
-            OR: [
-              { serviceRegions: { has: serviceRegion.trim() } },
-              { state: { equals: serviceRegion.trim(), mode: "insensitive" } },
-              { city: { equals: serviceRegion.trim(), mode: "insensitive" } },
-            ],
-          },
-        }
-      : {}),
+    ...(productType ? { productType: productType as any } : {}),
+    ...(installationAvailable === "1" || installationAvailable === "true" ? { installationAvailable: true } : {}),
+    ...(minWarrantyMonths ? { warrantyMonths: { gte: Number(minWarrantyMonths) } } : {}),
     ...(sellerId ? { sellerId } : {}),
     ...(minMoq || maxMoq
       ? {
@@ -71,24 +97,8 @@ function buildProductWhere(
           },
         }
       : {}),
-    ...(inStock === "1" || inStock === "true"
-      ? {
-          OR: [
-            { stock: { gt: 0 } },
-            { variants: { some: { stock: { gt: 0 } } } },
-            { seller: { accountType: "B2B" } },
-          ],
-        }
-      : {}),
-    ...modeFilter,
-    AND: [
-      ...(minPrice
-        ? [{ OR: [{ priceMax: { gte: Number(minPrice) } }, { priceFixed: { gte: Number(minPrice) } }] }]
-        : []),
-      ...(maxPrice
-        ? [{ OR: [{ priceMin: { lte: Number(maxPrice) } }, { priceFixed: { lte: Number(maxPrice) } }] }]
-        : []),
-    ],
+    ...(query.hasImage === "1" || query.hasImages === "1" ? { images: { isEmpty: false } } : {}),
+    ...(andClauses.length > 0 ? { AND: andClauses } : {}),
   };
 }
 
@@ -147,6 +157,8 @@ router.get("/", async (req, res, next) => {
       !query.inStock &&
       !query.sellerId &&
       !query.mode &&
+      !query.hasImage &&
+      !query.hasImages &&
       paginated !== "1" &&
       page === 1;
 
@@ -541,6 +553,11 @@ export const productSchema = z.object({
   leadTimeDays: z.coerce.number().int().min(0).max(365).optional().nullable(),
   isReturnEligible: z.boolean().optional(),
   locationPrices: z.record(z.coerce.number().positive()).optional(),
+  productType: z.enum(["STANDARD", "INDUSTRIAL", "MACHINERY", "SPARE_PART", "ACCESSORY", "CONFIGURABLE", "BUNDLE", "KIT", "MADE_TO_ORDER", "RENTAL_LEASE"]).optional(),
+  modelNumber: z.string().trim().max(80).optional().nullable(),
+  isCustomizable: z.boolean().optional(),
+  installationAvailable: z.boolean().optional(),
+  deliveryEstimateDays: z.coerce.number().int().min(1).max(365).optional().nullable(),
   // Amazon-parity Phase 3: search & discovery. `brand` applies to both
   // B2B and B2C listings (see shapeForAccountType — it's never stripped).
   // `isDeal`/`dealExpiresAt` are B2C-only (deals are a fixed-price/cart

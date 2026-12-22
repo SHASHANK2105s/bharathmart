@@ -1,0 +1,116 @@
+/* Team Tracker (management roles). Uses the CRM tokens from style.css (:root). */
+.tt-hidden-legacy { display: none !important; }
+.tt-root { display: flex; flex-direction: column; gap: 14px; }
+.tt-root .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.tt-head { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: flex-end; }
+.tt-head h1 { margin: 2px 0 0; font-size: 26px; color: var(--slds-text-navy, #032d60); }
+.tt-sub { margin: 4px 0 0; color: var(--ink-soft, #5b6475); font-size: 13.5px; }
+.tt-head-side { text-align: left; max-width: 360px; }
+.tt-date { font-size: 15px; font-weight: 600; color: var(--ink, #0f172a); display: flex; gap: 8px; align-items: center; }
+
+.tt-filters { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: flex-end; padding: 12px 16px; margin: 0; }
+.tt-filters label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-soft, #5b6475); font-weight: 600; }
+.tt-filters input, .tt-filters select { min-width: 150px; padding: 7px 10px; border: 1px solid var(--line, #d8dee8); border-radius: 8px; font: inherit; font-size: 13px; background: var(--card, #fff); color: var(--ink, #0f172a); }
+.tt-filter-gap { flex: 1 1 auto; }
+.tt-status { font-size: 12.5px; padding: 8px 12px; border-radius: 8px; color: var(--ink-soft, #5b6475); }
+.tt-status-warn { background: var(--warn-bg, #fffbeb); color: var(--warn, #b45309); }
+.tt-status-error { background: var(--danger-bg, #fef2f2); color: var(--danger, #b91c1c); }
+
+.tt-kpis { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; }
+.tt-kpi { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border-radius: 12px; border: 1px solid var(--line, #e2e8f0); background: var(--card, #fff); min-height: 104px; min-width: 0; }
+.tt-kpi-icon { width: 36px; height: 36px; border-radius: 999px; display: grid; place-items: center; font-size: 17px; flex-shrink: 0; }
+.tt-kpi-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.tt-kpi-label { font-size: 12.5px; font-weight: 600; color: var(--ink, #0f172a); }
+.tt-kpi-value { font-size: 26px; font-weight: 700; color: var(--slds-text-navy, #032d60); font-variant-numeric: tabular-nums; line-height: 1.1; }
+.tt-kpi-sub { font-size: 11.5px; color: var(--ink-soft, #5b6475); }
+.tt-of { font-size: 13px; font-weight: 600; color: var(--ink-soft, #5b6475); white-space: nowrap; }
+/* Revenue vs Target: the target goes on its own small line, so "₹60.1L / ₹2.88Cr" never runs past the tile (18 Nov 2026). */
+.tt-kpi-rev .tt-kpi-value { font-size: 20px; white-space: normal; overflow-wrap: anywhere; }
+.tt-kpi-rev .tt-kpi-value .tt-of { display: block; font-size: 12.5px; font-weight: 600; }
+.tt-tone-blue .tt-kpi-icon { background: #e8f1fc; } .tt-tone-green .tt-kpi-icon { background: #e7f6ee; }
+.tt-tone-violet .tt-kpi-icon { background: #efedfb; } .tt-tone-amber .tt-kpi-icon { background: #fdf4e3; }
+.tt-tone-red { background: #fff6f6; border-color: #f6d4d4; } .tt-tone-red .tt-kpi-icon { background: #fde8e8; } .tt-tone-red .tt-kpi-value { color: var(--danger, #b91c1c); }
+.tt-tone-amber { background: #fffcf4; } .tt-tone-green { background: #fbfefc; }
+.tt-delta { font-size: 11.5px; font-weight: 600; }
+.tt-up-good { color: var(--ok, #047857); } .tt-up-bad { color: var(--danger, #b91c1c); } .tt-flat { color: var(--ink-soft, #5b6475); font-weight: 500; }
+.tt-rev { display: flex; align-items: center; gap: 8px; }
+.tt-rev .tt-bar { flex: 1; }
+
+.tt-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+.tt-card { padding: 14px 16px; margin: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.tt-card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tt-card-head h2 { margin: 0; font-size: 16px; color: var(--slds-text-navy, #032d60); display: flex; gap: 8px; align-items: center; }
+.tt-card-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.tt-pill { font-size: 12px; padding: 4px 10px; border: 1px solid var(--line, #d8dee8); border-radius: 8px; color: var(--ink, #0f172a); }
+.tt-info { font-size: 12px; padding: 5px 10px; border-radius: 8px; background: #eef5fe; color: var(--slds-text-navy, #032d60); }
+.tt-h3 { margin: 4px 0 0; font-size: 13.5px; color: var(--ink, #0f172a); }
+.tt-note { margin: 0; font-size: 11.5px; color: var(--ink-soft, #5b6475); }
+.tt-empty { padding: 22px 12px; text-align: center; color: var(--ink-soft, #5b6475); font-size: 13px; border: 1px dashed var(--line, #d8dee8); border-radius: 10px; }
+
+.tt-table-wrap { overflow-x: auto; }
+.tt-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.tt-table th, .tt-table td { padding: 9px 10px; border-bottom: 1px solid var(--line, #eef1f5); text-align: left; vertical-align: middle; font-family: var(--body, inherit); background: transparent; }
+.tt-table thead th { font-size: 11px; text-transform: uppercase; letter-spacing: .4px; color: var(--ink-soft, #5b6475); font-weight: 600; white-space: nowrap; background: #f7f9fc; }
+.tt-table tbody th { font-weight: 600; color: var(--ink, #0f172a); text-transform: none; letter-spacing: normal; }
+.tt-muted { display: block; font-size: 11.5px; font-weight: 400; color: var(--ink-soft, #5b6475); }
+.tt-muted-inline { color: var(--ink-soft, #5b6475); font-size: 12px; }
+.tt-bar-cell { width: 24%; min-width: 80px; }
+.tt-table thead th.tt-pct-h { text-align: right; }
+.tt-pct { text-align: right; white-space: nowrap; }
+.tt-bar { height: 8px; border-radius: 4px; background: #edf1f6; overflow: hidden; }
+.tt-bar span { display: block; height: 100%; border-radius: 4px; }
+.tt-bar .tt-ok, .tt-ok-text { } .tt-bar span.tt-ok { background: #16a34a; } .tt-bar span.tt-warn { background: #f59e0b; } .tt-bar span.tt-bad { background: #ef4444; }
+.tt-ok-text { color: #15803d; } .tt-warn-text { color: #b45309; } .tt-bad-text { color: #b91c1c; } .tt-none-text { color: var(--ink-soft, #5b6475); }
+
+.tt-fus { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.tt-fu { position: relative; border-radius: 10px; padding: 10px 12px; border: 1px solid; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tt-fu-top { font-size: 12.5px; font-weight: 600; display: flex; gap: 6px; align-items: center; }
+.tt-fu-v { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tt-fu-sub { font-size: 11.5px; color: var(--ink-soft, #5b6475); }
+.tt-fu .tt-link { position: absolute; right: 10px; top: 32px; }
+.tt-fu-bad { background: #fff5f5; border-color: #f8d3d3; } .tt-fu-bad .tt-fu-top, .tt-fu-bad .tt-fu-v { color: #b91c1c; }
+.tt-fu-warn { background: #fffaf0; border-color: #f6e2b8; } .tt-fu-warn .tt-fu-top, .tt-fu-warn .tt-fu-v { color: #b45309; }
+.tt-fu-ok { background: #f4fbf6; border-color: #cfe9d8; } .tt-fu-ok .tt-fu-top, .tt-fu-ok .tt-fu-v { color: #15803d; }
+.tt-types { display: grid; gap: 8px; }
+.tt-type { display: grid; grid-template-columns: 150px minmax(0, 1fr) 36px; gap: 10px; align-items: center; font-size: 13px; color: var(--ink, #0f172a); }
+.tt-type b { text-align: right; font-variant-numeric: tabular-nums; }
+.tt-type-bar { background: #2a78d6; }
+
+.tt-link { all: unset; cursor: pointer; color: var(--slds-blue, #0176d3); font-size: 12.5px; font-weight: 600; }
+.tt-link:hover { text-decoration: underline; }
+.tt-link:focus-visible, .tt-person:focus-visible { outline: 2px solid var(--slds-blue, #0176d3); outline-offset: 2px; border-radius: 4px; }
+.tt-person { all: unset; cursor: pointer; color: var(--slds-blue, #0176d3); font-weight: 600; }
+.tt-person:hover { text-decoration: underline; }
+.tt-last { min-width: 190px; font-size: 12.5px; }
+.tt-status-pill { display: inline-flex; gap: 6px; align-items: center; padding: 4px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.tt-status-pill.tt-ok { background: #e9f7ee; color: #15803d; } .tt-status-pill.tt-warn { background: #fef5e5; color: #b45309; }
+.tt-status-pill.tt-bad { background: #fdecec; color: #b91c1c; } .tt-status-pill.tt-none { background: #f1f5f9; color: var(--ink-soft, #475569); }
+.tt-dialog-table { max-height: 50vh; overflow: auto; }
+.tt-details { padding: 0; margin: 0; }
+.tt-details > summary { cursor: pointer; list-style: none; padding: 14px 16px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-weight: 700; color: var(--slds-text-navy, #032d60); font-size: 15px; }
+.tt-details > summary::-webkit-details-marker { display: none; }
+.tt-details > summary::before { content: '▸'; color: var(--ink-soft, #5b6475); margin-right: 4px; transition: transform .15s; }
+.tt-details[open] > summary::before { transform: rotate(90deg); }
+.tt-details > summary:focus-visible { outline: 2px solid var(--slds-blue, #0176d3); outline-offset: -2px; border-radius: 12px; }
+.tt-details-body { padding: 0 16px 16px; display: flex; flex-direction: column; gap: 12px; }
+.tt-details-body > .card { margin: 0 !important; box-shadow: none; }
+
+.tt-skel { background: linear-gradient(90deg, #f1f5f9 25%, #e8edf3 37%, #f1f5f9 63%); background-size: 400% 100%; animation: tt-shimmer 1.4s ease infinite; border: 0; }
+@keyframes tt-shimmer { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
+@media (prefers-reduced-motion: reduce) { .tt-skel { animation: none; } }
+
+@media (max-width: 1280px) { .tt-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 1000px) { .tt-row { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) {
+  .tt-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tt-kpi-value { font-size: 21px; }
+  .tt-fus { grid-template-columns: minmax(0, 1fr); }
+  .tt-type { grid-template-columns: 110px minmax(0, 1fr) 30px; }
+  .tt-head h1 { font-size: 21px; }
+  .tt-filters input, .tt-filters select { min-width: 0; width: 100%; }
+  .tt-filters label { flex: 1 1 140px; }
+}
+
+/* To collect column (19 Nov 2026) */
+.tt-collect { white-space: nowrap; font-weight: 600; }
+.tt-collect .tt-overdue { display: block; font-size: 11.5px; font-weight: 600; }

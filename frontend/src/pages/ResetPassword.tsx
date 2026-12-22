@@ -1,5 +1,5 @@
 import { FormEvent, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Check, X } from "lucide-react";
 import { api } from "../api/client";
 import PasswordInput from "../components/PasswordInput";
@@ -71,6 +71,8 @@ export default function ResetPassword() {
           )}
           <div className="space-y-1 pb-1">
             <PasswordInput
+              id="reset-new-password"
+              ariaLabel="New password"
               value={password}
               onChange={setPassword}
               onFocus={() => setTouched(true)}
@@ -92,6 +94,8 @@ export default function ResetPassword() {
           </div>
           <div className="space-y-1 pb-2">
             <PasswordInput
+              id="reset-confirm-password"
+              ariaLabel="Confirm new password"
               value={confirm}
               onChange={setConfirm}
               onBlur={() => setTouched(true)}
@@ -109,9 +113,9 @@ export default function ResetPassword() {
       )}
 
       <p className="text-center text-sm text-gray-500 dark:text-dark-textMuted mt-4">
-        <a href="/login" className="text-brand-blue font-semibold">
+        <Link to="/login" className="text-brand-blue font-semibold">
           Back to log in
-        </a>
+        </Link>
       </p>
     </div>
   );

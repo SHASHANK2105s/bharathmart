@@ -1,0 +1,136 @@
+/* Sales Engineer panel, simplified (16 Nov 2026). Loaded last for the Sales Engineer workspace.
+ * 1. Menu: items marked .se-nav-off are not part of the sale and are hidden (the screens still exist).
+ * 2. The proforma invoice is a normal menu item (no Generator fold-out, no indent).
+ * 3. Log call card: the outcome is chosen by tapping a button (se-quick-ui.js renders .qq-chips); the two lists stay
+ *    in the page for keyboard / screen-reader users and the existing tests, but visually the buttons lead. */
+.se-nav-off { display: none !important; }
+#seNavGenSub { display: contents !important; }
+body.se-workspace .se-rail-nav .se-gen-sub .se-gen-item, .shell.se-workspace .se-rail-nav .se-gen-sub .se-gen-item { padding-left: 12px !important; font-size: 13.5px !important; }
+@media (max-width: 900px) { body.se-workspace .se-rail-nav .se-gen-sub .se-gen-item { padding-left: 2px !important; } }
+
+/* ---- Log call card: outcome buttons */
+.qq-chips-wrap { display: grid; gap: 12px; }
+.qq-step-h { font-size: 12.5px; font-weight: 600; color: #475569; margin: 0 0 6px; }
+.qq-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.qq-chip { all: unset; box-sizing: border-box; cursor: pointer; padding: 8px 14px; border-radius: 999px; border: 1.5px solid #d5dbe4; background: #fff; color: #1e293b; font: 600 13.5px Inter, system-ui, sans-serif; line-height: 1.2; transition: border-color .12s, background .12s, color .12s; }
+.qq-chip:hover { border-color: #94a3b8; background: #f8fafc; }
+.qq-chip:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.qq-chip[aria-pressed="true"] { background: #2563eb; border-color: #2563eb; color: #fff; }
+.qq-chip.good[aria-pressed="true"] { background: #16a34a; border-color: #16a34a; }
+.qq-chip.bad[aria-pressed="true"] { background: #dc2626; border-color: #dc2626; }
+.qq-chip small { display: block; font-weight: 500; font-size: 11.5px; opacity: .8; margin-top: 2px; }
+/* The two lists sit behind the buttons (still in the form, still focusable by keyboard through the buttons). */
+.qq-has-chips .qq-selects { position: absolute !important; width: 1px !important; height: 1px !important; overflow: hidden !important; clip: rect(0 0 0 0) !important; white-space: nowrap !important; }
+
+/* ---- Phone menu (sa-mobile-menu.js, 17 Nov 2026): the 9 items ran into each other in the bottom bar. The bar now
+   shows Home, My Day, Enquiries, Quotations + Menu; Menu opens the whole menu full screen. Hidden items stay hidden. */
+@media screen and (max-width: 768px) {
+  body.se-workspace .slds-nav-rail { flex-direction: row !important; align-items: stretch !important; }
+  body.se-workspace:not(.sa-mob-open) #seNavList { flex: 1 1 auto !important; width: auto !important; min-width: 0 !important; overflow: hidden !important; display: flex !important; flex-direction: row !important; }
+  body.se-workspace:not(.sa-mob-open) #seNavList[data-sa-mob] .nav-item:not(.sa-mob-primary), body.se-workspace:not(.sa-mob-open) #seNavList[data-sa-mob] .se-nav-section { display: none !important; }
+  body.se-workspace:not(.sa-mob-open) #seNavList .nav-item.sa-mob-primary { flex: 1 1 0 !important; width: auto !important; min-width: 0 !important; flex-direction: column !important; justify-content: center !important;
+    gap: 3px !important; padding: 6px 2px !important; font-size: 10.5px !important; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.se-workspace .sa-mob-menu-btn { all: unset; box-sizing: border-box; position: relative; flex: 0 0 72px; margin-left: auto; width: 72px; height: 56px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 3px; color: #dbe4f3; font: 600 10.5px Inter, system-ui, sans-serif; cursor: pointer; border-left: 1px solid rgba(255, 255, 255, .12); }
+  body.se-workspace .sa-mob-menu-btn.active, body.se-workspace.sa-mob-open .sa-mob-menu-btn { color: #fff; background: rgba(255, 255, 255, .12); }
+  body.se-workspace .sa-mob-menu-btn:focus-visible { outline: 2px solid #9cc3ff; outline-offset: -3px; }
+  body.se-workspace.sa-mob-open #seNavList { position: fixed !important; inset: 0 0 56px 0 !important; z-index: 310; width: 100% !important; height: auto !important; display: block !important;
+    overflow-y: auto !important; overflow-x: hidden !important; padding: 16px 14px 24px !important; background: #0b2147 !important; }
+  body.se-workspace.sa-mob-open #seNavList .se-nav-section { display: block !important; padding: 12px 8px 6px !important; color: #9fb0cc !important; font-size: 11px !important; letter-spacing: .06em; text-transform: uppercase; }
+  body.se-workspace.sa-mob-open #seNavList .nav-item:not(.se-nav-off) { display: flex !important; width: 100% !important; height: auto !important; flex-direction: row !important; justify-content: flex-start !important;
+    align-items: center !important; gap: 12px !important; padding: 12px 10px !important; font-size: 15px !important; border-radius: 8px !important; text-align: left; }
+  body.se-workspace.sa-mob-open { overflow: hidden; }
+}
+
+/* ---- Home "Today" (se-today-ui.js, 17 Nov 2026): one calm layer; the old Home folds under "More detail". */
+#salesmanDashboardView.set-folded { display: none !important; }
+.set { display: flex; flex-direction: column; gap: 18px; margin: 0 0 18px; font-family: Inter, system-ui, sans-serif; }
+.set-hero { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.set-date { margin: 0; font-size: 12.5px; color: #667085; font-weight: 500; }
+.set-hero h1 { margin: 2px 0 4px; font-size: 26px; font-weight: 700; color: #101828; letter-spacing: -0.02em; }
+.set-sub { margin: 0; font-size: 14.5px; color: #344054; }
+.set-sub b { color: #b42318; }
+.set-start { font-size: 15px !important; padding: 11px 20px !important; border-radius: 10px !important; box-shadow: 0 4px 12px rgba(37, 99, 235, .25) !important; }
+.set-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.set-tile { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: 2px; padding: 16px 18px; background: #fff; border: 1px solid #e7e9ee; border-radius: 14px; box-shadow: 0 1px 2px rgba(16, 24, 40, .05); transition: border-color .12s, box-shadow .12s, transform .12s; }
+.set-tile:hover { border-color: #c7d2e0; box-shadow: 0 6px 16px rgba(16, 24, 40, .08); transform: translateY(-1px); }
+.set-tile:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.set-tile .n { font-size: 30px; font-weight: 700; color: #101828; line-height: 1.1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.set-tile .l { font-size: 14px; font-weight: 600; color: #344054; }
+.set-tile .s { font-size: 12.5px; color: #667085; }
+.set-tile .late { color: #b42318; }
+.set-tile.warn { border-left: 4px solid #dc2626; }
+.set-tile.new { border-left: 4px solid #2563eb; }
+.set-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.set-card { background: #fff; border: 1px solid #e7e9ee; border-radius: 14px; padding: 18px 20px; box-shadow: 0 1px 2px rgba(16, 24, 40, .05); }
+.set-card header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+.set-card h3 { margin: 0; font-size: 16px; font-weight: 700; color: #101828; }
+.set-link { all: unset; cursor: pointer; font-size: 13px; font-weight: 600; color: #2563eb; }
+.set-link:hover { text-decoration: underline; }
+.set-link:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; border-radius: 4px; }
+.set-calls { list-style: none; margin: 0; padding: 0; }
+.set-calls li { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 11px 0; border-bottom: 1px solid #f2f4f7; }
+.set-calls li:last-child { border-bottom: 0; }
+.set-calls .av { width: 36px; height: 36px; border-radius: 50%; background: #eef4ff; color: #1d4ed8; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.set-calls .who { min-width: 0; }
+.set-calls .who b { display: block; font-size: 14.5px; color: #101828; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.set-calls .who small { display: block; font-size: 12.5px; color: #667085; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.set-calls .why { font-size: 12.5px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: #f2f4f7; color: #344054; white-space: nowrap; }
+.set-calls .why.late { background: #fef3f2; color: #b42318; }
+.set-calls .why.now { background: #fffaeb; color: #b54708; }
+.set-calls .why.new { background: #eef4ff; color: #1d4ed8; }
+.set-empty { color: #667085; font-size: 14px; padding: 18px 0; margin: 0; }
+.set-month { list-style: none; margin: 0 0 10px; padding: 0; }
+.set-month li { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 0; border-bottom: 1px solid #f2f4f7; font-size: 14px; color: #344054; }
+.set-month li b { font-size: 18px; color: #101828; font-variant-numeric: tabular-nums; }
+.set-month li small { font-size: 12.5px; color: #667085; font-weight: 600; margin-left: 4px; }
+.set-targets { padding-bottom: 16px; }
+.set-target-month { margin: -2px 0 12px; color: #667085; font-size: 12.5px; }
+.set-target-row { display: grid; gap: 6px; margin: 12px 0; }
+.set-target-row > div:first-child { display: flex; justify-content: space-between; gap: 12px; color: #344054; font-size: 13.5px; }
+.set-target-row b { color: #101828; font-variant-numeric: tabular-nums; }
+.set-target-row b small { color: #667085; font-weight: 500; }
+.set-target-track { height: 8px; overflow: hidden; background: #eef2f6; border-radius: 999px; }
+.set-target-track i { display: block; height: 100%; background: #2563eb; border-radius: inherit; transition: width .2s ease; }
+#smtMyDay.smt-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; padding: 10px 12px; background: #fff; border: 1px solid #e7e9ee; border-radius: 12px; }
+#smtMyDay .smt-l { color: #344054; font-size: 12.5px; font-weight: 700; }
+#smtMyDay .smt-filter-select { min-width: 220px; max-width: 100%; padding: 8px 34px 8px 10px; border: 1px solid #d0d5dd; border-radius: 8px; background: #fff; color: #101828; font: 600 13px Inter, system-ui, sans-serif; }
+#smtMyDay .smt-filter-select:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+#smtMyDay .smt-filter-help { color: #667085; font-size: 12px; }
+.smd-focus-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; margin-bottom: 10px; background: #f8fafc; border: 1px solid #e7e9ee; border-radius: 10px; }
+.smd-focus-head h3 { margin: 0; color: #101828; font-size: 16px; }
+.smd-focus-head h3 span { color: #667085; font-size: 13px; }
+.smd-focus-head p { margin: 4px 0 0; color: #667085; font-size: 12.5px; }
+.smd-focus-back { border: 1px solid #d0d5dd; border-radius: 8px; padding: 7px 10px; background: #fff; color: #344054; font: 600 12px Inter, system-ui, sans-serif; cursor: pointer; }
+.smd-focus-back:hover { border-color: #98a2b3; }
+.smd-focus-back:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.smd-record-open { width: auto !important; min-width: 70px; padding: 0 9px !important; border: 1px solid #d0d5dd !important; border-radius: 8px !important; background: #fff !important; color: #344054 !important; font: 600 11px Inter, system-ui, sans-serif !important; }
+.set-more { all: unset; cursor: pointer; align-self: center; font-size: 13px; font-weight: 600; color: #475467; padding: 8px 16px; border: 1px dashed #d0d5dd; border-radius: 999px; }
+.set-more:hover { background: #f9fafb; color: #101828; }
+.set-more:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+@media (max-width: 1100px) { .set-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) {
+  .set-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .set-hero h1 { font-size: 22px; }
+  .set-start { width: 100%; text-align: center; justify-content: center; }
+  .set-calls li { grid-template-columns: 32px minmax(0, 1fr) auto; }
+  .set-calls .why { grid-column: 2 / 3; justify-self: start; }
+  .set-calls li .btn { grid-column: 3; grid-row: 1 / span 2; }
+  .set-card { padding: 14px; }
+  .smd-focus-head { align-items: flex-start; flex-direction: column; }
+  #smtMyDay .smt-filter-select { flex: 1 1 180px; min-width: 0; }
+  #smtMyDay .smt-filter-help { flex-basis: 100%; }
+}
+
+/* Visits & Attendance on a phone (18 Nov 2026 end-to-end check): the punch card squeezed the clock, the
+   Punch Out button and the status pills into two narrow columns, and the four month figures into four tiny columns.
+   Stack them instead. */
+@media (max-width: 640px) {
+  #attHeroGrid { grid-template-columns: 1fr !important; gap: 16px !important; }
+  #attHeroGrid #hrmsPunchControlsWrap { align-items: stretch !important; }
+  #attHeroGrid #hrmsPunchControlsWrap > div:first-child { justify-content: stretch; }
+  #attHeroGrid #hrmsMainPunchBtn { width: 100%; justify-content: center; }
+  #attHeroGrid #hrmsPunchControlsWrap > div:nth-child(2) { justify-content: flex-start !important; }
+  #hrmsLiveTimer { font-size: 30px !important; }
+  #hrmsPersonalKpiRow { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+}

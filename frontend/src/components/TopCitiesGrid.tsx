@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { Landmark } from "lucide-react";
-import EnterpriseVideoBackground from "./EnterpriseVideoBackground";
+import { SectionBackground } from "./backgrounds/MarketplaceBackgrounds";
 
 export interface City {
   name: string;
@@ -22,48 +22,37 @@ export const DEFAULT_TOP_CITIES: City[] = [
 
 export default function TopCitiesGrid({ cities = DEFAULT_TOP_CITIES }: { cities?: City[] }) {
   return (
-    <section className="max-w-7xl mx-auto px-4 py-10">
-      {/* Vivid high-clarity pan-India aerial skyline video matching BharathMart's hub network */}
-      <div className="relative overflow-hidden rounded-3xl shadow-2xl ring-1 ring-white/20 min-h-[420px] sm:min-h-[460px] bg-[#070b1a]">
-        <EnterpriseVideoBackground
-          src="/videos/top-cities-bg.mp4"
-          poster="/media/top-cities-poster.jpg"
-          texture="none"
-          vignette="bharath-cities"
-          videoOpacity={0.9}
+    <section className="w-full py-2">
+      <div className="relative overflow-hidden rounded-2xl shadow-md border border-slate-200/20 bg-[#0A1628]">
+        <SectionBackground
+          variant="hub"
+          overlay="navy"
           priority="deferred"
-          className="absolute inset-0 w-full h-full rounded-3xl"
-        >
-          {/* Soft Saffron-Gold glow matching BharathMart Commerce Arc */}
-          <div className="absolute -top-24 -left-24 w-72 h-72 rounded-full bg-[#FF9900]/18 blur-3xl pointer-events-none" />
-          {/* Emerald Trust accent glow, bottom-right */}
-          <div className="absolute -bottom-24 -right-16 w-80 h-80 rounded-full bg-emerald-500/18 blur-3xl pointer-events-none" />
-        </EnterpriseVideoBackground>
+          className="absolute inset-0 w-full h-full rounded-2xl"
+        />
 
-        <div className="relative z-10 px-4 py-10 sm:px-8 sm:py-12">
-          <span className="inline-block text-[11px] font-semibold tracking-wide uppercase text-white/80 bg-white/10 backdrop-blur-sm border border-white/20 rounded-full px-3 py-1 mb-3">
+        <div className="relative z-10 px-5 py-8 sm:px-8 sm:py-10">
+          <span className="inline-block text-[11px] font-semibold tracking-wide uppercase text-orange-300 bg-white/10 border border-white/15 rounded-full px-3 py-1 mb-2.5">
             Pan-India Network
           </span>
-          <h2 className="font-display font-bold text-2xl sm:text-3xl mb-1 text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.45)]">
+          <h2 className="font-display font-bold text-xl sm:text-2xl mb-1 text-white">
             Find Suppliers From Top Cities
           </h2>
-          <p className="text-white/80 text-sm mb-6 max-w-md drop-shadow-[0_1px_6px_rgba(0,0,0,0.4)]">
-            Connect with verified manufacturers and traders across India's biggest business hubs.
+          <p className="text-slate-300 text-xs sm:text-sm mb-6 max-w-lg">
+            Connect with verified manufacturers, wholesalers, and service hubs across India&apos;s biggest industrial centres.
           </p>
-          <div className="w-14 h-1.5 rounded-full bg-hero-gradient mb-8 shadow-[0_0_12px_rgba(108,62,201,0.6)]" />
 
-          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-4">
-            {cities.map((city, i) => (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 sm:gap-4">
+            {cities.map((city) => (
               <Link
                 key={city.slug}
                 to={`/suppliers?city=${encodeURIComponent(city.name)}`}
-                style={{ animationDelay: `${i * 40}ms` }}
-                className="relative bg-white/15 backdrop-blur-md border border-white/25 rounded-2xl shadow-[0_8px_24px_rgba(0,0,0,0.18)] animate-fade-in-up flex flex-col items-center gap-2 py-5 text-center group hover:-translate-y-1 hover:scale-[1.03] hover:bg-white/25 hover:border-white/40 hover:shadow-[0_16px_36px_rgba(0,0,0,0.28)] transition-all duration-300"
+                className="relative bg-slate-900/75 border border-white/15 rounded-xl shadow-sm flex flex-col items-center gap-2 py-4 px-2 text-center group hover:-translate-y-0.5 hover:bg-slate-800/85 hover:border-[#F97316]/60 transition-all duration-200"
               >
-                <div className="w-11 h-11 rounded-full bg-white/25 flex items-center justify-center text-white group-hover:bg-brand-yellow group-hover:text-brand-blue transition-colors duration-200">
-                  <Landmark size={20} />
+                <div className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-white group-hover:bg-[#F97316] group-hover:text-white transition-colors duration-200">
+                  <Landmark size={18} />
                 </div>
-                <span className="text-sm font-semibold text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.5)]">
+                <span className="text-xs sm:text-sm font-semibold text-white">
                   {city.name}
                 </span>
               </Link>

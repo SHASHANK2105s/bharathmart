@@ -1,16 +1,17 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Mic, MicOff, Sparkles, CheckCircle2, Phone, ShieldCheck, Factory, Send, Plus, Trash2, Save, Upload } from "lucide-react";
 import { api } from "../api/client";
 import { useAuthStore } from "../store/authStore";
 import { Category } from "../types";
 import AIRequirementRFQ from "../components/AIRequirementRFQ";
 import AIPurchasingCopilot from "../components/AIPurchasingCopilot";
-import EnterpriseVideoBackground from "../components/EnterpriseVideoBackground";
+import { CommerceBackground, IndustrialBackground } from "../components/backgrounds/MarketplaceBackgrounds";
 
 const RFQ_AUTOSAVE_KEY = "bharathmart_rfq_autosave_v2";
 
 export default function PostBuyRequirement() {
+  const [searchParams] = useSearchParams();
   const { user, login } = useAuthStore();
   const [categories, setCategories] = useState<Category[]>([]);
   const [categoryId, setCategoryId] = useState("");
@@ -40,7 +41,9 @@ export default function PostBuyRequirement() {
   const [resendCooldown, setResendCooldown] = useState(0);
   const [isListening, setIsListening] = useState(false);
   const [status, setStatus] = useState<"idle" | "sending" | "sent" | "draft_saved" | "error">("idle");
+  const [inlineError, setInlineError] = useState("");
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [rfqMode, setRfqMode] = useState<"manual" | "ai">("manual");
 
   // Restore localStorage autosave on mount
   useEffect(() => {
@@ -64,6 +67,11 @@ export default function PostBuyRequirement() {
         if (Array.isArray(parsed.specRows) && parsed.specRows.length) setSpecRows(parsed.specRows);
         if (Array.isArray(parsed.attachments)) setAttachments(parsed.attachments);
         setAutosaveStatus("Restored unfinished RFQ draft");
+      }
+      const qpProduct = searchParams.get("product");
+      const qpDesc = searchParams.get("description");
+      if (qpDesc || qpProduct) {
+        setDescription((prev) => prev || qpDesc || `Requirement for ${qpProduct}`);
       }
     } catch {
       // Ignore storage failures
@@ -137,7 +145,7 @@ export default function PostBuyRequirement() {
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
     if (!SpeechRecognition) {
-      alert("Voice input is not supported in this browser. Please type or speak using mobile keypad.");
+      setInlineError("Voice input is not supported in this browser. Please type or use mobile keyboard dictation.");
       return;
     }
 
@@ -156,10 +164,20 @@ export default function PostBuyRequirement() {
       recognition.onend = () => setIsListening(false);
       recognition.onerror = () => setIsListening(false);
 
-      recognition.onresult = (event: any) => {
+      recognition.onresult = async (event: any) => {
         const transcript = event.results?.[0]?.[0]?.transcript;
         if (transcript) {
-          setDescription((prev) => (prev ? `${prev} ${transcript}` : transcript));
+          try {
+            const parsed = await api.post("/edge/ai/parse-vernacular", { text: transcript });
+            const d = parsed.data;
+            const norm = d?.normalizedQuery || transcript;
+            setDescription((prev) => (prev ? `${prev} ${norm}` : norm));
+            if (d?.extractedQuantity && !quantity) setQuantity(String(d.extractedQuantity));
+            if (d?.extractedUnit && !unitOfMeasurement) setUnitOfMeasurement(d.extractedUnit);
+            if (d?.extractedCity && !deliveryCity) setDeliveryCity(d.extractedCity);
+          } catch {
+            setDescription((prev) => (prev ? `${prev} ${transcript}` : transcript));
+          }
         }
       };
 
@@ -208,7 +226,7 @@ export default function PostBuyRequirement() {
         setAttachments((prev) => [...prev, res.data.url]);
       }
     } catch {
-      alert("Please upload a valid PDF or image under 10MB (sign in first).");
+      setInlineError("Please upload a valid PDF or image under 10MB (sign in first).");
     } finally {
       setUploadingFile(false);
     }
@@ -227,6 +245,12 @@ export default function PostBuyRequirement() {
   }
 
   async function submitRequirement(mode: "OPEN" | "DRAFT") {
+    setInlineError("");
+    if (!categoryId || description.trim().length < 5) {
+      setInlineError("Please select a product category and enter at least 5 characters describing your requirement.");
+      setStatus("error");
+      return;
+    }
     setSubmitMode(mode);
     if (!user) {
       setShowAuthModal(true);
@@ -238,7 +262,8 @@ export default function PostBuyRequirement() {
       await api.post("/inquiries/buy-requirements", buildPayload(mode));
       clearAutosave();
       setStatus(mode === "DRAFT" ? "draft_saved" : "sent");
-    } catch {
+    } catch (err: any) {
+      setInlineError(err?.response?.data?.error || "An error occurred while submitting your requirement. Please check required fields and retry.");
       setStatus("error");
     }
   }
@@ -299,30 +324,23 @@ export default function PostBuyRequirement() {
   }
 
   return (
-    <div className="relative min-h-[90vh] py-8 sm:py-12">
-      {/* High-clarity BharathMart sourcing network background video */}
-      <EnterpriseVideoBackground
-        src="/videos/post-requirement-bg.mp4"
-        texture="none"
-        vignette="bharath-auth"
-        videoOpacity={0.84}
-        priority="high"
-        className="fixed inset-0 -z-10 w-full h-full"
-      />
-
-      <div className="max-w-2xl mx-auto px-4 relative z-10">
-      {/* Header */}
-      <div className="text-center mb-6 sm:mb-8">
-        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FF9900]/15 border border-[#FF9900]/30 text-[#FF9900] text-xs font-bold uppercase tracking-wider mb-2">
-          <Factory size={13} /> BharathMart Direct Manufacturer Sourcing
-        </span>
-        <h1 className="font-display font-black text-2xl sm:text-3xl text-white mb-2">
-          Post Your Sourcing Requirement
-        </h1>
-        <p className="text-sm text-slate-300 max-w-lg mx-auto">
-          Tell us what machinery, raw materials, or industrial products you need. Verified Indian OEMs & suppliers will submit competing quotations within hours.
-        </p>
-      </div>
+    <CommerceBackground className="py-8 sm:py-10">
+      <div className="max-w-3xl mx-auto px-4 space-y-6">
+        {/* Authoritative Deep Navy B2B Procurement Header Banner */}
+        <div className="relative rounded-3xl overflow-hidden bg-[#0B1528] text-white p-6 sm:p-8 shadow-md border border-slate-200/20">
+          <IndustrialBackground className="absolute inset-0 w-full h-full" />
+          <div className="relative z-10 text-center">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F97316]/20 border border-[#F97316]/40 text-orange-300 text-xs font-bold uppercase tracking-wider mb-2.5">
+              <Factory size={13} /> BharathMart Direct Manufacturer Sourcing
+            </span>
+            <h1 className="font-display font-bold text-2xl sm:text-3xl text-white mb-2">
+              Post Your Sourcing Requirement
+            </h1>
+            <p className="text-sm text-slate-200 max-w-lg mx-auto">
+              Tell us what machinery, raw materials, or industrial products you need. Verified Indian OEMs &amp; suppliers will submit competing quotations within hours.
+            </p>
+          </div>
+        </div>
 
       {user?.role === "SELLER" && (
         <div className="mb-6 p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs sm:text-sm shadow-sm flex items-center justify-between flex-wrap gap-2">
@@ -343,32 +361,48 @@ export default function PostBuyRequirement() {
         </div>
       )}
 
-      {/* Sourcing Copilot Tools */}
-      <div className="mb-6">
-        <AIPurchasingCopilot />
+      {/* Mode Switcher between Structured RFQ Form vs AI Assisted Sourcing */}
+      <div className="flex items-center gap-2 mb-5">
+        <button
+          type="button"
+          onClick={() => setRfqMode("manual")}
+          className={rfqMode === "manual" ? "tab-glass-active text-xs sm:text-sm" : "tab-glass text-xs sm:text-sm"}
+        >
+          Structured RFQ Form
+        </button>
+        <button
+          type="button"
+          onClick={() => setRfqMode("ai")}
+          className={rfqMode === "ai" ? "tab-glass-active text-xs sm:text-sm inline-flex items-center gap-1.5" : "tab-glass text-xs sm:text-sm inline-flex items-center gap-1.5"}
+        >
+          <Sparkles size={14} className="text-[#F97316]" /> AI Procurement Copilot &amp; Matcher
+        </button>
       </div>
 
-      <div className="mb-6">
-        <AIRequirementRFQ />
-      </div>
+      {rfqMode === "ai" && (
+        <div className="space-y-6 mb-6">
+          <AIPurchasingCopilot />
+          <AIRequirementRFQ />
+        </div>
+      )}
 
       {status === "sent" || status === "draft_saved" ? (
-        <div className="card p-8 sm:p-10 text-center space-y-4 bg-slate-900/90 border border-emerald-500/30 rounded-2xl">
-          <div className="w-16 h-16 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center mx-auto text-3xl">
+        <div className="card p-8 sm:p-10 text-center space-y-4">
+          <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30 flex items-center justify-center mx-auto text-3xl">
             ✓
           </div>
-          <h2 className="text-xl sm:text-2xl font-black text-white">
+          <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
             {status === "draft_saved" ? "RFQ Saved as Private Draft" : "Your Requirement is Broadcasted!"}
           </h2>
-          <p className="text-sm text-slate-300 max-w-md mx-auto leading-relaxed">
+          <p className="text-sm text-slate-600 dark:text-slate-300 max-w-md mx-auto leading-relaxed">
             {status === "draft_saved"
               ? "Your draft RFQ is stored securely in your Buyer Dashboard and can be edited or published anytime."
               : "Matching manufacturers and verified suppliers can now inspect your technical specifications and send structured quotations."}
           </p>
           <div className="pt-4 flex flex-wrap items-center justify-center gap-3">
             <Link
-              to="/dashboard/buyer?tab=business"
-              className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition"
+              to="/dashboard/buyer?tab=requirements"
+              className="px-6 py-2.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white font-bold text-xs transition"
             >
               Open RFQ Dashboard
             </Link>
@@ -380,18 +414,18 @@ export default function PostBuyRequirement() {
                 setBudget("");
                 setTargetPrice("");
               }}
-              className="px-6 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs transition"
+              className="px-6 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 dark:bg-white/10 dark:hover:bg-white/20 dark:text-white font-bold text-xs transition"
             >
               Post Another Requirement
             </button>
           </div>
         </div>
       ) : (
-        <div className="card p-6 sm:p-8 bg-slate-900/90 border border-white/15 rounded-2xl shadow-2xl space-y-5">
+        <div className="card p-6 sm:p-8 space-y-5">
           {/* Non-Technical Quick Presets */}
           <div>
-            <label className="text-xs font-bold text-slate-300 block mb-2 flex items-center gap-1.5">
-              <Sparkles size={13} className="text-amber-400" />
+            <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-2 flex items-center gap-1.5">
+              <Sparkles size={13} className="text-[#F97316]" />
               <span>Tap a Quick Machine Preset (Optional):</span>
             </label>
             <div className="flex flex-wrap gap-2">
@@ -425,7 +459,7 @@ export default function PostBuyRequirement() {
                   key={idx}
                   type="button"
                   onClick={() => applyPreset(p.desc, p.qty, p.budget)}
-                  className="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-white/5 hover:bg-emerald-500/20 text-slate-300 hover:text-emerald-300 border border-white/10 hover:border-emerald-500/30 transition text-left active:scale-95"
+                  className="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-brand-blue border border-slate-200 hover:border-brand-blue/40 dark:bg-white/5 dark:text-slate-300 dark:border-white/10 transition text-left active:scale-95"
                 >
                   {p.label}
                 </button>
@@ -436,14 +470,14 @@ export default function PostBuyRequirement() {
           <form onSubmit={submit} className="space-y-4">
             {/* Category Dropdown */}
             <div>
-              <label className="text-xs font-bold text-slate-300 block mb-1.5">
-                Machinery Division / Category <span className="text-red-400">*</span>
+              <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1.5">
+                Machinery Division / Category <span className="text-red-500">*</span>
               </label>
               <select
                 required
                 value={categoryId}
                 onChange={(e) => setCategoryId(e.target.value)}
-                className="w-full bg-slate-950 border border-white/15 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-xs text-white outline-none"
+                className="w-full input-glass py-2.5 text-xs"
               >
                 <option value="">Select machinery division...</option>
                 {categories.map((c) => (
@@ -457,8 +491,8 @@ export default function PostBuyRequirement() {
             {/* Description with Voice Input Button */}
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="text-xs font-bold text-slate-300">
-                  What machine or packaging line do you need? <span className="text-red-400">*</span>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                  What machine or packaging line do you need? <span className="text-red-500">*</span>
                 </label>
                 <button
                   type="button"
@@ -480,27 +514,27 @@ export default function PostBuyRequirement() {
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="E.g. We require an automatic 10-head combination weigher packaging machine for 50g-250g namkeen pouches at 70 bags/minute with nitrogen flushing."
-                className="w-full bg-slate-950 border border-white/15 focus:border-emerald-500 rounded-xl p-3.5 text-xs text-white placeholder:text-slate-500 outline-none leading-relaxed"
+                className="w-full input-glass p-3.5 text-xs leading-relaxed"
               />
             </div>
 
             {/* Quantity, UOM, Target Price & Budget Inputs */}
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <div>
-                <label className="text-xs font-bold text-slate-300 block mb-1.5">Required Quantity *</label>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1.5">Required Quantity *</label>
                 <input
                   value={quantity}
                   onChange={(e) => setQuantity(e.target.value)}
                   placeholder="E.g. 250"
-                  className="w-full bg-slate-950 border border-white/15 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 outline-none"
+                  className="w-full input-glass py-2.5 text-xs"
                 />
               </div>
               <div>
-                <label className="text-xs font-bold text-slate-300 block mb-1.5">Unit of Measure</label>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1.5">Unit of Measure</label>
                 <select
                   value={unitOfMeasurement}
                   onChange={(e) => setUnitOfMeasurement(e.target.value)}
-                  className="w-full bg-slate-950 border border-white/15 focus:border-emerald-500 rounded-xl px-3 py-2.5 text-xs text-white outline-none"
+                  className="w-full input-glass py-2.5 text-xs"
                 >
                   {["Units", "Pieces", "Sets", "Kg", "Metric Tons", "Litres", "Meters", "Boxes", "Complete Line"].map((u) => (
                     <option key={u} value={u}>
@@ -510,23 +544,23 @@ export default function PostBuyRequirement() {
                 </select>
               </div>
               <div>
-                <label className="text-xs font-bold text-slate-300 block mb-1.5">Target Price (₹/Unit)</label>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1.5">Target Price (₹/Unit)</label>
                 <input
                   type="number"
                   min="0"
                   value={targetPrice}
                   onChange={(e) => setTargetPrice(e.target.value)}
                   placeholder="Optional ceiling"
-                  className="w-full bg-slate-950 border border-white/15 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 outline-none"
+                  className="w-full input-glass py-2.5 text-xs"
                 />
               </div>
               <div>
-                <label className="text-xs font-bold text-slate-300 block mb-1.5">Total Budget (₹)</label>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1.5">Total Budget (₹)</label>
                 <input
                   value={budget}
                   onChange={(e) => setBudget(e.target.value)}
                   placeholder="E.g. ₹15,00,000"
-                  className="w-full bg-slate-950 border border-white/15 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 outline-none"
+                  className="w-full input-glass py-2.5 text-xs"
                 />
               </div>
             </div>
@@ -534,29 +568,29 @@ export default function PostBuyRequirement() {
             {/* Delivery Logistics & Frequency */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="text-xs font-bold text-slate-300 block mb-1.5">Delivery City</label>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1.5">Delivery City</label>
                 <input
                   value={deliveryCity}
                   onChange={(e) => setDeliveryCity(e.target.value)}
                   placeholder="E.g. Coimbatore"
-                  className="w-full bg-slate-950 border border-white/15 rounded-xl px-3.5 py-2.5 text-xs text-white outline-none"
+                  className="w-full input-glass py-2.5 text-xs"
                 />
               </div>
               <div>
-                <label className="text-xs font-bold text-slate-300 block mb-1.5">Delivery State</label>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1.5">Delivery State</label>
                 <input
                   value={deliveryState}
                   onChange={(e) => setDeliveryState(e.target.value)}
                   placeholder="E.g. Tamil Nadu"
-                  className="w-full bg-slate-950 border border-white/15 rounded-xl px-3.5 py-2.5 text-xs text-white outline-none"
+                  className="w-full input-glass py-2.5 text-xs"
                 />
               </div>
               <div>
-                <label className="text-xs font-bold text-slate-300 block mb-1.5">Delivery Timeline</label>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1.5">Delivery Timeline</label>
                 <select
                   value={deliveryTimeline}
                   onChange={(e) => setDeliveryTimeline(e.target.value)}
-                  className="w-full bg-slate-950 border border-white/15 rounded-xl px-3 py-2.5 text-xs text-white outline-none"
+                  className="w-full input-glass py-2.5 text-xs"
                 >
                   <option value="Immediate (Within 7 days)">Immediate (Within 7 days)</option>
                   <option value="Within 15 days">Within 15 days</option>
@@ -568,52 +602,52 @@ export default function PostBuyRequirement() {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
               <div>
-                <label className="text-xs font-bold text-slate-300 block mb-1.5">Preferred Supplier Location</label>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1.5">Preferred Supplier Location</label>
                 <input
                   value={preferredSupplierLocation}
                   onChange={(e) => setPreferredSupplierLocation(e.target.value)}
                   placeholder="Pan-India / Gujarat / Tamil Nadu"
-                  className="w-full bg-slate-950 border border-white/15 rounded-xl px-3.5 py-2.5 text-xs text-white outline-none"
+                  className="w-full input-glass py-2.5 text-xs"
                 />
               </div>
               <div>
-                <label className="text-xs font-bold text-slate-300 block mb-1.5">End-Use Application</label>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1.5">End-Use Application</label>
                 <input
                   value={endUseApplication}
                   onChange={(e) => setEndUseApplication(e.target.value)}
                   placeholder="E.g. Food Packaging Plant / Textile Unit"
-                  className="w-full bg-slate-950 border border-white/15 rounded-xl px-3.5 py-2.5 text-xs text-white outline-none"
+                  className="w-full input-glass py-2.5 text-xs"
                 />
               </div>
-              <label className="flex items-center gap-2 text-xs text-slate-200 bg-slate-950 border border-white/15 rounded-xl px-3.5 py-2.5 cursor-pointer">
+              <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-dark-surface2 border border-slate-200 dark:border-dark-border rounded-xl px-3.5 py-2.5 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={isRecurring}
                   onChange={(e) => setIsRecurring(e.target.checked)}
-                  className="accent-emerald-500"
+                  className="accent-[#F97316]"
                 />
                 <span>Recurring / Repeat Requirement</span>
               </label>
             </div>
 
             <div>
-              <label className="text-xs font-bold text-slate-300 block mb-1.5">Quality & Compliance Standards</label>
+              <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1.5">Quality & Compliance Standards</label>
               <input
                 value={qualityRequirements}
                 onChange={(e) => setQualityRequirements(e.target.value)}
                 placeholder="E.g. ISO 9001, SS304 Food Grade MTC, CE Marking, 12-Month Warranty"
-                className="w-full bg-slate-950 border border-white/15 rounded-xl px-3.5 py-2.5 text-xs text-white outline-none"
+                className="w-full input-glass py-2.5 text-xs"
               />
             </div>
 
             {/* Technical Specifications Builder */}
             <div className="space-y-2 pt-1">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-bold text-slate-300">Technical Specifications (Optional Key / Value)</label>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Technical Specifications (Optional Key / Value)</label>
                 <button
                   type="button"
                   onClick={() => setSpecRows((prev) => [...prev, { key: "", value: "" }])}
-                  className="text-[11px] text-emerald-400 hover:underline inline-flex items-center gap-1"
+                  className="text-[11px] text-brand-blue dark:text-blue-400 hover:underline inline-flex items-center gap-1 font-semibold"
                 >
                   <Plus size={12} /> Add Spec Field
                 </button>
@@ -626,7 +660,7 @@ export default function PostBuyRequirement() {
                     onChange={(e) =>
                       setSpecRows((prev) => prev.map((r, i) => (i === idx ? { ...r, key: e.target.value } : r)))
                     }
-                    className="col-span-5 bg-slate-950 border border-white/15 rounded-lg px-3 py-2 text-xs text-white outline-none"
+                    className="col-span-5 input-glass py-2 text-xs"
                   />
                   <input
                     placeholder="Value (e.g. 5 HP / SS316)"
@@ -634,7 +668,7 @@ export default function PostBuyRequirement() {
                     onChange={(e) =>
                       setSpecRows((prev) => prev.map((r, i) => (i === idx ? { ...r, value: e.target.value } : r)))
                     }
-                    className="col-span-5 bg-slate-950 border border-white/15 rounded-lg px-3 py-2 text-xs text-white outline-none"
+                    className="col-span-5 input-glass py-2 text-xs"
                   />
                   <button
                     type="button"
@@ -649,7 +683,7 @@ export default function PostBuyRequirement() {
 
             {/* Spec Sheet Attachments */}
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
-              <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-slate-200 cursor-pointer">
+              <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 dark:bg-white/5 dark:hover:bg-white/10 dark:border-white/15 dark:text-slate-200 cursor-pointer">
                 <Upload size={13} />
                 <span>{uploadingFile ? "Uploading…" : "Attach CAD / BoM / Spec PDF"}</span>
                 <input type="file" accept=".pdf,image/*" className="hidden" onChange={handleAttachmentUpload} />
@@ -660,9 +694,9 @@ export default function PostBuyRequirement() {
               </div>
             </div>
 
-            {status === "error" && (
+            {(status === "error" || inlineError) && (
               <p className="text-red-400 text-xs font-semibold">
-                An error occurred while submitting your requirement. Please check required fields and retry.
+                {inlineError || "An error occurred while submitting your requirement. Please check required fields and retry."}
               </p>
             )}
 
@@ -672,7 +706,7 @@ export default function PostBuyRequirement() {
                 type="button"
                 disabled={status === "sending"}
                 onClick={() => submitRequirement("DRAFT")}
-                className="sm:w-44 py-3.5 rounded-xl font-bold bg-white/10 hover:bg-white/15 border border-white/15 text-slate-200 text-xs flex items-center justify-center gap-1.5"
+                className="sm:w-44 py-3.5 rounded-xl font-bold bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 dark:bg-white/10 dark:hover:bg-white/15 dark:border-white/15 dark:text-slate-200 text-xs flex items-center justify-center gap-1.5"
               >
                 <Save size={14} />
                 <span>Save as Draft</span>
@@ -680,7 +714,7 @@ export default function PostBuyRequirement() {
               <button
                 type="submit"
                 disabled={status === "sending"}
-                className="flex-1 py-3.5 rounded-xl font-bold bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white text-sm shadow-lg shadow-emerald-500/25 transition-all flex items-center justify-center gap-2 active:scale-95"
+                className="flex-1 py-3.5 rounded-xl font-bold bg-[#F97316] hover:bg-[#EA580C] text-white text-sm shadow-sm transition-all flex items-center justify-center gap-2 active:scale-95"
               >
                 <Send size={15} />
                 <span>{status === "sending" ? "Submitting RFQ..." : "Publish RFQ & Get Competing Quotes"}</span>
@@ -689,14 +723,14 @@ export default function PostBuyRequirement() {
           </form>
 
           {/* Trust Guarantees */}
-          <div className="pt-4 border-t border-white/10 grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-slate-400">
-            <span className="flex items-center gap-1.5 text-emerald-400">
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-slate-600 dark:text-slate-400">
+            <span className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-medium">
               <CheckCircle2 size={13} /> 100% Free Sourcing
             </span>
-            <span className="flex items-center gap-1.5 text-blue-400">
-              <ShieldCheck size={13} /> ISO & CE Certified OEMs
+            <span className="flex items-center gap-1.5 text-brand-blue dark:text-blue-400 font-medium">
+              <ShieldCheck size={13} /> ISO &amp; CE Certified OEMs
             </span>
-            <span className="flex items-center gap-1.5 text-amber-400">
+            <span className="flex items-center gap-1.5 text-amber-700 dark:text-amber-400 font-medium">
               <Phone size={13} /> Direct Engineer Callback
             </span>
           </div>
@@ -823,6 +857,6 @@ export default function PostBuyRequirement() {
         </div>
       )}
       </div>
-    </div>
+    </CommerceBackground>
   );
 }

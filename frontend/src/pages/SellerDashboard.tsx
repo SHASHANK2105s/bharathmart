@@ -1,12 +1,13 @@
 import React, { FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Gift, LayoutDashboard, Inbox, ShoppingBag, Undo2, Rocket, Package, CreditCard, Star, Building2, Landmark, BellRing, KeyRound, Phone, Check, Factory, FlaskConical, Sparkles, Calculator, Boxes, Store, Receipt, ClipboardList } from "lucide-react";
+import { LayoutDashboard, Inbox, ShoppingBag, Undo2, Rocket, Package, CreditCard, Star, Building2, Landmark, BellRing, KeyRound, Phone, Check, Factory, FlaskConical, Sparkles, Calculator, Boxes, Store, Receipt, ClipboardList, Wrench, ShieldCheck, Plus, Gift, Users, Award, Globe2, Tag, BookOpenCheck } from "lucide-react";
 import { api } from "../api/client";
 import { useAuthStore } from "../store/authStore";
 import { AccountType, BuyRequirementLead, Category, InquiryLead, LeadUsageSummary, Order, PriceSlab, Product } from "../types";
 import { useTranslation } from "react-i18next";
-import SellerLayout from "../components/seller/SellerLayout";
+import SellerLayout, { SellerNavGroup } from "../components/seller/SellerLayout";
 import { Pill, TextAction, StatusBadge } from "../components/shared/ListRow";
+import { AlertBanner, Drawer, EmptyState, FinancialCard, KpiCard, SurfaceCard } from "../components/ui";
 import AnalyticsTab from "../components/seller/AnalyticsTab";
 import SubscriptionTab from "../components/seller/SubscriptionTab";
 import ReviewsTab from "../components/seller/ReviewsTab";
@@ -34,9 +35,17 @@ import BulkUploadPanel from "../components/seller/BulkUploadPanel";
 import AIAutoFillProduct, { AutoFilledFields } from "../components/seller/AIAutoFillProduct";
 import AITrustBadgeAuto from "../components/seller/AITrustBadgeAuto";
 import AICatalogQualityAuto from "../components/seller/AICatalogQualityAuto";
+import ServiceProviderTab from "../components/seller/ServiceProviderTab";
+import SellerEcosystemTab from "../components/seller/SellerEcosystemTab";
+import SellerCouponsTab from "../components/seller/SellerCouponsTab";
+import AccountHealthTab from "../components/seller/AccountHealthTab";
+import TradeKhataTab from "../components/seller/TradeKhataTab";
+import UnifiedCrmHub from "../components/crm/UnifiedCrmHub";
+import CompetitiveEdgeWorkspace from "../components/CompetitiveEdgeWorkspace";
+import FutureCapabilitiesWorkspace from "../components/FutureCapabilitiesWorkspace";
 import { openInvoicePdf } from "../utils/invoice";
 
-type Tab = "tasks" | "analytics" | "leads" | "orders" | "returns" | "samples" | "products" | "listingIq" | "pricing" | "inventory" | "warehouseOps" | "boost" | "brandStore" | "financials" | "subscription" | "reviews" | "profile" | "facility" | "payoutAccount" | "notifications" | "security" | "apiKeys";
+type Tab = "tasks" | "analytics" | "leads" | "edgeHub" | "futureLab" | "orders" | "returns" | "samples" | "products" | "listingIq" | "pricing" | "inventory" | "warehouseOps" | "services" | "brandRegistry" | "exporterDesk" | "teamPermissions" | "boost" | "coupons" | "brandStore" | "financials" | "tradeKhata" | "subscription" | "reviews" | "profile" | "facility" | "payoutAccount" | "notifications" | "security" | "accountHealth" | "apiKeys";
 
 // The seller-facing label set from the spec (New/Contacted/Converted) maps onto
 // InquiryStatus's existing NEW/RESPONDED/CLOSED values so we don't have to touch
@@ -94,20 +103,32 @@ const orderNextSteps: Record<string, { status: "CONFIRMED" | "SHIPPED" | "OUT_FO
 
 export default function SellerDashboard() {
   const { user } = useAuthStore();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const initialTabParam = searchParams.get("tab") as Tab | null;
   const VALID_TABS: Tab[] = [
     "tasks", "analytics", "leads", "orders", "returns", "samples", "products", "listingIq", "pricing",
-    "inventory", "warehouseOps", "boost", "brandStore", "financials", "subscription", "reviews",
-    "profile", "facility", "payoutAccount", "notifications", "security", "apiKeys",
+    "inventory", "warehouseOps", "services", "brandRegistry", "exporterDesk", "teamPermissions", "boost", "coupons", "brandStore", "financials", "tradeKhata", "subscription", "reviews",
+    "profile", "facility", "payoutAccount", "notifications", "security", "accountHealth", "apiKeys", "edgeHub", "futureLab",
   ];
   const [tab, setTab] = useState<Tab>(
     initialTabParam && VALID_TABS.includes(initialTabParam) ? initialTabParam : "analytics",
   );
+  function selectSellerTab(next: Tab) {
+    if (next === "boost") setBoostProductId(null);
+    setTab(next);
+    setSearchParams({ tab: next }, { replace: true });
+  }
   useEffect(() => {
     const param = searchParams.get("tab") as Tab | null;
     if (param && VALID_TABS.includes(param)) setTab(param);
   }, [searchParams]);
+  const [productFormOpen, setProductFormOpen] = useState(false);
+  const [inventorySubTab, setInventorySubTab] = useState<"stock" | "warehouses">(
+    initialTabParam === "warehouseOps" ? "warehouses" : "stock",
+  );
+  const [actionFeedback, setActionFeedback] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const [rtoOrderId, setRtoOrderId] = useState<string | null>(null);
+  const [rtoReasonInput, setRtoReasonInput] = useState("");
   // Preselects a product in the Boost tab when set via each product row's
   // "Boost" button in the Products tab below — cleared once actually
   // switched away from, so a bare click on the Boost nav button starts blank.
@@ -149,6 +170,10 @@ export default function SellerDashboard() {
   const [slabs, setSlabs] = useState<PriceSlab[]>([]);
   const [slabQty, setSlabQty] = useState("");
   const [slabPrice, setSlabPrice] = useState("");
+  const [locationPrices, setLocationPrices] = useState<{ region: string; price: string }[]>([]);
+  const [locRegionInput, setLocRegionInput] = useState("");
+  const [locPriceInput, setLocPriceInput] = useState("");
+  const [orderActionError, setOrderActionError] = useState("");
   // Category picker for the Add/Edit Product form — every listing must be
   // filed under a real category rather than silently defaulting (see
   // productSchema.categoryId on the backend, now required). `topCategoryId`
@@ -326,14 +351,17 @@ export default function SellerDashboard() {
   const [quickPhoneError, setQuickPhoneError] = useState("");
 
   function loadSellerProfileSummary() {
-    return api.get("/sellers/me/profile").then((res) => {
-      setStoreType(res.data.accountType ?? "B2C");
-      if (res.data.companyName) setSellerCompanyName(res.data.companyName);
-      const existingPhone = res.data.contactPhone ?? res.data.whatsappNumber ?? null;
-      setSellerContactPhone(existingPhone);
-      if (existingPhone) setQuickPhoneInput(existingPhone);
-      setSellerPhoneLoaded(true);
-    });
+    return api
+      .get("/sellers/me/profile")
+      .then((res) => {
+        setStoreType(res.data?.accountType ?? "B2C");
+        if (res.data?.companyName) setSellerCompanyName(res.data.companyName);
+        const existingPhone = res.data?.contactPhone ?? res.data?.whatsappNumber ?? null;
+        setSellerContactPhone(existingPhone);
+        if (existingPhone) setQuickPhoneInput(existingPhone);
+        setSellerPhoneLoaded(true);
+      })
+      .catch(() => undefined);
   }
 
   async function saveQuickContactPhone(e: FormEvent) {
@@ -391,8 +419,14 @@ export default function SellerDashboard() {
     status: "CONFIRMED" | "SHIPPED" | "OUT_FOR_DELIVERY" | "DELIVERED" | "CANCELLED",
     extra?: { trackingNumber?: string; carrier?: string }
   ) {
-    await api.patch(`/orders/${id}/status`, { status, ...extra });
-    api.get("/orders/seller/me").then((res) => setOrders(res.data));
+    setOrderActionError("");
+    try {
+      await api.patch(`/orders/${id}/status`, { status, ...extra });
+      const res = await api.get("/orders/seller/me");
+      setOrders(Array.isArray(res.data) ? res.data : []);
+    } catch (err: any) {
+      setOrderActionError(err?.response?.data?.error || `Failed to update order status to ${status}.`);
+    }
   }
 
   function openShippingForm(orderId: string) {
@@ -413,12 +447,19 @@ export default function SellerDashboard() {
 
   async function bookShiprocket(orderId: string) {
     setShippingActionLoading(orderId);
+    setActionFeedback(null);
     try {
       const res = await api.post(`/shipping/orders/${orderId}/book`);
-      alert(`✅ Shipment booked with Shiprocket!\nCourier: ${res.data.courierName || "Assigned Courier"}\nAWB Code: ${res.data.awbCode || res.data.shipmentId}`);
+      setActionFeedback({
+        tone: "success",
+        text: `Shipment booked (${res.data.courierName || "Assigned Courier"} · AWB: ${res.data.awbCode || res.data.shipmentId})`,
+      });
       api.get("/orders/seller/me").then((r) => setOrders(r.data));
     } catch (err: any) {
-      alert(err?.response?.data?.error || "Failed to book shipment with Shiprocket.");
+      setActionFeedback({
+        tone: "error",
+        text: err?.response?.data?.error || "Failed to book shipment with Shiprocket.",
+      });
     } finally {
       setShippingActionLoading(null);
     }
@@ -426,12 +467,19 @@ export default function SellerDashboard() {
 
   async function schedulePickup(orderId: string) {
     setShippingActionLoading(orderId);
+    setActionFeedback(null);
     try {
       const res = await api.post(`/shipping/orders/${orderId}/schedule-pickup`);
-      alert(`✅ Courier pickup scheduled successfully! Pickup Token: ${res.data.pickupToken || res.data.pickupTokenNumber || "Confirmed"}`);
+      setActionFeedback({
+        tone: "success",
+        text: `Courier pickup scheduled cleanly (Token: ${res.data.pickupToken || res.data.pickupTokenNumber || "Confirmed"})`,
+      });
       api.get("/orders/seller/me").then((r) => setOrders(r.data));
     } catch (err: any) {
-      alert(err?.response?.data?.error || "Failed to schedule pickup.");
+      setActionFeedback({
+        tone: "error",
+        text: err?.response?.data?.error || "Failed to schedule pickup.",
+      });
     } finally {
       setShippingActionLoading(null);
     }
@@ -446,7 +494,7 @@ export default function SellerDashboard() {
       await api.post(`/orders/${orderId}/verify-upi`, { approve });
       api.get("/orders/seller/me").then((res) => setOrders(res.data));
     } catch (err: any) {
-      alert(err?.response?.data?.error || "Could not verify payment.");
+      setUploadError(err?.response?.data?.error || "Could not verify payment.");
     }
   }
 
@@ -466,7 +514,7 @@ export default function SellerDashboard() {
       const blobUrl = window.URL.createObjectURL(pdfBlob);
       window.open(blobUrl, "_blank");
     } catch (err: any) {
-      alert(err?.response?.data?.error || "Could not retrieve shipping label.");
+      setUploadError(err?.response?.data?.error || "Could not retrieve shipping label.");
     }
   }
 
@@ -476,7 +524,7 @@ export default function SellerDashboard() {
       const res = await api.get(`/shipping/track/${trackingNumber}`);
       setActiveTracking({ orderId, activities: res.data?.scans || res.data?.activities || [] });
     } catch (err: any) {
-      alert(err?.response?.data?.error || "Live tracking unavailable at this moment.");
+      setUploadError(err?.response?.data?.error || "Live tracking unavailable at this moment.");
     } finally {
       setShippingActionLoading(null);
     }
@@ -488,11 +536,12 @@ export default function SellerDashboard() {
       await api.patch(`/inquiries/${id}/status`, { status });
       refreshLeads();
     } catch (err: any) {
-      if (err?.response?.status === 402) {
-        setLeadQuotaError(err.response.data?.error ?? "You've used all the leads included in your plan this month.");
-      } else {
-        throw err;
-      }
+      setLeadQuotaError(
+        err?.response?.data?.error ??
+          (err?.response?.status === 402
+            ? "You've used all the leads included in your plan this month."
+            : "Could not update inquiry lead status. Please try again.")
+      );
     }
   }
 
@@ -502,11 +551,12 @@ export default function SellerDashboard() {
       await api.patch(`/inquiries/buy-requirements/${id}/lead-status`, { status });
       refreshLeads();
     } catch (err: any) {
-      if (err?.response?.status === 402) {
-        setLeadQuotaError(err.response.data?.error ?? "You've used all the leads included in your plan this month.");
-      } else {
-        throw err;
-      }
+      setLeadQuotaError(
+        err?.response?.data?.error ??
+          (err?.response?.status === 402
+            ? "You've used all the leads included in your plan this month."
+            : "Could not update RFQ lead status. Please try again.")
+      );
     }
   }
 
@@ -535,6 +585,9 @@ export default function SellerDashboard() {
       dealExpiresAt: "",
     });
     setSlabs([]);
+    setLocationPrices([]);
+    setLocRegionInput("");
+    setLocPriceInput("");
     resetVariantEditor();
     setEditingProductId(null);
     setTopCategoryId("");
@@ -574,6 +627,11 @@ export default function SellerDashboard() {
       dealExpiresAt: p.dealExpiresAt ? p.dealExpiresAt.slice(0, 16) : "",
     });
     setSlabs(p.priceSlabs ?? []);
+    setLocationPrices(
+      p.locationPrices
+        ? Object.entries(p.locationPrices).map(([region, price]) => ({ region, price: String(price) }))
+        : []
+    );
     // Reconstruct the variant editor's attribute columns as the union of
     // every existing variant's attribute keys (preserving first-seen
     // order), then one row per variant.
@@ -610,17 +668,17 @@ export default function SellerDashboard() {
       setProducts((prev) => prev.filter((p) => p.id !== id));
       if (editingProductId === id) resetProductForm();
     } catch {
-      window.alert("Couldn't delete this product — try again.");
+      setUploadError("Couldn't delete this product — try again.");
     } finally {
       setDeletingProductId(null);
     }
   }
 
-  async function addProduct(e: FormEvent) {
+  async function addProduct(e: FormEvent): Promise<boolean> {
     e.preventDefault();
     if (!form.categoryId) {
       setSaveStatus("error");
-      return;
+      return false;
     }
     setSaveStatus("saving");
     try {
@@ -654,6 +712,14 @@ export default function SellerDashboard() {
         hsnCode: form.hsnCode.trim() || undefined,
         gstRatePercent: form.gstRatePercent ? Number(form.gstRatePercent) : undefined,
         brand: form.brand.trim() || undefined,
+        locationPrices:
+          locationPrices.length > 0
+            ? Object.fromEntries(
+                locationPrices
+                  .filter((lp) => lp.region.trim() && Number(lp.price) > 0)
+                  .map((lp) => [lp.region.trim(), Number(lp.price)])
+              )
+            : undefined,
         variants: buildVariantsPayload(),
       };
       const res = editingProductId
@@ -669,8 +735,10 @@ export default function SellerDashboard() {
       }
       resetProductForm();
       setSaveStatus("idle");
+      return true;
     } catch {
       setSaveStatus("error");
+      return false;
     }
   }
 
@@ -742,7 +810,7 @@ export default function SellerDashboard() {
   }
 
   function refreshProducts() {
-    api.get("/products/mine").then((res) => setProducts(res.data));
+    api.get("/products/mine").then((res) => setProducts(res.data)).catch(() => {});
   }
 
   const filteredProducts = products.filter((p) => p.name.toLowerCase().includes(productSearch.trim().toLowerCase()));
@@ -772,7 +840,7 @@ export default function SellerDashboard() {
     return <div className="max-w-3xl mx-auto px-4 py-16 text-center text-gray-400">Please log in to access the Seller Dashboard.</div>;
   }
 
-  if (user.role !== "SELLER") {
+  if (user.role !== "SELLER" && !user.sellerTeamAccess) {
     return (
       <div className="max-w-md mx-auto my-16 p-8 bg-white dark:bg-gray-800 rounded-2xl shadow-xl border border-emerald-500/30 text-center">
         <div className="w-16 h-16 bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-4 text-3xl">
@@ -804,63 +872,108 @@ export default function SellerDashboard() {
   }
 
   const navItems = [
+    { key: "analytics", label: t("dashboard.seller.analytics", "Analytics"), icon: LayoutDashboard },
     { key: "tasks", label: "Today's Tasks", icon: ClipboardList },
-    { key: "analytics", label: t("dashboard.seller.analytics"), icon: LayoutDashboard },
-    { key: "leads", label: t("dashboard.seller.leads_inbox"), icon: Inbox, badge: (inquiryLeads?.length || 0) + (buyRequirementLeads?.length || 0) },
-    { key: "orders", label: t("dashboard.seller.orders"), icon: ShoppingBag, badge: orders?.length || 0 },
-    { key: "returns", label: t("dashboard.seller.returns", "Returns"), icon: Undo2 },
-    { key: "samples", label: "Sample Requests", icon: FlaskConical },
-    { key: "boost", label: "Ads & Boosts", icon: Rocket },
-    { key: "brandStore", label: "Brand Storefront", icon: Store },
-    { key: "financials", label: "Financials & GST", icon: Receipt },
-    { key: "products", label: t("dashboard.seller.product_manager"), icon: Package, badge: products?.length || 0 },
+    { key: "products", label: t("dashboard.seller.product_manager", "Products"), icon: Package, badge: products?.length || 0 },
     { key: "listingIq", label: "Listing IQ", icon: Sparkles },
     { key: "pricing", label: "Pricing & Margin", icon: Calculator },
-    { key: "inventory", label: "Inventory Hub", icon: Boxes },
-    { key: "warehouseOps", label: "Warehouse & GRN", icon: Boxes },
-    { key: "subscription", label: t("dashboard.seller.subscription"), icon: CreditCard },
-    { key: "reviews", label: t("dashboard.seller.reviews"), icon: Star },
-    { key: "profile", label: t("dashboard.seller.company_profile"), icon: Building2 },
-    { key: "facility", label: "Facility & Certs", icon: Factory },
+    { key: "samples", label: "Sample Requests", icon: FlaskConical },
+    { key: "orders", label: t("dashboard.seller.orders", "Orders"), icon: ShoppingBag, badge: orders?.length || 0 },
+    { key: "returns", label: t("dashboard.seller.returns", "Returns"), icon: Undo2 },
+    { key: "leads", label: t("dashboard.seller.leads_inbox", "Leads & RFQ CRM"), icon: Inbox, badge: (inquiryLeads?.length || 0) + (buyRequirementLeads?.length || 0) },
+    { key: "edgeHub", label: "Auctions, FAT & GST", icon: Sparkles },
+    { key: "futureLab", label: "ONDC, ESG & Group-Buy", icon: Globe2 },
+    { key: "exporterDesk", label: "Verified Exporter Desk", icon: Globe2 },
+    { key: "services", label: "Services & Work Orders", icon: Wrench },
+    { key: "inventory", label: "Inventory & Warehouses", icon: Boxes },
+    { key: "boost", label: "Ads & Boosts", icon: Rocket },
+    { key: "coupons", label: "Coupons & Promos", icon: Tag },
+    { key: "brandStore", label: "Brand Storefront", icon: Store },
+    { key: "brandRegistry", label: "Brand Registry & IP", icon: Award },
+    { key: "financials", label: "Financials & GST", icon: Receipt },
+    { key: "tradeKhata", label: "TradeKhata Ledger", icon: BookOpenCheck },
     { key: "payoutAccount", label: t("dashboard.seller.payout_account", "Bank / Payout Account"), icon: Landmark },
+    { key: "subscription", label: t("dashboard.seller.subscription", "Subscription"), icon: CreditCard },
+    { key: "reviews", label: t("dashboard.seller.reviews", "Reviews"), icon: Star },
+    { key: "profile", label: t("dashboard.seller.company_profile", "Company Profile"), icon: Building2 },
+    { key: "facility", label: "Facility & Certs", icon: Factory },
+    { key: "teamPermissions", label: "Team & Sub-Users", icon: Users },
     { key: "notifications", label: t("dashboard.seller.notifications", "Notifications"), icon: BellRing },
-    { key: "security", label: "Security & MFA", icon: KeyRound },
+    { key: "security", label: "Security & MFA", icon: ShieldCheck },
+    { key: "accountHealth", label: "Account Health (AHR)", icon: ShieldCheck },
     { key: "apiKeys", label: t("dashboard.seller.api_keys", "API Keys"), icon: KeyRound },
   ];
-  const activeLabel = navItems.find((n) => n.key === tab)?.label ?? "Dashboard";
+
+  const navGroups: SellerNavGroup[] = [
+    {
+      group: "Business Overview",
+      items: navItems.filter((n) => n.key === "analytics" || n.key === "tasks"),
+    },
+    {
+      group: "Product Management",
+      items: navItems.filter((n) => ["products", "listingIq", "pricing", "samples", "brandRegistry"].includes(n.key)),
+    },
+    {
+      group: "Orders & Fulfilment",
+      items: navItems.filter((n) => ["orders", "returns", "inventory"].includes(n.key)),
+    },
+    {
+      group: "B2B & Services",
+      items: navItems.filter((n) => ["leads", "edgeHub", "futureLab", "exporterDesk", "services"].includes(n.key)),
+    },
+    {
+      group: "Growth & Finance",
+      items: navItems.filter((n) => ["boost", "coupons", "brandStore", "financials", "tradeKhata", "payoutAccount", "subscription", "reviews"].includes(n.key)),
+    },
+    {
+      group: "Company & Security",
+      items: navItems.filter((n) => ["profile", "facility", "teamPermissions", "notifications", "security", "accountHealth", "apiKeys"].includes(n.key)),
+    },
+  ];
+
+  const activeLabel = navItems.find((n) => n.key === tab)?.label ?? (tab === "warehouseOps" ? "Inventory & Warehouses" : "Dashboard");
 
   return (
     <SellerLayout
       navItems={navItems}
-      activeKey={tab}
+      navGroups={navGroups}
+      activeKey={tab === "warehouseOps" ? "inventory" : tab}
       onSelect={(key) => {
-        if (key === "boost") setBoostProductId(null);
-        setTab(key as Tab);
+        if (key === "inventory") setInventorySubTab("stock");
+        selectSellerTab(key as Tab);
       }}
-      title={tab === "analytics" ? `Hi, ${user.name.split(" ")[0]} 👋` : activeLabel}
+      title={tab === "analytics" ? `Hi, ${user.name.split(" ")[0]}` : activeLabel}
       subtitle={t("dashboard.seller.manage_subtitle", "Manage your listings, leads, orders & storefront")}
       storeTypeLabel={storeType === "B2B" ? t("dashboard.seller.b2b_store", "B2B Store") : t("dashboard.seller.b2c_store", "B2C Store")}
       lastUpdated={lastUpdated}
       onRefresh={refreshAll}
       refreshing={refreshing}
     >
+      {actionFeedback && (
+        <AlertBanner
+          tone={actionFeedback.tone}
+          message={actionFeedback.text}
+          onDismiss={() => setActionFeedback(null)}
+          className="mb-5"
+        />
+      )}
       {sellerPhoneLoaded && (!sellerContactPhone || quickPhoneSaved) && (
-        <div className="card p-4 mb-6 border border-brand-blue/30 bg-brand-blue/5">
+        <div className="card p-4 mb-6 border border-brand-blue/30 bg-blue-50/70 dark:bg-blue-950/30">
           <form onSubmit={saveQuickContactPhone} className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div className="flex items-start gap-3">
               <div className="p-2 rounded-xl bg-brand-blue/10 text-brand-blue shrink-0 mt-0.5">
                 <Phone size={18} />
               </div>
               <div>
-                <h3 className="font-semibold text-sm text-brand-text">
+                <h3 className="font-semibold text-sm text-slate-900 dark:text-white">
                   {quickPhoneSaved
                     ? "Contact number saved! Buyers can now Call & WhatsApp you."
                     : "Add your Contact Phone Number for 'Call Seller' & WhatsApp"}
                 </h3>
-                <p className="text-xs text-gray-500 mt-0.5">
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                   Customers clicking <strong>Call Seller</strong> on your products will see this number so they can call or save your contact. You can also manage this anytime under <strong>Company Profile</strong>.
                 </p>
-                {quickPhoneError && <p className="text-xs text-brand-red mt-1">{quickPhoneError}</p>}
+                {quickPhoneError && <p className="text-xs text-red-600 mt-1">{quickPhoneError}</p>}
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -873,7 +986,7 @@ export default function SellerDashboard() {
                 className="input-glass w-48 text-sm"
                 required
               />
-              <button type="submit" disabled={quickPhoneSaving} className="btn-primary text-sm whitespace-nowrap inline-flex items-center gap-1.5">
+              <button type="submit" disabled={quickPhoneSaving} className="px-4 py-2 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5">
                 {quickPhoneSaved ? (
                   <>
                     <Check size={15} /> Saved
@@ -889,9 +1002,6 @@ export default function SellerDashboard() {
         </div>
       )}
 
-      {/* AI Major v5 upgrade package: seller trust/risk score, computed from
-          fulfillment history via POST /api/ai/v5/trust/seller. Renders
-          nothing if the AI Core service is offline. */}
       {tab === "analytics" && (
         <AITrustBadgeAuto
           previousOrders={orders.length}
@@ -901,26 +1011,39 @@ export default function SellerDashboard() {
 
       {tab === "analytics" && (
         <div className="space-y-6">
-          <div className="card p-5">
-            <h3 className="font-semibold text-sm mb-4">{t("dashboard.seller.payouts", "Payouts")}</h3>
-            <div className="flex gap-4 flex-wrap">
-              <div className="flex-1 min-w-[190px]">
-                <p className="text-xs text-gray-500 font-medium mb-1">{t("dashboard.seller.settled_delivered", "Settled (delivered orders)")}</p>
-                <p className="font-display font-bold text-2xl text-green-600">
-                  ₹{settledTotal.toLocaleString("en-IN")}
-                </p>
-              </div>
-              <div className="flex-1 min-w-[190px]">
-                <p className="text-xs text-gray-500 font-medium mb-1">{t("dashboard.seller.pending_orders", "Pending (placed / confirmed / shipped)")}</p>
-                <p className="font-display font-bold text-2xl text-brand-yellow">
-                  ₹{pendingTotal.toLocaleString("en-IN")}
-                </p>
-              </div>
-            </div>
-            <p className="text-xs text-gray-400 mt-3">
-              {t("dashboard.seller.payouts_note", "This is a running total based on your order statuses, not a live settlement schedule — the real payout timing depends on your payment gateway's settlement cycle.")}
-            </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <FinancialCard
+              label={t("dashboard.seller.settled_delivered", "Settled Revenue")}
+              amount={`₹${settledTotal.toLocaleString("en-IN")}`}
+              helper="Delivered orders total"
+              tone="positive"
+            />
+            <FinancialCard
+              label={t("dashboard.seller.pending_orders", "Pending Pipeline")}
+              amount={`₹${pendingTotal.toLocaleString("en-IN")}`}
+              helper="Placed, confirmed & shipped"
+              tone="warning"
+            />
+            <KpiCard
+              title="Active Catalog"
+              value={products.length}
+              subtitle={`${products.filter((p) => p.status === "ACTIVE").length} live listings`}
+              icon={<Package size={16} />}
+              tone="blue"
+              onClick={() => selectSellerTab("products")}
+            />
+            <KpiCard
+              title="Orders & Leads"
+              value={orders.length}
+              subtitle={`${(inquiryLeads?.length || 0) + (buyRequirementLeads?.length || 0)} open B2B leads`}
+              icon={<ShoppingBag size={16} />}
+              tone="orange"
+              onClick={() => selectSellerTab("orders")}
+            />
           </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {t("dashboard.seller.payouts_note", "This is a running total based on your order statuses, not a live settlement schedule — the real payout timing depends on your payment gateway's settlement cycle.")}
+          </p>
           <AnalyticsTab />
         </div>
       )}
@@ -928,36 +1051,72 @@ export default function SellerDashboard() {
       {tab === "reviews" && <ReviewsTab />}
       {tab === "returns" && <ReturnsTab />}
       {tab === "samples" && <SellerSamplesTab />}
-      {tab === "tasks" && <SellerTasksTab onNavigateTab={(next) => setTab(next as Tab)} />}
+      {tab === "tasks" && <SellerTasksTab onNavigateTab={(next) => selectSellerTab(next as Tab)} />}
       {tab === "listingIq" && <ListingIqTab />}
       {tab === "pricing" && <PricingIntelligenceTab />}
-      {tab === "inventory" && (
-        <>
-          <InventoryIntelligenceTab />
-          <InventoryExceptionsPanel />
-        </>
+      {(tab === "inventory" || tab === "warehouseOps") && (
+        <div className="space-y-5">
+          <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+            <button
+              type="button"
+              onClick={() => setInventorySubTab("stock")}
+              className={inventorySubTab === "stock" ? "tab-glass-active text-xs" : "tab-glass text-xs"}
+            >
+              Stock Intelligence &amp; Exceptions
+            </button>
+            <button
+              type="button"
+              onClick={() => setInventorySubTab("warehouses")}
+              className={inventorySubTab === "warehouses" ? "tab-glass-active text-xs" : "tab-glass text-xs"}
+            >
+              Warehouses, GRN &amp; Batches
+            </button>
+          </div>
+          {inventorySubTab === "stock" ? (
+            <div className="space-y-6">
+              <InventoryIntelligenceTab />
+              <InventoryExceptionsPanel />
+            </div>
+          ) : (
+            <WarehouseExpansionTab products={products} />
+          )}
+        </div>
       )}
-      {tab === "warehouseOps" && <WarehouseExpansionTab products={products} />}
+      {tab === "services" && <ServiceProviderTab />}
+      {tab === "edgeHub" && <CompetitiveEdgeWorkspace defaultTab="auctions" />}
+      {tab === "futureLab" && <FutureCapabilitiesWorkspace defaultTab="esg" />}
+      {tab === "teamPermissions" && <SellerEcosystemTab mode="team" />}
+      {tab === "brandRegistry" && <SellerEcosystemTab mode="brands" />}
+      {tab === "exporterDesk" && <SellerEcosystemTab mode="exporter" />}
       {tab === "security" && <AccountSecurityTab />}
       {tab === "boost" && <AdsManagerTab initialProductId={boostProductId} />}
+      {tab === "coupons" && <SellerCouponsTab products={products} />}
       {tab === "brandStore" && <BrandStoreTab products={products} />}
       {tab === "financials" && <FinancialStatementsTab />}
+      {tab === "tradeKhata" && <TradeKhataTab />}
       {tab === "profile" && <CompanyProfileTab onProfileSaved={loadSellerProfileSummary} />}
       {tab === "facility" && <FacilityAndCertifications />}
       {tab === "payoutAccount" && <PayoutAccountTab />}
       {tab === "notifications" && <NotificationPreferences />}
+      {tab === "accountHealth" && <AccountHealthTab />}
       {tab === "apiKeys" && <ApiKeysTab />}
 
       {tab === "leads" && (
-        <LeadManagerCrmTab
-          products={products}
-          sellerCompanyName={sellerCompanyName}
-          onUpgradeTab={() => setTab("subscription")}
-        />
+        <div className="space-y-4">
+          <UnifiedCrmHub compact />
+          <LeadManagerCrmTab
+            products={products}
+            sellerCompanyName={sellerCompanyName}
+            onUpgradeTab={() => setTab("subscription")}
+          />
+        </div>
       )}
 
       {tab === "orders" && (
         <div className="space-y-3">
+          {orderActionError && (
+            <div className="card p-3 border-red-300 bg-red-50 text-red-700 text-xs">{orderActionError}</div>
+          )}
           <div className="flex gap-2 flex-wrap">
             {orderStatusFilterOptions.map((opt) => (
               <button
@@ -981,7 +1140,7 @@ export default function SellerDashboard() {
                     {order.items.map((item) => `${item.product?.name ?? "Item"} x${item.quantity}`).join(", ")}
                   </p>
                   {order.address ? (
-                    <p className="text-xs text-brand-text/70 mt-1">
+                    <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
                       Ship to: {order.address.line1}
                       {order.address.line2 ? `, ${order.address.line2}` : ""}, {order.address.city},{" "}
                       {order.address.state} - {order.address.pincode} · {order.address.phone}
@@ -1085,12 +1244,12 @@ export default function SellerDashboard() {
                 </div>
               )}
               {shippingOrderId === order.id && (
-                <div className="card p-3 mt-3 bg-white/70 border border-sky-100 rounded-xl space-y-3">
+                <div className="p-4 mt-3 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl space-y-3">
                   <div className="flex items-center justify-between">
-                    <p className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
-                      🛵 Dispatch & Self-Ship Delivery
+                    <p className="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                      Dispatch &amp; Self-Ship Delivery
                     </p>
-                    <span className="text-[11px] text-green-700 bg-green-50 px-2 py-0.5 rounded-md font-medium border border-green-200">
+                    <span className="text-[11px] text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-md font-medium border border-emerald-200 dark:border-emerald-800">
                       ₹0 Platform Fee
                     </span>
                   </div>
@@ -1098,26 +1257,26 @@ export default function SellerDashboard() {
                     <button
                       type="button"
                       onClick={() => setShippingForm({ carrier: "Local Store Delivery", trackingNumber: "Store Fleet / Bike" })}
-                      className="px-2.5 py-1 text-[11px] rounded-lg bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-100 font-medium transition"
+                      className="px-2.5 py-1 text-[11px] rounded-lg bg-blue-50 dark:bg-blue-950/60 text-brand-blue dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-medium transition"
                     >
-                      🛵 Store Delivery Boy
+                      Store Delivery Boy
                     </button>
                     <button
                       type="button"
                       onClick={() => setShippingForm({ carrier: "Local Tempo / Transport", trackingNumber: "Vehicle / Tempo" })}
-                      className="px-2.5 py-1 text-[11px] rounded-lg bg-indigo-50 text-indigo-800 border border-indigo-200 hover:bg-indigo-100 font-medium transition"
+                      className="px-2.5 py-1 text-[11px] rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-medium transition"
                     >
-                      🚚 Local Tempo
+                      Local Tempo
                     </button>
                     <button
                       type="button"
                       onClick={() => setShippingForm({ carrier: "Direct Handover", trackingNumber: "Store Counter Pickup" })}
-                      className="px-2.5 py-1 text-[11px] rounded-lg bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 font-medium transition"
+                      className="px-2.5 py-1 text-[11px] rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-medium transition"
                     >
-                      🤝 Counter Pickup
+                      Counter Pickup
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <input
                       placeholder="Carrier / Fleet (e.g. Local Delivery)"
                       value={shippingForm.carrier}
@@ -1132,10 +1291,10 @@ export default function SellerDashboard() {
                     />
                   </div>
                   <div className="flex gap-2">
-                    <button onClick={() => confirmShipped(order.id)} className="btn-blue text-xs py-1.5 px-3">
+                    <button onClick={() => confirmShipped(order.id)} className="px-3.5 py-1.5 rounded-lg bg-brand-blue text-white text-xs font-semibold">
                       Confirm Dispatch
                     </button>
-                    <button onClick={() => setShippingOrderId(null)} className="btn-secondary text-xs py-1.5 px-3">
+                    <button onClick={() => setShippingOrderId(null)} className="px-3.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold">
                       Cancel
                     </button>
                   </div>
@@ -1148,92 +1307,116 @@ export default function SellerDashboard() {
               )}
               {/* Shiprocket Logistics Panel */}
               {order.status !== "CANCELLED" && (
-                <div className="mt-3 p-3 rounded-xl bg-gradient-to-r from-sky-50/80 via-white to-indigo-50/50 border border-sky-100 space-y-2">
+                <div className="mt-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-2">
                   <div className="flex items-center justify-between flex-wrap gap-2 text-xs">
                     <div className="flex items-center gap-2">
-                      <span className="font-semibold text-sky-950 flex items-center gap-1">
-                        🚚 Shiprocket Logistics
+                      <span className="font-semibold text-slate-900 dark:text-white flex items-center gap-1">
+                        Shiprocket Logistics
                       </span>
                       {order.trackingNumber ? (
-                        <span className="px-2 py-0.5 rounded-md bg-white text-sky-800 border border-sky-200 font-mono text-[11px] shadow-sm">
+                        <span className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 text-brand-blue dark:text-blue-300 border border-slate-200 dark:border-slate-700 font-mono text-[11px]">
                           {order.carrier || "Courier"} · AWB: {order.trackingNumber}
                         </span>
                       ) : (
-                        <span className="text-gray-500 text-[11px]">No courier booked yet</span>
+                        <span className="text-slate-500 dark:text-slate-400 text-[11px]">No courier booked yet</span>
                       )}
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       {!order.trackingNumber && (order.status === "PLACED" || order.status === "CONFIRMED") && (
                         <button
                           onClick={() => bookShiprocket(order.id)}
                           disabled={shippingActionLoading === order.id}
-                          className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 text-white font-medium hover:from-sky-700 hover:to-indigo-700 transition shadow-sm text-xs disabled:opacity-50"
+                          className="px-3 py-1.5 rounded-lg bg-[#0F172A] hover:bg-brand-blue text-white font-semibold transition text-xs disabled:opacity-50"
                         >
-                          {shippingActionLoading === order.id ? "Booking..." : "⚡ Ship with Shiprocket"}
+                          {shippingActionLoading === order.id ? "Booking..." : "Ship with Shiprocket"}
                         </button>
                       )}
                       {order.trackingNumber && (
                         <>
                           <button
                             onClick={() => printShippingLabel(order.id)}
-                            className="px-2.5 py-1 rounded-lg bg-white text-gray-700 border border-gray-200 hover:bg-gray-50 font-medium text-xs transition shadow-sm"
+                            className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 font-medium text-xs transition"
                           >
-                            🖨️ Print Label
+                            Print Label
                           </button>
                           <button
                             onClick={() => schedulePickup(order.id)}
                             disabled={shippingActionLoading === order.id}
-                            className="px-2.5 py-1 rounded-lg bg-white text-gray-700 border border-gray-200 hover:bg-gray-50 font-medium text-xs transition shadow-sm disabled:opacity-50"
+                            className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 font-medium text-xs transition disabled:opacity-50"
                           >
-                            📅 Schedule Pickup
+                            Schedule Pickup
                           </button>
                           <button
                             onClick={() => viewLiveTracking(order.id, order.trackingNumber!)}
                             disabled={shippingActionLoading === order.id}
-                            className="px-2.5 py-1 rounded-lg bg-sky-100 text-sky-900 border border-sky-200 hover:bg-sky-200 font-medium text-xs transition shadow-sm disabled:opacity-50"
+                            className="px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-brand-blue dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-medium text-xs transition disabled:opacity-50"
                           >
-                            📍 Live Track
+                            Live Track
                           </button>
                           {(order.status === "SHIPPED" || order.status === "OUT_FOR_DELIVERY") && (
                             <button
                               type="button"
-                              onClick={async () => {
-                                const reason = prompt("Enter RTO reason (e.g. Undeliverable / Buyer refused):") || "Undeliverable";
-                                try {
-                                  await api.post(`/shipping/orders/${order.id}/mark-rto`, {
-                                    rtoStatus: "RTO_DELIVERED",
-                                    rtoReason: reason,
-                                  });
-                                  refreshAll();
-                                } catch {
-                                  alert("Could not mark RTO.");
-                                }
+                              onClick={() => {
+                                setRtoOrderId(rtoOrderId === order.id ? null : order.id);
+                                setRtoReasonInput("");
                               }}
-                              className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 font-medium text-xs transition"
+                              className="px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-medium text-xs transition"
                             >
-                              ↩️ Mark RTO Returned
+                              Mark RTO Returned
                             </button>
                           )}
                         </>
                       )}
                     </div>
                   </div>
+                  {rtoOrderId === order.id && (
+                    <div className="flex flex-wrap gap-2 items-center pt-2 border-t border-slate-200 dark:border-slate-700">
+                      <input
+                        value={rtoReasonInput}
+                        onChange={(e) => setRtoReasonInput(e.target.value)}
+                        placeholder="Enter RTO reason (e.g. Buyer refused / Undeliverable)"
+                        className="input-glass flex-1 text-xs min-w-[200px]"
+                      />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await api.post(`/shipping/orders/${order.id}/mark-rto`, {
+                              rtoStatus: "RTO_DELIVERED",
+                              rtoReason: rtoReasonInput.trim() || "Undeliverable",
+                            });
+                            setRtoOrderId(null);
+                            setActionFeedback({ tone: "success", text: "Order marked as RTO Returned." });
+                            refreshAll();
+                          } catch {
+                            setActionFeedback({ tone: "error", text: "Could not mark order as RTO Returned." });
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-semibold"
+                      >
+                        Confirm RTO
+                      </button>
+                      <button type="button" onClick={() => setRtoOrderId(null)} className="text-xs text-slate-500">
+                        Cancel
+                      </button>
+                    </div>
+                  )}
                   {activeTracking?.orderId === order.id && (
-                    <div className="p-3 rounded-lg bg-white border border-sky-200 text-xs space-y-2">
-                      <div className="flex items-center justify-between border-b border-gray-100 pb-1">
-                        <span className="font-semibold text-gray-800">Real-Time Checkpoints</span>
-                        <button onClick={() => setActiveTracking(null)} className="text-gray-400 hover:text-gray-600 font-bold">✕</button>
+                    <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs space-y-2">
+                      <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-1">
+                        <span className="font-semibold text-slate-800 dark:text-slate-100">Real-Time Checkpoints</span>
+                        <button onClick={() => setActiveTracking(null)} className="text-slate-400 hover:text-slate-600 font-bold">✕</button>
                       </div>
                       {activeTracking.activities.length === 0 ? (
-                        <p className="text-gray-500 text-[11px]">Awaiting initial courier scan. Shipment manifested.</p>
+                        <p className="text-slate-500 text-[11px]">Awaiting initial courier scan. Shipment manifested.</p>
                       ) : (
                         <div className="space-y-1.5">
                           {activeTracking.activities.map((act: any, idx: number) => (
                             <div key={idx} className="flex items-start gap-2 text-[11px]">
-                              <span className="text-sky-600 font-bold">●</span>
+                              <span className="text-brand-blue font-bold">●</span>
                               <div className="flex-1">
-                                <span className="font-semibold text-gray-800">{act.status}</span> — <span className="text-gray-600">{act.activity || act.description}</span>
-                                <span className="block text-gray-400 text-[10px]">{act.date}</span>
+                                <span className="font-semibold text-slate-800 dark:text-slate-100">{act.status}</span> — <span className="text-slate-600 dark:text-slate-300">{act.activity || act.description}</span>
+                                <span className="block text-slate-400 text-[10px]">{act.date}</span>
                               </div>
                             </div>
                           ))}
@@ -1259,16 +1442,46 @@ export default function SellerDashboard() {
       )}
 
       {tab === "products" && (
-        <div className="grid md:grid-cols-2 gap-6">
-          <form onSubmit={addProduct} className="card p-5 space-y-3 h-fit">
-            <div className="flex items-center justify-between">
-              <h3 className="font-semibold text-sm">
-                {editingProductId ? "Edit Product" : t("dashboard.seller.add_product")}
-              </h3>
-              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-brand-blue/10 text-brand-blue">
-                {storeType === "B2B" ? t("dashboard.seller.wholesale_store") : t("dashboard.seller.retail_store")}
-              </span>
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex-1 max-w-md">
+              <input
+                placeholder="Search your products by name…"
+                value={productSearch}
+                onChange={(e) => setProductSearch(e.target.value)}
+                className="input-glass w-full text-sm"
+              />
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (editingProductId) resetProductForm();
+                setProductFormOpen((o) => !o);
+              }}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-semibold shadow-sm transition shrink-0"
+            >
+              <Plus size={15} />
+              <span>{editingProductId ? "Editing Product" : t("dashboard.seller.add_product", "Add New Product")}</span>
+            </button>
+          </div>
+
+          <Drawer
+            open={productFormOpen || Boolean(editingProductId)}
+            onClose={() => {
+              resetProductForm();
+              setProductFormOpen(false);
+            }}
+            title={editingProductId ? "Edit Product" : t("dashboard.seller.add_product", "Add New Product")}
+            subtitle={storeType === "B2B" ? t("dashboard.seller.wholesale_store") : t("dashboard.seller.retail_store")}
+            widthClass="max-w-2xl"
+          >
+            <form
+              onSubmit={async (e) => {
+                const ok = await addProduct(e);
+                if (ok) setProductFormOpen(false);
+              }}
+              className="space-y-3.5"
+            >
             <AIAutoFillProduct storeType={storeType} onApply={applyAutoFilledFields} />
             <input
               required
@@ -1607,6 +1820,60 @@ export default function SellerDashboard() {
               </div>
             )}
             <div>
+              <label className="block text-xs font-semibold text-brand-text/70 mb-1">
+                Location-based pricing (optional city/state unit overrides)
+              </label>
+              <div className="flex gap-2 mb-2">
+                <input
+                  placeholder="City or state (e.g. Maharashtra)"
+                  value={locRegionInput}
+                  onChange={(e) => setLocRegionInput(e.target.value)}
+                  className="input-glass flex-1 text-xs"
+                />
+                <input
+                  type="number"
+                  min="1"
+                  placeholder="₹ / unit"
+                  value={locPriceInput}
+                  onChange={(e) => setLocPriceInput(e.target.value)}
+                  className="input-glass w-28 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const region = locRegionInput.trim();
+                    const priceNum = Number(locPriceInput);
+                    if (!region || !priceNum || priceNum <= 0) return;
+                    setLocationPrices((prev) => [
+                      ...prev.filter((item) => item.region.toLowerCase() !== region.toLowerCase()),
+                      { region, price: String(priceNum) },
+                    ]);
+                    setLocRegionInput("");
+                    setLocPriceInput("");
+                  }}
+                  className="btn-secondary text-xs shrink-0"
+                >
+                  Add Region
+                </button>
+              </div>
+              {locationPrices.length > 0 && (
+                <ul className="space-y-1 mb-2">
+                  {locationPrices.map((lp) => (
+                    <li key={lp.region} className="flex items-center justify-between text-xs bg-white/50 rounded-lg px-2.5 py-1.5">
+                      <span>{lp.region} — ₹{Number(lp.price).toLocaleString("en-IN")}/unit</span>
+                      <button
+                        type="button"
+                        onClick={() => setLocationPrices((prev) => prev.filter((item) => item.region !== lp.region))}
+                        className="text-gray-400 hover:text-brand-red"
+                      >
+                        ×
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <div>
               <label className="block text-xs font-semibold text-brand-text/70 mb-1">GST details</label>
               <div className="grid grid-cols-2 gap-2">
                 <input
@@ -1737,27 +2004,27 @@ export default function SellerDashboard() {
               <button type="submit" className="btn-primary flex-1" disabled={uploading || catalogUploading}>
                 {editingProductId ? "Save Changes" : "Submit for Approval"}
               </button>
-              {editingProductId && (
-                <button type="button" onClick={resetProductForm} className="btn-secondary shrink-0">
-                  Cancel
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => {
+                  resetProductForm();
+                  setProductFormOpen(false);
+                }}
+                className="btn-secondary shrink-0"
+              >
+                Cancel
+              </button>
             </div>
           </form>
+          </Drawer>
 
-          <div className="space-y-3">
-            <input
-              placeholder="Search your products…"
-              value={productSearch}
-              onChange={(e) => setProductSearch(e.target.value)}
-              className="input-glass w-full text-sm"
-            />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {filteredProducts.map((p) => (
-              <div key={p.id} className="card p-4">
-                <div className="flex items-center justify-between gap-3">
+              <SurfaceCard key={p.id} className="p-4 flex flex-col justify-between">
+                <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="font-semibold text-sm">{p.name}</p>
-                    <p className="text-xs text-gray-500">
+                    <p className="font-semibold text-sm text-slate-900 dark:text-white">{p.name}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                       {storeType === "B2C"
                         ? `₹${p.priceFixed ?? "—"}${p.stock != null ? ` · ${p.stock} in stock` : ""}`
                         : `₹${p.priceMin ?? "—"} – ₹${p.priceMax ?? "—"}${p.moq ? ` · MOQ ${p.moq}` : ""}`}
@@ -1774,22 +2041,22 @@ export default function SellerDashboard() {
                       label={p.status}
                       className={
                         p.status === "ACTIVE"
-                          ? "bg-brand-blue/15 text-brand-blue border-brand-blue/25"
+                          ? "bg-blue-50 text-brand-blue border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800"
                           : p.status === "PENDING"
-                          ? "bg-brand-yellow/25 text-brand-text border-brand-yellow/30"
-                          : "bg-brand-red/15 text-brand-red border-brand-red/25"
+                          ? "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800"
+                          : "bg-red-50 text-red-700 border-red-200 dark:bg-red-950/60 dark:text-red-300 dark:border-red-800"
                       }
                     />
                     {storeType === "B2C" && p.stock === 0 && (
-                      <StatusBadge label="Out of stock" className="bg-brand-red/15 text-brand-red border-brand-red/25" />
+                      <StatusBadge label="Out of stock" className="bg-red-50 text-red-700 border-red-200" />
                     )}
                     {storeType === "B2C" && p.stock != null && p.stock > 0 && p.stock <= 5 && (
-                      <StatusBadge label="Low stock" className="bg-brand-yellow/25 text-brand-text border-brand-yellow/30" />
+                      <StatusBadge label="Low stock" className="bg-amber-50 text-amber-800 border-amber-200" />
                     )}
                   </div>
                 </div>
-                <div className="flex items-center gap-3 mt-3">
-                  <Pill variant="primary" onClick={() => startEditProduct(p)}>
+                <div className="flex items-center gap-3 mt-4 pt-3 border-t border-slate-100 dark:border-slate-800">
+                  <Pill variant="primary" onClick={() => { startEditProduct(p); setProductFormOpen(true); }}>
                     Edit
                   </Pill>
                   {p.status === "ACTIVE" && (
@@ -1797,25 +2064,42 @@ export default function SellerDashboard() {
                       variant="outline"
                       onClick={() => {
                         setBoostProductId(p.id);
-                        setTab("boost");
+                        selectSellerTab("boost");
                       }}
                     >
-                      🚀 Boost
+                      Boost
                     </TextAction>
                   )}
                   <TextAction variant="danger" onClick={() => deleteProduct(p.id)} disabled={deletingProductId === p.id}>
                     {deletingProductId === p.id ? "Deleting…" : "Delete"}
                   </TextAction>
                 </div>
-              </div>
+              </SurfaceCard>
             ))}
-            {products.length === 0 && <p className="text-sm text-gray-400">No products yet — add your first one.</p>}
-            {products.length > 0 && filteredProducts.length === 0 && (
-              <p className="text-sm text-gray-400">No products match "{productSearch}".</p>
+            {products.length === 0 && (
+              <div className="md:col-span-2">
+                <EmptyState
+                  icon={<Package size={22} />}
+                  title="No products listed yet"
+                  description="Add your first B2C or B2B product listing or import via bulk CSV."
+                  action={
+                    <button
+                      type="button"
+                      onClick={() => setProductFormOpen(true)}
+                      className="px-4 py-2 rounded-lg bg-[#F97316] text-white text-xs font-semibold"
+                    >
+                      + Add New Product
+                    </button>
+                  }
+                />
+              </div>
             )}
-
-            <BulkUploadPanel onDone={refreshProducts} />
+            {products.length > 0 && filteredProducts.length === 0 && (
+              <p className="text-sm text-slate-400 md:col-span-2">No products match &ldquo;{productSearch}&rdquo;.</p>
+            )}
           </div>
+
+          <BulkUploadPanel onDone={refreshProducts} />
         </div>
       )}
     </SellerLayout>

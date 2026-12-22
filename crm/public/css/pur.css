@@ -1,0 +1,36 @@
+/* Purchase / Stores panel. Components come from prod.css (prod-*); this file only places the panel. */
+#view-spares.pur-on > :not(#purRoot) { display: none !important; }
+#view-spares:not(.pur-on) > #purRoot { display: none; }
+.pur-root .prod-pane h3 .prod-count { font-weight: 600; }
+.pur-root .prod-chips { margin-bottom: 12px; }
+.pur-root .prod-chip { all: unset; cursor: pointer; font-size: 12.5px; padding: 6px 12px; border-radius: 999px; background: #f1f4f8; color: var(--ink-soft, #5b6475); min-height: 20px; }
+.pur-root .prod-chip-on { background: #eef5fe; color: #1a6fe0; font-weight: 600; box-shadow: inset 0 0 0 1px #b9cdf0; }
+.pur-root .prod-chip:focus-visible { outline: 2px solid #1a6fe0; outline-offset: 2px; }
+.pur-root .prod-recs .prod-table-wrap { margin-top: 8px; }
+.pur-root .prod-recs .prod-form { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line, #d8dee8); }
+.pur-root .pur-f-item { flex: 2 1 240px; } .pur-root .pur-f-qty { flex: 1 1 110px; min-width: 110px; }
+.pur-root .prod-f > span:empty { display: none; }
+.pur-root .pur-search { padding: 0 0 12px; border: 0; }
+.pur-root tr.pur-sel td, .pur-root tr.pur-sel th { background: #eef5fe; }
+
+/* Purchase / Stores navigation (body.pur-nav): the panel, Alerts, Reminders and own attendance only. */
+body.pur-nav .slds-object-header, body.pur-nav #headerNewEnquiryBtn, body.pur-nav #newEnquiryBtn,
+body.pur-nav .crm-app-switcher-wrap, body.pur-nav #sldsAppLauncherBtn, body.pur-nav #headerWhatsAppBtn { display: none !important; }
+body.pur-nav #navList .nav-item:not([data-view="spares"]):not([data-view="attendance"]):not([data-view="alerts"]):not([data-view="reminders"]) { display: none !important; }
+body.pur-nav #navList .nav-item[data-view="spares"] { display: flex !important; }
+@media screen and (min-width: 769px) { body.pur-nav .main { margin-top: 50px !important; padding-top: 24px !important; } }
+@media screen and (max-width: 768px) {
+  body.pur-nav .slds-rail-brand, body.pur-nav .slds-rail-bottom { display: none !important; }
+  body.pur-nav #navList { display: flex !important; flex-direction: row !important; align-items: stretch; justify-content: space-around; width: 100%; height: 56px; padding: 0; gap: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  body.pur-nav #navList .nav-item { flex: 1 1 0; min-width: 64px; height: 56px; padding: 6px 2px; border-left: 0; font-size: 10px; }
+}
+
+/* Phase 2 (3 Dec 2026, spec 2.13): 13 dashboard cards, filter bar, MR / vendor detail cards, 9 tabs. */
+.prod-kpis.pur-kpis-13 { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.prod-kpis.pur-kpis-13 .prod-kpi-l { font-size: 11.5px; line-height: 1.25; }
+.pur-root .prod-tabs { flex-wrap: wrap; }
+.pur-root .prod-sub-card { margin: 12px 0; padding: 12px 14px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; }
+.pur-root .pur-bill input { max-width: 160px; }
+.pur-root .prod-inline input[type="text"] { min-width: 0; }
+@media (max-width: 1280px) { .prod-kpis.pur-kpis-13 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 720px) { .prod-kpis.pur-kpis-13 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pur-root .prod-tabs { flex-wrap: nowrap; overflow-x: auto; } .pur-root .prod-fbar label { flex: 1 1 45%; } }

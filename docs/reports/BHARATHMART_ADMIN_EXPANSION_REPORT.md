@@ -1,0 +1,8 @@
+# BHARATHMART — ADMIN COMMAND CENTRE EXPANSION REPORT
+
+- **New Unified Tab ([AdminPanel.tsx](file:///C:/samp/frontend/src/pages/AdminPanel.tsx) `?tab=serviceOps` -> [ServiceOpsAdminTab.tsx](file:///C:/samp/frontend/src/components/admin/ServiceOpsAdminTab.tsx)):**
+  - **Role Scoping:** Accessible to `ADMIN`, `SUPER_ADMIN`, `COMPLIANCE_OFFICER`, `CATALOGUE_MANAGER`, and `CUSTOMER_SUCCESS_MANAGER` via `ROLE_ALLOWED_TABS` parity; financial endpoints gated separately to Finance/Admin roles.
+  - **Service Operations:** Configurable `ServiceCategory` CRUD (including commission %), `ServiceProviderProfile` verification queue (`VERIFIED` / `REJECTED`), Work-Order Dispute resolution (`PATCH /api/services/admin/work-orders/:id/resolve-dispute`), `ServiceSlaPolicy` configuration, and live SLA breach scanner (`POST /api/services/admin/sla-sweep`).
+  - **Consolidated Marketplace Intelligence:** Live PostgreSQL aggregates for Product GMV, B2B quote conversion % & PO value, Service bookings/completed work orders/SLA compliance %/service revenue & commissions, and Subscription plan tiers.
+  - **Consumer Protection (E-Commerce) Rules & 2026 Amendment (1 Jan 2027) Console:** Interactive `ComplianceChecklistItem` tracker displaying system control state vs explicit external Indian legal counsel signoff status (`PENDING_LEGAL_REVIEW` -> `APPROVED`).
+- **Preserved Existing Admin Operations:** All 37 existing tabs (`commandCenter`, `overview`, V2–V6 Governance/DevOps/Compliance/Catalogue/CRM/Logistics/Procurement/Integrations tabs) preserved and regression-tested cleanly (`npm test` `28/28`, Chrome CDP `/admin?tab=serviceOps` verified live).

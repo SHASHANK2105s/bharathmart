@@ -1,0 +1,85 @@
+/* Super Admin Sales Analytics workspace. Uses the CRM tokens from style.css (:root). */
+.saa-root { --saa-gap: 14px; display: flex; flex-direction: column; gap: var(--saa-gap); }
+.saa-root .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.saa-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.saa-head h1 { margin: 0; }
+.saa-sub { margin: 4px 0 0; font-size: 12.5px; color: var(--ink-soft, #5b6475); }
+
+.saa-filters { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 12px 14px; margin: 0; }
+.saa-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.saa-chip { font: inherit; font-size: 12.5px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line, #d8dee8); background: var(--card, #fff); color: var(--ink, #0f172a); cursor: pointer; }
+.saa-chip:hover { border-color: var(--slds-blue, #0176d3); }
+.saa-chip.is-active { background: var(--slds-navy, #032d60); border-color: var(--slds-navy, #032d60); color: #fff; }
+.saa-chip:focus-visible, .saa-person:focus-visible { outline: 2px solid var(--slds-blue, #0176d3); outline-offset: 2px; }
+.saa-custom, .saa-selects { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.saa-custom label, .saa-selects label { display: inline-flex; gap: 6px; align-items: center; font-size: 12.5px; color: var(--ink-soft, #5b6475); }
+.saa-selects select, .saa-custom input { font-size: 12.5px; padding: 5px 8px; max-width: 190px; }
+.saa-status { font-size: 12.5px; padding: 8px 12px; border-radius: 8px; }
+.saa-status-info { color: var(--ink-soft, #5b6475); }
+.saa-status-warn { background: var(--warn-bg, #fffbeb); color: var(--warn, #b45309); }
+.saa-status-error { background: var(--danger-bg, #fef2f2); color: var(--danger, #b91c1c); }
+
+.saa-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 1100px) { .saa-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.saa-kpi { background: var(--card, #fff); border: 1px solid var(--line, #e2e8f0); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; min-height: 96px; }
+.saa-kpi-label { font-size: 12px; font-weight: 600; color: var(--ink-soft, #5b6475); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.saa-kpi-value { font-size: 24px; font-weight: 700; color: var(--ink, #0f172a); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.saa-kpi-foot { display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; }
+.saa-kpi-sub { color: var(--ink-soft, #5b6475); }
+.saa-delta { font-weight: 600; }
+.saa-good { color: var(--ok, #047857); }
+.saa-bad { color: var(--danger, #b91c1c); }
+.saa-flat { color: var(--ink-soft, #5b6475); font-weight: 500; }
+.saa-lock { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; padding: 1px 6px; border-radius: 999px; background: var(--slate-l, #f1f5f9); color: var(--ink-soft, #475569); }
+
+.saa-insights { padding: 12px 16px; }
+.saa-insights h2 { margin: 0 0 6px; font-size: 14px; }
+.saa-insights ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; color: var(--ink, #0f172a); }
+
+.saa-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--saa-gap); }
+.saa-card { padding: 14px 16px; margin: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.saa-wide { grid-column: 1 / -1; }
+.saa-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.saa-card-head h2 { margin: 0; font-size: 14.5px; }
+.saa-take { margin: 3px 0 0; font-size: 12.5px; color: var(--ink-soft, #5b6475); }
+.saa-card-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.saa-chart { position: relative; height: 260px; }
+.saa-wide .saa-chart { height: 280px; }
+.saa-chart-sm { height: 170px; }
+.saa-empty { padding: 26px 14px; text-align: center; color: var(--ink-soft, #5b6475); font-size: 13px; border: 1px dashed var(--line, #d8dee8); border-radius: 10px; }
+
+.saa-table-wrap { overflow-x: auto; }
+.saa-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.saa-table th, .saa-table td { padding: 7px 8px; border-bottom: 1px solid var(--line, #eef1f5); text-align: left; vertical-align: middle;
+  font-family: var(--body, inherit); background: transparent; }
+.saa-table thead th { font-size: 11px; text-transform: uppercase; letter-spacing: .3px; color: var(--ink-soft, #5b6475); white-space: nowrap; font-weight: 600; }
+/* Row headers (names) must not inherit the CRM's global uppercase / monospace table-header style. */
+.saa-table tbody th { font-weight: 600; color: var(--ink, #0f172a); text-transform: none; letter-spacing: normal; font-size: 12.5px; }
+.saa-table tbody th .saa-person, .saa-table tbody th .saa-muted { text-transform: none; letter-spacing: normal; font-family: var(--body, inherit); }
+.saa-person { all: unset; cursor: pointer; display: inline-flex; gap: 8px; align-items: center; font-weight: 600; color: var(--slds-blue, #0176d3); }
+.saa-person:hover { text-decoration: underline; }
+.saa-rank { display: inline-flex; width: 20px; height: 20px; border-radius: 999px; align-items: center; justify-content: center; font-size: 11px; background: var(--slate-l, #f1f5f9); color: var(--ink, #0f172a); }
+.saa-muted { display: block; font-weight: 400; font-size: 11.5px; color: var(--ink-soft, #5b6475); margin-left: 28px; }
+.saa-inline-bar { height: 6px; border-radius: 3px; background: var(--slate-l, #f1f5f9); margin-bottom: 4px; max-width: 160px; }
+.saa-inline-bar span { display: block; height: 100%; border-radius: 3px; background: #2a78d6; }
+.saa-flag { color: var(--warn, #b45309); font-weight: 600; }
+
+.saa-mini { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.saa-mini-col { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.saa-mini > div { border: 1px solid var(--line, #e2e8f0); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 2px; }
+.saa-mini-v { font-size: 20px; font-weight: 700; color: var(--ink, #0f172a); font-variant-numeric: tabular-nums; }
+.saa-mini-l { font-size: 11.5px; color: var(--ink-soft, #5b6475); }
+
+.saa-skel, .saa-skel-card { background: linear-gradient(90deg, #f1f5f9 25%, #e8edf3 37%, #f1f5f9 63%); background-size: 400% 100%; animation: saa-shimmer 1.4s ease infinite; border: 0; }
+.saa-skel-card { min-height: 260px; }
+@keyframes saa-shimmer { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
+@media (prefers-reduced-motion: reduce) { .saa-skel, .saa-skel-card { animation: none; } }
+
+@media (max-width: 900px) { .saa-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) {
+  .saa-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .saa-kpi-value { font-size: 20px; }
+  .saa-mini { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .saa-chart, .saa-wide .saa-chart { height: 230px; }
+  .saa-selects select { max-width: 150px; }
+}

@@ -1,0 +1,65 @@
+/* Production / Project Team panel (12 Dec 2026, public/js/prd-panel-ui.js). Builds on prod.css + three-panel.css +
+   pur-panel.css (shared modal and grid helpers); everything here is scoped to the Production panel (#tpPrd) or its forms. */
+#tpPrd .prod-p-red, .prd-modal .prod-p-red { background: #fde8e8; color: #b91c1c; }
+#tpPrd .prod-p-slate, .prd-modal .prod-p-slate { background: #eef1f5; color: #475569; }
+#tpPrd .tp-cards.tp-cards-10 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (min-width: 1580px) { #tpPrd .tp-cards.tp-cards-10 { grid-template-columns: repeat(10, minmax(0, 1fr)); } #tpPrd .tp-cards.tp-cards-10 .tp-card-v { font-size: 22px; } }
+#tpPrd .tp-cards.tp-cards-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+#tpPrd .tp-cards.tp-cards-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@media (max-width: 1100px) { #tpPrd .tp-cards.tp-cards-5, #tpPrd .tp-cards.tp-cards-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+#tpPrd .tp-card { min-height: 84px; }
+#tpPrd .prod-table-wrap { overflow-x: auto; }
+#tpPrd .tp-table th, #tpPrd .tp-table td { font-size: 12.5px; vertical-align: top; }
+#tpPrd .tp-table td small { color: #5b6678; }
+#tpPrd .tp-table .prod-pill { white-space: nowrap; }
+#tpPrd .prod-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0 10px; }
+#tpPrd .tp-box + .tp-box { margin-top: 12px; }
+#tpPrd .pp-link { padding: 0; text-align: left; }
+#tpPrd .pp-link.on { color: #0b2e59; text-decoration: none; }
+#tpPrd .pur-grid3, #tpPrd .pur-grid2 { display: grid; gap: 12px; margin-bottom: 12px; }
+#tpPrd .pur-grid3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#tpPrd .pur-grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#tpPrd .pur-grid3 > .tp-box, #tpPrd .pur-grid2 > .tp-box { margin: 0; }
+@media (max-width: 1100px) { #tpPrd .pur-grid3, #tpPrd .pur-grid2 { grid-template-columns: 1fr; } }
+#tpPrd .prd-note { margin: 4px 0 10px; font-size: 12.5px; }
+#tpPrd .prd-red { color: #b91c1c; }
+#tpPrd .prd-green { color: #15803d; }
+#tpPrd .prd-click { cursor: pointer; }
+#tpPrd .prd-click:hover .tp-bar-l, #tpPrd .prd-click:focus .tp-bar-l { text-decoration: underline; }
+/* progress bar */
+#tpPrd .prd-prog { display: inline-block; width: 70px; height: 7px; border-radius: 4px; background: #e6ebf2; vertical-align: middle; overflow: hidden; }
+#tpPrd .prd-prog > span { display: block; height: 100%; background: #1a6fe0; }
+/* record header */
+#tpPrd .prd-headbox h2 { margin: 0 0 2px; font-size: 18px; color: #0b2e59; }
+#tpPrd .prd-headrow { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+#tpPrd .prd-headstat { text-align: right; }
+#tpPrd .prd-dl { display: grid; grid-template-columns: max-content 1fr max-content 1fr max-content 1fr; gap: 6px 14px; margin: 10px 0 0; font-size: 13px; }
+#tpPrd .prd-dl dt { color: #5b6678; font-weight: 600; }
+#tpPrd .prd-dl dd { margin: 0; }
+@media (max-width: 1300px) { #tpPrd .prd-dl { grid-template-columns: max-content 1fr max-content 1fr; } }
+/* stage flow bar */
+#tpPrd .prd-flow { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 4px 0; counter-reset: st; }
+#tpPrd .prd-flow li { counter-increment: st; flex: 1 1 120px; min-width: 110px; padding: 8px 10px; border-radius: 6px; background: #eef1f5; border-top: 3px solid #94a3b8; font-size: 12px; }
+#tpPrd .prd-flow li b { display: block; font-size: 12px; color: #0b2e59; }
+#tpPrd .prd-flow li b::before { content: counter(st) ". "; color: #5b6678; }
+#tpPrd .prd-flow li small { color: #5b6678; }
+#tpPrd .prd-flow .prd-flow-done { border-top-color: #16a34a; background: #ecfdf3; }
+#tpPrd .prd-flow .prd-flow-in_progress { border-top-color: #1a6fe0; background: #eaf2fe; }
+#tpPrd .prd-flow .prd-flow-not_required { opacity: .6; }
+#tpPrd .prd-flow .prd-flow-late { border-top-color: #dc2626; }
+#tpPrd .prd-flow-sum li { cursor: pointer; border-top-color: #1a6fe0; }
+#tpPrd .prd-flow-sum li.on { background: #0b2e59; }
+#tpPrd .prd-flow-sum li.on b, #tpPrd .prd-flow-sum li.on small, #tpPrd .prd-flow-sum li.on b::before { color: #fff; }
+#tpPrd .prd-checks li { align-items: flex-start; }
+#tpPrd .prd-dr { border-bottom: 1px solid #e6ebf2; padding: 6px 0 10px; }
+#tpPrd .prd-dr:last-of-type { border-bottom: 0; }
+/* reports: list of reports beside the table */
+#tpPrd .prd-rep { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 12px; align-items: start; }
+#tpPrd .prd-replist ul { list-style: none; padding: 0; margin: 0; }
+#tpPrd .prd-replist li { padding: 3px 0; border-bottom: 1px solid #f0f2f6; }
+@media (max-width: 1100px) { #tpPrd .prd-rep { grid-template-columns: 1fr; } }
+/* forms */
+.prd-modal table input, .prd-modal table select { width: 100%; min-width: 90px; }
+.prd-modal .pur-form-grid { margin-bottom: 8px; }
+/* Long section names in the Production sidebar wrap instead of being cut off. */
+body.shd-wide #shdNav:has([data-shd-view^="prd>"]) .shd-nav-item span { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.2; }

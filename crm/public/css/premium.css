@@ -1,0 +1,173 @@
+/* Premium design layer (UX review 25 Oct 2026, owner: "none of the screens look good; make it look like the State Head
+   panel, premium MNC style"). One system for every panel, loaded after the base styles:
+   1. One typeface (Inter) for everything. The base tokens used a typewriter font for labels and a quirky display font
+      for numbers and titles, which is what made the older screens look unfinished.
+   2. Calm surfaces: white cards, 1px hairline borders, 12px corners, a soft shadow; no rainbow edge stripes.
+   3. Sentence-case labels and table headers in slate grey; numbers in tabular figures.
+   4. One button language: blue primary, white secondary; one pill and badge style.
+   5. A header that never wraps, and a sidebar wide enough for single-line labels.
+   6. Line icons everywhere (with public/js/premium-ui.js).
+   The State Head, Branch Head and Sales Manager panels are the approved reference (body.shd-ref, set by sh-nav-ui.js):
+   the component rules below skip them, so their approved look is unchanged. Only presentation changes here: no screen
+   loses or gains content. */
+:root {
+  --body: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --disp: var(--body);
+  --mono: var(--body);
+  --pu-ink: #0f172a; --pu-ink-2: #475569; --pu-ink-3: #64748b; --pu-line: #e2e8f0; --pu-line-2: #cbd5e1;
+  --pu-surface: #ffffff; --pu-page: #f4f6fa; --pu-brand: #1a6fe0; --pu-brand-d: #1559b8; --pu-brand-soft: #eaf2fd; --pu-navy: #0b2147;
+  --pu-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --pu-shadow-hover: 0 6px 18px rgba(15, 23, 42, 0.08);
+}
+
+/* 1. Typography (all panels: the reference panels already use Inter through --body) */
+body { font-family: var(--body); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+body button, body input, body select, body textarea { font-family: inherit; }
+[style*="monospace"]:not(pre):not(code):not(kbd), [style*="JetBrains"] { font-family: var(--body) !important; }
+pre, code, kbd, .pu-code { font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace !important; }
+/* The "CRM" wordmark beside the logo keeps its brand face. */
+.slds-brand-wrap span { font-family: 'Space Grotesk', var(--body) !important; }
+body:not(.shd-ref) table, body:not(.shd-ref) .value, body:not(.shd-ref) [class*="kpi-value"], body:not(.shd-ref) .stat-card .value { font-variant-numeric: tabular-nums; }
+
+body:not(.shd-ref) .topbar { align-items: flex-end; }
+body:not(.shd-ref) .topbar h1 { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; color: var(--pu-ink); }
+body:not(.shd-ref) .eyebrow { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; color: var(--pu-ink-3); }
+body:not(.shd-ref) .card h3 { font-size: 15px; font-weight: 650; letter-spacing: -0.005em; color: var(--pu-ink); }
+
+/* 2. Surfaces */
+body:not(.se-workspace):not(.shd-ref) .main { background: var(--pu-page); }
+body:not(.shd-ref) .card { border-color: var(--pu-line); border-radius: 12px; box-shadow: var(--pu-shadow); }
+body:not(.shd-ref) .slds-card { border-color: var(--pu-line) !important; border-radius: 12px !important; box-shadow: var(--pu-shadow) !important; }
+body:not(.shd-ref) .stat-card::before { display: none !important; }
+body:not(.shd-ref) .stat-card { padding: 16px 18px; }
+body:not(.shd-ref) .stat-card.clickable:hover { border-color: var(--pu-brand); box-shadow: var(--pu-shadow-hover); }
+body:not(.shd-ref) .stat-card .label { font-size: 12.5px; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--pu-ink-2); }
+body:not(.shd-ref) .stat-card .label .badge { text-transform: none; font-weight: 600; font-size: 11px !important; letter-spacing: 0; }
+body:not(.shd-ref) .stat-card .value { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; color: var(--pu-ink); }
+body:not(.shd-ref) .stat-card .sub { color: var(--pu-ink-3) !important; font-size: 12px !important; }
+
+/* 3. Tables: sentence-case headers (several screens forced upper-case, letter-spaced headers) */
+body:not(.shd-ref) th { font-size: 12px; font-weight: 600; text-transform: none !important; letter-spacing: 0 !important; color: var(--pu-ink-2); background: #f8fafc; }
+body:not(.shd-ref) td { color: #1e293b; }
+body:not(.shd-ref) tbody tr:hover > td { background: #f8fafc; }
+/* Status pills and badges inside tables stay on one line ("Awaiting Follow-up" wrapped onto three lines). */
+body:not(.shd-ref) td .badge, body:not(.shd-ref) td .pill, body:not(.shd-ref) td [class*="-pill"], body:not(.shd-ref) td [class*="-badge"] { white-space: nowrap; }
+
+/* 4. Buttons, pills and badges */
+body:not(.shd-ref) .btn { border-radius: 8px; font-weight: 600; letter-spacing: 0; }
+body:not(.shd-ref) .btn-primary, body:not(.shd-ref) .btn-amber { background: var(--pu-brand); color: #ffffff; border-color: var(--pu-brand); }
+body:not(.shd-ref) .btn-primary:hover, body:not(.shd-ref) .btn-amber:hover { background: var(--pu-brand-d); border-color: var(--pu-brand-d); }
+body:not(.shd-ref) .btn-ghost { background: #ffffff; color: var(--pu-ink); border-color: var(--pu-line-2); }
+body:not(.shd-ref) .btn-ghost:hover { border-color: var(--pu-brand); color: var(--pu-brand); }
+body:not(.shd-ref) .pill { font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+body:not(.shd-ref) .badge { letter-spacing: 0; }
+/* Keyboard focus: a visible ring on every control (the base styles removed it in places). */
+body:not(.shd-ref) .btn:focus-visible, body:not(.shd-ref) button:focus-visible, body:not(.shd-ref) a:focus-visible, body:not(.shd-ref) [tabindex]:focus-visible { outline: 2px solid var(--pu-brand); outline-offset: 2px; }
+
+/* 5. Header: one line; the search box gives up width first so the actions (Log Out) are never pushed off-screen */
+@media screen and (min-width: 769px) {
+  body:not(.shd-ref) .slds-global-header .slds-header-right { flex: 0 0 auto; flex-wrap: nowrap; gap: 8px; }
+  body:not(.shd-ref) .slds-global-header .slds-header-right > *, body:not(.shd-ref) .slds-global-header button, body:not(.shd-ref) .slds-global-header .btn { white-space: nowrap; flex-shrink: 0; }
+  body:not(.shd-ref) .slds-global-header .slds-search-box-wrap { flex: 1 1 200px !important; width: auto !important; min-width: 120px !important; max-width: 560px; }
+}
+#sldsNotifBtn, #headerHelpBtn, #headerSetupBtn, #headerWhatsAppBtn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+body:not(.shd-ref) #sldsNotifBtn, body:not(.shd-ref) #headerHelpBtn, body:not(.shd-ref) #headerSetupBtn, body:not(.shd-ref) #headerWhatsAppBtn { color: #334155; }
+body:not(.shd-ref) #sldsNotifBtn:hover, body:not(.shd-ref) #headerHelpBtn:hover, body:not(.shd-ref) #headerSetupBtn:hover, body:not(.shd-ref) #headerWhatsAppBtn:hover { color: var(--pu-brand); }
+.slds-search-icon { display: inline-flex; align-items: center; color: var(--pu-ink-3); }
+.slds-rail-logout-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+
+/* Sidebar for the other roles: room for one-line labels ("Control Tower", "Service Desk", "Purchase & Stores").
+   The reference panels keep sh-nav.css exactly (150px, 22px icons). */
+@media screen and (min-width: 901px) {
+  body.shd-nav.shd-wide { --shd-rail-w: 184px; }
+  body.shd-wide .shd-nav-item span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+body.shd-wide .shd-nav-item svg { width: 20px; height: 20px; }
+.shd-nav-more { margin-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.10); border-radius: 0 0 8px 8px; padding-top: 12px; color: #c9d4e8; }
+.shd-nav-morelist .shd-nav-item { font-size: 13px; padding: 8px 12px; color: #c9d4e8; }
+.shd-nav-morelist .shd-nav-item svg { width: 18px; height: 18px; opacity: 0.85; }
+
+/* 6. Line icons */
+.pu-ic { display: inline-block; vertical-align: -0.18em; flex-shrink: 0; }
+.pu-iconbox { display: inline-flex !important; align-items: center; justify-content: center; line-height: 1; color: inherit; }
+.pu-inline { display: inline-flex; align-items: center; vertical-align: middle; }
+.pu-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; vertical-align: middle; }
+.pu-dot-inline { margin-right: 6px; }
+.kpi-icon.pu-iconbox, .stat-icon.pu-iconbox, .card-icon.pu-iconbox, .tile-icon.pu-iconbox, [class*="-kpi-icon"].pu-iconbox, [class*="-stat-icon"].pu-iconbox, [class*="kpi-ic"].pu-iconbox {
+  width: 36px; height: 36px; border-radius: 10px; background: var(--pu-brand-soft); color: var(--pu-brand); font-size: 18px !important;
+}
+#sldsHeroChevronIcon { display: inline-flex; align-items: center; color: var(--pu-ink-3); }
+
+/* Sales Engineer workspace: the same navy sidebar; six KPI tiles on one row on a laptop (the sixth wrapped alone);
+   one coloured dot per KPI subtitle (two dots showed side by side). */
+body.se-workspace .slds-nav-rail { background: var(--pu-navy) !important; }
+body.se-workspace .slds-nav-rail .pu-ic { color: #ffffff; }
+@media screen and (min-width: 1200px) { body.se-workspace .se-kpi-cards-grid, .se-kpi-cards-grid { grid-template-columns: repeat(6, minmax(0, 1fr)) !important; } }
+.se-kpi-dot { display: none !important; }
+
+/* IT Admin tabs: the same underline tabs as Accounts, wrapping instead of a scrollbar; no heavy black pill. */
+.it-admin-tabs { flex-wrap: wrap; overflow: visible; gap: 2px; padding: 0 6px; border: 0; border-bottom: 1px solid var(--pu-line); border-radius: 0; background: transparent; }
+.it-admin-tab-btn { border-radius: 0; padding: 10px 12px; color: var(--pu-ink-2); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.it-admin-tab-btn:hover { background: transparent; color: var(--pu-ink); }
+.it-admin-tab-btn.active { background: transparent; color: var(--pu-brand); border-bottom-color: var(--pu-brand); }
+.pu-inline-ic { margin: 0 3px 0 0; color: var(--pu-ink-3); vertical-align: -0.15em; }
+
+/* Dense tables (UX check 25 Oct): the labelled sidebar takes ~120px more than the old icon rail, which pushed the
+   Quotations and AMC tables past their cards at 1366px. Slightly tighter cells for these roles bring them back. */
+body.shd-wide .view th, body.shd-wide .view td { padding-left: 8px; padding-right: 8px; }
+body:not(.shd-ref) th { font-size: 11.5px; }
+/* Collapsible sidebar (other roles): an icon rail with captions, chosen per browser with the Collapse control. */
+.shd-nav-collapse { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; width: 100%; margin-top: auto; padding: 10px 12px; border-radius: 8px; color: #9fb0cc; font-size: 12.5px; cursor: pointer; }
+.shd-nav-collapse:hover { background: rgba(255, 255, 255, 0.08); color: #ffffff; }
+.shd-nav-collapse:focus-visible { outline: 2px solid #9cc3ff; outline-offset: 1px; }
+.shd-nav-collapse svg { width: 18px; height: 18px; flex-shrink: 0; transition: transform .15s ease; }
+@media screen and (min-width: 901px) {
+  body.shd-wide.shd-collapsed { --shd-rail-w: 76px; }
+  body.shd-collapsed .shd-nav-list { padding: 4px; }
+  body.shd-collapsed .shd-nav-item { flex-direction: column; gap: 3px; padding: 8px 2px; font-size: 10.5px; text-align: center; }
+  body.shd-collapsed .shd-nav-item span { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.15; }
+  body.shd-collapsed .shd-nav-morelist .shd-nav-item { font-size: 10px; padding: 6px 2px; }
+  body.shd-collapsed .shd-nav-collapse { justify-content: center; padding: 10px 2px; }
+  body.shd-collapsed .shd-nav-collapse span { display: none; }
+  body.shd-collapsed .shd-nav-collapse svg { transform: rotate(180deg); }
+}
+@media screen and (max-width: 900px) { .shd-nav-collapse { display: none; } }
+
+/* Wide tables (UI acceptance, 25 Oct): identifying columns stay put while the rest scrolls (premium-ui.js sets the
+   offsets); the Control Tower exception panels scroll instead of silently cutting their right-hand columns off. */
+.pu-sticky { position: sticky; z-index: 2; background: var(--pu-surface); }
+thead .pu-sticky { z-index: 3; background: #f8fafc; }
+.pu-sticky-last { box-shadow: 6px 0 8px -6px rgba(15, 23, 42, 0.18); }
+tbody tr:hover > td.pu-sticky { background: #f8fafc; }
+#towerSalesExceptionsBody, #towerEngExceptionsBody, #towerServiceExceptionsBody, #towerWorkforceExceptionsBody { overflow-x: auto; }
+#leadsTable td:nth-child(2), #leadsTable th:nth-child(2), #scTable td:nth-child(2), #scTable th:nth-child(2) { white-space: nowrap; }
+/* The specialised panels' tables (prod-table: Production, Purchase, Service and AMC desks, Marketing, Dealer, Accounts)
+   keep their own 10.5px header size: the larger global header made the Service Desk table 28px wider than its card. */
+body:not(.shd-ref) .prod-table thead th { font-size: 10.5px; }
+/* Sales Engineer compact rail (769-900px, UI acceptance 25 Oct): the workspace styles this range as a phone bottom bar
+   (wide buttons, labels that never wrap), but the app shows a 64px left rail here, so labels were cut ("Hom", "Quotati").
+   As the base styles intended, this rail shows icons only; each button keeps its tooltip, which is also its accessible name. */
+@media screen and (min-width: 769px) and (max-width: 900px) {
+  .shell.se-workspace .se-rail-nav .slds-rail-btn { min-width: 0 !important; width: 100% !important; padding: 10px 2px !important; justify-content: center; }
+  .shell.se-workspace .se-rail-nav .slds-rail-label { display: none !important; }
+  .shell.se-workspace .se-rail-nav .slds-rail-icon svg { width: 20px; height: 20px; }
+}
+
+/* Sidebar polish (owner review 26 Oct 2026): no logo tile in the Sales Engineer sidebar (the logo is in the header and
+   was unreadable at that size); a gentle navy-to-deep-blue gradient; the selected item gets a left accent bar as well as
+   the blue fill. The approved reference panels (shd-ref) keep their flat navy. */
+body.se-workspace .slds-rail-brand { display: none !important; }
+body.se-workspace .se-rail-nav { padding-top: 14px !important; }
+body.se-workspace .slds-nav-rail, body.shd-wide .slds-nav-rail { background: linear-gradient(180deg, #0b2147 0%, #0f2b5c 60%, #14366f 100%) !important; }
+body.se-workspace .se-rail-nav .slds-rail-btn.active, body.shd-wide .shd-nav-item.active { box-shadow: inset 3px 0 0 #7dd3fc, 0 2px 8px rgba(26, 111, 224, 0.35) !important; }
+
+/* Header softphone button (29 Oct 2026): it kept the white text of the old dark header, so on the white header only
+   its green dot showed. Readable on white, with its label. */
+body:not(.shd-ref) .slds-header-dialer-btn { background: #eef4ff !important; border: 1px solid #c7d7f5 !important; color: #0f2b5c !important; padding: 5px 12px !important; }
+body:not(.shd-ref) .slds-header-dialer-btn:hover { background: #e0ebff !important; border-color: #9cc3ff !important; }
+body:not(.shd-ref) .slds-header-dialer-btn .slds-dialer-label { color: #0f2b5c !important; display: inline !important; }
+body:not(.shd-ref) .slds-header-dialer-btn svg { color: #1a6fe0; }
+/* Customer names in the Sales Engineer home cards are buttons with no style of their own (they showed as grey boxes). */
+.se-record-link { background: none; border: 0; padding: 0; margin: 0; font: inherit; font-weight: 600; color: #1a6fe0; cursor: pointer; text-align: left; }
+.se-record-link:hover { text-decoration: underline; }
+.se-record-link:focus-visible { outline: 2px solid #1a6fe0; outline-offset: 2px; border-radius: 3px; }

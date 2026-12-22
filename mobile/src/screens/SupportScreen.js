@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, StyleSheet, TextInput, Modal, ScrollView } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, StyleSheet, TextInput, Modal, ScrollView, Alert } from 'react-native';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -32,16 +32,23 @@ export default function SupportScreen() {
   const [openTicket, setOpenTicket] = useState(null);
   const [reply, setReply] = useState('');
   const [replying, setReplying] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
   function load() {
+    if (!token) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
+    setErrorMsg('');
     api
       .myTickets(token)
-      .then(setTickets)
+      .then((res) => setTickets(Array.isArray(res) ? res : []))
+      .catch((err) => setErrorMsg(err?.message || 'Unable to load support tickets.'))
       .finally(() => setLoading(false));
   }
 
-  useEffect(load, []);
+  useEffect(load, [token]);
 
   async function submitNewTicket() {
     if (!subject.trim() || !message.trim()) return;
@@ -52,14 +59,20 @@ export default function SupportScreen() {
       setMessage('');
       setShowNewForm(false);
       load();
+    } catch (err) {
+      Alert.alert('Ticket Error', err?.message || 'Could not submit support ticket.');
     } finally {
       setSubmitting(false);
     }
   }
 
   async function openThread(id) {
-    const ticket = await api.getTicket(token, id);
-    setOpenTicket(ticket);
+    try {
+      const ticket = await api.getTicket(token, id);
+      setOpenTicket(ticket);
+    } catch (err) {
+      Alert.alert('Load Error', err?.message || 'Unable to load support ticket details.');
+    }
   }
 
   async function sendReply() {
@@ -71,13 +84,28 @@ export default function SupportScreen() {
       setOpenTicket(updated);
       setReply('');
       load();
+    } catch (err) {
+      Alert.alert('Reply Error', err?.message || 'Unable to send reply.');
     } finally {
       setReplying(false);
     }
   }
 
+  if (!token) {
+    return (
+      <View style={[styles.container, { justifyContent: 'center', alignItems: 'center', padding: 24 }]}>
+        <Text style={styles.empty}>Please sign in to raise and track support tickets.</Text>
+      </View>
+    );
+  }
+
   return (
     <View style={styles.container}>
+      {errorMsg ? (
+        <View style={{ margin: 12, padding: 10, borderRadius: 8, backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA' }}>
+          <Text style={{ fontSize: 12, color: '#991B1B' }}>{errorMsg}</Text>
+        </View>
+      ) : null}
       <TouchableOpacity style={styles.newButton} onPress={() => setShowNewForm(true)}>
         <Text style={styles.newButtonText}>+ New ticket</Text>
       </TouchableOpacity>

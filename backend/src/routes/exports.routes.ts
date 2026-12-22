@@ -11,7 +11,7 @@ import { auditLogger } from "../services/auditLogger.service";
 const router = Router();
 router.use(requireAuth);
 
-const EXPORT_DIR = path.join(__dirname, "../../uploads/exports");
+const EXPORT_DIR = path.join(__dirname, "../../uploads/private/exports");
 
 const EXPORT_ENTITIES = [
   "PRODUCTS",

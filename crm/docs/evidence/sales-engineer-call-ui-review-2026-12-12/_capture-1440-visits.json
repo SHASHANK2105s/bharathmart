@@ -1,0 +1,125 @@
+{
+ "rows": [
+  {
+   "width": "1440",
+   "folder": "08-related-workflows",
+   "file": "08-related-workflows/10a-field-visit-booking-salesman-1440.png",
+   "full": "08-related-workflows/10a-field-visit-booking-salesman-1440-full.png",
+   "screen": "Wants a visit → Our salesman visits the customer: day, time, purpose",
+   "purpose": "Follow-up with requirement",
+   "outcome": "Wants a visit",
+   "lead": "ENQ-DEMO-T3",
+   "metrics": {
+    "interactive": 16,
+    "small": 11,
+    "fields": [
+     "Date",
+     "Time",
+     "Purpose",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 371,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "08-related-workflows",
+   "file": "08-related-workflows/10a2-field-visit-booking-day-chosen-1440.png",
+   "full": "08-related-workflows/10a2-field-visit-booking-day-chosen-1440-full.png",
+   "screen": "Wants a visit → day chosen, time slots",
+   "purpose": "Follow-up with requirement",
+   "outcome": "Wants a visit",
+   "lead": "ENQ-DEMO-T3",
+   "note": "Pressed \"2 When? required\"",
+   "metrics": {
+    "interactive": 16,
+    "small": 11,
+    "fields": [
+     "Date",
+     "Time",
+     "Purpose",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 371,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "08-related-workflows",
+   "file": "08-related-workflows/10b-field-visit-booking-factory-1440.png",
+   "full": "08-related-workflows/10b-field-visit-booking-factory-1440-full.png",
+   "screen": "Wants a visit → Customer comes to our factory: day, time, purpose",
+   "purpose": "Follow-up with requirement",
+   "outcome": "Wants a visit",
+   "lead": "ENQ-DEMO-T3",
+   "metrics": {
+    "interactive": 19,
+    "small": 13,
+    "fields": [
+     "Date",
+     "Time",
+     "Purpose",
+     "How many people",
+     "Names (optional)",
+     "They will bring their product for a trial run",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 501,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  },
+  {
+   "width": "1440",
+   "folder": "08-related-workflows",
+   "file": "08-related-workflows/10c-field-visit-booking-branch-1440.png",
+   "full": "08-related-workflows/10c-field-visit-booking-branch-1440-full.png",
+   "screen": "Wants a visit → Customer visits our office / branch: day, time, purpose",
+   "purpose": "Follow-up with requirement",
+   "outcome": "Wants a visit",
+   "lead": "ENQ-DEMO-T3",
+   "metrics": {
+    "interactive": 20,
+    "small": 15,
+    "fields": [
+     "Which office / branch required",
+     "Date",
+     "Time",
+     "Purpose",
+     "How many people",
+     "Names (optional)",
+     "Salesperson remarks",
+     "qqCustomerResponse",
+     "Customer's reason, concern or decision-maker"
+    ],
+    "tiles": 0,
+    "extraScroll": 485,
+    "dialogs": 1,
+    "nameRepeats": 1,
+    "hscroll": false,
+    "errors": []
+   }
+  }
+ ],
+ "missed": [],
+ "errs": []
+}

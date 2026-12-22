@@ -1,5 +1,6 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { Link } from "react-router-dom";
+import { api } from "../api/client";
 import {
   Calculator,
   TrendingUp,
@@ -35,6 +36,7 @@ import {
   Bar,
 } from "recharts";
 import { TECHNOPAC_COMPANY } from "../data/technopacData";
+import { IndustrialBackground } from "../components/backgrounds/MarketplaceBackgrounds";
 
 interface PresetItem {
   id: string;
@@ -105,6 +107,7 @@ function formatINR(amount: number): string {
 }
 
 export default function RoiCalculator() {
+  const [presets, setPresets] = useState<PresetItem[]>(PRESETS);
   const [selectedPresetId, setSelectedPresetId] = useState<string>("vffs-multihead");
   const [machineCost, setMachineCost] = useState<number>(1850000);
   const [workersPerShift, setWorkersPerShift] = useState<number>(6);
@@ -123,9 +126,43 @@ export default function RoiCalculator() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
 
+  useEffect(() => {
+    let active = true;
+    api
+      .get("/proposals/presets")
+      .then((res) => {
+        if (!active) return;
+        const rows = Array.isArray(res.data?.presets) ? res.data.presets : [];
+        if (rows.length === 0) return;
+        setPresets(
+          rows.map((r: any) => {
+            const fallback = PRESETS.find((p) => p.id === r.id);
+            return {
+              id: r.id,
+              name: r.name,
+              model: r.model,
+              industry: r.industry,
+              defaultCost: r.defaultPrice ?? fallback?.defaultCost ?? 1850000,
+              typicalWorkers: r.typicalReplacedLabor ?? fallback?.typicalWorkers ?? 6,
+              typicalScrapMonthly: fallback?.typicalScrapMonthly ?? 28000,
+              powerKw: r.powerKw || fallback?.powerKw || "4.8 kW",
+              throughput: r.throughput || fallback?.throughput || "60 Bags/Min",
+              description: Array.isArray(r.specs)
+                ? r.specs.slice(0, 2).join(" • ")
+                : fallback?.description || "",
+            };
+          })
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const activePreset = useMemo(
-    () => PRESETS.find((p) => p.id === selectedPresetId) || PRESETS[0],
-    [selectedPresetId]
+    () => presets.find((p) => p.id === selectedPresetId) || presets[0],
+    [presets, selectedPresetId]
   );
 
   const handleSelectPreset = (preset: PresetItem) => {
@@ -217,10 +254,12 @@ export default function RoiCalculator() {
   }, [machineCost, workersPerShift, shiftsPerDay, monthlyWage, monthlyScrapLoss]);
 
   // Handle PDF Generation and Direct Download
+  const [proposalError, setProposalError] = useState("");
   const handleDownloadProposal = async (e: React.FormEvent) => {
     e.preventDefault();
+    setProposalError("");
     if (!clientCompany || !contactName || !clientEmail || !clientPhone) {
-      alert("Please fill in company name, contact person, email, and phone number.");
+      setProposalError("Please fill in company name, contact person, email, and phone number.");
       return;
     }
 
@@ -228,13 +267,9 @@ export default function RoiCalculator() {
     setDownloadSuccess(false);
 
     try {
-      const response = await fetch("/api/proposals/download-pdf", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/pdf",
-        },
-        body: JSON.stringify({
+      const response = await api.post(
+        "/proposals/download-pdf",
+        {
           presetId: activePreset.id,
           customPrice: machineCost,
           client: {
@@ -254,14 +289,11 @@ export default function RoiCalculator() {
             paybackMonths: calculations.paybackMonths,
             fiveYearNetRoi: calculations.fiveYearNetGain,
           },
-        }),
-      });
+        },
+        { responseType: "blob" }
+      );
 
-      if (!response.ok) {
-        throw new Error("Failed to generate PDF proposal");
-      }
-
-      const blob = await response.blob();
+      const blob = new Blob([response.data], { type: "application/pdf" });
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -278,7 +310,7 @@ export default function RoiCalculator() {
       }, 2500);
     } catch (err: any) {
       console.error("Proposal download error:", err);
-      alert("Unable to generate PDF at this moment. Please call our Coimbatore engineering desk.");
+      setProposalError("Unable to generate PDF at this moment. Please call our Coimbatore engineering desk.");
     } finally {
       setIsGenerating(false);
     }
@@ -287,8 +319,8 @@ export default function RoiCalculator() {
   return (
     <div className="w-full min-h-screen bg-[#070B14] text-slate-100 font-sans pb-24">
       {/* Top Banner / Hero */}
-      <section className="relative overflow-hidden bg-gradient-to-b from-[#0B1528] via-[#0D1B36] to-[#070B14] border-b border-white/10 pt-10 pb-12 px-4 sm:px-6 lg:px-8">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-blue-600/15 via-transparent to-transparent pointer-events-none" />
+      <section className="relative overflow-hidden bg-[#0B1528] border-b border-white/10 pt-10 pb-12 px-4 sm:px-6 lg:px-8">
+        <IndustrialBackground priority="high" overlay="navy" />
         
         <div className="max-w-7xl mx-auto relative z-10">
           <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
@@ -330,7 +362,7 @@ export default function RoiCalculator() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {PRESETS.map((preset) => {
+            {presets.map((preset) => {
               const isSelected = preset.id === selectedPresetId;
               return (
                 <button
@@ -775,6 +807,11 @@ export default function RoiCalculator() {
               </div>
             ) : (
               <form onSubmit={handleDownloadProposal} className="space-y-3.5">
+                {proposalError && (
+                  <div className="p-2.5 rounded-lg bg-red-500/15 border border-red-400/40 text-xs text-red-200">
+                    {proposalError}
+                  </div>
+                )}
                 <div>
                   <label className="text-xs font-semibold text-slate-300 block mb-1">
                     Company / Factory Name *

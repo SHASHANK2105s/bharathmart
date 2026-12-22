@@ -10,19 +10,31 @@ interface WishlistState {
   has: (productId: string) => boolean;
 }
 
+// Single in-flight promise so pages mounting 20+ ProductCards do not fire 20
+// redundant /wishlist requests in parallel.
+let inFlightWishlistLoad: Promise<void> | null = null;
+
 export const useWishlistStore = create<WishlistState>((set, get) => ({
   productIds: new Set(),
   loaded: false,
   load: async () => {
     if (get().loaded) return;
-    try {
-      const res = await api.get("/wishlist");
-      const ids = new Set<string>(res.data.map((item: { productId: string }) => item.productId));
-      set({ productIds: ids, loaded: true });
-    } catch {
-      // Not logged in as a buyer, or request failed — leave wishlist empty.
-      set({ loaded: true });
-    }
+    if (inFlightWishlistLoad) return inFlightWishlistLoad;
+    inFlightWishlistLoad = api
+      .get("/wishlist")
+      .then((res) => {
+        const ids = new Set<string>(
+          Array.isArray(res.data) ? res.data.map((item: { productId: string }) => item.productId) : []
+        );
+        set({ productIds: ids, loaded: true });
+      })
+      .catch(() => {
+        set({ loaded: true });
+      })
+      .finally(() => {
+        inFlightWishlistLoad = null;
+      });
+    return inFlightWishlistLoad;
   },
   add: async (productId) => {
     await api.post(`/wishlist/${productId}`);

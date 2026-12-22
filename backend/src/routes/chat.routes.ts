@@ -7,6 +7,7 @@ import { AuthedRequest, requireAuth, requireRole } from "../middleware/auth";
 import { scanUploads } from "../middleware/malwareScan";
 import { saveFile } from "../utils/storageAdapter";
 import { verifyUploadedFile, InvalidFileTypeError } from "../utils/fileValidation";
+import { isSafeMediaOrUploadUrl } from "../utils/urlValidator";
 
 const router = Router();
 
@@ -285,7 +286,11 @@ router.post("/conversations/:id/read", requireAuth, async (req: AuthedRequest, r
 
 const sendMessageSchema = z.object({
   text: z.string().trim().max(4000).optional(),
-  attachmentUrl: z.string().max(1000).optional(),
+  attachmentUrl: z
+    .string()
+    .max(1000)
+    .refine((v) => isSafeMediaOrUploadUrl(v), "Invalid or unsafe attachment URL")
+    .optional(),
   attachmentType: z.enum(["IMAGE", "PDF"]).optional(),
   cardType: z.enum(["PRODUCT_CARD", "QUOTATION_CARD", "ORDER_CARD"]).optional(),
   cardPayload: z.record(z.any()).optional(),

@@ -5,13 +5,16 @@ import App from "./App";
 import "./index.css";
 import "./i18n";
 import { ThemeProvider } from "./context/ThemeContext";
+import { GstModeProvider } from "./context/GstModeContext";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ThemeProvider>
-      <BrowserRouter>
-        <App />
-      </BrowserRouter>
+      <GstModeProvider>
+        <BrowserRouter>
+          <App />
+        </BrowserRouter>
+      </GstModeProvider>
     </ThemeProvider>
   </React.StrictMode>
 );

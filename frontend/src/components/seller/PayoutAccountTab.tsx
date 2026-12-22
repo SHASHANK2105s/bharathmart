@@ -99,7 +99,7 @@ export default function PayoutAccountTab() {
           platform's commission — no manual payouts. Add your details once, then wait for admin verification below.
         </p>
 
-        <label className="block text-xs font-semibold text-brand-text/70">Account holder name</label>
+        <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">Account holder name</label>
         <input
           value={form.accountHolderName}
           onChange={(e) => setForm({ ...form, accountHolderName: e.target.value })}
@@ -107,7 +107,7 @@ export default function PayoutAccountTab() {
           className="input-glass w-full"
         />
 
-        <label className="block text-xs font-semibold text-brand-text/70">Account number</label>
+        <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">Account number</label>
         <input
           value={form.accountNumber}
           onChange={(e) => setForm({ ...form, accountNumber: e.target.value.replace(/[^0-9]/g, "") })}
@@ -117,7 +117,7 @@ export default function PayoutAccountTab() {
 
         <div className="grid grid-cols-2 gap-2">
           <div>
-            <label className="block text-xs font-semibold text-brand-text/70">IFSC code</label>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">IFSC code</label>
             <input
               value={form.ifscCode}
               onChange={(e) => setForm({ ...form, ifscCode: e.target.value.toUpperCase() })}
@@ -126,7 +126,7 @@ export default function PayoutAccountTab() {
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-brand-text/70">Bank name</label>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">Bank name</label>
             <input
               value={form.bankName}
               onChange={(e) => setForm({ ...form, bankName: e.target.value })}
@@ -138,7 +138,7 @@ export default function PayoutAccountTab() {
 
         <div className="grid grid-cols-2 gap-2">
           <div>
-            <label className="block text-xs font-semibold text-brand-text/70">PAN (for KYC)</label>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">PAN (for KYC)</label>
             <input
               value={form.panNumber}
               onChange={(e) => setForm({ ...form, panNumber: e.target.value.toUpperCase() })}
@@ -147,7 +147,7 @@ export default function PayoutAccountTab() {
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-brand-text/70">Business type</label>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">Business type</label>
             <select
               value={form.businessType}
               onChange={(e) => setForm({ ...form, businessType: e.target.value })}

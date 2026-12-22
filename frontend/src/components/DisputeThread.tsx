@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { AlertTriangle, ImageIcon, Video, ShieldAlert } from "lucide-react";
 import { api } from "../api/client";
+import { openProtectedFile, isSafeDocumentUrl } from "../utils/privateFile";
 import { DisputeCase } from "../types";
 
 const statusColors: Record<DisputeCase["status"], string> = {
@@ -141,15 +142,14 @@ export default function DisputeThread({ orderId, viewerRole }: { orderId: string
               {dispute.evidence.length > 0 && (
                 <div className="flex flex-wrap gap-2">
                   {dispute.evidence.map((e) => (
-                    <a
+                    <button
                       key={e.id}
-                      href={e.url}
-                      target="_blank"
-                      rel="noreferrer"
+                      type="button"
+                      onClick={() => isSafeDocumentUrl(e.url) && openProtectedFile(api, e.url).catch(() => setError("Failed to open evidence file."))}
                       className="text-[11px] text-brand-blue inline-flex items-center gap-1 bg-white/60 rounded-md px-2 py-1"
                     >
                       {e.kind === "video" ? <Video size={11} /> : <ImageIcon size={11} />} Evidence
-                    </a>
+                    </button>
                   ))}
                 </div>
               )}

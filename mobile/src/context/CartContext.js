@@ -67,36 +67,36 @@ export function CartProvider({ children }) {
     setSavedItems((data.savedItems || []).map(toLegacyShape));
   }
 
-  async function updateQty(productId, qty, variantId) {
-    const data = await api.updateCartItem(token, productId, { quantity: qty, variantId });
+  async function updateQty(productId, qty, variantId, offerId) {
+    const data = await api.updateCartItem(token, productId, { quantity: qty, variantId, offerId });
     setItems((data.items || []).map(toLegacyShape));
     setSavedItems((data.savedItems || []).map(toLegacyShape));
   }
 
-  async function removeItem(productId, variantId) {
-    const data = await api.removeCartItem(token, productId, variantId);
+  async function removeItem(productId, variantId, offerId) {
+    const data = await api.removeCartItem(token, productId, variantId, offerId);
     setItems((data.items || []).map(toLegacyShape));
     setSavedItems((data.savedItems || []).map(toLegacyShape));
   }
 
   // Amazon parity: Save for later & move to cart
-  async function saveForLater(productId, variantId) {
+  async function saveForLater(productId, variantId, offerId) {
     if (!token) return;
-    const data = await api.updateCartItem(token, productId, { variantId, savedForLater: true });
+    const data = await api.updateCartItem(token, productId, { variantId, offerId, savedForLater: true });
     setItems((data.items || []).map(toLegacyShape));
     setSavedItems((data.savedItems || []).map(toLegacyShape));
   }
 
-  async function moveToCart(productId, variantId) {
+  async function moveToCart(productId, variantId, offerId) {
     if (!token) return;
-    const data = await api.updateCartItem(token, productId, { variantId, savedForLater: false });
+    const data = await api.updateCartItem(token, productId, { variantId, offerId, savedForLater: false });
     setItems((data.items || []).map(toLegacyShape));
     setSavedItems((data.savedItems || []).map(toLegacyShape));
   }
 
-  async function removeSaved(productId, variantId) {
+  async function removeSaved(productId, variantId, offerId) {
     if (!token) return;
-    const data = await api.removeCartItem(token, productId, variantId);
+    const data = await api.removeCartItem(token, productId, variantId, offerId);
     setItems((data.items || []).map(toLegacyShape));
     setSavedItems((data.savedItems || []).map(toLegacyShape));
   }
@@ -129,6 +129,7 @@ export function CartProvider({ children }) {
           couponCode: optsOrGstin.couponCode || undefined,
           redeemPoints: optsOrGstin.redeemPoints || undefined,
           paymentMethod: optsOrGstin.paymentMethod || 'ONLINE',
+          creditLineId: optsOrGstin.creditLineId || undefined,
           upiUtr: optsOrGstin.upiUtr || undefined,
           upiApp: optsOrGstin.upiApp || undefined,
           upiVpa: optsOrGstin.upiVpa || undefined,
@@ -139,16 +140,19 @@ export function CartProvider({ children }) {
         };
 
     const response = await api.checkoutDetailed(token, checkoutPayload);
-    // Backend doesn't clear the cart automatically on checkout — the web
-    // app calls DELETE /api/cart itself right after a successful
-    // checkout (see cart.routes.ts's comment on that route), so mobile
-    // needs to do the same rather than leaving already-ordered items
-    // sitting in the cart.
-    await api.clearCart(token).catch(() => {});
-    setItems([]);
+    // Keep cart intact if asynchronous payment gateway / UPI confirmation is still required
+    if (!response.payment?.requiresAction) {
+      await api.clearCart(token).catch(() => {});
+      setItems([]);
+    }
     const primaryOrder = response.orders?.[0] ?? null;
-    if (primaryOrder && response.payment) {
-      return { ...primaryOrder, _payment: response.payment, _orders: response.orders };
+    if (primaryOrder) {
+      return {
+        ...primaryOrder,
+        ...(response.payment ? { _payment: response.payment } : {}),
+        _orders: response.orders,
+        _ordersCount: response.orders?.length || 1,
+      };
     }
     return primaryOrder;
   }

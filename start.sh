@@ -15,6 +15,7 @@ declare -A BHARATHMART_PORTS=(
   [15432]="postgres"
   [16379]="redis"
   [14000]="backend"
+  [15000]="crm"
   [15173]="frontend (dev, via docker-compose.override.yml)"
 )
 
@@ -82,6 +83,7 @@ echo ""
 echo "==> BharathMart is up."
 echo "    Frontend:  http://localhost:15173  (dev, hot-reload — auto-loaded via docker-compose.override.yml)"
 echo "    Backend:   http://localhost:14000/api/health"
+echo "    Operations CRM: http://localhost:15000/api/health"
 echo ""
 echo "Logs:   docker compose logs -f backend"
 echo "Stop:   docker compose down"

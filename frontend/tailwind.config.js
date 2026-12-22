@@ -9,12 +9,18 @@ export default {
       },
       colors: {
         brand: {
+          navy: "#0F172A",
           blue: "#1A3FA0",
+          orange: "#F97316",
+          saffron: "#FF9900",
           red: "#E63946",
           yellow: "#FFC93C",
           purple: "#6C3EC9",
-          bg: "#F7F8FA",
-          text: "#1F2430",
+          bg: "#F8FAFC",
+          surface: "#FFFFFF",
+          border: "#E2E8F0",
+          text: "#0F172A",
+          muted: "#475569",
         },
         // Dark theme surfaces: a cool navy family (not pure black) that
         // sits naturally under the blue/purple hero-gradient and glass
@@ -33,13 +39,14 @@ export default {
       fontFamily: {
         display: ["Poppins", "Sora", "sans-serif"],
         body: ["Inter", "Roboto", "sans-serif"],
+        mono: ["JetBrains Mono", "ui-monospace", "SFMono-Regular", "monospace"],
       },
       borderRadius: {
         card: "14px",
       },
       boxShadow: {
-        card: "0 2px 10px rgba(31, 36, 48, 0.08)",
-        "card-hover": "0 8px 24px rgba(26, 63, 160, 0.16)",
+        card: "0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px rgba(15, 23, 42, 0.04)",
+        "card-hover": "0 10px 28px rgba(26, 63, 160, 0.12), 0 2px 6px rgba(15, 23, 42, 0.05)",
         glass: "0 8px 32px rgba(31, 36, 48, 0.12)",
         "glass-sm": "0 4px 16px rgba(31, 36, 48, 0.10)",
         "glass-lg": "0 20px 60px rgba(31, 36, 48, 0.18)",

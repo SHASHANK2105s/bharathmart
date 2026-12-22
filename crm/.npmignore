@@ -1,0 +1,66 @@
+# Exclude secrets, live databases, backups, uploads, browser profiles, and scratch files from distributable packages
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Databases & backups
+*.db
+technopac.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.db.bak*
+*.bak*
+db/backups/
+safe_checkpoint_backup*/
+
+# Local archives & tarballs
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
+*.rar
+
+# User & staff uploads
+uploads/*
+!uploads/.gitkeep
+
+# Browser profiles, Playwright & agent artifacts
+db/chrome_*/
+chrome_*/
+scratch/
+.playwright-mcp/
+playwright-report/
+test-results/
+screenshots/
+.claude/
+.kilo/
+
+# Tests, logs, internal reports & office documents
+test/
+docs/
+logs/
+*.log
+test_out.txt
+_verify.js
+CLAUDE.md
+*_REPORT.md
+*_report.md
+*_AUDIT*.md
+*_USER_GUIDE*
+*User_Guide*
+*.xlsx
+*.docx
+final_gap_analysis.md
+remaining_implementation_plan.md
+requirement_traceability_matrix.csv
+test_evidence.md
+sprint1_*.md
+sprint2_*.md
+pre_sprint3_*.md
+

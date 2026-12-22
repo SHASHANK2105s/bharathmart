@@ -115,7 +115,7 @@ export function scoreOffer(
 
   if (candidate.trustBadgeTier === "TRUSTSEAL" || candidate.trustBadgeTier === "VERIFIED_EXPORTER") {
     trustScore += 5;
-    reasons.push("Verified TrustSEAL / Exporter badge (+5 pts)");
+    reasons.push("BharathAssure™ / Global Exporter seal (+5 pts)");
   } else if (candidate.isVerifiedSeller) {
     trustScore += 3;
     reasons.push("GST Verified business credentials (+3 pts)");

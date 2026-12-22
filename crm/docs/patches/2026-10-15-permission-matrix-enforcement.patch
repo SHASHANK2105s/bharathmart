@@ -1,0 +1,787 @@
+diff --git a/routes/leads.js b/routes/leads.js
+index e4f61b2..6c22c5a 100644
+--- a/routes/leads.js
++++ b/routes/leads.js
+@@ -16,6 +16,7 @@ const { getTodayKolkataISO, getKolkataDayBounds } = require('../services/hrms-ge
+ 
+ const router = express.Router();
+ router.use(requireAuth);
++const { requireModulePermission } = require('../services/rbac-discount-engine');
+ 
+ const UPLOAD_ROOT = path.join(__dirname, '..', 'uploads', 'technical-data');
+ const TECH_FILE_FIELDS = ['plant_layout', 'document'];
+@@ -408,7 +409,7 @@ function isValidEmail(email) {
+ }
+ 
+ // GET /api/leads?mine=1 — visibility gated by access_scope (all_india/state_wise/branch_wise/self_leads_only)
+-router.get('/', (req, res) => {
++router.get('/', requireModulePermission('enquiries_leads', 'V', { emptyListOnDeny: true }), (req, res) => {
+   let rows = db.prepare('SELECT * FROM leads ORDER BY created_at DESC').all();
+   rows = visibleLeadsFilter(rows, req.user);
+   // Strict Pre-Sales Boundary: Enquiries is exclusively for Capital Machinery pipeline.
+@@ -748,7 +749,7 @@ router.get('/lookup-phone', (req, res) => {
+ });
+ 
+ // POST /api/leads  - capture a new enquiry (stage 1/2)
+-router.post('/', (req, res) => {
++router.post('/', requireModulePermission('enquiries_leads', 'C'), (req, res) => {
+   const {
+     name, phone, email, company, source, source_detail, product, state, city, notes,
+     dealer_id, campaign_id, allow_duplicate, force_new,
+@@ -920,7 +921,7 @@ router.post('/', (req, res) => {
+ });
+ 
+ // POST /api/leads/:id/call-log — Log phone call outcome, notes, and callback for an existing enquiry
+-router.post('/:id/call-log', (req, res) => {
++router.post('/:id/call-log', requireModulePermission('calls_whatsapp_followups', 'C'), (req, res) => {
+   const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(req.params.id);
+   if (!lead) return res.status(404).json({ error: 'Lead not found' });
+   if (!isLeadVisible(lead, req.user)) return res.status(403).json({ error: 'This lead is outside your access scope' });
+@@ -1001,7 +1002,7 @@ router.post('/:id/call-log', (req, res) => {
+ });
+ 
+ // GET /api/leads/:id - single lead detail with territory and ownership access enforcement
+-router.get('/:id', (req, res) => {
++router.get('/:id', requireModulePermission('enquiries_leads', 'V'), (req, res) => {
+   const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(req.params.id);
+   if (!lead) return res.status(404).json({ error: 'Lead not found' });
+   if (!isLeadVisible(lead, req.user)) return res.status(403).json({ error: 'This lead is outside your access scope' });
+@@ -1019,7 +1020,7 @@ const LEAD_STATUS_TRANSITIONS = {
+   lost: ['new'],
+ };
+ 
+-router.patch('/:id', (req, res) => {
++router.patch('/:id', requireModulePermission('enquiries_leads', 'E'), (req, res) => {
+   const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(req.params.id);
+   if (!lead) return res.status(404).json({ error: 'Lead not found' });
+   if (!isLeadVisible(lead, req.user)) return res.status(403).json({ error: 'This lead is outside your access scope' });
+@@ -1079,7 +1080,7 @@ const AUTO_RETRY_NO_CONNECT = ['not_interested'];
+ // Disposition (call remarks) is mandatory; remarks (sales person notes) are optional — both
+ // captured from the single Call Outcome popup on the frontend. callback_at is required only
+ // for dispositions that carry requires_callback, and can be re-sent later to reschedule.
+-router.patch('/:id/disposition', (req, res) => {
++router.patch('/:id/disposition', requireModulePermission('calls_whatsapp_followups', 'E'), (req, res) => {
+   const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(req.params.id);
+   if (!lead) return res.status(404).json({ error: 'Lead not found' });
+   if (!isLeadVisible(lead, req.user)) return res.status(403).json({ error: 'This lead is outside your access scope' });
+@@ -1235,7 +1236,7 @@ router.get('/:id/eligible-engineers', requireTier(...MANAGEMENT_TIERS, 'inside_s
+ 
+ // POST /api/leads/:id/assign - workload-balanced auto-assign, sets the SLA clock.
+ // Reassigning leads to other staff is a management/enquiry-desk action — individual-contributor tiers can't call this.
+-router.post('/:id/assign', requireTier(...MANAGEMENT_TIERS, 'inside_sales', 'crm_admin'), (req, res) => {
++router.post('/:id/assign', requireTier(...MANAGEMENT_TIERS, 'inside_sales', 'crm_admin'), requireModulePermission('lead_assignment', ['E', 'A']), (req, res) => {
+   const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(req.params.id);
+   if (!lead) return res.status(404).json({ error: 'Lead not found' });
+   // Found during the State Head Panel security audit: this endpoint had no visibility check at
+@@ -1322,7 +1323,7 @@ function techDataWriteGuard(req, lead) {
+   return null;
+ }
+ 
+-router.get('/:id/technical-data', (req, res) => {
++router.get('/:id/technical-data', requireModulePermission('technical_data', 'V'), (req, res) => {
+   const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(req.params.id);
+   if (!lead) return res.status(404).json({ error: 'Lead not found' });
+   if (!isLeadVisible(lead, req.user)) return res.status(403).json({ error: 'This lead is outside your access scope' });
+@@ -1342,7 +1343,7 @@ router.get('/:id/technical-data', (req, res) => {
+   } : null);
+ });
+ 
+-router.post('/:id/technical-data', (req, res) => {
++router.post('/:id/technical-data', requireModulePermission('technical_data', ['C', 'E']), (req, res) => {
+   const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(req.params.id);
+   if (!lead) return res.status(404).json({ error: 'Lead not found' });
+   if (!isLeadVisible(lead, req.user)) return res.status(403).json({ error: 'This lead is outside your access scope' });
+@@ -1472,7 +1473,7 @@ router.post('/:id/technical-data', (req, res) => {
+ });
+ 
+ // -- Technical Data file uploads (Plant Layout Upload / Document Upload) --
+-router.post('/:id/technical-data/files', (req, res) => {
++router.post('/:id/technical-data/files', requireModulePermission('technical_data', ['C', 'E']), (req, res) => {
+   upload.single('file')(req, res, (uploadErr) => {
+     if (uploadErr instanceof multer.MulterError) {
+       if (uploadErr.code === 'LIMIT_FILE_SIZE') {
+@@ -1523,7 +1524,7 @@ router.post('/:id/technical-data/files', (req, res) => {
+   });
+ });
+ 
+-router.get('/:id/technical-data/files', (req, res) => {
++router.get('/:id/technical-data/files', requireModulePermission('technical_data', 'V'), (req, res) => {
+   const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(req.params.id);
+   if (!lead) return res.status(404).json({ error: 'Lead not found' });
+   if (!isLeadVisible(lead, req.user)) return res.status(403).json({ error: 'This lead is outside your access scope' });
+@@ -1565,7 +1566,7 @@ function attachmentDisposition(filename) {
+   return `attachment; filename="${safe}"; filename*=UTF-8''${encodeURIComponent(safe)}`;
+ }
+ 
+-router.get('/:id/technical-data/files/:fileId/download', (req, res) => {
++router.get('/:id/technical-data/files/:fileId/download', requireModulePermission('technical_data', 'V'), (req, res) => {
+   const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(req.params.id);
+   if (!lead || !isLeadVisible(lead, req.user)) return res.status(404).end();
+   const row = db.prepare('SELECT * FROM technical_data_files WHERE id = ? AND lead_id = ?').get(req.params.fileId, req.params.id);
+@@ -1578,7 +1579,7 @@ router.get('/:id/technical-data/files/:fileId/download', (req, res) => {
+   res.sendFile(absolute);
+ });
+ 
+-router.delete('/:id/technical-data/files/:fileId', (req, res) => {
++router.delete('/:id/technical-data/files/:fileId', requireModulePermission('technical_data', 'E'), (req, res) => {
+   const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(req.params.id);
+   if (!lead) return res.status(404).json({ error: 'Lead not found' });
+   if (!isLeadVisible(lead, req.user)) return res.status(403).json({ error: 'This lead is outside your access scope' });
+diff --git a/routes/tasks.js b/routes/tasks.js
+index e57419d..9d50409 100644
+--- a/routes/tasks.js
++++ b/routes/tasks.js
+@@ -12,6 +12,7 @@ const { getTodayKolkataISO, parseKolkataDateTime } = require('../services/hrms-g
+ 
+ const router = express.Router();
+ router.use(requireAuth);
++const { requireModulePermission } = require('../services/rbac-discount-engine');
+ 
+ function nextId() {
+   return db.nextSequentialId('tasks', 'TSK-');
+@@ -35,7 +36,7 @@ function canManage(task, user) {
+ // Visibility gated the same access_scope way as every other list in the app (leads, orders,
+ // amc, attendance) — a State Head/Branch Head/Sales Manager sees their whole team's follow-ups,
+ // not just their own; an individual contributor sees only their own.
+-router.get('/', (req, res) => {
++router.get('/', requireModulePermission('calls_whatsapp_followups', 'V', { emptyListOnDeny: true }), (req, res) => {
+   let rows = db.prepare(`
+     SELECT t.*, u.name as owner_name, u.state as owner_state, u.branch as owner_branch,
+            u.branch_id as owner_branch_id, l.name as lead_name, l.phone as lead_phone
+@@ -106,7 +107,7 @@ function syncLeadCallbackAfterTaskUpdate(leadId) {
+   }
+ }
+ 
+-router.post('/', (req, res) => {
++router.post('/', requireModulePermission('calls_whatsapp_followups', 'C'), (req, res) => {
+   const { lead_id, type, due_date, notes, next_action } = req.body;
+   const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(lead_id);
+   if (!lead) return res.status(404).json({ error: 'Lead not found' });
+@@ -153,7 +154,7 @@ router.get('/lead/:leadId', (req, res) => {
+   res.json(db.prepare('SELECT * FROM tasks WHERE lead_id = ? ORDER BY COALESCE(due_at, created_at) ASC').all(lead.id));
+ });
+ 
+-router.patch('/:id/reschedule', (req, res) => {
++router.patch('/:id/reschedule', requireModulePermission('calls_whatsapp_followups', 'E'), (req, res) => {
+   const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(req.params.id);
+   if (!task) return res.status(404).json({ error: 'Task not found' });
+   if (!canManage(task, req.user)) return res.status(403).json({ error: 'Not your task' });
+@@ -179,7 +180,7 @@ router.patch('/:id/reschedule', (req, res) => {
+   res.json(db.prepare('SELECT * FROM tasks WHERE id = ?').get(task.id));
+ });
+ 
+-router.patch('/:id/complete', (req, res) => {
++router.patch('/:id/complete', requireModulePermission('calls_whatsapp_followups', 'E'), (req, res) => {
+   const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(req.params.id);
+   if (!task) return res.status(404).json({ error: 'Task not found' });
+   if (!canManage(task, req.user)) return res.status(403).json({ error: 'Not your task' });
+@@ -194,7 +195,7 @@ router.patch('/:id/complete', (req, res) => {
+   res.json(db.prepare('SELECT * FROM tasks WHERE id = ?').get(task.id));
+ });
+ 
+-router.patch('/:id/cancel', (req, res) => {
++router.patch('/:id/cancel', requireModulePermission('calls_whatsapp_followups', 'E'), (req, res) => {
+   const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(req.params.id);
+   if (!task) return res.status(404).json({ error: 'Task not found' });
+   if (!canManage(task, req.user)) return res.status(403).json({ error: 'Not your task' });
+@@ -205,7 +206,7 @@ router.patch('/:id/cancel', (req, res) => {
+   res.json({ ok: true });
+ });
+ 
+-router.patch('/:id/done', (req, res) => {
++router.patch('/:id/done', requireModulePermission('calls_whatsapp_followups', 'E'), (req, res) => {
+   const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(req.params.id);
+   if (!task) return res.status(404).json({ error: 'Task not found' });
+   const isManagement = req.user.role === 'admin' || MANAGEMENT_TIERS.includes(req.user.tier);
+diff --git a/routes/actions.js b/routes/actions.js
+index c2ecd2e..390a0fc 100644
+--- a/routes/actions.js
++++ b/routes/actions.js
+@@ -8,6 +8,7 @@ const { isLeadVisible, upsertFollowUpTask } = require('./leads');
+ 
+ const router = express.Router({ mergeParams: true });
+ router.use(requireAuth);
++const { requireModulePermission } = require('../services/rbac-discount-engine');
+ 
+ const UPLOAD_ROOT = path.join(__dirname, '..', 'uploads', 'lead-actions');
+ const ACTION_TYPES = ['call', 'whatsapp', 'visit', 'note'];
+@@ -43,7 +44,7 @@ router.get('/', (req, res) => {
+ const { getTodayKolkataISO } = require('../services/hrms-geo');
+ 
+ // POST /api/leads/:leadId/actions — log an action (call/whatsapp/visit/note), optionally with a photo and next_followup_at
+-router.post('/', upload.single('photo'), (req, res) => {
++router.post('/', requireModulePermission('calls_whatsapp_followups', 'C'), upload.single('photo'), (req, res) => {
+   const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(req.params.leadId);
+   if (!lead) {
+     if (req.file) fs.unlink(req.file.path, () => {});
+diff --git a/routes/quotations.js b/routes/quotations.js
+index d968edf..4831903 100644
+--- a/routes/quotations.js
++++ b/routes/quotations.js
+@@ -798,6 +798,13 @@ function handleDiscountApprovalDecision(req, res) {
+   if (req.user.role !== 'admin' && !APPROVER_TIERS.includes(req.user.tier) && !authInfo.delegated_from) {
+     return res.status(403).json({ error: 'Only an authorized manager or administrator can approve quotations' });
+   }
++  // Editable permission matrix: the approver's role must hold Approve on discount_approvals. A
++  // delegate acts on the delegator's authority, so the delegator's row is what counts.
++  const matrixAllowsApproval = checkModulePermission(req.user, 'discount_approvals', 'A')
++    || (authInfo.delegated_from && checkModulePermission(authInfo.delegated_from, 'discount_approvals', 'A'));
++  if (!matrixAllowsApproval) {
++    return res.status(403).json({ error: 'Your role tier is not permitted to perform this action', module: 'discount_approvals' });
++  }
+ 
+   const body = req.body || {};
+   const action = body.action || body.status;
+diff --git a/routes/settings.js b/routes/settings.js
+index 6e8c0a7..6872737 100644
+--- a/routes/settings.js
++++ b/routes/settings.js
+@@ -730,21 +730,41 @@ router.get('/rbac-matrix', (req, res) => {
+ });
+ 
+ router.put('/rbac-matrix', requireTier('super_admin', 'crm_admin'), (req, res) => {
+-  const { setPermissionMatrix } = require('../services/rbac-discount-engine');
++  const { setPermissionMatrix, DEFAULT_PERMISSION_MATRIX, CRM_MODULES } = require('../services/rbac-discount-engine');
+   const incoming = req.body?.matrix || req.body || {};
+ 
+-  // Section 2.2: CRM Admin cannot alter Super Admin permissions or grant commercial/margin approvals
++  // Only known roles and modules: an unknown key would be saved but never enforced.
++  const knownModules = new Set(CRM_MODULES.map((m) => m.key));
++  for (const [tier, mods] of Object.entries(incoming)) {
++    if (!DEFAULT_PERMISSION_MATRIX[tier]) return res.status(400).json({ error: `Unknown role: ${tier}` });
++    for (const modKey of Object.keys(mods || {})) {
++      if (!knownModules.has(modKey)) return res.status(400).json({ error: `Unknown module: ${modKey}` });
++    }
++  }
++
++  // Section 2.2: the CRM/IT Administrator configures the system but holds no commercial
++  // authority. It cannot change the Super Admin's or its own row (no self-escalation), and cannot
++  // grant or change pricing/margin, discount-approval or accounts permissions for any role.
++  const ignored = [];
+   if (req.user.tier === 'crm_admin') {
+-    delete incoming.super_admin;
+-    if (incoming.crm_admin) {
+-      incoming.crm_admin.price_list_margins = [];
+-      incoming.crm_admin.discount_approvals = [];
+-      incoming.crm_admin.accounts_payments = [];
++    const COMMERCIAL_MODULES = ['price_list_margins', 'discount_approvals', 'accounts_payments'];
++    for (const tier of Object.keys(incoming)) {
++      if (tier === 'super_admin' || tier === 'crm_admin') {
++        Object.keys(incoming[tier] || {}).forEach((m) => ignored.push(`${tier}.${m}`));
++        delete incoming[tier];
++        continue;
++      }
++      for (const modKey of COMMERCIAL_MODULES) {
++        if (incoming[tier] && modKey in incoming[tier]) {
++          ignored.push(`${tier}.${modKey}`);
++          delete incoming[tier][modKey];
++        }
++      }
+     }
+   }
+ 
+   const updated = setPermissionMatrix(incoming, req.user.id);
+-  res.json({ ok: true, matrix: updated });
++  res.json({ ok: true, matrix: updated, ignored });
+ });
+ 
+ // ============================================================================
+diff --git a/services/rbac-discount-engine.js b/services/rbac-discount-engine.js
+index 6eaacf4..9be2114 100644
+--- a/services/rbac-discount-engine.js
++++ b/services/rbac-discount-engine.js
+@@ -941,11 +941,15 @@ function getPermissionMatrix() {
+ function setPermissionMatrix(newMatrix, updatedBy) {
+   const current = getPermissionMatrix();
+   const merged = { ...current };
++  const changes = [];
+   for (const [tier, mods] of Object.entries(newMatrix || {})) {
+     if (!merged[tier]) merged[tier] = {};
+     for (const [modKey, perms] of Object.entries(mods || {})) {
+       if (Array.isArray(perms)) {
+-        merged[tier][modKey] = perms.filter((p) => ['V', 'C', 'E', 'A', 'X', 'R', 'D'].includes(p));
++        const before = (current[tier] && current[tier][modKey]) || [];
++        const after = perms.filter((p) => ['V', 'C', 'E', 'A', 'X', 'R', 'D'].includes(p));
++        merged[tier][modKey] = after;
++        if (JSON.stringify(before) !== JSON.stringify(after)) changes.push({ tier, module: modKey, before, after });
+       }
+     }
+   }
+@@ -955,7 +959,7 @@ function setPermissionMatrix(newMatrix, updatedBy) {
+     VALUES ('rbac_permission_matrix', ?, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at
+   `).run(JSON.stringify(merged), updatedBy, now);
+-  audit(updatedBy, 'rbac_permission_matrix_updated', 'app_settings', 'rbac_permission_matrix', { updated_tiers: Object.keys(newMatrix || {}) });
++  audit(updatedBy, 'rbac_permission_matrix_updated', 'app_settings', 'rbac_permission_matrix', { updated_tiers: Object.keys(newMatrix || {}), changes });
+   return merged;
+ }
+ 
+@@ -989,6 +993,22 @@ function checkModulePermission(user, moduleKey, action = 'V') {
+   return allowedActions.includes(action);
+ }
+ 
++/**
++ * Route guard that applies the editable permission matrix to a module's endpoint. It only ever
++ * removes access: it runs alongside each route's existing tier/scope checks, never instead of
++ * them. Passes when the user holds ANY of the listed actions. A denial names the module so it can
++ * be told apart from a scope 403. emptyListOnDeny is for list endpoints the CRM loads on every
++ * page (public/js/app.js loadAll), where a 403 would break the whole screen.
++ */
++function requireModulePermission(moduleKey, actions, { emptyListOnDeny = false } = {}) {
++  const wanted = Array.isArray(actions) ? actions : [actions];
++  return (req, res, next) => {
++    if (wanted.some((action) => checkModulePermission(req.user, moduleKey, action))) return next();
++    if (emptyListOnDeny) return res.json([]);
++    return res.status(403).json({ error: 'Your role tier is not permitted to perform this action', module: moduleKey });
++  };
++}
++
+ /**
+  * Section 2.2 & Section 7: Internal purchase costs, gross margins, and supplier rates
+  * must be hidden from unauthorized roles (including CRM/IT Admin, Sales Engineer, etc.).
+@@ -1428,6 +1448,7 @@ module.exports = {
+   getPermissionMatrix,
+   setPermissionMatrix,
+   checkModulePermission,
++  requireModulePermission,
+   canViewConfidentialMargins,
+   getEffectiveDiscountPolicy,
+   resolveRequiredApproverTier,
+diff --git a/public/js/app.js b/public/js/app.js
+index d262219..3762524 100644
+--- a/public/js/app.js
++++ b/public/js/app.js
+@@ -16115,8 +16115,9 @@ window.loadRbacMatrixPanel = async () => {
+     const sel = document.getElementById('rbacRoleSelect');
+     if (sel && data.roles) {
+       const currentVal = sel.value || 'sales_engineer';
+-      sel.innerHTML = Object.entries(data.roles)
+-        .map(([code, meta]) => `<option value="${escapeHtml(code)}">${escapeHtml(meta.label)} (${escapeHtml(code)}) — Scope: ${escapeHtml(meta.defaultScope)}</option>`)
++      // API shape: roles is ROLE_CATALOG, an array of { tier, label, default_scope }.
++      sel.innerHTML = (data.roles || [])
++        .map((r) => `<option value="${escapeHtml(r.tier)}">${escapeHtml(r.label)} (${escapeHtml(r.tier)}) — Scope: ${escapeHtml(r.default_scope || '')}</option>`)
+         .join('');
+       sel.value = currentVal;
+     }
+@@ -16134,12 +16135,13 @@ window.renderSelectedRoleMatrix = () => {
+   const tbody = document.getElementById('rbacMatrixBody');
+   if (!tbody) return;
+   const actions = ['V', 'C', 'E', 'A', 'X', 'R', 'D'];
++  // API shape: modules is CRM_MODULES, an array of { key, label }; each matrix cell is an array of action letters.
+   tbody.innerHTML = (data.modules || []).map(mod => {
+-    const granted = String(roleMatrix[mod] || '');
++    const granted = Array.isArray(roleMatrix[mod.key]) ? roleMatrix[mod.key] : [];
+     return `<tr>
+-      <td style="font-weight:600;text-transform:capitalize;">${escapeHtml(mod.replace(/_/g, ' '))}</td>
++      <td style="font-weight:600;">${escapeHtml(mod.label || mod.key)}</td>
+       ${actions.map(act => `<td style="text-align:center;">
+-        <input type="checkbox" class="rbac-perm-chk" data-module="${escapeHtml(mod)}" data-action="${act}" ${granted.includes(act) ? 'checked' : ''} ${role === 'super_admin' ? 'disabled' : ''}>
++        <input type="checkbox" class="rbac-perm-chk" data-module="${escapeHtml(mod.key)}" data-action="${act}" ${granted.includes(act) ? 'checked' : ''} ${role === 'super_admin' ? 'disabled' : ''}>
+       </td>`).join('')}
+     </tr>`;
+   }).join('');
+@@ -16153,17 +16155,23 @@ window.saveSelectedRoleMatrix = async () => {
+     toast('Super Admin permissions are immutable', 'err');
+     return;
+   }
++  // The server applies arrays of action letters per module key (services/rbac-discount-engine.js setPermissionMatrix).
+   const updatedRoleMap = {};
+-  (data.modules || []).forEach(mod => { updatedRoleMap[mod] = ''; });
++  (data.modules || []).forEach(mod => { updatedRoleMap[mod.key] = []; });
+   document.querySelectorAll('#rbacMatrixBody .rbac-perm-chk:checked').forEach(chk => {
+     const mod = chk.getAttribute('data-module');
+     const act = chk.getAttribute('data-action');
+-    if (mod && act) updatedRoleMap[mod] = (updatedRoleMap[mod] || '') + act;
++    if (mod && act && updatedRoleMap[mod]) updatedRoleMap[mod].push(act);
+   });
+-  data.matrix[role] = updatedRoleMap;
+   try {
+-    await api('/settings/rbac-matrix', { method: 'PUT', body: { matrix: { [role]: updatedRoleMap } } });
+-    toast(`Saved 21-module permissions for ${role}`, 'ok');
++    const res = await api('/settings/rbac-matrix', { method: 'PUT', body: { matrix: { [role]: updatedRoleMap } } });
++    if (res && res.matrix) data.matrix = res.matrix;
++    window.renderSelectedRoleMatrix();
++    if (res && Array.isArray(res.ignored) && res.ignored.length) {
++      toast(`Saved, but not permitted for your role and ignored: ${res.ignored.join(', ')}`, 'err');
++    } else {
++      toast(`Saved module permissions for ${role}`, 'ok');
++    }
+   } catch (e) {
+     toast(e.message || 'Could not save role permissions');
+   }
+diff --git a/test/permission-matrix-enforcement-verification.js b/test/permission-matrix-enforcement-verification.js
+new file mode 100644
+index 0000000..e7f6b21
+--- /dev/null
++++ b/test/permission-matrix-enforcement-verification.js
+@@ -0,0 +1,190 @@
++/**
++ * Permission matrix enforcement (RBAC doc sections 1, 4, 9: "configure permissions without
++ * changing code"). Edits made through PUT /api/settings/rbac-matrix must take effect on the
++ * module's real endpoints, and CRM Admin must not be able to grant commercial authority.
++ *
++ * Each check revokes one action for one role through the API, calls the real endpoint, then
++ * restores the original value and calls it again. A matrix denial is a 403 whose body names the
++ * module, so it can be told apart from an ordinary scope 403. List endpoints that the CRM loads
++ * on every page (GET /api/leads, GET /api/tasks) return an empty list instead of 403, so
++ * revoking View hides the data without breaking the app shell.
++ */
++
++const tb = require('./_bootstrap');
++tb.setup({ name: 'permission-matrix-enforcement', isolate: true });
++
++const jwt = require('jsonwebtoken');
++const { db, users } = tb.initIsolatedDb();
++const { SECRET } = require('../middleware/auth');
++const { DEFAULT_PERMISSION_MATRIX, getEffectiveDiscountPolicy } = require('../services/rbac-discount-engine');
++
++const results = [];
++let server;
++function check(name, ok, detail = '') {
++  results.push(Boolean(ok));
++  console.log(`${ok ? 'PASS' : 'FAIL'}: ${name}${detail ? ` - ${detail}` : ''}`);
++}
++
++const row = (id) => db.prepare('SELECT * FROM users WHERE id = ?').get(id);
++const tokenFor = (u) => jwt.sign({ id: u.id, name: u.name, email: u.email, role: u.role, tier: u.tier, access_scope: u.access_scope, state: u.state, branch: u.branch }, SECRET, { expiresIn: '1h' });
++
++async function call(method, route, body, user) {
++  const res = await fetch(`${server.baseUrl}${route}`, {
++    method,
++    headers: { 'content-type': 'application/json', Cookie: `tp_token=${tokenFor(user)}` },
++    body: body == null ? undefined : JSON.stringify(body),
++  });
++  let data = null; try { data = await res.json(); } catch (_) {}
++  return { status: res.status, body: data };
++}
++
++const matrixDenied = (r, mod) => r.status === 403 && r.body && r.body.module === mod;
++
++async function withRevoked(admin, tier, mod, remove, fn) {
++  const current = (await call('GET', '/api/settings/rbac-matrix', null, admin)).body.matrix[tier][mod] || [];
++  const reduced = current.filter((a) => !remove.includes(a));
++  const put = await call('PUT', '/api/settings/rbac-matrix', { matrix: { [tier]: { [mod]: reduced } } }, admin);
++  if (put.status !== 200) throw new Error(`revoke PUT failed ${put.status} ${JSON.stringify(put.body)}`);
++  try { return await fn(); } finally {
++    await call('PUT', '/api/settings/rbac-matrix', { matrix: { [tier]: { [mod]: current } } }, admin);
++  }
++}
++
++(async () => {
++  try {
++    const admin = row(users.admin);
++    const se = row(users.rajesh);
++    const bh = row(users.bhKA);
++    const crmAdminId = Number(db.prepare(`INSERT INTO users (name,email,password_hash,role,tier,access_scope,state,branch,is_active,must_change_password,created_at)
++      VALUES ('PM CRM Admin','pm-crm-admin@example.invalid','x','staff','crm_admin','all_india',NULL,NULL,1,0,?)`).run(Date.now()).lastInsertRowid);
++    const crmAdmin = row(crmAdminId);
++    const leadId = 'ENQ-PM-0001';
++    db.prepare(`INSERT INTO leads (id,name,company,phone,state,branch,source,product,status,owner_id,created_at)
++      VALUES (?, 'PM Customer', 'PM Foods', '9876501111', 'Karnataka', 'Karnataka', 'Website', 'Packing Machine', 'assigned', ?, ?)`).run(leadId, se.id, Date.now());
++
++    // The assignment check reassigns its lead, so it gets its own lead.
++    const assignLeadId = 'ENQ-PM-0002';
++    db.prepare(`INSERT INTO leads (id,name,company,phone,state,branch,source,product,status,owner_id,created_at)
++      VALUES (?, 'PM Assign', 'PM Assign Co', '9876501112', 'Karnataka', 'Karnataka', 'Website', 'Packing Machine', 'new', NULL, ?)`).run(assignLeadId, Date.now());
++
++    server = await tb.startTestServer({ env: { SMTP_HOST: '', WA_ACCESS_TOKEN: '' } });
++
++    // ------------------------------------------------------------- enquiries_leads
++    await withRevoked(admin, 'sales_engineer', 'enquiries_leads', ['V'], async () => {
++      const list = await call('GET', '/api/leads', null, se);
++      const one = await call('GET', `/api/leads/${leadId}`, null, se);
++      check('leads V revoked: list returns 200 with no rows (app shell keeps loading)', list.status === 200 && Array.isArray(list.body) && list.body.length === 0, `status=${list.status} rows=${Array.isArray(list.body) ? list.body.length : 'n/a'}`);
++      check('leads V revoked: lead detail refused by the matrix', matrixDenied(one, 'enquiries_leads'), `status=${one.status} module=${one.body && one.body.module}`);
++    });
++    const listBack = await call('GET', '/api/leads', null, se);
++    check('leads V restored: own lead visible again', listBack.status === 200 && listBack.body.some((l) => l.id === leadId), `rows=${listBack.body && listBack.body.length}`);
++
++    await withRevoked(admin, 'sales_engineer', 'enquiries_leads', ['C'], async () => {
++      const r = await call('POST', '/api/leads', { name: 'PM New', phone: '9876502222', company: 'PM New Co', state: 'Karnataka', source: 'Website', product: 'Packing Machine' }, se);
++      check('leads C revoked: create refused by the matrix', matrixDenied(r, 'enquiries_leads'), `status=${r.status}`);
++    });
++    const createBack = await call('POST', '/api/leads', { name: 'PM New', phone: '9876503333', company: 'PM New Co', state: 'Karnataka', source: 'Website', product: 'Packing Machine' }, se);
++    check('leads C restored: create not refused by the matrix', !matrixDenied(createBack, 'enquiries_leads'), `status=${createBack.status}`);
++
++    await withRevoked(admin, 'sales_engineer', 'enquiries_leads', ['E'], async () => {
++      const r = await call('PATCH', `/api/leads/${leadId}`, { notes: 'pm edit' }, se);
++      check('leads E revoked: edit refused by the matrix', matrixDenied(r, 'enquiries_leads'), `status=${r.status}`);
++    });
++    const editBack = await call('PATCH', `/api/leads/${leadId}`, { notes: 'pm edit' }, se);
++    check('leads E restored: edit not refused by the matrix', !matrixDenied(editBack, 'enquiries_leads'), `status=${editBack.status}`);
++
++    // ------------------------------------------------------------- lead_assignment
++    await withRevoked(admin, 'branch_head', 'lead_assignment', ['E', 'A', 'C'], async () => {
++      const r = await call('POST', `/api/leads/${assignLeadId}/assign`, {}, bh);
++      check('lead_assignment revoked: branch head assign refused by the matrix', matrixDenied(r, 'lead_assignment'), `status=${r.status}`);
++    });
++    const assignBack = await call('POST', `/api/leads/${assignLeadId}/assign`, {}, bh);
++    check('lead_assignment restored: assign not refused by the matrix', !matrixDenied(assignBack, 'lead_assignment'), `status=${assignBack.status}`);
++
++    // ------------------------------------------------------------- technical_data
++    await withRevoked(admin, 'sales_engineer', 'technical_data', ['V', 'C', 'E'], async () => {
++      const g = await call('GET', `/api/leads/${leadId}/technical-data`, null, se);
++      const p = await call('POST', `/api/leads/${leadId}/technical-data`, { technical_input: 'pm spec' }, se);
++      check('technical_data revoked: read and save refused by the matrix', matrixDenied(g, 'technical_data') && matrixDenied(p, 'technical_data'), `get=${g.status} post=${p.status}`);
++    });
++    const tdBack = await call('POST', `/api/leads/${leadId}/technical-data`, { technical_input: 'pm spec' }, se);
++    check('technical_data restored: save not refused by the matrix', !matrixDenied(tdBack, 'technical_data'), `status=${tdBack.status}`);
++
++    // ------------------------------------------------------------- calls_whatsapp_followups
++    await withRevoked(admin, 'sales_engineer', 'calls_whatsapp_followups', ['V', 'C', 'E'], async () => {
++      const callLog = await call('POST', `/api/leads/${leadId}/call-log`, { disposition: 'interested', remarks: 'pm' }, se);
++      const tasksList = await call('GET', '/api/tasks', null, se);
++      const taskNew = await call('POST', '/api/tasks', { lead_id: leadId, type: 'Follow-up Call', due_date: '2099-01-01', due_at: Date.now() + 86400000 }, se);
++      const action = await call('POST', `/api/leads/${leadId}/actions`, { type: 'call', notes: 'pm' }, se);
++      check('follow-ups revoked: call log, new task and action refused by the matrix',
++        matrixDenied(callLog, 'calls_whatsapp_followups') && matrixDenied(taskNew, 'calls_whatsapp_followups') && matrixDenied(action, 'calls_whatsapp_followups'),
++        `callLog=${callLog.status} task=${taskNew.status} action=${action.status}`);
++      check('follow-ups V revoked: task list returns 200 with no rows', tasksList.status === 200 && Array.isArray(tasksList.body) && tasksList.body.length === 0, `status=${tasksList.status}`);
++    });
++    const taskBack = await call('POST', '/api/tasks', { lead_id: leadId, type: 'Follow-up Call', due_date: '2099-01-01', due_at: Date.now() + 86400000 }, se);
++    check('follow-ups restored: task create not refused by the matrix', !matrixDenied(taskBack, 'calls_whatsapp_followups'), `status=${taskBack.status}`);
++
++    // ------------------------------------------------------------- discount_approvals
++    const seMax = Number(getEffectiveDiscountPolicy(se, { branch_or_state: 'Karnataka', transaction_type: 'machine_quotation' }).max_discount_pct) || 0;
++    const q = await call('POST', '/api/quotations', { lead_id: leadId, item: 'PM-LINE', items: [{ item_name: 'PM-LINE', quantity: 1, unit_price: 100000 }], discount_pct: seMax + 1, discount_reason: 'pm test', valid_till: '2099-12-31' }, se);
++    console.log(`[policy] sales_engineer max=${seMax}%; quote discount ${seMax + 1}% -> ${q.body && q.body.approval_status}/${q.body && q.body.required_approver_tier}`);
++    await withRevoked(admin, 'branch_head', 'discount_approvals', ['A'], async () => {
++      const r = await call('PATCH', `/api/quotations/${q.body.id}/approval`, { status: 'approved' }, bh);
++      const after = db.prepare('SELECT approval_status FROM quotations WHERE id = ?').get(q.body.id);
++      check('discount_approvals A revoked: branch head approval refused by the matrix, quote stays pending', matrixDenied(r, 'discount_approvals') && after.approval_status === 'pending', `status=${r.status} approval=${after.approval_status}`);
++    });
++    const apprBack = await call('PATCH', `/api/quotations/${q.body.id}/approval`, { status: 'approved' }, bh);
++    check('discount_approvals A restored: branch head approves', apprBack.status === 200 && apprBack.body.approval_status === 'approved', `status=${apprBack.status}`);
++
++    // ------------------------------------------------------------- CRM Admin limits + validation + audit
++    const before = (await call('GET', '/api/settings/rbac-matrix', null, admin)).body.matrix;
++    const crmGrant = await call('PUT', '/api/settings/rbac-matrix', { matrix: {
++      sales_engineer: { discount_approvals: ['V', 'C', 'A'], price_list_margins: ['V', 'E'], accounts_payments: ['V', 'E'] },
++      crm_admin: { quotations: ['V', 'A'] },
++      super_admin: { enquiries_leads: [] },
++    } }, crmAdmin);
++    const afterCrm = (await call('GET', '/api/settings/rbac-matrix', null, admin)).body.matrix;
++    check('CRM Admin cannot grant commercial modules (discount/price-margin/accounts) to any role',
++      JSON.stringify(afterCrm.sales_engineer.discount_approvals) === JSON.stringify(before.sales_engineer.discount_approvals)
++        && JSON.stringify(afterCrm.sales_engineer.price_list_margins) === JSON.stringify(before.sales_engineer.price_list_margins)
++        && JSON.stringify(afterCrm.sales_engineer.accounts_payments) === JSON.stringify(before.sales_engineer.accounts_payments),
++      `status=${crmGrant.status} se.discount=${afterCrm.sales_engineer.discount_approvals}`);
++    check('CRM Admin cannot change its own row or Super Admin',
++      JSON.stringify(afterCrm.crm_admin.quotations) === JSON.stringify(before.crm_admin.quotations)
++        && JSON.stringify(afterCrm.super_admin.enquiries_leads) === JSON.stringify(before.super_admin.enquiries_leads),
++      `crm_admin.quotations=${afterCrm.crm_admin.quotations}`);
++    check('CRM Admin response lists what was ignored', crmGrant.status === 200 && Array.isArray(crmGrant.body.ignored) && crmGrant.body.ignored.length >= 5, `ignored=${JSON.stringify(crmGrant.body && crmGrant.body.ignored)}`);
++    const dmBefore = before.inside_sales.dealer_management || [];
++    const dmTarget = dmBefore.includes('X') ? dmBefore.filter((a) => a !== 'X') : [...dmBefore, 'X'];
++    const crmAllowed = await call('PUT', '/api/settings/rbac-matrix', { matrix: { inside_sales: { dealer_management: dmTarget } } }, crmAdmin);
++    const afterAllowed = (await call('GET', '/api/settings/rbac-matrix', null, admin)).body.matrix;
++    check('CRM Admin can still change a non-commercial module for another role', crmAllowed.status === 200 && JSON.stringify(afterAllowed.inside_sales.dealer_management) === JSON.stringify(dmTarget), `status=${crmAllowed.status}`);
++    await call('PUT', '/api/settings/rbac-matrix', { matrix: { inside_sales: { dealer_management: before.inside_sales.dealer_management || [] } } }, admin);
++
++    const seEdit = await call('PUT', '/api/settings/rbac-matrix', { matrix: { sales_engineer: { discount_approvals: ['V', 'A'] } } }, se);
++    check('Sales Engineer cannot edit the matrix', seEdit.status === 403, `status=${seEdit.status}`);
++    const badTier = await call('PUT', '/api/settings/rbac-matrix', { matrix: { not_a_role: { quotations: ['V'] } } }, admin);
++    const badModule = await call('PUT', '/api/settings/rbac-matrix', { matrix: { sales_engineer: { not_a_module: ['V'] } } }, admin);
++    check('unknown role or module is rejected (400), nothing saved', badTier.status === 400 && badModule.status === 400 && !(await call('GET', '/api/settings/rbac-matrix', null, admin)).body.matrix.not_a_role,
++      `tier=${badTier.status} module=${badModule.status}`);
++
++    const auditRow = db.prepare("SELECT actor_id, details FROM audit_logs WHERE action = 'rbac_permission_matrix_updated' AND actor_id = ? AND details LIKE '%dealer_management%' ORDER BY id DESC LIMIT 1").get(crmAdmin.id);
++    const auditDetails = auditRow ? JSON.parse(auditRow.details || '{}') : {};
++    check('audit records who changed what, with before and after per module',
++      auditRow && auditRow.actor_id === crmAdmin.id && Array.isArray(auditDetails.changes) && auditDetails.changes.some((c) => c.tier === 'inside_sales' && c.module === 'dealer_management' && JSON.stringify(c.before) === JSON.stringify(dmBefore) && JSON.stringify(c.after) === JSON.stringify(dmTarget)),
++      `details=${auditRow && auditRow.details}`);
++
++    // Default matrix itself is untouched by this suite's restores.
++    const finalMatrix = (await call('GET', '/api/settings/rbac-matrix', null, admin)).body.matrix;
++    const drift = Object.keys(DEFAULT_PERMISSION_MATRIX).filter((t) => JSON.stringify(finalMatrix[t]) !== JSON.stringify(DEFAULT_PERMISSION_MATRIX[t]));
++    check('every revoke was restored (effective matrix equals defaults at the end)', drift.length === 0, `drift=${drift.join(',') || 'none'}`);
++  } catch (err) {
++    check('harness execution', false, `${err.name}: ${err.message}`);
++  } finally {
++    if (server) await server.stop();
++    try { db.close(); } catch (_) {}
++    const passed = results.filter(Boolean).length;
++    console.log(`TOTAL: ${results.length} | PASSED: ${passed} | FAILED: ${results.length - passed}`);
++    process.exitCode = passed === results.length && results.length > 0 ? 0 : 1;
++  }
++})();
+diff --git a/test/permission-matrix-editor-browser.test.js b/test/permission-matrix-editor-browser.test.js
+new file mode 100644
+index 0000000..d73d259
+--- /dev/null
++++ b/test/permission-matrix-editor-browser.test.js
+@@ -0,0 +1,174 @@
++'use strict';
++
++/**
++ * Permission matrix editor in a real browser (headless Chrome over CDP; same harness as
++ * quotation-share-link-browser.test.js). Super Admin unticks a module's boxes on Setup > Users &
++ * Roles and presses Save; the change must persist and take effect on the real endpoint, then
++ * ticking them again restores access. CRM Admin's commercial grant is reported as ignored.
++ */
++
++const path = require('node:path');
++const { spawn } = require('child_process');
++const tb = require('./_bootstrap');
++tb.setup({ name: 'permission-matrix-editor-browser', isolate: true });
++const jwt = require('jsonwebtoken');
++
++const CHROME_PATH = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
++const { db, users } = tb.initIsolatedDb();
++const { SECRET } = require('../middleware/auth');
++const { DEFAULT_PERMISSION_MATRIX } = require('../services/rbac-discount-engine');
++
++const LEAD_ID = 'ENQ-PMB-0001';
++db.prepare(`INSERT INTO leads (id,name,company,phone,state,branch,source,product,status,owner_id,created_at)
++  VALUES (?, 'PMB Customer', 'PMB Foods', '9876504444', 'Karnataka', 'Karnataka', 'Website', 'Packing Machine', 'assigned', ?, ?)`).run(LEAD_ID, users.rajesh, Date.now());
++const crmAdminId = Number(db.prepare(`INSERT INTO users (name,email,password_hash,role,tier,access_scope,is_active,must_change_password,created_at)
++  VALUES ('PMB CRM Admin','pmb-crm-admin@example.invalid','x','staff','crm_admin','all_india',1,0,?)`).run(Date.now()).lastInsertRowid);
++
++let ws;
++let chrome;
++let server;
++let nextId = 0;
++const pending = new Map();
++const consoleErrors = [];
++const failedRequests = [];
++const results = [];
++let phase = 'setup';
++
++function check(name, ok, detail = '') {
++  results.push(Boolean(ok));
++  console.log(`${ok ? 'PASS' : 'FAIL'}: ${name}${detail ? ` - ${detail}` : ''}`);
++}
++function cdp(method, params = {}) {
++  const id = ++nextId;
++  return new Promise((resolve, reject) => {
++    const timer = setTimeout(() => { pending.delete(id); reject(new Error(`CDP timeout ${method}`)); }, 30000);
++    pending.set(id, (m) => { clearTimeout(timer); if (m.error) reject(new Error(JSON.stringify(m.error))); else resolve(m.result); });
++    ws.send(JSON.stringify({ id, method, params }));
++  });
++}
++async function evaluate(expression) {
++  const r = await cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
++  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
++  return r.result?.value;
++}
++async function waitFor(fn, label, timeout = 15000) {
++  const until = Date.now() + timeout;
++  while (Date.now() < until) { try { const v = await fn(); if (v) return v; } catch (_) {} await new Promise((r) => setTimeout(r, 100)); }
++  throw new Error(`Timed out waiting for ${label}`);
++}
++const tokenFor = (id) => {
++  const u = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
++  return jwt.sign({ id: u.id, name: u.name, email: u.email, role: u.role, tier: u.tier, access_scope: u.access_scope, state: u.state, branch: u.branch }, SECRET, { expiresIn: '1h' });
++};
++const effective = () => {
++  const r = db.prepare("SELECT value FROM app_settings WHERE key = 'rbac_permission_matrix'").get();
++  const saved = r ? JSON.parse(r.value) : {};
++  return (tier, mod) => (saved[tier] && saved[tier][mod]) || DEFAULT_PERMISSION_MATRIX[tier][mod] || [];
++};
++async function seTechnicalData() {
++  const res = await fetch(`${server.baseUrl}/api/leads/${LEAD_ID}/technical-data`, { headers: { Cookie: `tp_token=${tokenFor(users.rajesh)}` } });
++  let body = null; try { body = await res.json(); } catch (_) {}
++  return { status: res.status, module: body && body.module };
++}
++
++async function openUsersPanel(userId) {
++  await cdp('Network.setCookie', { url: server.baseUrl, name: 'tp_token', value: tokenFor(userId), httpOnly: true, sameSite: 'Lax' });
++  await cdp('Page.navigate', { url: `${server.baseUrl}/` });
++  await waitFor(() => evaluate(`!!document.getElementById('userBox')?.innerText.trim()`), 'CRM loaded', 20000);
++  await evaluate(`document.getElementById('navAdmin').click()`);
++  await waitFor(() => evaluate(`document.querySelector('.view.active')?.id === 'view-admin'`), 'admin view');
++  await evaluate(`switchSetupPanel('setup-panel-users')`);
++  await waitFor(() => evaluate(`document.querySelectorAll('#rbacMatrixBody tr').length >= 21 && !!document.querySelector('#rbacRoleSelect option[value="sales_engineer"]')`), 'matrix rendered');
++  await evaluate(`(() => { const s = document.getElementById('rbacRoleSelect'); s.value = 'sales_engineer'; s.dispatchEvent(new Event('change')); })()`);
++  await waitFor(() => evaluate(`!!document.querySelector('#rbacMatrixBody .rbac-perm-chk[data-module="technical_data"][data-action="V"]')`), 'sales_engineer rows');
++}
++async function setBoxes(mod, actions, checked) {
++  await evaluate(`(() => { for (const a of ${JSON.stringify(actions)}) {
++    const el = document.querySelector('#rbacMatrixBody .rbac-perm-chk[data-module="${mod}"][data-action="' + a + '"]');
++    if (el && el.checked !== ${checked}) el.click();
++  } })()`);
++}
++async function save() {
++  await evaluate(`document.getElementById('toastWrap').innerHTML = ''`);
++  await evaluate(`document.querySelector('button[onclick="saveSelectedRoleMatrix()"]').click()`);
++  return waitFor(() => evaluate(`(document.getElementById('toastWrap').textContent || '').trim()`), 'save toast');
++}
++
++async function run() {
++  server = await tb.startTestServer({ env: { SMTP_HOST: '', WA_ACCESS_TOKEN: '' } });
++  const port = await tb.findFreePort();
++  chrome = spawn(CHROME_PATH, ['--headless=new', '--no-sandbox', '--disable-gpu', '--window-size=1440,950',
++    `--remote-debugging-port=${port}`, `--user-data-dir=${path.join(process.env.TEST_TEMP_ROOT, 'chrome-profile')}`], { stdio: 'ignore', windowsHide: true });
++  let tabs;
++  await waitFor(async () => { tabs = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json(); return tabs?.find((t) => t.type === 'page'); }, 'Chrome CDP page', 20000);
++  ws = new WebSocket(tabs.find((t) => t.type === 'page').webSocketDebuggerUrl);
++  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
++  ws.onmessage = (event) => {
++    const m = JSON.parse(event.data);
++    if (m.id && pending.has(m.id)) { const r = pending.get(m.id); pending.delete(m.id); r(m); return; }
++    if (m.method === 'Runtime.consoleAPICalled' && (m.params.type === 'error' || m.params.type === 'warning')) {
++      consoleErrors.push(`[${phase}] ${m.params.type}: ${(m.params.args || []).map((a) => a.value || a.description || '').join(' ')}`);
++    } else if (m.method === 'Runtime.exceptionThrown') {
++      consoleErrors.push(`[${phase}] uncaught: ${m.params.exceptionDetails?.exception?.description || m.params.exceptionDetails?.text}`);
++    } else if (m.method === 'Network.responseReceived' && m.params.response.status >= 400) {
++      failedRequests.push(`[${phase}] ${m.params.response.status} ${m.params.response.url.replace(server.baseUrl, '')}`);
++    }
++  };
++  await cdp('Page.enable'); await cdp('Runtime.enable'); await cdp('Network.enable');
++
++  // Super Admin: the panel renders real role codes and module labels.
++  phase = 'super_admin';
++  await openUsersPanel(users.admin);
++  const rendered = await evaluate(`({ roles: [...document.querySelectorAll('#rbacRoleSelect option')].map((o) => o.value), rows: document.querySelectorAll('#rbacMatrixBody tr').length, firstLabel: document.querySelector('#rbacMatrixBody tr td')?.textContent.trim(), tdV: document.querySelector('#rbacMatrixBody .rbac-perm-chk[data-module="technical_data"][data-action="V"]').checked })`);
++  check('editor renders role codes, 21 module rows with labels, and current permissions',
++    rendered.roles.includes('sales_engineer') && rendered.roles.includes('branch_head') && rendered.rows === 21 && rendered.firstLabel === 'Enquiries and Leads' && rendered.tdV === true,
++    `roles=${rendered.roles.length} rows=${rendered.rows} first="${rendered.firstLabel}" technical_data.V=${rendered.tdV}`);
++
++  const before = await seTechnicalData();
++  check('baseline: Sales Engineer can read technical data', before.status === 200, `status=${before.status}`);
++
++  await setBoxes('technical_data', ['V', 'C', 'E'], false);
++  const toast1 = await save();
++  check('Super Admin unticks Technical Data for Sales Engineer and saves', toast1.includes('Saved module permissions for sales_engineer') && effective()('sales_engineer', 'technical_data').length === 0,
++    `toast="${toast1}" saved=${JSON.stringify(effective()('sales_engineer', 'technical_data'))}`);
++  const denied = await seTechnicalData();
++  check('the saved change takes effect: Sales Engineer is denied by the matrix', denied.status === 403 && denied.module === 'technical_data', `status=${denied.status} module=${denied.module}`);
++
++  await openUsersPanel(users.admin);
++  const reloaded = await evaluate(`document.querySelector('#rbacMatrixBody .rbac-perm-chk[data-module="technical_data"][data-action="V"]').checked`);
++  check('after reload the editor shows the saved (unticked) state', reloaded === false, `technical_data.V checked=${reloaded}`);
++  await setBoxes('technical_data', ['V', 'C', 'E'], true);
++  const toast2 = await save();
++  const restored = await seTechnicalData();
++  check('ticking again and saving restores access', toast2.includes('Saved module permissions') && restored.status === 200
++    && JSON.stringify(effective()('sales_engineer', 'technical_data')) === JSON.stringify(DEFAULT_PERMISSION_MATRIX.sales_engineer.technical_data),
++    `status=${restored.status} saved=${JSON.stringify(effective()('sales_engineer', 'technical_data'))}`);
++
++  // CRM Admin: a commercial grant is refused and the screen says so.
++  phase = 'crm_admin';
++  await openUsersPanel(crmAdminId);
++  await setBoxes('discount_approvals', ['A'], true);
++  const toast3 = await save();
++  check('CRM Admin granting Approve on discount approvals: screen reports it as ignored, nothing saved',
++    toast3.includes('ignored') && toast3.includes('sales_engineer.discount_approvals') && !effective()('sales_engineer', 'discount_approvals').includes('A'),
++    `toast="${toast3}" saved=${JSON.stringify(effective()('sales_engineer', 'discount_approvals'))}`);
++
++  console.log(`[browser] console errors/warnings: ${JSON.stringify(consoleErrors)}`);
++  console.log(`[browser] 4xx/5xx responses: ${JSON.stringify(failedRequests)}`);
++  const saProblems = [...consoleErrors, ...failedRequests].filter((x) => x.startsWith('[super_admin]'));
++  const settingsFailures = failedRequests.filter((x) => x.includes('/api/settings'));
++  check('Super Admin session: no console errors, warnings or failed requests', saProblems.length === 0, JSON.stringify(saProblems));
++  check('no failed /api/settings requests in any session (editor load and save)', settingsFailures.length === 0, JSON.stringify(settingsFailures));
++  const crmDash = failedRequests.filter((x) => x.startsWith('[crm_admin]') && !x.includes('/api/settings'));
++  if (crmDash.length) console.log(`[finding] CRM Admin landing page requests ${crmDash.length} endpoints its role is refused (403), e.g. ${crmDash.slice(0, 3).join(', ')} - not part of the matrix editor`);
++}
++
++run().catch((err) => check('harness execution', false, err.stack || err.message)).finally(async () => {
++  try { ws?.close(); } catch (_) {}
++  try { chrome?.kill(); } catch (_) {}
++  if (server) await tb.stopChild(server.child);
++  try { db.close(); } catch (_) {}
++  const passed = results.filter(Boolean).length;
++  console.log(`TOTAL: ${results.length} | PASSED: ${passed} | FAILED: ${results.length - passed}`);
++  process.exitCode = passed === results.length && results.length > 0 ? 0 : 1;
++});

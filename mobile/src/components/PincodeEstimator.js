@@ -91,9 +91,11 @@ export default function PincodeEstimator({ defaultPincode = '' }) {
                 </View>
               )}
             </View>
-            <View style={styles.codBadge}>
-              <Text style={styles.codText}>COD Available</Text>
-            </View>
+            {result.availableCouriers.some((c) => c.cod === 1) && (
+              <View style={styles.codBadge}>
+                <Text style={styles.codText}>COD Available</Text>
+              </View>
+            )}
           </View>
 
           {result.availableCouriers && result.availableCouriers.length > 0 && (
@@ -103,7 +105,7 @@ export default function PincodeEstimator({ defaultPincode = '' }) {
                 style={styles.toggleCouriersBtn}
               >
                 <Text style={styles.toggleCouriersText}>
-                  🚚 {result.availableCouriers.length} Express Partners (Delhivery, Blue Dart, Ekart) {showCouriers ? '▲' : '▼'}
+                  🚚 {result.availableCouriers.length} Express Partners ({result.availableCouriers.slice(0, 3).map((c) => c.courierName).join(', ')}) {showCouriers ? '▲' : '▼'}
                 </Text>
               </TouchableOpacity>
 

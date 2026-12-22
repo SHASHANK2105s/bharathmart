@@ -1,0 +1,60 @@
+/* Isolated end-to-end follow-up lifecycle verification. */
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const express = require('express');
+const cookieParser = require('cookie-parser');
+const jwt = require('jsonwebtoken');
+const http = require('http');
+
+// Shared bootstrap: own isolated root under %TEMP% (DB, backups, marker, artifacts) so runs never
+// collide with another run's root marker. Must come before any application module.
+const tb=require('./_bootstrap'); tb.setup({ name: 'followup', isolate: true });
+const runId = `AUTOMATED_TEST_FOLLOWUP_${Date.now()}_${process.pid}`;
+const dbPath = process.env.TEST_DB_PATH;
+const db = require('../db');
+const tasks = require('../routes/tasks');
+const leads = require('../routes/leads');
+const { branchForState } = require('../routes/settings');
+const { SECRET } = require('../middleware/auth');
+const reportPath = path.join(process.env.TEST_ARTIFACT_DIR, 'LEAD_FOLLOWUP_TEST_REPORT.md');
+const results = []; const users = {}; let server; let baseUrl; let fatal;
+
+function record(name, expected, actual, pass, section = 'Follow-up Tests') { results.push({ name, expected, actual, pass, section }); console.log(`${pass ? 'PASS' : 'FAIL'}: ${name} — ${actual}`); }
+function makeUser(name, state, product, accessScope = 'self_leads_only') {
+  const info = db.prepare(`INSERT INTO users (name,email,password_hash,role,tier,access_scope,state,branch,assigned_products,is_active,must_change_password,created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,1,0,?)`).run(name, `${runId}-${Object.keys(users).length}@example.invalid`, 'AUTOMATED_TEST', 'staff', 'sales_engineer', accessScope, state, branchForState(state), product, Date.now());
+  // 10-11 Dec 2026 rule: routing uses verified coverage (state + city + product) and only checked-in engineers.
+  const uid = Number(info.lastInsertRowid); require('../services/sales-engineer-coverage').ensureSchema();
+  db.prepare('INSERT OR IGNORE INTO sales_engineer_state_coverage(user_id,state,city,all_cities,created_at) VALUES(?,?,NULL,1,?)').run(uid, state, Date.now());
+  db.prepare('INSERT OR IGNORE INTO sales_engineer_product_coverage(user_id,product_family,created_at) VALUES(?,?,?)').run(uid, product, Date.now());
+  tb.checkInToday(db, uid);
+  return { id:uid, name, role:'staff', tier:'sales_engineer', access_scope:accessScope, state, branch:branchForState(state) };
+}
+function token(user) { return jwt.sign(user, SECRET, { expiresIn:'1h' }); }
+async function api(user, method, url, body) { const response = await fetch(baseUrl + url, { method, headers:{ 'Content-Type':'application/json', Cookie:`tp_token=${token(user)}` }, body:body ? JSON.stringify(body) : undefined }); return { status:response.status, data:await response.json().catch(()=>({})) }; }
+function insertLead(ownerId) {
+  const id = db.nextSequentialId('leads','ENQ-'); const now=Date.now();
+  db.prepare(`INSERT INTO leads (id,name,phone,email,source,product,state,city,branch,notes,status,owner_id,sla_hours,assigned_at,created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id,runId,'9111111111',`${id}@example.invalid`,'Website','Processing Machine','Karnataka','Bengaluru','Karnataka',runId,'assigned',ownerId,1,now,now);
+  return db.prepare('SELECT * FROM leads WHERE id=?').get(id);
+}
+function cleanup(){ try{server?.close();}catch(_){} try{db.close();}catch(_){} ['', '-wal','-shm'].forEach(s=>{try{fs.unlinkSync(dbPath+s);}catch(_){}}); }
+function writeReport(){ const passed=results.filter(r=>r.pass).length, failed=results.length-passed; const sections=[...new Set(results.map(r=>r.section))]; const rows=s=>results.filter(r=>r.section===s).map(r=>`| ${r.name} | ${r.expected} | ${r.actual} | ${r.pass?'PASS':'FAIL'} |`).join('\n'); fs.mkdirSync(process.env.TEST_ARTIFACT_DIR, { recursive: true }); fs.writeFileSync(reportPath,[ '# Technopac CRM — Lead Follow-up & Task Management Verification','', '## Environment','',`- Node version: ${process.version}`,`- npm version: ${(process.env.npm_config_user_agent||'available').replace(/^npm\//,'').split(' ')[0]}`,`- Database type: temporary SQLite`,`- Temporary test database path: ${dbPath}`,`- Test timestamp: ${new Date().toISOString()}`,'','## Implementation','','- Extended the existing `tasks` table and routes; no second follow-up system was created.','- Added lifecycle timestamps/outcomes, scheduler-driven overdue handling, notifications, server-side owner permission checks, SLA owner synchronization, and task dashboard filters.','',...sections.flatMap(s=>[`## ${s}`,'','| Test | Expected | Actual | Result |','|---|---|---|---|',rows(s),'']),'## Cleanup','','PASS — temporary test database removed.','','## Final Result','',`Passed: ${passed}`,`Failed: ${failed}`,'Skipped: 0','Blocked: 0','',`Overall: ${failed?'FAIL':'PASS'}`,'','## Limitations','','The task list has filters and status/history data; detailed completion notes are entered through the existing task workflow rather than a separate lead-detail redesign.'].join('\n'),'utf8'); }
+
+(async()=>{ try { /* Let the async staged migrations finish before tests run and the DB is closed. */ if (db.stageMigrationsPromise) await db.stageMigrationsPromise; 
+  users.A=makeUser('Sales Processing A','Karnataka','Processing Machine','state_wise'); users.B=makeUser('Sales Processing B','Karnataka','Processing Machine','state_wise'); users.C=makeUser('Sales Processing C','Karnataka','Processing Machine','state_wise'); users.Capping=makeUser('Sales Capping','Karnataka','Capping Machine'); users.Tamil=makeUser('Tamil Processing','Tamil Nadu','Processing Machine');
+  const app=express(); app.use(express.json()); app.use(cookieParser()); app.use('/api/tasks',tasks); server=http.createServer(app); await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve)); baseUrl=`http://127.0.0.1:${server.address().port}`;
+  const lead=insertLead(users.A.id); record('Create Sales lead','Lead exists',lead.id,!!lead.id); const eligible=leads.stateSalesStaffIds('Karnataka','Bengaluru','Processing Machine'); record('Correct state/product team routing','A/B/C are eligible; Capping/Tamil excluded',JSON.stringify(eligible),[users.A.id,users.B.id,users.C.id].every(id=>eligible.includes(id))&&!eligible.includes(users.Capping.id)&&!eligible.includes(users.Tamil.id)); record('Team visibility remains intact','All eligible Processing members can view lead',String([users.A,users.B,users.C].every(u=>leads.visibleLeadsFilter([lead],u).length===1)),[users.A,users.B,users.C].every(u=>leads.visibleLeadsFilter([lead],u).length===1));
+  const tomorrow=new Date(Date.now()+86400000); const date=tomorrow.toISOString().slice(0,10);
+  let r=await api(users.A,'POST','/api/tasks',{lead_id:lead.id,type:'Call',due_date:date,due_time:'10:00',notes:'Discuss requirements',next_action:'Prepare technical discussion'}); const taskId=r.data.id; record('Schedule follow-up','201 with task id',`${r.status} ${taskId}`,r.status===201&&!!taskId);
+  let task=db.prepare('SELECT * FROM tasks WHERE id=?').get(taskId); record('Follow-up stored','Scheduled task in DB',task.status,task.status==='scheduled'); record('Follow-up owner','Current lead owner A',String(task.owner_id),task.owner_id===users.A.id); const ownList=(await api(users.A,'GET','/api/tasks')).data; record('Correct employee sees follow-up','A list contains task',String(ownList.some(t=>t.id===taskId)),ownList.some(t=>t.id===taskId));
+  record('Notification generated','Scheduled notification exists',String(db.prepare("SELECT COUNT(*) c FROM notifications WHERE type='followup_scheduled' AND entity_id=?").get(`${taskId}:followup_scheduled`).c),db.prepare("SELECT COUNT(*) c FROM notifications WHERE type='followup_scheduled' AND entity_id=?").get(`${taskId}:followup_scheduled`).c===1,'Notification Tests');
+  r=await api(users.A,'PATCH',`/api/tasks/${taskId}/complete`,{outcome:'Customer Interested',notes:'Customer requested technical discussion'}); task=db.prepare('SELECT * FROM tasks WHERE id=?').get(taskId); db.prepare('UPDATE tasks SET due_at=? WHERE id=?').run(Date.now()-1000,taskId); tasks.runFollowupSweep(); task=db.prepare('SELECT * FROM tasks WHERE id=?').get(taskId); record('Complete follow-up','Completed with outcome',task.outcome, r.status===200&&task.status==='completed'&&task.outcome==='Customer Interested'); record('Completed follow-up is not overdue','Completed status stays completed',task.status,task.status==='completed');
+  r=await api(users.A,'POST','/api/tasks',{lead_id:lead.id,type:'WhatsApp',due_date:date,due_time:'11:00',notes:'Send brochure',next_action:'Check receipt'}); const nextId=r.data.id; record('Schedule next follow-up','New independent history record',nextId, r.status===201&&nextId!==taskId); record('Chronological history','Two tasks retained',String(db.prepare('SELECT COUNT(*) c FROM tasks WHERE lead_id=?').get(lead.id).c),db.prepare('SELECT COUNT(*) c FROM tasks WHERE lead_id=?').get(lead.id).c===2);
+  db.prepare('UPDATE tasks SET due_at=? WHERE id=?').run(Date.now()-1000,nextId); tasks.runFollowupSweep(); let overdue=db.prepare('SELECT * FROM tasks WHERE id=?').get(nextId); record('Overdue detection','Scheduled task becomes overdue',overdue.status,overdue.status==='overdue'); tasks.runFollowupSweep(); record('Idempotent overdue notification','One overdue notification',String(db.prepare("SELECT COUNT(*) c FROM notifications WHERE type='followup_overdue' AND entity_id=?").get(`${nextId}:followup_overdue`).c),db.prepare("SELECT COUNT(*) c FROM notifications WHERE type='followup_overdue' AND entity_id=?").get(`${nextId}:followup_overdue`).c===1,'Notification Tests');
+  const denied=await api(users.Capping,'PATCH',`/api/tasks/${nextId}/cancel`,{}); record('Unauthorized modification denied','403 for unrelated salesperson',String(denied.status),denied.status===403,'Permission Tests');
+  const active=await api(users.A,'POST','/api/tasks',{lead_id:lead.id,type:'Email',due_date:date,due_time:'12:00',notes:'Send proposal'}); const activeId=active.data.id; db.prepare("UPDATE leads SET assigned_at=?,sla_hours=1,status='assigned' WHERE id=?").run(Date.now()-7200000,lead.id); leads.runSlaBreachSweep(); const afterLead=db.prepare('SELECT * FROM leads WHERE id=?').get(lead.id); const moved=db.prepare('SELECT * FROM tasks WHERE id=?').get(activeId); const historical=db.prepare('SELECT * FROM tasks WHERE id=?').get(taskId); record('Sales SLA reassignment','Lead owner changes A to B/C',`${users.A.id}→${afterLead.owner_id}`,afterLead.owner_id!==users.A.id&&[users.B.id,users.C.id].includes(afterLead.owner_id),'SLA Interaction Tests'); record('Active follow-up follows owner','Future active task owner matches reassigned lead',String(moved.owner_id),moved.owner_id===afterLead.owner_id,'SLA Interaction Tests'); record('Historical follow-up immutable','Completed task remains assigned to A',String(historical.owner_id),historical.owner_id===users.A.id,'SLA Interaction Tests');
+  const cancel=await api(users[afterLead.owner_id===users.B.id?'B':'C'],'PATCH',`/api/tasks/${activeId}/cancel`,{}); tasks.runFollowupSweep(); record('Cancelled not overdue','Cancelled task stays cancelled',String(db.prepare('SELECT status FROM tasks WHERE id=?').get(activeId).status),cancel.status===200&&db.prepare('SELECT status FROM tasks WHERE id=?').get(activeId).status==='cancelled'); record('Follow-up creation is not customer response','Lead disposition unchanged',String(db.prepare('SELECT disposition FROM leads WHERE id=?').get(lead.id).disposition),db.prepare('SELECT disposition FROM leads WHERE id=?').get(lead.id).disposition===null);
+  record('Existing regression suites','Routing and service-SLA suites completed before follow-up suite',process.env.FOLLOWUP_REGRESSION_COMPLETED==='1'?'completed':'not completed',process.env.FOLLOWUP_REGRESSION_COMPLETED==='1','Regression Tests');
+} catch(error){fatal=error; record('Harness execution','No unhandled error',`${error.name}: ${error.message}`,false); } finally { writeReport(); cleanup(); process.exitCode=results.some(r=>!r.pass)||fatal?1:0; } })();

@@ -41,8 +41,8 @@ export default function CallSellerModal({
   const whatsappUrl = whatsappNumber
     ? `https://wa.me/${whatsappNumber.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(
         productName
-          ? `Hello ${sellerName}, I am interested in ${productName} on TechnoMart. Please share details.`
-          : `Hello ${sellerName}, I found your profile on TechnoMart and would like to connect.`
+          ? `Hello ${sellerName}, I am interested in ${productName} on BharathMart. Please share details.`
+          : `Hello ${sellerName}, I found your profile on BharathMart and would like to connect.`
       )}`
     : null;
 
@@ -166,7 +166,7 @@ export default function CallSellerModal({
           {/* Zero Fraud Trust Note */}
           <div className="flex items-center gap-2 text-[11px] text-gray-500 justify-center pt-1 border-t border-gray-100">
             <ShieldCheck size={14} className="text-emerald-600 shrink-0" />
-            <span>TechnoMart 100% Escrow Protection covers all transactions</span>
+            <span>BharathMart 100% Escrow Protection covers all transactions</span>
           </div>
 
           {/* Done Button */}

@@ -6,6 +6,8 @@ import { AuthedRequest, requireAuth, requireRole } from "../middleware/auth";
 import { notify } from "../lib/notify";
 import { auditLogger } from "../services/auditLogger.service";
 import { resolveEffectiveUnitPrice, validateMoq } from "../utils/b2bPricing";
+import { evaluateCouponEligibility } from "../utils/couponEngine";
+import { fromPaise, toPaise } from "../utils/money";
 
 const router = Router();
 
@@ -133,6 +135,15 @@ const sellerCouponSchema = z.object({
   productIds: z.array(z.string()).max(100).optional(),
   targetUserIds: z.array(z.string()).max(500).optional(),
   stackable: z.boolean().optional(),
+  perUserLimit: z.number().int().min(1).max(100).optional().nullable(),
+  firstOrderOnly: z.boolean().optional().default(false),
+  primeOnly: z.boolean().optional().default(false),
+  isClippable: z.boolean().optional().default(true),
+  badgeText: z.string().trim().max(40).optional().nullable(),
+  targetSegment: z
+    .enum(["ALL", "NEW_BUYERS", "PRIME_ONLY", "CART_ABANDONERS", "REPEAT_BUYERS", "B2B_VERIFIED"])
+    .optional()
+    .default("ALL"),
   startsAt: z.string().datetime().optional(),
   expiresAt: z.string().datetime().optional(),
 });
@@ -143,6 +154,7 @@ router.get("/seller/coupons", requireAuth, requireRole("SELLER"), async (req: Au
     if (!seller) return res.status(404).json({ error: "Seller profile not found" });
     const coupons = await prisma.coupon.findMany({
       where: { sellerId: seller.id },
+      include: { _count: { select: { redemptions: true, clippedBy: true } } },
       orderBy: { createdAt: "desc" },
     });
     res.json(coupons);
@@ -158,6 +170,17 @@ router.post("/seller/coupons", requireAuth, requireRole("SELLER"), async (req: A
     const data = sellerCouponSchema.parse(req.body);
     if (data.discountType === "PERCENT" && data.discountValue > 80) {
       return res.status(400).json({ error: "Seller percentage coupons cannot exceed 80%." });
+    }
+    if (data.targetSegment === "CART_ABANDONERS" || data.targetSegment === "REPEAT_BUYERS") {
+      const verifiedBrand = await prisma.brandRegistry.findFirst({
+        where: { sellerId: seller.id, status: "VERIFIED" },
+        select: { id: true },
+      });
+      if (!verifiedBrand) {
+        return res.status(403).json({
+          error: "Brand Tailored segment coupons require an approved Brand Registry trademark.",
+        });
+      }
     }
     if (data.productIds && data.productIds.length > 0) {
       const owned = await prisma.product.count({
@@ -175,6 +198,8 @@ router.post("/seller/coupons", requireAuth, requireRole("SELLER"), async (req: A
         ...data,
         code: upper,
         sellerId: seller.id,
+        applicableTo: "ORDER",
+        badgeText: data.badgeText || null,
         startsAt: data.startsAt ? new Date(data.startsAt) : undefined,
         expiresAt: data.expiresAt ? new Date(data.expiresAt) : undefined,
       },
@@ -185,11 +210,29 @@ router.post("/seller/coupons", requireAuth, requireRole("SELLER"), async (req: A
   }
 });
 
-// Validate a stack of candidate coupon codes against cart items server-side
+router.patch("/seller/coupons/:id/toggle", requireAuth, requireRole("SELLER"), async (req: AuthedRequest, res, next) => {
+  try {
+    const seller = await prisma.sellerProfile.findUnique({ where: { userId: req.user!.id } });
+    if (!seller) return res.status(404).json({ error: "Seller profile not found" });
+    const existing = await prisma.coupon.findUnique({ where: { id: req.params.id } });
+    if (!existing || existing.sellerId !== seller.id) {
+      return res.status(404).json({ error: "Coupon not found" });
+    }
+    const updated = await prisma.coupon.update({
+      where: { id: existing.id },
+      data: { active: !existing.active },
+    });
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Validate a stack of candidate coupon codes against cart items server-side (max 1 platform + 1 seller coupon)
 router.post("/coupons/validate-stack", requireAuth, async (req: AuthedRequest, res, next) => {
   try {
     const schema = z.object({
-      codes: z.array(z.string().min(2).max(30)).min(1).max(5),
+      codes: z.array(z.string().min(2).max(30)).min(1).max(2),
       items: z
         .array(
           z.object({
@@ -230,26 +273,20 @@ router.post("/coupons/validate-stack", requireAuth, async (req: AuthedRequest, r
     }
 
     const subtotalInr = resolvedLines.reduce((s, l) => s + l.lineTotal, 0);
-    const now = new Date();
-    const applied: Array<{ code: string; discountInr: number; stackable: boolean }> = [];
+    const applied: Array<{ code: string; discountInr: number; stackable: boolean; sellerId: string | null }> = [];
     let nonStackableCount = 0;
+    let platformCount = 0;
 
     for (const code of normalizedCodes) {
-      const coupon = couponByCode.get(code);
+      const coupon = couponByCode.get(code) || null;
       if (!coupon || !coupon.active) {
         return res.status(400).json({ error: `Coupon ${code} is invalid or inactive` });
       }
-      if (coupon.startsAt && coupon.startsAt > now) {
-        return res.status(400).json({ error: `Coupon ${code} has not started yet` });
-      }
-      if (coupon.expiresAt && coupon.expiresAt < now) {
-        return res.status(400).json({ error: `Coupon ${code} has expired` });
-      }
-      if (coupon.usageLimit != null && coupon.usedCount >= coupon.usageLimit) {
-        return res.status(400).json({ error: `Coupon ${code} reached its usage limit` });
-      }
-      if (coupon.targetUserIds.length > 0 && !coupon.targetUserIds.includes(req.user!.id)) {
-        return res.status(403).json({ error: `Coupon ${code} is not assigned to your account` });
+      if (!coupon.sellerId) {
+        platformCount += 1;
+        if (platformCount > 1) {
+          return res.status(400).json({ error: "Only one BharathMart platform coupon can be applied per order." });
+        }
       }
       if (!coupon.stackable) {
         nonStackableCount += 1;
@@ -267,15 +304,22 @@ router.post("/coupons/validate-stack", requireAuth, async (req: AuthedRequest, r
       if (eligibleSum <= 0) {
         return res.status(400).json({ error: `Coupon ${code} does not match any products in cart.` });
       }
-      if (coupon.minOrderAmount != null && eligibleSum < coupon.minOrderAmount) {
-        return res.status(400).json({ error: `Coupon ${code} requires minimum ₹${coupon.minOrderAmount} on eligible items.` });
+
+      const check = await evaluateCouponEligibility(prisma, {
+        coupon,
+        userId: req.user!.id,
+        scope: "ORDER",
+        eligiblePaise: toPaise(eligibleSum),
+      });
+      if (!check.ok) {
+        return res.status(check.status).json({ error: check.error });
       }
-      let disc = coupon.discountType === "PERCENT" ? (eligibleSum * coupon.discountValue) / 100 : coupon.discountValue;
-      if (coupon.maxDiscountAmount != null && coupon.maxDiscountAmount > 0) {
-        disc = Math.min(disc, coupon.maxDiscountAmount);
-      }
-      disc = Math.min(disc, eligibleSum);
-      applied.push({ code: coupon.code, discountInr: Math.round(disc * 100) / 100, stackable: coupon.stackable });
+      applied.push({
+        code: coupon.code,
+        discountInr: fromPaise(check.discountPaise),
+        stackable: coupon.stackable,
+        sellerId: coupon.sellerId ?? null,
+      });
     }
 
     const totalDiscountInr = Math.min(

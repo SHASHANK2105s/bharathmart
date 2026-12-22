@@ -3,6 +3,11 @@ import { Star, ShieldCheck, X, Play } from "lucide-react";
 import { api } from "../api/client";
 import { Review } from "../types";
 import { useAuthStore } from "../store/authStore";
+import CriteriaStarRating, {
+  PRODUCT_RATING_CRITERIA,
+  computeCriteriaAverage,
+  hasAllCriteriaRated,
+} from "./CriteriaStarRating";
 
 interface Breakdown {
   star: number;
@@ -15,8 +20,11 @@ export default function ProductReviews({ productId, sellerId }: { productId: str
   const [average, setAverage] = useState(0);
   const [count, setCount] = useState(0);
   const [breakdown, setBreakdown] = useState<Breakdown[]>([]);
+  const [criteriaAverages, setCriteriaAverages] = useState<Record<string, { average: number; count: number }>>({});
   const [showForm, setShowForm] = useState(false);
-  const [rating, setRating] = useState(5);
+  const [criteriaValues, setCriteriaValues] = useState<Record<string, number>>({});
+  const [ratingValidationError, setRatingValidationError] = useState<string | null>(null);
+  const [highlightMissing, setHighlightMissing] = useState(false);
   const [comment, setComment] = useState("");
   const [images, setImages] = useState<string[]>([]);
   const [videos, setVideos] = useState<string[]>([]);
@@ -27,12 +35,16 @@ export default function ProductReviews({ productId, sellerId }: { productId: str
   const [lightbox, setLightbox] = useState<{ url: string; kind: "image" | "video" } | null>(null);
 
   function load() {
-    api.get(`/reviews/product/${productId}`).then((res) => {
-      setReviews(res.data.reviews);
-      setAverage(res.data.average);
-      setCount(res.data.count);
-      setBreakdown(res.data.breakdown);
-    });
+    api
+      .get(`/reviews/product/${productId}`)
+      .then((res) => {
+        setReviews(res.data.reviews);
+        setAverage(res.data.average);
+        setCount(res.data.count);
+        setBreakdown(res.data.breakdown);
+        setCriteriaAverages(res.data.criteriaAverages || {});
+      })
+      .catch(() => undefined);
   }
 
   useEffect(() => {
@@ -67,15 +79,33 @@ export default function ProductReviews({ productId, sellerId }: { productId: str
 
   async function submitReview(e: FormEvent) {
     e.preventDefault();
+    if (!hasAllCriteriaRated(criteriaValues, PRODUCT_RATING_CRITERIA)) {
+      setHighlightMissing(true);
+      setRatingValidationError("Please rate all 5 product & delivery criteria before posting your review.");
+      return;
+    }
+    setRatingValidationError(null);
+    setHighlightMissing(false);
+    const overall = Math.max(1, Math.min(5, Math.round(computeCriteriaAverage(criteriaValues, PRODUCT_RATING_CRITERIA))));
     setSubmitting(true);
     try {
-      await api.post("/reviews", { sellerId, productId, rating, comment: comment || undefined, images, videos });
+      await api.post("/reviews", {
+        sellerId,
+        productId,
+        rating: overall,
+        criteriaRatings: criteriaValues,
+        comment: comment || undefined,
+        images,
+        videos,
+      });
       setComment("");
-      setRating(5);
+      setCriteriaValues({});
       setImages([]);
       setVideos([]);
       setShowForm(false);
       load();
+    } catch (err: any) {
+      setRatingValidationError(err?.response?.data?.error || "Could not submit your review. Please try again.");
     } finally {
       setSubmitting(false);
     }
@@ -112,6 +142,24 @@ export default function ProductReviews({ productId, sellerId }: { productId: str
               </div>
             );
           })}
+
+          {Object.keys(criteriaAverages).length > 0 && (
+            <div className="pt-3 mt-3 border-t border-slate-200 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-5 gap-2">
+              {PRODUCT_RATING_CRITERIA.map((cr) => {
+                const stat = criteriaAverages[cr.key];
+                if (!stat) return null;
+                return (
+                  <div key={cr.key} className="rounded-lg bg-slate-50 dark:bg-slate-800/60 px-2.5 py-1.5 text-[11px]">
+                    <p className="text-slate-500 dark:text-slate-400 truncate">{cr.label}</p>
+                    <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1 mt-0.5">
+                      <Star size={11} className="fill-amber-400 text-amber-500" />
+                      {stat.average.toFixed(1)}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 
@@ -122,14 +170,22 @@ export default function ProductReviews({ productId, sellerId }: { productId: str
       )}
 
       {showForm && (
-        <form onSubmit={submitReview} className="card p-5 mb-6 space-y-3">
-          <div className="flex items-center gap-1">
-            {[1, 2, 3, 4, 5].map((s) => (
-              <button key={s} type="button" onClick={() => setRating(s)}>
-                <Star size={22} className="text-brand-yellow" fill={s <= rating ? "currentColor" : "none"} />
-              </button>
-            ))}
-          </div>
+        <form onSubmit={submitReview} className="card p-5 mb-6 space-y-4">
+          <CriteriaStarRating
+            criteria={PRODUCT_RATING_CRITERIA}
+            values={criteriaValues}
+            onChange={(next) => {
+              setCriteriaValues(next);
+              if (hasAllCriteriaRated(next, PRODUCT_RATING_CRITERIA)) {
+                setRatingValidationError(null);
+                setHighlightMissing(false);
+              }
+            }}
+            validationError={ratingValidationError}
+            highlightMissing={highlightMissing}
+            title="Rate This Product Across 5 Criteria"
+            subtitle="Click stars across Build Quality, Value, Packaging, Accuracy & Delivery"
+          />
           <textarea
             value={comment}
             onChange={(e) => setComment(e.target.value)}
@@ -217,6 +273,22 @@ export default function ProductReviews({ productId, sellerId }: { productId: str
               ))}
             </div>
             {r.comment && <p className="text-sm text-brand-text/80">{r.comment}</p>}
+            {r.criteriaRatings && typeof r.criteriaRatings === "object" && (
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {PRODUCT_RATING_CRITERIA.map((cr) => {
+                  const val = (r.criteriaRatings as Record<string, number>)?.[cr.key];
+                  if (!val) return null;
+                  return (
+                    <span
+                      key={cr.key}
+                      className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300"
+                    >
+                      {cr.label}: {val}★
+                    </span>
+                  );
+                })}
+              </div>
+            )}
 
             {((r.images && r.images.length > 0) || (r.videos && r.videos.length > 0)) && (
               <div className="flex flex-wrap gap-2 mt-2">

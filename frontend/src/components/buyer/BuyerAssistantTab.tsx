@@ -3,7 +3,7 @@ import { FileText, RotateCcw, Search, ShoppingCart, Sparkles } from "lucide-reac
 import { api } from "../../api/client";
 import { useCartStore } from "../../store/cartStore";
 import { openInvoicePdf } from "../../utils/invoice";
-import { Pill, StatusBadge } from "../admin/shared";
+import { Pill, StatusBadge } from "../shared/ListRow";
 
 export default function BuyerAssistantTab() {
   const [hub, setHub] = useState<any>(null);
@@ -11,6 +11,7 @@ export default function BuyerAssistantTab() {
   const [recs, setRecs] = useState<any[]>([]);
   const [searching, setSearching] = useState(false);
   const [cartNotice, setCartNotice] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const addToCart = useCartStore((s) => s.add);
 
   async function handleQuickAdd(productId: string, qty: number, name: string) {
@@ -25,21 +26,30 @@ export default function BuyerAssistantTab() {
   }
 
   useEffect(() => {
-    api.get("/buyer-assistant/hub").then((res) => setHub(res.data)).catch(() => undefined);
+    api
+      .get("/buyer-assistant/hub")
+      .then((res) => setHub(res.data))
+      .catch((err: any) => setErrorMsg(err?.response?.data?.error || "Failed to load Buyer Smart Assistant."));
   }, []);
 
   async function runSearch(e: React.FormEvent) {
     e.preventDefault();
     if (query.trim().length < 2) return;
     setSearching(true);
+    setErrorMsg(null);
     try {
       const res = await api.post("/buyer-assistant/recommend", { query: query.trim() });
       setRecs(res.data?.recommendations || []);
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.error || "Failed to fetch recommendations.");
     } finally {
       setSearching(false);
     }
   }
 
+  if (errorMsg && !hub) {
+    return <div className="card p-6 text-sm text-red-600">{errorMsg}</div>;
+  }
   if (!hub) {
     return <div className="card p-8 text-center text-sm text-gray-500">Loading Smart Buyer Assistant...</div>;
   }
@@ -74,7 +84,7 @@ export default function BuyerAssistantTab() {
         {recs.length > 0 && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
             {recs.map((r) => (
-              <div key={r.productId} className="card p-3 flex justify-between items-center gap-2 text-xs">
+              <div key={r.productId} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 p-3 flex justify-between items-center gap-2 text-xs">
                 <div>
                   <p className="font-semibold text-sm">{r.name}</p>
                   <p className="text-gray-500">

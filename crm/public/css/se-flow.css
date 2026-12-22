@@ -1,0 +1,131 @@
+/* Sales Engineer flow screens (12 Dec 2026): My Day board, Design requests, workspace Design block.
+   Navy TECHNOPAC theme, white cards, green = done, amber = waiting, red = genuinely late. Status is always written
+   in words as well as coloured. */
+:root { --sf-navy: #0b2a5b; --sf-navy-2: #173f7a; --sf-line: #dfe5ef; --sf-muted: #5b6678; --sf-bg: #f5f7fb;
+  --sf-blue: #1d5fd1; --sf-blue-bg: #eaf1fd; --sf-green: #187a3c; --sf-green-bg: #e7f6ec; --sf-amber: #8a5a00; --sf-amber-bg: #fff4dc;
+  --sf-red: #b42318; --sf-red-bg: #fdecea; --sf-purple: #5b3cc4; --sf-purple-bg: #efeafd; --sf-grey: #4a5566; --sf-grey-bg: #eef1f5; }
+
+.sf-board { margin: 0 0 18px; }
+.sf-state { padding: 18px; color: var(--sf-muted); }
+.sf-state.sf-err, .sf-err { color: var(--sf-red); }
+.sf-ok { color: var(--sf-green); background: var(--sf-green-bg); border-radius: 8px; padding: 8px 12px; }
+.sf-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.sf-card { display: flex; align-items: center; gap: 10px; min-height: 84px; padding: 12px 14px; text-align: left; background: #fff; border: 1px solid var(--sf-line);
+  border-radius: 12px; cursor: pointer; font: inherit; color: var(--sf-navy); box-shadow: 0 1px 2px rgba(11, 42, 91, .05); }
+.sf-card:hover { border-color: var(--sf-blue); }
+.sf-card:focus-visible, .sf-btn:focus-visible, .sf-tab:focus-visible, .sf-dr-item:focus-visible { outline: 3px solid #8fb4f5; outline-offset: 2px; }
+.sf-card.on { border-color: var(--sf-navy); box-shadow: 0 0 0 2px var(--sf-navy) inset; }
+.sf-card-ico { font-size: 24px; width: 34px; text-align: center; }
+.sf-card-txt { flex: 1; display: flex; flex-direction: column; }
+.sf-card-label { font-size: 14px; font-weight: 600; line-height: 1.2; }
+.sf-card-n { font-size: 28px; line-height: 1.15; }
+.sf-card-go { font-size: 22px; color: var(--sf-muted); }
+.sf-card.t-red { background: #fff8f7; } .sf-card.t-red .sf-card-n { color: var(--sf-red); }
+.sf-card.t-amber { background: #fffaf0; } .sf-card.t-amber .sf-card-n { color: var(--sf-amber); }
+.sf-card.t-purple .sf-card-n { color: var(--sf-purple); }
+.sf-card.t-blue .sf-card-n { color: var(--sf-blue); }
+
+.sf-queue { background: #fff; border: 1px solid var(--sf-line); border-radius: 12px; padding: 14px; }
+.sf-queue-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.sf-queue-head h2 { margin: 0; font-size: 20px; color: var(--sf-navy); } .sf-queue-head h2 span { font-weight: 500; color: var(--sf-muted); }
+.sf-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.sf-tab { min-height: 38px; padding: 6px 14px; border: 1px solid var(--sf-line); border-radius: 8px; background: #fff; color: var(--sf-navy); font: inherit; font-weight: 600; cursor: pointer; }
+.sf-tab.on { background: var(--sf-navy); color: #fff; border-color: var(--sf-navy); }
+.sf-table { display: flex; flex-direction: column; }
+.sf-tr { display: grid; grid-template-columns: 1.4fr 1.1fr .9fr 1fr 1.6fr 170px; gap: 10px; align-items: center; padding: 10px 6px; border-top: 1px solid var(--sf-line); }
+.sf-th { font-weight: 700; color: var(--sf-navy); background: var(--sf-bg); border-top: 0; border-radius: 8px; font-size: 14px; }
+.sf-cust { display: flex; gap: 10px; align-items: center; } .sf-cust b { display: block; color: var(--sf-navy); } .sf-cust small { color: var(--sf-muted); display: block; }
+.sf-av { flex: none; width: 38px; height: 38px; border-radius: 50%; display: inline-grid; place-items: center; font-style: normal; font-weight: 700; background: var(--sf-blue-bg); color: var(--sf-navy); }
+.sf-m { display: none; }
+.sf-hot { font-style: normal; font-size: 11px; font-weight: 700; color: var(--sf-red); background: var(--sf-red-bg); border-radius: 6px; padding: 1px 6px; }
+.sf-stage { display: inline-block; font-size: 13px; font-weight: 700; border-radius: 999px; padding: 4px 10px; white-space: nowrap; }
+.sf-stage.t-blue { background: var(--sf-blue-bg); color: var(--sf-blue); } .sf-stage.t-green { background: var(--sf-green-bg); color: var(--sf-green); }
+.sf-stage.t-amber { background: var(--sf-amber-bg); color: var(--sf-amber); } .sf-stage.t-red { background: var(--sf-red-bg); color: var(--sf-red); }
+.sf-stage.t-purple { background: var(--sf-purple-bg); color: var(--sf-purple); } .sf-stage.t-grey { background: var(--sf-grey-bg); color: var(--sf-grey); }
+.sf-late { font-size: 12px; font-weight: 700; color: var(--sf-red); } .sf-due { font-size: 12px; font-weight: 700; color: var(--sf-amber); }
+.sf-next { color: #24324a; background: #fffbea; border-radius: 8px; padding: 6px 10px; font-size: 14px; }
+.sf-btn { min-height: 42px; padding: 8px 14px; border: 0; border-radius: 8px; background: var(--sf-navy); color: #fff; font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+.sf-btn:hover { background: var(--sf-navy-2); } .sf-btn[disabled] { opacity: .6; cursor: progress; }
+.sf-btn-ghost { background: #fff; color: var(--sf-navy); border: 1px solid var(--sf-navy); } .sf-btn-ghost:hover { background: var(--sf-blue-bg); }
+.sf-tr .sf-btn { width: 100%; }
+.sf-empty { color: var(--sf-muted); padding: 14px 4px; } .sf-note, .sf-hint { color: var(--sf-muted); font-size: 14px; }
+.sf-more { margin-top: 8px; } .sf-more > summary { cursor: pointer; font-weight: 600; color: var(--sf-navy); padding: 10px 4px; min-height: 40px; }
+
+/* Design requests */
+.sf-dr-top { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.sf-dr-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.sf-dr-item { width: 100%; display: grid; grid-template-columns: 1.4fr auto 1.2fr; gap: 12px; align-items: center; text-align: left; padding: 12px 14px; background: #fff; border: 1px solid var(--sf-line); border-radius: 10px; font: inherit; cursor: pointer; }
+.sf-dr-item:hover { border-color: var(--sf-blue); }
+.sf-dr-main b { color: var(--sf-navy); } .sf-dr-main small { color: var(--sf-muted); } .sf-dr-main span { display: block; font-size: 14px; color: var(--sf-muted); }
+.sf-back { background: none; border: 0; color: var(--sf-blue); font: inherit; font-weight: 600; cursor: pointer; padding: 6px 0; min-height: 40px; }
+.sf-dr-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; align-items: flex-start; }
+.sf-dr-head h2 { margin: 0; color: var(--sf-navy); } .sf-dr-head h2 small { color: var(--sf-muted); font-weight: 500; } .sf-dr-head p { margin: 4px 0 0; color: var(--sf-muted); }
+.sf-steps { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 14px 0; counter-reset: s; }
+.sf-steps li { counter-increment: s; padding: 6px 12px; border-radius: 999px; background: var(--sf-grey-bg); color: var(--sf-grey); font-size: 13px; font-weight: 600; }
+.sf-steps li::before { content: counter(s) ". "; }
+.sf-steps li.done { background: var(--sf-green-bg); color: var(--sf-green); } .sf-steps li.done::before { content: "✓ "; }
+.sf-steps li.now { background: var(--sf-navy); color: #fff; }
+.sf-nextbox { background: var(--sf-blue-bg); border-radius: 10px; padding: 10px 14px; color: var(--sf-navy); }
+.sf-dr-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 12px 0; }
+.sf-box { background: #fff; border: 1px solid var(--sf-line); border-radius: 12px; padding: 14px; }
+.sf-box h3 { margin: 0 0 8px; font-size: 16px; color: var(--sf-navy); }
+.sf-pre { white-space: pre-wrap; margin: 0 0 10px; }
+.sf-vers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.sf-vers li { border: 1px solid var(--sf-line); border-radius: 10px; padding: 10px; } .sf-vers small { display: block; color: var(--sf-muted); margin-top: 4px; }
+.sf-tag { font-size: 12px; font-weight: 700; color: var(--sf-blue); background: var(--sf-blue-bg); border-radius: 6px; padding: 2px 6px; } .sf-tag.t-grey { color: var(--sf-grey); background: var(--sf-grey-bg); }
+.sf-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.sf-form { display: flex; flex-direction: column; gap: 6px; background: #fff; border: 1px solid var(--sf-line); border-radius: 12px; padding: 14px; margin: 0 0 12px; }
+.sf-form h3 { margin: 0; color: var(--sf-navy); font-size: 16px; }
+.sf-form label { font-weight: 600; color: #24324a; font-size: 14px; }
+.sf-form input[type="text"], .sf-form input[type="date"], .sf-form select, .sf-form textarea { font: inherit; padding: 10px; border: 1px solid #c5cedd; border-radius: 8px; min-height: 42px; width: 100%; box-sizing: border-box; }
+.sf-req { font-weight: 500; color: var(--sf-red); font-size: 12px; }
+.sf-row { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+.sf-check { display: flex; gap: 8px; align-items: center; font-weight: 500 !important; } .sf-check input { width: 20px; height: 20px; }
+.sf-inline { display: flex; gap: 8px; align-items: center; }
+.sf-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.sf-chip { display: inline-flex; gap: 6px; align-items: center; min-height: 42px; padding: 6px 14px; border: 1px solid var(--sf-line); border-radius: 999px; cursor: pointer; font-weight: 600 !important; }
+.sf-chip:has(input:checked) { border-color: var(--sf-navy); background: var(--sf-blue-bg); }
+.sf-big-opts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.sf-opt { display: flex; gap: 8px; align-items: center; min-height: 56px; padding: 10px 14px; border: 1px solid var(--sf-line); border-radius: 10px; cursor: pointer; font-size: 15px; }
+.sf-opt:has(input:checked) { border-color: var(--sf-navy); box-shadow: 0 0 0 2px var(--sf-navy) inset; background: var(--sf-blue-bg); }
+.sf-cancel { margin-top: 12px; } .sf-cancel summary { cursor: pointer; color: var(--sf-red); font-weight: 600; min-height: 40px; padding: 8px 0; }
+.sf-cancel input { font: inherit; padding: 10px; border: 1px solid #c5cedd; border-radius: 8px; width: 100%; box-sizing: border-box; margin: 4px 0 8px; }
+.sf-hist { margin-top: 12px; } .sf-hist summary { cursor: pointer; font-weight: 600; color: var(--sf-navy); min-height: 36px; }
+.sf-hist ul { margin: 8px 0 0; padding-left: 18px; font-size: 14px; }
+.sf-ws-design { margin-top: 14px; border-top: 1px solid var(--sf-line); padding-top: 10px; } .sf-ws-design h4 { margin: 0 0 6px; color: var(--sf-navy); }
+.sf-remaining { margin: 0 0 14px; } .sf-rem { padding: 8px 0; border-top: 1px solid var(--sf-line); }
+
+@media (max-width: 1180px) {
+  .sf-tr { grid-template-columns: 1.3fr 1fr 1fr 1.4fr 160px; } .sf-tr > :nth-child(3) { display: none; }
+}
+@media (max-width: 900px) {
+  .sf-th { display: none; }
+  .sf-tr { grid-template-columns: 1fr; gap: 6px; padding: 12px 4px; } .sf-tr > :nth-child(3) { display: block; color: var(--sf-muted); font-size: 14px; }
+  .sf-m { display: inline; color: var(--sf-muted); }
+  .sf-dr-grid { grid-template-columns: 1fr; }
+  .sf-dr-item { grid-template-columns: 1fr; }
+}
+@media (max-width: 480px) {
+  .sf-cards { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .sf-card { min-height: 76px; padding: 10px; gap: 6px; } .sf-card-ico { font-size: 20px; width: 24px; } .sf-card-label { font-size: 13px; } .sf-card-n { font-size: 24px; } .sf-card-go { display: none; }
+  .sf-big-opts { grid-template-columns: 1fr; }
+  .sf-queue { padding: 10px; }
+}
+
+/* My Day: the 11 action cards + work queue replace the greeting block's 3 tiles and "Call next" list
+   (same data, now one place). The greeting, "Start calling", monthly targets and "More detail" stay. */
+#view-dashboard.sf-has-board #seToday .set-tiles,
+#view-dashboard.sf-has-board #seToday .set-grid > .set-card:first-child { display: none; }
+#view-dashboard.sf-has-board #seToday .set-grid { grid-template-columns: 1fr; }
+/* Order on My Day: greeting → 11 cards + work queue → this month / targets / More detail → older widgets.
+   #seToday is flattened (display: contents) so its greeting can sit above the board while its other
+   parts follow it; se-today-ui.js keeps redrawing its own content untouched. */
+#view-dashboard.sf-has-board.active { display: flex; flex-direction: column; }
+#view-dashboard.sf-has-board > * { order: 5; min-width: 0; }
+#view-dashboard.sf-has-board #seToday { display: contents; }
+#view-dashboard.sf-has-board #seToday > * { order: 3; min-width: 0; margin-bottom: 18px; }
+#view-dashboard.sf-has-board #seToday > .set-hero { order: 1; }
+#view-dashboard.sf-has-board #sfBoard { order: 2; margin-bottom: 18px; }
+@media (min-width: 1280px) { #view-dashboard.sf-has-board .sf-cards { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+/* Phone bottom bar: "Calls & Follow-ups" is too long for a quarter of a 360px bar; show "Calls". */
+@media (max-width: 768px) { body.se-workspace .slds-rail-label .sf-long { display: none; } }

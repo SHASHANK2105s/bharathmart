@@ -115,7 +115,7 @@ export default function NotificationPreferences() {
           {subscribed ? <Bell size={18} className="text-brand-blue" /> : <BellOff size={18} className="text-gray-400" />}
           <div>
             <p className="text-sm font-medium">{subscribed ? "Notifications enabled on this device" : "Enable notifications"}</p>
-            <p className="text-xs text-gray-400">Get a push alert for order updates, messages, and more — even when TechnoMart isn't open.</p>
+            <p className="text-xs text-gray-400">Get a push alert for order updates, messages, and more — even when BharathMart isn't open.</p>
           </div>
         </div>
         <button

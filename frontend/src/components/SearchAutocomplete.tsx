@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Package, Search, Tag, LayoutGrid } from "lucide-react";
 import { api } from "../api/client";
-import { MACHINERY_CATEGORIES, TECHNOPAC_PRODUCTS } from "../data/technopacData";
+import { MACHINERY_CATEGORIES } from "../data/technopacCompany";
 
 interface AutocompleteProduct {
   id: string;
@@ -68,38 +68,43 @@ export default function SearchAutocomplete({
     debounceTimer.current = setTimeout(() => {
       const seq = ++requestSeq.current;
       const lower = trimmed.toLowerCase();
-      const localCategories = MACHINERY_CATEGORIES.filter((c) =>
-        c.name.toLowerCase().includes(lower) || c.slug.toLowerCase().includes(lower)
-      ).map((c) => ({ id: c.id, name: c.name, slug: c.slug }));
-      const localProducts = TECHNOPAC_PRODUCTS.filter(
-        (p) => p.name.toLowerCase().includes(lower) || p.description.toLowerCase().includes(lower)
-      )
-        .slice(0, 5)
-        .map((p) => ({ id: p.id, name: p.name, image: p.imageUrl }));
 
-      const localFallback: AutocompleteResult = {
-        products: localProducts,
-        brands: "technopac".includes(lower) ? ["Technopac Automation"] : [],
-        categories: localCategories,
-      };
+      async function buildOfflineFallback(): Promise<AutocompleteResult> {
+        const localCategories = MACHINERY_CATEGORIES.filter(
+          (c) => c.name.toLowerCase().includes(lower) || c.slug.toLowerCase().includes(lower)
+        ).map((c) => ({ id: c.id, name: c.name, slug: c.slug }));
+        const mod = await import("../data/technopacData");
+        const localProducts = mod.TECHNOPAC_PRODUCTS.filter(
+          (p) => p.name.toLowerCase().includes(lower) || p.description.toLowerCase().includes(lower)
+        )
+          .slice(0, 5)
+          .map((p) => ({ id: p.id, name: p.name, image: p.imageUrl }));
+        return {
+          products: localProducts,
+          brands: "technopac".includes(lower) ? ["Technopac Automation"] : [],
+          categories: localCategories,
+        };
+      }
 
       api
         .get<AutocompleteResult>("/search/autocomplete", { params: { q: trimmed } })
-        .then((res) => {
-          if (seq === requestSeq.current) {
-            const hasRemote =
-              res.data.products.length > 0 ||
-              res.data.brands.length > 0 ||
-              res.data.categories.length > 0;
-            if (hasRemote) {
-              setResult(res.data);
-            } else {
-              setResult(localFallback);
-            }
+        .then(async (res) => {
+          if (seq !== requestSeq.current) return;
+          const hasRemote =
+            res.data.products.length > 0 ||
+            res.data.brands.length > 0 ||
+            res.data.categories.length > 0;
+          if (hasRemote) {
+            setResult(res.data);
+          } else {
+            const fallback = await buildOfflineFallback();
+            if (seq === requestSeq.current) setResult(fallback);
           }
         })
-        .catch(() => {
-          if (seq === requestSeq.current) setResult(localFallback);
+        .catch(async () => {
+          if (seq !== requestSeq.current) return;
+          const fallback = await buildOfflineFallback();
+          if (seq === requestSeq.current) setResult(fallback);
         })
         .finally(() => {
           if (seq === requestSeq.current) setLoading(false);
@@ -169,7 +174,14 @@ export default function SearchAutocomplete({
             >
               <div className="w-8 h-8 rounded-lg bg-slate-950 border border-white/10 flex items-center justify-center overflow-hidden shrink-0">
                 {p.image ? (
-                  <img src={p.image} alt="" className="w-full h-full object-cover" />
+                  <img
+                    src={p.image}
+                    alt=""
+                    onError={(e) => {
+                      e.currentTarget.style.display = "none";
+                    }}
+                    className="w-full h-full object-cover"
+                  />
                 ) : (
                   <Package size={13} className="text-slate-400" />
                 )}

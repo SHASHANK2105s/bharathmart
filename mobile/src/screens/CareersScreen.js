@@ -11,6 +11,7 @@ import {
   Modal,
 } from 'react-native';
 import { useTheme } from '../context/ThemeContext';
+import { api } from '../api/client';
 import { ChevronRightIcon } from '../components/AppIcons';
 
 const OPENINGS = [
@@ -87,6 +88,7 @@ export default function CareersScreen() {
   const [applicantEmail, setApplicantEmail] = useState('');
   const [experienceYears, setExperienceYears] = useState('');
   const [notes, setNotes] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
   function handleOpenApply(job) {
@@ -94,12 +96,29 @@ export default function CareersScreen() {
     setSubmitted(false);
   }
 
-  function handleSubmitApplication() {
+  async function handleSubmitApplication() {
     if (!applicantName.trim() || !applicantPhone.trim() || !applicantEmail.trim()) {
       Alert.alert('Required Fields', 'Please enter your Name, Phone Number, and Email Address.');
       return;
     }
-    setSubmitted(true);
+    setSubmitting(true);
+    try {
+      await api.submitPublicIntake({
+        name: applicantName.trim(),
+        email: applicantEmail.trim(),
+        phone: applicantPhone.trim(),
+        subject: `Career Application: ${selectedJob?.title || 'Industrial Operations'}`,
+        message: notes.trim() || `Interested in ${selectedJob?.title || 'Technopac Works opening'}.`,
+        source: 'CAREERS_APPLICATION',
+        jobId: selectedJob?.id,
+        experience: experienceYears.trim() || undefined,
+      });
+      setSubmitted(true);
+    } catch (err) {
+      Alert.alert('Submission Failed', err?.message || 'Unable to submit application right now.');
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   function handleCallHR() {
@@ -109,7 +128,7 @@ export default function CareersScreen() {
   }
 
   function handleEmailHR() {
-    Linking.openURL('mailto:careers@technopac.net?subject=Job%20Inquiry%20TechnoMart').catch(() => {
+    Linking.openURL('mailto:careers@technopac.net?subject=Job%20Inquiry%20BharathMart').catch(() => {
       Alert.alert('Email', 'Send your CV to careers@technopac.net');
     });
   }
@@ -123,7 +142,7 @@ export default function CareersScreen() {
         </View>
         <Text style={styles.heroTitle}>Build Industrial Packaging Automation</Text>
         <Text style={styles.heroSub}>
-          Join Technopac & TechnoMart at our 50,000+ sq. ft. precision engineering facility in Coimbatore, Tamil Nadu.
+          Join Technopac &amp; BharathMart at our 50,000+ sq. ft. precision engineering facility in Coimbatore, Tamil Nadu.
         </Text>
 
         <View style={styles.heroStats}>

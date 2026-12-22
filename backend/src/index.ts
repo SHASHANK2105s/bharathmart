@@ -107,6 +107,13 @@ import catalogueV6Routes from "./routes/catalogueV6.routes";
 import crmGrowthV6Routes from "./routes/crmGrowthV6.routes";
 import logisticsV6Routes from "./routes/logisticsV6.routes";
 import procurementAdminV6Routes from "./routes/procurementAdminV6.routes";
+import servicesRoutes from "./routes/services.routes";
+import commercialExpansionRoutes from "./routes/commercialExpansion.routes";
+import crmBridgeRoutes from "./routes/crmBridge.routes";
+import ecosystemPortalsRoutes from "./routes/ecosystemPortals.routes";
+import competitiveEdgeRoutes from "./routes/competitiveEdge.routes";
+import futureUpdatesRoutes from "./routes/futureUpdates.routes";
+import amazonIndiaMartPanelsRoutes from "./routes/amazonIndiaMartPanels.routes";
 import { startV3OperationsRuntime, stopV3OperationsRuntime } from "./jobs/v3AutomationScheduler";
 import { requestIdMiddleware } from "./middleware/requestId";
 import { maintenanceMiddleware } from "./middleware/maintenance";
@@ -123,23 +130,60 @@ app.use(requestIdMiddleware);
 // a real production risk if a deploy ever ships without it configured.
 // In production this now fails loudly at boot instead of silently
 // running wide open; local/dev/test still default to "*" for convenience.
-const corsOriginEnv = process.env.CORS_ORIGIN;
-if (!corsOriginEnv && process.env.NODE_ENV === "production") {
-  throw new Error(
-    "CORS_ORIGIN must be set in production — refusing to boot with an open ('*') CORS policy.",
-  );
+const normalizeOrigin = (val: string): string => {
+  const trimmed = val.trim().replace(/\/$/, "");
+  if (!trimmed) return "";
+  return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+};
+
+const rawCorsList = [
+  process.env.CORS_ORIGIN || "",
+  process.env.RENDER_CORS_HOST || "",
+  process.env.FRONTEND_URL || "",
+]
+  .join(",")
+  .split(",")
+  .map(normalizeOrigin)
+  .filter(Boolean);
+
+if (process.env.NODE_ENV === "production") {
+  if (rawCorsList.length === 0) {
+    throw new Error(
+      "CORS_ORIGIN (or RENDER_CORS_HOST) must be set in production — refusing to boot with an open ('*') CORS policy.",
+    );
+  }
+  const jwtAccessSecret = process.env.JWT_ACCESS_SECRET || "";
+  if (jwtAccessSecret.length < 32 || /change-me|dev-secret|replace-with/i.test(jwtAccessSecret)) {
+    throw new Error(
+      "JWT_ACCESS_SECRET must be a unique >=32-character secret in production.",
+    );
+  }
 }
-const allowedOrigins = corsOriginEnv
-  ? corsOriginEnv.split(",").map((o) => o.trim().replace(/\/$/, ""))
-  : ["*"];
+const allowedOrigins = rawCorsList.length > 0 ? Array.from(new Set(rawCorsList)) : ["*"];
+
+function isOriginAllowed(origin?: string): boolean {
+  if (!origin || allowedOrigins.includes("*")) return true;
+  const normalized = origin.replace(/\/$/, "");
+  if (allowedOrigins.includes(normalized)) return true;
+  if (process.env.NODE_ENV !== "production") {
+    const loopbackSwap = normalized.includes("://127.0.0.1")
+      ? normalized.replace("://127.0.0.1", "://localhost")
+      : normalized.includes("://localhost")
+      ? normalized.replace("://localhost", "://127.0.0.1")
+      : null;
+    if (loopbackSwap && allowedOrigins.includes(loopbackSwap)) return true;
+  }
+  return false;
+}
 
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes("*") || allowedOrigins.includes(origin.replace(/\/$/, ""))) {
+      if (isOriginAllowed(origin)) {
         return callback(null, true);
       }
-      return callback(new Error(`CORS blocked for origin: ${origin}`));
+      const corsErr = Object.assign(new Error(`CORS blocked for origin: ${origin}`), { status: 403 });
+      return callback(corsErr);
     },
     credentials: true,
   }),
@@ -224,8 +268,8 @@ app.use("/api/admin/v3", v3OpsRoutes);
 // financeRoutes defines only specific paths (no blanket router.use guard)
 // so FINANCE_ADMIN passes through before adminRoutes' ADMIN-only gate.
 app.use("/api/admin", financeRoutes);
-app.use("/api/admin", systemAdminRoutes);
 app.use("/api/admin", adminRoutes);
+app.use("/api/admin", systemAdminRoutes);
 app.use("/api/kb", kbRoutes);
 app.use("/api/inventory-ops", inventoryOpsRoutes);
 app.use("/api/seller-tasks", sellerTasksRoutes);
@@ -335,6 +379,19 @@ app.use("/api/v6/catalogue", catalogueV6Routes);
 app.use("/api/v6/crm-growth", crmGrowthV6Routes);
 app.use("/api/v6/logistics", logisticsV6Routes);
 app.use("/api/v6/procurement-admin", procurementAdminV6Routes);
+
+// BharathMart Master Commercial + Service Marketplace Expansion
+app.use("/api/services", servicesRoutes);
+app.use("/api/commerce", commercialExpansionRoutes);
+app.use("/api/ecosystem", ecosystemPortalsRoutes);
+// Technopac Operations CRM Bridge (Sync + Panels Directory + Health)
+app.use("/api/crm-bridge", crmBridgeRoutes);
+// BharathMart Competitive Edge Suite (Auctions, BOM, GST Compliance, Credit Lines, Video FAT-Escrow, WhatsApp, Live Tracking, TCO AI)
+app.use("/api/edge", competitiveEdgeRoutes);
+// BharathMart Future Updates Suite (ONDC Beckn Gateway, Group Buys, ESG Scope-3, Digital Asset Passports, Export Landed Cost)
+app.use("/api/future", futureUpdatesRoutes);
+// Amazon & IndiaMART Additional Flagship Panels (Account Health AHR, TradeKhata, Telesales/NACH, SP-API Developer Portal)
+app.use("/api/panels", amazonIndiaMartPanelsRoutes);
 
 app.use(errorHandler);
 

@@ -1,20 +1,20 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { Flame } from "lucide-react";
 import { api } from "../api/client";
 import { Product } from "../types";
 import DealCard from "../components/DealCard";
 import { useSelectedCity } from "../components/LocationSelector";
 import { useSeo } from "../utils/useSeo";
+import { CommerceBackground } from "../components/backgrounds/MarketplaceBackgrounds";
+import { CardGridSkeleton, EmptyState, PageHeader } from "../components/ui";
 
-// Amazon-parity Phase 3: Deals page. Own route (/deals — see App.tsx),
-// backed by GET /api/products/deals (products flagged isDeal, not yet
-// expired). Reuses the same city-scoping the rest of the catalog uses so
-// a buyer browsing a specific city still only sees relevant sellers' deals.
 export default function Deals() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [sort, setSort] = useState("");
   const selectedCity = useSelectedCity();
+
   useSeo({
     title: "Today's Industrial & B2C Deals — BharathMart",
     description: "Limited-time verified supplier deals, machinery discounts, and factory-direct pricing across India on BharathMart.",
@@ -27,36 +27,59 @@ export default function Deals() {
     if (selectedCity && selectedCity !== "All India") params.city = selectedCity;
     api
       .get("/products/deals", { params })
-      .then((res) => setProducts(res.data))
+      .then((res) => setProducts(res.data || []))
       .catch(() => setProducts([]))
       .finally(() => setLoading(false));
   }, [sort, selectedCity]);
 
   return (
-    <div className="max-w-7xl mx-auto px-4 py-8">
-      <div className="flex items-center justify-between flex-wrap gap-2 mb-1">
-        <h1 className="font-bold text-xl flex items-center gap-2">
-          <Flame size={22} className="text-brand-red" />
-          Today's Deals
-        </h1>
-        <select value={sort} onChange={(e) => setSort(e.target.value)} className="input-glass rounded-lg text-sm w-auto">
-          <option value="">Ending soonest</option>
-          <option value="price_asc">Price: Low to High</option>
-          <option value="price_desc">Price: High to Low</option>
-        </select>
-      </div>
-      <p className="text-sm text-gray-500 dark:text-dark-textMuted mb-6">
-        {loading ? "Loading deals…" : `${products.length} active deals`}
-      </p>
+    <CommerceBackground>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <PageHeader
+          eyebrow="Verified Time-Limited Pricing"
+          title="Today's Marketplace Deals"
+          subtitle={loading ? "Loading active deals…" : `${products.length} verified deal${products.length === 1 ? "" : "s"} active now`}
+          breadcrumbs={[{ label: "Home", to: "/" }, { label: "Deals" }]}
+          actions={
+            <select
+              aria-label="Sort deals"
+              value={sort}
+              onChange={(e) => setSort(e.target.value)}
+              className="input-glass rounded-lg text-xs sm:text-sm w-auto"
+            >
+              <option value="">Ending soonest</option>
+              <option value="price_asc">Price: Low to High</option>
+              <option value="price_desc">Price: High to Low</option>
+            </select>
+          }
+        />
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-        {products.map((p) => (
-          <DealCard key={p.id} product={p} />
-        ))}
-        {!loading && products.length === 0 && (
-          <p className="text-sm text-gray-400 col-span-full">No active deals right now — check back soon.</p>
+        {loading ? (
+          <CardGridSkeleton count={5} colsClass="grid-cols-2 sm:grid-cols-3 lg:grid-cols-5" />
+        ) : products.length > 0 ? (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+            {products.map((p) => (
+              <DealCard key={p.id} product={p} />
+            ))}
+          </div>
+        ) : (
+          <EmptyState
+            icon={<Flame size={22} />}
+            title="No active flash deals right now"
+            description="Check the full verified catalog or request custom bulk B2B quotes from manufacturers."
+            action={
+              <>
+                <Link to="/products" className="px-4 py-2 rounded-lg bg-[#F97316] text-white text-xs font-semibold">
+                  Browse All Products
+                </Link>
+                <Link to="/post-requirement" className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold">
+                  Post B2B RFQ
+                </Link>
+              </>
+            }
+          />
         )}
       </div>
-    </div>
+    </CommerceBackground>
   );
 }

@@ -4,7 +4,7 @@ import { requireAuth, requireRole } from "../middleware/auth";
 import { fromPaise, toPaise } from "../utils/money";
 
 const router = Router();
-router.use(requireAuth, requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"));
+router.use(requireAuth, requireRole("ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN", "MARKETING_MANAGER"));
 
 router.get("/", async (req, res, next) => {
   try {

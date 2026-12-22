@@ -1,0 +1,101 @@
+/* UI/UX polish from the end-to-end screen audit (24 Oct 2026) at 1366x768, 1920x1080 and 390x844. Loaded after every
+   panel stylesheet. Rules: nothing may be cut off at a laptop width, KPI tiles stay on one row like the mockups, tabs
+   never hide, tap targets are at least 30px (36px on phones), and the header / menu match the mockup. */
+
+/* 1. KPI tiles: one compact row from 1280px (mockup), instead of wrapping into 2-3 rows. */
+@media (min-width: 1280px) {
+  body.shd-nav .shd-kpis, .sht-kpis, .shq-kpis, .acct-kpis, .desk-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)) !important; }
+  .she-root:not(.shx-root) > .she-kpis { grid-template-columns: repeat(7, minmax(0, 1fr)) !important; }
+}
+@media (min-width: 1280px) and (max-width: 1599px) {
+  body.shd-nav .shd-kpi, .she-kpi, .sht-kpi, .shq-kpi, .acct-kpi, .desk-kpi { padding: 12px 10px !important; gap: 8px !important; min-height: 92px !important; }
+  body.shd-nav .shd-kpi-ic, .she-kpi-ic, .sht-kpi-ic, .shq-kpi-ic, .acct-kpi-ic, .desk-kpi-ic { width: 38px !important; height: 38px !important; }
+  body.shd-nav .shd-kpi-ic svg, .she-kpi-ic svg, .sht-kpi-ic svg, .shq-kpi-ic svg, .acct-kpi-ic svg, .desk-kpi-ic svg { width: 20px; height: 20px; }
+  body.shd-nav .shd-kpi-value, .she-kpi-value, .sht-kpi-value, .shq-kpi-value, .acct-kpi-v, .desk-kpi-v { font-size: 22px !important; }
+  body.shd-nav .shd-kpi-label, .she-kpi-label, .sht-kpi-label, .shq-kpi-label, .acct-kpi-l, .desk-kpi-l { font-size: 12.5px !important; }
+  body.shd-nav .shd-kpi-foot, .she-kpi-foot, .sht-kpi-foot, .shq-kpi-foot, .acct-kpi-f, .desk-kpi-f { font-size: 11px !important; }
+}
+
+/* 2. Enquiries: below 1600px the charts go under the table, so every column of the table is visible. */
+@media (max-width: 1599px) {
+  .she-layout { grid-template-columns: minmax(0, 1fr) !important; }
+  .she-side { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) { .she-side { grid-template-columns: minmax(0, 1fr); } }
+
+/* 3. Quotations: below 1600px the details panel is a drawer from the right (opened from a row / View, closed with x or
+      Esc), so the queue table gets the full width. */
+@media (min-width: 721px) and (max-width: 1599px) {
+  .shq-layout { grid-template-columns: minmax(0, 1fr) !important; }
+  .shq-panel { position: fixed !important; top: 50px !important; right: 0; bottom: 38px; width: min(420px, 92vw); max-height: none !important; z-index: 170;
+    margin: 0 !important; border-radius: 12px 0 0 12px !important; box-shadow: -10px 0 30px rgba(15, 23, 42, .18); transform: translateX(105%); transition: transform .2s ease; visibility: hidden; }
+  .shq-panel.shq-open { transform: none; visibility: visible; }
+}
+@media (prefers-reduced-motion: reduce) { .shq-panel { transition: none; } }
+
+/* 4. Tabs wrap instead of hiding behind a scroll on desktop; on phones they scroll with a visible bar. */
+@media (min-width: 721px) {
+  .she-tabs, .shq-tabs, .sht-tabs { flex-wrap: wrap; overflow-x: visible !important; row-gap: 0; }
+}
+@media (max-width: 720px) {
+  .she-tabs, .shq-tabs, .sht-tabs { scrollbar-width: thin; padding-bottom: 2px; }
+}
+
+/* 5. Home dashboard: legend columns that never collide; list tables wrap instead of being cut off. */
+.shd-pipe { grid-template-columns: minmax(120px, 170px) minmax(0, 1fr) !important; gap: 12px !important; }
+.shd-legend li { grid-template-columns: 10px minmax(0, 1fr) 26px 44px !important; gap: 6px !important; font-size: 12.5px !important; }
+.shd-legend li > span:nth-child(2) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* IDs, amounts, dates and buttons never break; names may wrap. Below 1600px each small list drops its least important
+   column instead of squeezing (Overdue: Type, Pending quotations: Created on, High value: Valid till). */
+.shd-table th, .shd-table td { white-space: nowrap; overflow-wrap: normal; word-break: normal; }
+.shd-table tbody th, .shd-table td.shd-wrap { white-space: normal !important; }
+section[aria-labelledby="shdOverT"] .shd-table td:nth-child(3), section[aria-labelledby="shdRecentT"] .shd-table td:nth-child(5), section[aria-labelledby="shdRecentT"] .shd-table td:nth-child(3), section[aria-labelledby="shdHighT"] .shd-table td:nth-child(3) { white-space: normal; }
+section[aria-labelledby="shdTeamT"] .shd-table thead th { font-size: 9.5px; letter-spacing: 0; }
+@media (max-width: 1599px) {
+  section[aria-labelledby="shdOverT"] .shd-table tr > :nth-child(5),
+  section[aria-labelledby="shdQuoteT"] .shd-table tr > :nth-child(6),
+  section[aria-labelledby="shdHighT"] .shd-table tr > :nth-child(5) { display: none; }
+}
+
+/* 6. Menu: the header already has the user and Log Out, so the duplicate avatar / exit icon at the menu foot goes. */
+@media screen and (min-width: 769px) { body.shd-nav .slds-rail-bottom { display: none !important; } }
+
+/* 7. Phone header: search, help and the name text make the header overlap - keep the essentials only. */
+@media screen and (max-width: 768px) {
+  body.shd-nav .slds-search-box-wrap, body.shd-nav #seHeaderUserName, body.shd-nav #seHeaderUserRole, body.shd-nav .slds-brand-wrap span { display: none !important; }
+}
+
+/* 8. Phone filters on Quotations / Tracker: dropdowns keep their natural height. */
+@media (max-width: 720px) {
+  .shq-filters label, .sht-filters label { flex: 1 1 140px; }
+  .shq-filters select, .sht-filters select { flex: none !important; width: 100%; min-width: 0; height: auto; }
+}
+
+/* 9. Tap targets. */
+.she-btn-view, .shq-btn-view, .sht-btn-view, .shd-btn-view, .desk-act, .acct-act, .she-pg, .shq-pg, .sht-pg, .desk-pg, .acct-pg { min-height: 30px; }
+.she-btn-view, .shq-btn-view, .sht-btn-view, .shd-btn-view { display: inline-flex; align-items: center; justify-content: center; }
+body.shd-nav .sc-filter-pill { min-height: 30px; display: inline-flex; align-items: center; }
+@media (max-width: 720px) {
+  .she-btn-view, .shq-btn-view, .sht-btn-view, .shd-btn-view, .desk-act, .acct-act, .she-pg, .shq-pg, .sht-pg { min-height: 36px; min-width: 36px; }
+}
+
+/* 10. Enquiry pop-up for people who do not call: no "Log Call Outcome" tab (it opens on Activity History instead). */
+body.shd-nav.no-calling #la_tabs [data-tab="overview"] { display: none !important; }
+section[aria-labelledby="shdQuoteT"] .shd-table td:nth-child(5), section[aria-labelledby="shdRecentT"] .shd-table td:nth-child(2) { white-space: normal; }
+section[aria-labelledby="shdQuoteT"] .shd-table td:nth-child(5) [class*="pill"] { white-space: normal; line-height: 1.25; }
+/* Phone: inline links that act as buttons get a comfortable tap height. */
+@media (max-width: 720px) { .shd-svc-s.shd-link, .shq-doc a.shq-link { display: inline-block; padding: 8px 0; } }
+
+/* 11. Laptop widths: the Enquiries and Tracker tables must show the whole Action column (View + menu). */
+@media (max-width: 1599px) {
+  .she-table th, .she-table td { padding-left: 4px !important; padding-right: 4px !important; }
+  .she-table td:nth-child(5) { min-width: 84px !important; max-width: 110px; }
+  .she-table tbody th { min-width: 84px !important; max-width: 120px; }
+  .she-table td:nth-child(4), .she-table td:nth-child(10) { white-space: normal; }
+  .she-btn-view { padding: 4px 7px; }
+  .sht-table th, .sht-table td { padding-left: 5px !important; padding-right: 5px !important; }
+  .sht-table td:nth-child(2) { white-space: normal; min-width: 92px; }
+  .sht-subj { min-width: 140px !important; max-width: 220px !important; }
+}
+/* Upcoming Service Visits on Home: long machine / engineer names wrap instead of pushing the table past its card. */
+section[aria-labelledby="shdSvcT"] .shd-table td:nth-child(3), section[aria-labelledby="shdSvcT"] .shd-table td:nth-child(4) { white-space: normal !important; }

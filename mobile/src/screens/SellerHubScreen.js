@@ -182,8 +182,14 @@ export default function SellerHubScreen({ navigation }) {
               </View>
               {profile?.trustBadgeTier === 'TRUSTSEAL' && (
                 <View style={styles.verifiedPill}>
-                  <CheckCircleIcon size={12} color="#10B981" />
-                  <Text style={styles.verifiedPillText}>TrustSEAL</Text>
+                  <CheckCircleIcon size={12} color="#F97316" />
+                  <Text style={styles.verifiedPillText}>BharathAssure</Text>
+                </View>
+              )}
+              {profile?.trustBadgeTier === 'VERIFIED_EXPORTER' && (
+                <View style={styles.verifiedPill}>
+                  <CheckCircleIcon size={12} color="#059669" />
+                  <Text style={styles.verifiedPillText}>Global Exporter</Text>
                 </View>
               )}
             </View>
@@ -223,7 +229,7 @@ export default function SellerHubScreen({ navigation }) {
         onPress={() => navigation.navigate('SellerOperations')}
       >
         <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }}>
-          🚀 CRM, AI Listing IQ, Margin, Inventory & Ads
+          🚀 CRM, Account Health, TradeKhata, Inventory & Ads
         </Text>
         <Text style={{ color: '#93C5FD', fontWeight: '800', fontSize: 13 }}>Open ➔</Text>
       </TouchableOpacity>
@@ -407,7 +413,22 @@ export default function SellerHubScreen({ navigation }) {
                     )}
 
                     <View style={styles.actionRow}>
-                      {ord.status === 'CONFIRMED' || ord.status === 'PLACED' ? (
+                      {ord.status === 'PLACED' ? (
+                        <TouchableOpacity
+                          style={[styles.primaryBtn, { backgroundColor: '#1A3FA0' }]}
+                          onPress={async () => {
+                            try {
+                              await api.updateOrderStatus(token, ord.id, 'CONFIRMED');
+                              Alert.alert('Confirmed', 'Order confirmed! You can now pack and mark shipped.');
+                              loadData();
+                            } catch (e) {
+                              Alert.alert('Error', e.message);
+                            }
+                          }}
+                        >
+                          <Text style={styles.primaryBtnText}>✓ Confirm Order</Text>
+                        </TouchableOpacity>
+                      ) : ord.status === 'CONFIRMED' || ord.status === 'PROCESSING' ? (
                         <TouchableOpacity
                           style={styles.primaryBtn}
                           onPress={() => {

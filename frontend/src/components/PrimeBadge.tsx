@@ -23,7 +23,7 @@ export default function PrimeBadge() {
   return (
     <Link
       to="/dashboard/buyer"
-      title="TechnoMart Prime member"
+      title="BharathMart Prime member"
       className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded-full bg-brand-blue text-white"
     >
       <Crown size={11} /> Prime

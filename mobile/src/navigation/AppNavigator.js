@@ -7,6 +7,7 @@ import {
 } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useCart } from '../context/CartContext';
@@ -56,6 +57,14 @@ import SellerOperationsScreen from '../screens/SellerOperationsScreen';
 import SellerTasksScreen from '../screens/SellerTasksScreen';
 import AdminOpsScreen from '../screens/AdminOpsScreen';
 import BuyerAssistantScreen from '../screens/BuyerAssistantScreen';
+import MenuScreen from '../screens/MenuScreen';
+import ServiceMarketplaceScreen from '../screens/ServiceMarketplaceScreen';
+import ServiceBookingsScreen from '../screens/ServiceBookingsScreen';
+import EdgeHubScreen from '../screens/EdgeHubScreen';
+import WishlistScreen from '../screens/WishlistScreen';
+import CompareScreen from '../screens/CompareScreen';
+import SuppliersScreen from '../screens/SuppliersScreen';
+import SellerStorefrontScreen from '../screens/SellerStorefrontScreen';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -65,22 +74,24 @@ function MainTabs() {
   const { user } = useAuth();
   const { theme } = useTheme();
   const { items } = useCart();
+  const insets = useSafeAreaInsets();
   const cartCount = (items || []).reduce((sum, i) => sum + i.qty, 0);
   const isSeller = user?.role === 'SELLER';
+  const bottomPad = Math.max(8, insets.bottom);
 
   return (
     <Tab.Navigator
       screenOptions={{
-        headerStyle: { backgroundColor: '#1A3FA0' },
+        headerStyle: { backgroundColor: theme.headerBg || '#0F172A' },
         headerTintColor: '#fff',
         tabBarStyle: {
           backgroundColor: theme.surface,
           borderTopColor: theme.border,
-          height: 60,
-          paddingBottom: 8,
+          height: 56 + bottomPad,
+          paddingBottom: bottomPad,
           paddingTop: 6,
         },
-        tabBarActiveTintColor: '#1A3FA0',
+        tabBarActiveTintColor: '#F97316',
         tabBarInactiveTintColor: theme.textMuted,
         tabBarLabelStyle: { fontSize: 10.5, fontWeight: '700' },
       }}
@@ -92,7 +103,7 @@ function MainTabs() {
           headerShown: false,
           tabBarLabel: 'Home',
           tabBarIcon: ({ color, focused }) => (
-            <HomeIcon color={focused ? '#1A3FA0' : color} focused={focused} size={22} />
+            <HomeIcon color={focused ? '#F97316' : color} focused={focused} size={22} />
           ),
         }}
       />
@@ -194,13 +205,38 @@ export default function AppNavigator() {
     },
   };
 
+  const linking = {
+    prefixes: ['bharathmart://', 'https://bharathmart.up.railway.app'],
+    config: {
+      screens: {
+        Main: {
+          screens: {
+            HomeTab: 'home',
+            ChatsTab: 'chat',
+            CartTab: 'cart',
+            AccountTab: 'account',
+          },
+        },
+        ProductDetail: 'products/:productId',
+        Suppliers: 'suppliers',
+        SellerStorefront: 'sellers/:sellerId',
+        Wishlist: 'wishlist',
+        Compare: 'compare',
+        Deals: 'deals',
+        ServiceMarketplace: 'services',
+        EdgeHub: 'edge',
+      },
+    },
+  };
+
   return (
-    <NavigationContainer ref={navigationRef} theme={navTheme}>
+    <NavigationContainer ref={navigationRef} theme={navTheme} linking={linking}>
       <Stack.Navigator
         initialRouteName="Main"
         screenOptions={{
-          headerStyle: { backgroundColor: '#1A3FA0' },
+          headerStyle: { backgroundColor: theme.headerBg || '#0F172A' },
           headerTintColor: '#fff',
+          headerTitleStyle: { fontWeight: '700', fontSize: 16 },
           contentStyle: { backgroundColor: theme.bg },
         }}
       >
@@ -240,6 +276,14 @@ export default function AppNavigator() {
             <Stack.Screen name="SellerTasks" component={SellerTasksScreen} options={{ title: "Today's Seller Tasks" }} />
             <Stack.Screen name="AdminOps" component={AdminOpsScreen} options={{ title: 'Admin Command & Approvals' }} />
             <Stack.Screen name="BuyerAssistant" component={BuyerAssistantScreen} options={{ title: 'Smart Buyer Assistant' }} />
+            <Stack.Screen name="Menu" component={MenuScreen} options={{ title: 'Explore Departments' }} />
+            <Stack.Screen name="ServiceMarketplace" component={ServiceMarketplaceScreen} options={{ title: 'Commercial Services' }} />
+            <Stack.Screen name="ServiceBookings" component={ServiceBookingsScreen} options={{ title: 'Service Work Orders' }} />
+            <Stack.Screen name="EdgeHub" component={EdgeHubScreen} options={{ title: 'Reverse Auctions, BOM & Credit' }} />
+            <Stack.Screen name="Wishlist" component={WishlistScreen} options={{ title: 'My Wishlist' }} />
+            <Stack.Screen name="Compare" component={CompareScreen} options={{ title: 'Compare Products' }} />
+            <Stack.Screen name="Suppliers" component={SuppliersScreen} options={{ title: 'Verified Suppliers' }} />
+            <Stack.Screen name="SellerStorefront" component={SellerStorefrontScreen} options={{ title: 'Supplier Storefront' }} />
       </Stack.Navigator>
     </NavigationContainer>
   );

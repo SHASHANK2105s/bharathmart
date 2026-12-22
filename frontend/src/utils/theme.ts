@@ -7,10 +7,10 @@ export function getInitialTheme(): Theme {
     const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
     if (savedTheme === "light" || savedTheme === "dark") return savedTheme;
   } catch {
-    // Continue with the system preference when storage is unavailable.
+    // Continue when storage is unavailable.
   }
 
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  return "light";
 }
 
 export function applyTheme(theme: Theme, persist = true) {

@@ -107,7 +107,9 @@ export default function PincodeEstimator({ defaultPincode = "" }: { defaultPinco
               </div>
             </div>
             <span className="px-2 py-0.5 text-[11px] font-medium rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
-              COD Available
+              {result.availableCouriers?.some((c) => c.cod === 1) || !result.availableCouriers?.length
+                ? "COD Available"
+                : "Prepaid Delivery"}
             </span>
           </div>
 
@@ -119,7 +121,15 @@ export default function PincodeEstimator({ defaultPincode = "" }: { defaultPinco
                 className="text-xs text-sky-700 font-medium hover:underline inline-flex items-center gap-1 mt-1"
               >
                 <Truck size={12} />
-                <span>{result.availableCouriers.length} Express Couriers Available (Delhivery, Blue Dart, DTDC)</span>
+                <span>
+                  {result.availableCouriers.length} Courier Partner
+                  {result.availableCouriers.length > 1 ? "s" : ""} Available (
+                  {result.availableCouriers
+                    .slice(0, 3)
+                    .map((c) => c.courierName)
+                    .join(", ")}
+                  )
+                </span>
                 <ChevronRight
                   size={12}
                   className={`transition-transform duration-200 ${showCouriers ? "rotate-90" : ""}`}

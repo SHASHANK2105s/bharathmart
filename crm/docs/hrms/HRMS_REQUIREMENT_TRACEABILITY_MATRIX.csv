@@ -1,0 +1,26 @@
+req_id,brief_section,requirement,module,status,implementation,test_evidence
+R-ATT-1,4,Punch in / punch out with server timestamps,existing,Verified,routes/attendance.js check-in/check-out,CRM suites; employee-break-routing-verification.js
+R-ATT-2,4,Breaks and net hours,existing,Verified,routes/attendance.js break-start/break-end,employee-break-routing-verification.js
+R-ATT-3,4,Late arrival,H4,Verified,services/hrms-geo.js uses policy shift+grace else LATE_CUTOFF,hrms-policy-verification (24/24)
+R-ATT-4,4,Shifts grace required hours overtime shortfall half day weekly off,H4,Verified (values need HR decision),services/hrms-policy.js /api/hrms/policy/attendance(-summary),hrms-policy-verification (24/24); hrms-work-browser
+R-ATT-5,4,Attendance correction request and approval,existing,Verified,routes/hrms.js /attendance/correction*,hrms-core-verification (21/21)
+R-EMP-1,7,Employee create/edit unique ID deactivate,existing,Verified,routes/hrms.js /employees,hrms-core-verification (21/21)
+R-ORG-1,7,Departments designations as configured lists,later,Partial,free text on users,
+R-TSK-1,6,Create and assign HR tasks (one or many),H1,Verified,services/hrms-work.js routes/hrms-work.js,test/hrms-work-verification.js (44/44)
+R-TSK-2,6,Task lifecycle transitions with authorization,H1,Verified,services/hrms-work.js routes/hrms-work.js,test/hrms-work-verification.js (44/44)
+R-TSK-3,6,Reassign with reason; deadline change request,H1,Verified,services/hrms-work.js routes/hrms-work.js,test/hrms-work-verification.js (44/44)
+R-TSK-4,6,Submit for review; approve / request changes; no self-review,H1,Verified,services/hrms-work.js routes/hrms-work.js,test/hrms-work-verification.js (44/44)
+R-TSK-5,6,Task history and comments,H1,Verified,services/hrms-work.js routes/hrms-work.js,test/hrms-work-verification.js (44/44)
+R-TSK-6,6,Scope: no access to tasks outside authorized scope,H1,Verified,services/hrms-work.js routes/hrms-work.js,test/hrms-work-verification.js (44/44)
+R-WLG-1,5,Daily work log entries (multiple per day) with drafts,H2,Verified,services/hrms-work.js routes/hrms-work.js,test/hrms-work-verification.js (44/44)
+R-WLG-2,5,Submit; review / return; history,H2,Verified,services/hrms-work.js routes/hrms-work.js,test/hrms-work-verification.js (44/44)
+R-WLG-3,5,Time spent does not complete a task,H2,Verified,services/hrms-work.js routes/hrms-work.js,test/hrms-work-verification.js (44/44)
+R-PND-1,5,Pending work list and carry-forward with reason and revised date,H2,Verified,services/hrms-work.js routes/hrms-work.js,test/hrms-work-verification.js (44/44)
+R-LVE-1,9,Leave apply decide (no self-approval scope),existing,Verified,routes/hrms.js /leaves,hrms-core-verification (21/21)
+R-LVE-2,9,Configurable entitlements (types still fixed),H5,Verified (values need HR decision),services/hrms-policy.js /api/hrms/policy/leave,hrms-policy-verification (24/24)
+R-UI-1,12,Employee and manager screens for tasks / work log / pending work,H3,Verified,public/js/hrms-work-ui.js public/css/hrms-work.css,test/hrms-work-browser.test.js (16/16)
+R-DSH-1,7,Admin overview task / report / attendance-exception metrics with drill-down,H6,Verified,/api/hrms/work/admin/overview + Team Work cards,hrms-work-reports-verification (15/15); hrms-work-browser
+R-RPT-1,11,Work-log task compliance est-vs-actual reports and CSV,H6,Verified,/api/hrms/work/reports(/export),hrms-work-reports-verification (15/15)
+R-NTF-1,10,Task and work-log notifications and reminders,H1/H7,Verified,notify() + runWorkReminderSweep,hrms-work-verification; hrms-work-reminders-verification (12/12)
+R-SEC-1,8,Backend-enforced scope on every new route,H1-H2,Verified,canAccessEmployee reused,hrms-work-verification scope checks
+R-TST-1,14,Automated suites for each module,all,Verified,6 new suites,see HRMS_TEST_EVIDENCE.md

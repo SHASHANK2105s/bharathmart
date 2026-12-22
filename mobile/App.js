@@ -1,23 +1,25 @@
 import React from 'react';
 import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider } from './src/context/AuthContext';
 import { CartProvider } from './src/context/CartContext';
 import { ThemeProvider } from './src/context/ThemeContext';
+import { BusinessGstProvider } from './src/context/BusinessGstContext';
 import AppNavigator from './src/navigation/AppNavigator';
 
 export default function App() {
   return (
-    <ThemeProvider>
-      <AuthProvider>
-        <CartProvider>
-          {/* "light" here means light TEXT on the status bar (for a dark
-              background), not the app's light theme — correct in both
-              of the app's own themes since the header bar is always the
-              brand-blue/dark surface, never a light one. */}
-          <StatusBar style="light" />
-          <AppNavigator />
-        </CartProvider>
-      </AuthProvider>
-    </ThemeProvider>
+    <SafeAreaProvider>
+      <ThemeProvider>
+        <BusinessGstProvider>
+          <AuthProvider>
+            <CartProvider>
+              <StatusBar style="light" backgroundColor="#0F172A" />
+              <AppNavigator />
+            </CartProvider>
+          </AuthProvider>
+        </BusinessGstProvider>
+      </ThemeProvider>
+    </SafeAreaProvider>
   );
 }

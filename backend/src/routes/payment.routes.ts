@@ -1,13 +1,14 @@
 import { Router, Request, Response } from "express";
+import crypto from "crypto";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AuthedRequest, requireAuth, requireRole } from "../middleware/auth";
 import { getPaymentProvider } from "../modules/payments/paymentProviderFactory";
 import { CashfreePaymentProvider } from "../modules/payments/providers/CashfreePaymentProvider";
 import { paymentService } from "../modules/payments/services/PaymentService";
-import { confirmCashfreePaymentForGroup, cancelPendingCashfreeGroup } from "./order.routes";
+import { confirmCashfreePaymentForGroup, confirmRazorpayPaymentForGroup, cancelPendingCashfreeGroup } from "./order.routes";
 import { POPULAR_UPI_HANDLES, UPI_APPS, validateUpiVpaSyntax } from "../utils/upi";
-import { isRazorpayEnabled, validateRazorpayVpa } from "../utils/paymentAdapter";
+import { isRazorpayEnabled, validateRazorpayVpa, verifyPaymentSignature } from "../utils/paymentAdapter";
 import { recordWebhookEventLog } from "../services/ledger.service";
 
 const router = Router();
@@ -78,7 +79,7 @@ router.post("/upi/verify-vpa", requireAuth, async (req: AuthedRequest, res, next
 });
 
 // Cashfree UPI Intent / QR / Collect session starter (when PAYMENT_PROVIDER=cashfree)
-router.post("/upi/session", requireAuth, requireRole("BUYER", "SELLER", "AGENT", "ADMIN"), async (req: AuthedRequest, res, next) => {
+router.post("/upi/session", requireAuth, requireRole("BUYER", "SELLER", "AGENT", "ADMIN", "FINANCE_ADMIN", "FINANCE_OFFICER"), async (req: AuthedRequest, res, next) => {
   try {
     const schema = z.object({
       paymentSessionId: z.string().min(1),
@@ -238,6 +239,13 @@ router.post("/create-session", requireAuth, requireRole("BUYER", "SELLER", "AGEN
     if (!order) {
       return res.status(404).json({ error: "Order not found" });
     }
+    if (order.status === "CANCELLED" || order.paymentStatus.includes("paid")) {
+      return res.status(400).json({ error: "Order is already paid or cancelled" });
+    }
+    const canonicalAmount = Number(order.totalAmount ?? 0);
+    if (canonicalAmount <= 0) {
+      return res.status(400).json({ error: "Order does not require online gateway payment" });
+    }
 
     const buyer = await prisma.user.findUnique({
       where: { id: req.user!.id },
@@ -247,7 +255,7 @@ router.post("/create-session", requireAuth, requireRole("BUYER", "SELLER", "AGEN
     const provider = getPaymentProvider();
     const result = await provider.createPayment({
       orderId: order.id,
-      amount: order.totalAmount,
+      amount: canonicalAmount,
       currency: "INR",
       customer: {
         id: req.user!.id,
@@ -257,6 +265,19 @@ router.post("/create-session", requireAuth, requireRole("BUYER", "SELLER", "AGEN
       },
       returnUrl: safeReturnUrl,
       notifyUrl: process.env.CASHFREE_NOTIFY_URL,
+    });
+
+    await paymentService.createOrUpdate({
+      orderId: order.id,
+      userId: req.user!.id,
+      provider: result.provider === "cashfree" ? "CASHFREE" : "MOCK",
+      providerOrderId: result.providerOrderId ?? order.id,
+      providerPaymentId: result.providerPaymentId ?? null,
+      amount: result.amount,
+      currency: result.currency,
+      status: result.status,
+      paymentMethod: "ONLINE",
+      rawResponse: result,
     });
 
     res.json({
@@ -289,6 +310,150 @@ router.get("/:orderId/status", requireAuth, async (req: AuthedRequest, res, next
       amount: status.amount ?? order.totalAmount,
       currency: status.currency || "INR",
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+function mobileBridgeSecret(): string {
+  return `${process.env.JWT_ACCESS_SECRET || "dev-mobile-checkout-secret"}:mobile-bridge`;
+}
+
+function signMobileBridge(orderId: string, expMs: number): string {
+  return crypto.createHmac("sha256", mobileBridgeSecret()).update(`${orderId}:${expMs}`).digest("hex");
+}
+
+function verifyMobileBridge(orderId: string, expStr: string, sigStr: string): boolean {
+  const exp = Number(expStr);
+  if (!Number.isFinite(exp) || exp < Date.now()) return false;
+  const expected = signMobileBridge(orderId, exp);
+  const a = Buffer.from(expected, "utf8");
+  const b = Buffer.from(String(sigStr || ""), "utf8");
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+// Issues a short-lived signed session path so mobile Linking.openURL can launch hosted Razorpay without exposing JWT in query params.
+router.post("/mobile-session/:orderId", requireAuth, async (req: AuthedRequest, res, next) => {
+  try {
+    const order = await prisma.order.findFirst({
+      where: { id: req.params.orderId, buyerId: req.user!.id },
+      select: { id: true, totalAmount: true, razorpayOrderId: true, paymentStatus: true, status: true },
+    });
+    if (!order) return res.status(404).json({ error: "Order not found" });
+    if (order.status === "CANCELLED") return res.status(400).json({ error: "Order is cancelled" });
+
+    const exp = Date.now() + 15 * 60 * 1000;
+    const sig = signMobileBridge(order.id, exp);
+    return res.json({
+      orderId: order.id,
+      paid: order.paymentStatus.startsWith("razorpay_paid:") || order.paymentStatus.startsWith("cashfree_paid:") || order.paymentStatus.startsWith("mock_paid:"),
+      razorpayOrderId: order.razorpayOrderId,
+      checkoutPath: `/api/payments/hosted-checkout/${encodeURIComponent(order.id)}?exp=${exp}&sig=${encodeURIComponent(sig)}`,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/hosted-checkout/:orderId", async (req: Request, res: Response, next) => {
+  try {
+    const { exp, sig } = req.query as { exp?: string; sig?: string };
+    const orderId = req.params.orderId;
+    if (!exp || !sig || !verifyMobileBridge(orderId, exp, sig)) {
+      return res.status(403).send("<h2>Checkout session expired. Return to the BharathMart app and retry.</h2>");
+    }
+    const order = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: { buyer: { select: { name: true, email: true, phone: true } } },
+    });
+    if (!order || !order.razorpayOrderId) {
+      return res.status(404).send("<h2>Payment session unavailable for this order.</h2>");
+    }
+    if (order.paymentStatus.startsWith("razorpay_paid:")) {
+      return res.send(`<html><body style="font-family:sans-serif;text-align:center;padding:40px"><h2>Payment Already Confirmed</h2><p>Order #${order.id.slice(-8)} is paid.</p><a href="bharathmart://home">Return to BharathMart App</a></body></html>`);
+    }
+    const keyId = process.env.RAZORPAY_KEY_ID || "";
+    const verifyUrl = `/api/payments/hosted-verify/${encodeURIComponent(order.id)}`;
+    const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"/><title>BharathMart Checkout</title></head>
+<body style="font-family:system-ui,sans-serif;background:#0f172a;color:#fff;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px">
+<div style="background:#1e293b;padding:24px;border-radius:16px;max-width:420px;width:100%;text-align:center;border:1px solid #334155">
+  <h2 style="margin:0 0 8px">BharathMart Secure Payment</h2>
+  <p style="color:#94a3b8;font-size:14px;margin:0 0 18px">Order #${order.id.slice(-8)} &middot; &#8377;${Math.round(order.totalAmount).toLocaleString("en-IN")}</p>
+  <button id="payBtn" style="background:#f97316;color:#fff;border:none;border-radius:10px;padding:12px 20px;font-weight:700;font-size:15px;cursor:pointer;width:100%">Pay Now with Razorpay</button>
+  <p id="status" style="margin-top:14px;font-size:13px;color:#cbd5e1"></p>
+</div>
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<script>
+  var opts = {
+    key: ${JSON.stringify(keyId)},
+    amount: ${Math.round(order.totalAmount * 100)},
+    currency: "INR",
+    name: "BharathMart Marketplace",
+    description: "Order #${order.id.slice(-8)}",
+    order_id: ${JSON.stringify(order.razorpayOrderId)},
+    prefill: { name: ${JSON.stringify(order.buyer?.name || "")}, email: ${JSON.stringify(order.buyer?.email || "")}, contact: ${JSON.stringify(order.buyer?.phone || "")} },
+    handler: function (resp) {
+      document.getElementById("status").textContent = "Verifying payment...";
+      fetch(${JSON.stringify(verifyUrl)}, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          exp: ${JSON.stringify(exp)},
+          sig: ${JSON.stringify(sig)},
+          razorpayPaymentId: resp.razorpay_payment_id,
+          razorpaySignature: resp.razorpay_signature
+        })
+      }).then(function(r){ return r.json(); }).then(function(d){
+        if (d && d.ok) {
+          document.getElementById("status").innerHTML = "Payment Confirmed! <a href='bharathmart://home' style='color:#38bdf8'>Return to BharathMart App</a>";
+          window.location.href = "bharathmart://home";
+        } else {
+          document.getElementById("status").textContent = (d && d.error) || "Verification failed.";
+        }
+      });
+    }
+  };
+  function openRzp() { if (window.Razorpay) new window.Razorpay(opts).open(); }
+  document.getElementById("payBtn").onclick = openRzp;
+  setTimeout(openRzp, 400);
+</script></body></html>`;
+    return res.type("html").send(html);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/hosted-verify/:orderId", async (req: Request, res: Response, next) => {
+  try {
+    const schema = z.object({
+      exp: z.string().min(1),
+      sig: z.string().min(1),
+      razorpayPaymentId: z.string().min(1),
+      razorpaySignature: z.string().min(1),
+    });
+    const body = schema.parse(req.body);
+    const orderId = req.params.orderId;
+    if (!verifyMobileBridge(orderId, body.exp, body.sig)) {
+      return res.status(403).json({ error: "Expired or invalid checkout session" });
+    }
+    const anchor = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: { buyer: true, seller: { include: { payoutAccount: true } } },
+    });
+    if (!anchor || !anchor.razorpayOrderId) {
+      return res.status(404).json({ error: "Order not found" });
+    }
+    if (!verifyPaymentSignature(anchor.razorpayOrderId, body.razorpayPaymentId, body.razorpaySignature)) {
+      return res.status(400).json({ error: "Invalid payment signature" });
+    }
+    const siblings = anchor.checkoutGroupId
+      ? await prisma.order.findMany({
+          where: { checkoutGroupId: anchor.checkoutGroupId },
+          include: { buyer: true, seller: { include: { payoutAccount: true } } },
+        })
+      : [anchor];
+    await confirmRazorpayPaymentForGroup(siblings, body.razorpayPaymentId);
+    return res.json({ ok: true, orderId: anchor.id });
   } catch (err) {
     next(err);
   }
