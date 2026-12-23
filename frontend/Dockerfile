@@ -31,7 +31,15 @@ COPY --from=build /app/dist /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/templates/default.conf.template
 RUN printf '%s\n' \
   '#!/bin/sh' \
-  'case "${BACKEND_ORIGIN:-}" in ""|http://*|https://*) ;; *) export BACKEND_ORIGIN="https://${BACKEND_ORIGIN}" ;; esac' \
-  'case "${CRM_ORIGIN:-}" in ""|http://*|https://*) ;; *) export CRM_ORIGIN="https://${CRM_ORIGIN}" ;; esac' \
+  'norm_origin() {' \
+  '  v="$1"' \
+  '  case "$v" in' \
+  '    ""|http://*|https://*) printf "%s" "$v" ;;' \
+  '    *.*) printf "https://%s" "$v" ;;' \
+  '    *) if [ "${RENDER:-}" = "true" ]; then printf "https://%s.onrender.com" "$v"; else printf "https://%s" "$v"; fi ;;' \
+  '  esac' \
+  '}' \
+  'export BACKEND_ORIGIN="$(norm_origin "${BACKEND_ORIGIN:-}")"' \
+  'export CRM_ORIGIN="$(norm_origin "${CRM_ORIGIN:-}")"' \
   > /docker-entrypoint.d/15-render-origins.envsh && chmod +x /docker-entrypoint.d/15-render-origins.envsh
 EXPOSE 80

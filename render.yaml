@@ -66,15 +66,9 @@ services:
           name: bharathmart-redis
           property: connectionString
       - key: CRM_BASE_URL
-        fromService:
-          type: web
-          name: bharathmart-crm
-          property: host
+        value: "https://bharathmart-crm.onrender.com"
       - key: CRM_PUBLIC_URL
-        fromService:
-          type: web
-          name: bharathmart-crm
-          property: host
+        value: "https://bharathmart-crm.onrender.com"
       - key: CRM_SYNC_ENABLED
         value: "true"
       - key: CRM_WEBHOOK_SECRET
@@ -109,15 +103,9 @@ services:
     healthCheckPath: /
     envVars:
       - key: BACKEND_ORIGIN
-        fromService:
-          type: web
-          name: bharathmart-backend
-          property: host
+        value: "https://bharathmart-backend.onrender.com"
       - key: CRM_ORIGIN
-        fromService:
-          type: web
-          name: bharathmart-crm
-          property: host
+        value: "https://bharathmart-crm.onrender.com"
       # Build-time Vite variables stay relative ("") so Nginx proxies /api & /crm-api same-origin cleanly without CORS issues.
       - key: VITE_API_URL
         value: ""

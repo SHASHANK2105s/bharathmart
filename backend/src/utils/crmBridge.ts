@@ -86,8 +86,11 @@ function normalizeCrmOrigin(raw: string): string {
   const cleaned = raw.trim().replace(/\/+$/, "");
   if (!cleaned) return "";
   if (/^https?:\/\//i.test(cleaned)) return cleaned;
-  const scheme = /^(localhost|127\.0\.0\.1|crm)(:\d+)?$/i.test(cleaned) ? "http" : "https";
-  return `${scheme}://${cleaned}`;
+  if (/^(localhost|127\.0\.0\.1|crm)(:\d+)?$/i.test(cleaned)) return `http://${cleaned}`;
+  if (process.env.RENDER === "true" && !cleaned.includes(".") && !cleaned.includes(":")) {
+    return `https://${cleaned}.onrender.com`;
+  }
+  return `https://${cleaned}`;
 }
 
 export function getCrmBaseUrl(): string {
