@@ -1,25 +1,51 @@
-<svg viewBox="0 0 1400 320" xmlns="http://www.w3.org/2000/svg">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 340" width="1400" height="340" fill="none">
   <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#1A3FA0"/>
-      <stop offset="100%" stop-color="#6C3EC9"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="320" y2="320" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#16233F"/>
+      <stop offset="100%" stop-color="#091020"/>
     </linearGradient>
+    <linearGradient id="gold" x1="20" y1="5" x2="44" y2="21" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="50%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#B45309"/>
+    </linearGradient>
+    <linearGradient id="martGrad" x1="820" y1="60" x2="1280" y2="220" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF9933"/>
+      <stop offset="100%" stop-color="#EA580C"/>
+    </linearGradient>
+    <clipPath id="shieldClipH">
+      <path d="M13 21.5 H51 V34 C51 43.2 42.8 49.4 32 52.5 C21.2 49.4 13 43.2 13 34 Z"/>
+    </clipPath>
   </defs>
-
-  <!-- icon mark -->
-  <g transform="translate(0,0)">
-    <rect x="0" y="0" width="320" height="320" rx="70" fill="url(#bg)"/>
-    <polygon points="103,103 217,103 238,128 217,153 103,153 82,128" fill="#FFFFFF"/>
-    <rect x="149" y="153" width="22" height="72" fill="#FFFFFF"/>
-    <circle cx="160" cy="241" r="14.5" fill="#FFFFFF"/>
-    <line x1="146" y1="241" x2="103" y2="241" stroke="#FFFFFF" stroke-width="6.5" stroke-linecap="round"/>
-    <line x1="174" y1="241" x2="217" y2="241" stroke="#FFFFFF" stroke-width="6.5" stroke-linecap="round"/>
-    <circle cx="96" cy="241" r="8.2" fill="#FFFFFF"/>
-    <circle cx="224" cy="241" r="8.2" fill="#FFFFFF"/>
+  <g transform="translate(10,10) scale(5)">
+    <rect width="64" height="64" rx="15" fill="url(#bg)"/>
+    <rect x="0.8" y="0.8" width="62.4" height="62.4" rx="14.2" stroke="url(#gold)" stroke-opacity="0.48" stroke-width="1.2"/>
+    <g fill="url(#gold)">
+      <path d="M28.6 15.8 C28.2 13.6 28.5 11.1 29.9 9.7 C30.6 9.0 31.3 8.8 32 8.8 C32.7 8.8 33.4 9.0 34.1 9.7 C35.5 11.1 35.8 13.6 35.4 15.8 Z"/>
+      <path d="M22.2 15.8 C21.9 14.3 22.3 12.8 23.4 11.8 C24.3 10.9 25.6 10.2 26.8 10.6 C27.6 10.9 28.0 13.0 28.0 15.8 Z"/>
+      <path d="M41.8 15.8 C42.1 14.3 41.7 12.8 40.6 11.8 C39.7 10.9 38.4 10.2 37.2 10.6 C36.4 10.9 36.0 13.0 36.0 15.8 Z"/>
+      <rect x="20.5" y="16.2" width="23" height="2.6" rx="1.1"/>
+      <path d="M22.5 19.1 H41.5 L39.2 21.2 H24.8 Z"/>
+    </g>
+    <circle cx="32" cy="17.5" r="0.95" fill="#091020"/>
+    <path d="M28.3 12.4 L28.3 15.6 M35.7 12.4 L35.7 15.6" stroke="#091020" stroke-width="0.6" stroke-linecap="round"/>
+    <g clip-path="url(#shieldClipH)">
+      <path d="M12 20.5 H52 V32.2 C43 30.8 23 33.4 12 31.8 Z" fill="#FF9933"/>
+      <path d="M12 31.4 C23 33 43 30.4 52 31.8 V42 C43 40.6 23 43.2 12 41.6 Z" fill="#FFFFFF"/>
+      <path d="M12 41.2 C23 42.8 43 40.2 52 41.6 V54 H12 Z" fill="#138808"/>
+      <circle cx="32" cy="36.6" r="4.5" stroke="#000080" stroke-width="0.81" fill="none"/><circle cx="32" cy="36.6" r="0.85" fill="#000080"/><line x1="32" y1="36.6" x2="35.96" y2="36.60" stroke="#000080" stroke-width="0.38" stroke-linecap="round"/><line x1="32" y1="36.6" x2="35.83" y2="37.62" stroke="#000080" stroke-width="0.38" stroke-linecap="round"/><line x1="32" y1="36.6" x2="35.43" y2="38.58" stroke="#000080" stroke-width="0.38" stroke-linecap="round"/><line x1="32" y1="36.6" x2="34.80" y2="39.40" stroke="#000080" stroke-width="0.38" stroke-linecap="round"/><line x1="32" y1="36.6" x2="33.98" y2="40.03" stroke="#000080" stroke-width="0.38" stroke-linecap="round"/><line x1="32" y1="36.6" x2="33.02" y2="40.43" stroke="#000080" stroke-width="0.38" stroke-linecap="round"/><line x1="32" y1="36.6" x2="32.00" y2="40.56" stroke="#000080" stroke-width="0.38" stroke-linecap="round"/><line x1="32" y1="36.6" x2="30.98" y2="40.43" stroke="#000080" stroke-width="0.38" stroke-linecap="round"/><line x1="32" y1="36.6" x2="30.02" y2="40.03" stroke="#000080" stroke-width="0.38" stroke-linecap="round"/><line x1="32" y1="36.6" x2="29.20" y2="39.40" stroke="#000080" stroke-width="0.38" stroke-linecap="round"/><line x1="32" y1="36.6" x2="28.57" y2="38.58" stroke="#000080" stroke-width="0.38" stroke-linecap="round"/><line x1="32" y1="36.6" x2="28.17" y2="37.62" stroke="#000080" stroke-width="0.38" stroke-linecap="round"/><line x1="32" y1="36.6" x2="28.04" y2="36.60" stroke="#000080" stroke-width="0.38" stroke-linecap="round"/><line x1="32" y1="36.6" x2="28.17" y2="35.58" stroke="#000080" stroke-width="0.38" stroke-linecap="round"/><line x1="32" y1="36.6" x2="28.57" y2="34.62" stroke="#000080" stroke-width="0.38" stroke-linecap="round"/><line x1="32" y1="36.6" x2="29.20" y2="33.80" stroke="#000080" stroke-width="0.38" stroke-linecap="round"/><line x1="32" y1="36.6" x2="30.02" y2="33.17" stroke="#000080" stroke-width="0.38" stroke-linecap="round"/><line x1="32" y1="36.6" x2="30.98" y2="32.77" stroke="#000080" stroke-width="0.38" stroke-linecap="round"/><line x1="32" y1="36.6" x2="32.00" y2="32.64" stroke="#000080" stroke-width="0.38" stroke-linecap="round"/><line x1="32" y1="36.6" x2="33.02" y2="32.77" stroke="#000080" stroke-width="0.38" stroke-linecap="round"/><line x1="32" y1="36.6" x2="33.98" y2="33.17" stroke="#000080" stroke-width="0.38" stroke-linecap="round"/><line x1="32" y1="36.6" x2="34.80" y2="33.80" stroke="#000080" stroke-width="0.38" stroke-linecap="round"/><line x1="32" y1="36.6" x2="35.43" y2="34.62" stroke="#000080" stroke-width="0.38" stroke-linecap="round"/><line x1="32" y1="36.6" x2="35.83" y2="35.58" stroke="#000080" stroke-width="0.38" stroke-linecap="round"/>
+    </g>
+    <path d="M13 21.5 H51 V34 C51 43.2 42.8 49.4 32 52.5 C21.2 49.4 13 43.2 13 34 Z" stroke="url(#gold)" stroke-width="1.2" fill="none"/>
+    <path d="M16 54.8 C24.5 58.6, 39.5 58.6, 48.5 53.5" stroke="#FF9933" stroke-width="2.1" stroke-linecap="round"/>
+    <path d="M46 53 L50.5 52.8 L48.6 56.8 Z" fill="#FF9933"/>
   </g>
-
-  <!-- wordmark -->
-  <text x="365" y="205" font-family="Poppins" font-weight="700" font-size="150" letter-spacing="0">
-    <tspan fill="#1F2430">Techno</tspan><tspan fill="#1A3FA0">Mart</tspan>
+  <text x="380" y="192" font-family="system-ui,-apple-system,'Segoe UI',Roboto,sans-serif" font-weight="900" font-size="144" letter-spacing="-4">
+    <tspan fill="#0F172A">Bharath</tspan><tspan fill="url(#martGrad)">Mart</tspan>
   </text>
+  <path d="M388 228 C610 256, 980 256, 1260 220" stroke="#FF9933" stroke-width="12" stroke-linecap="round"/>
+  <path d="M388 242 C610 270, 980 270, 1260 234" stroke="#F8FAFC" stroke-width="12" stroke-linecap="round"/>
+  <path d="M388 256 C610 284, 980 284, 1260 248" stroke="#138808" stroke-width="12" stroke-linecap="round"/>
+  <circle cx="825" cy="249" r="26" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="2.5"/>
+  <circle cx="825" cy="249" r="21" stroke="#000080" stroke-width="3.78" fill="none"/><circle cx="825" cy="249" r="3.99" fill="#000080"/><line x1="825" y1="249" x2="843.48" y2="249.00" stroke="#000080" stroke-width="1.79" stroke-linecap="round"/><line x1="825" y1="249" x2="842.85" y2="253.78" stroke="#000080" stroke-width="1.79" stroke-linecap="round"/><line x1="825" y1="249" x2="841.00" y2="258.24" stroke="#000080" stroke-width="1.79" stroke-linecap="round"/><line x1="825" y1="249" x2="838.07" y2="262.07" stroke="#000080" stroke-width="1.79" stroke-linecap="round"/><line x1="825" y1="249" x2="834.24" y2="265.00" stroke="#000080" stroke-width="1.79" stroke-linecap="round"/><line x1="825" y1="249" x2="829.78" y2="266.85" stroke="#000080" stroke-width="1.79" stroke-linecap="round"/><line x1="825" y1="249" x2="825.00" y2="267.48" stroke="#000080" stroke-width="1.79" stroke-linecap="round"/><line x1="825" y1="249" x2="820.22" y2="266.85" stroke="#000080" stroke-width="1.79" stroke-linecap="round"/><line x1="825" y1="249" x2="815.76" y2="265.00" stroke="#000080" stroke-width="1.79" stroke-linecap="round"/><line x1="825" y1="249" x2="811.93" y2="262.07" stroke="#000080" stroke-width="1.79" stroke-linecap="round"/><line x1="825" y1="249" x2="809.00" y2="258.24" stroke="#000080" stroke-width="1.79" stroke-linecap="round"/><line x1="825" y1="249" x2="807.15" y2="253.78" stroke="#000080" stroke-width="1.79" stroke-linecap="round"/><line x1="825" y1="249" x2="806.52" y2="249.00" stroke="#000080" stroke-width="1.79" stroke-linecap="round"/><line x1="825" y1="249" x2="807.15" y2="244.22" stroke="#000080" stroke-width="1.79" stroke-linecap="round"/><line x1="825" y1="249" x2="809.00" y2="239.76" stroke="#000080" stroke-width="1.79" stroke-linecap="round"/><line x1="825" y1="249" x2="811.93" y2="235.93" stroke="#000080" stroke-width="1.79" stroke-linecap="round"/><line x1="825" y1="249" x2="815.76" y2="233.00" stroke="#000080" stroke-width="1.79" stroke-linecap="round"/><line x1="825" y1="249" x2="820.22" y2="231.15" stroke="#000080" stroke-width="1.79" stroke-linecap="round"/><line x1="825" y1="249" x2="825.00" y2="230.52" stroke="#000080" stroke-width="1.79" stroke-linecap="round"/><line x1="825" y1="249" x2="829.78" y2="231.15" stroke="#000080" stroke-width="1.79" stroke-linecap="round"/><line x1="825" y1="249" x2="834.24" y2="233.00" stroke="#000080" stroke-width="1.79" stroke-linecap="round"/><line x1="825" y1="249" x2="838.07" y2="235.93" stroke="#000080" stroke-width="1.79" stroke-linecap="round"/><line x1="825" y1="249" x2="841.00" y2="239.76" stroke="#000080" stroke-width="1.79" stroke-linecap="round"/><line x1="825" y1="249" x2="842.85" y2="244.22" stroke="#000080" stroke-width="1.79" stroke-linecap="round"/>
+  <text x="392" y="308" font-family="system-ui,-apple-system,'Segoe UI',Roboto,sans-serif" font-weight="700" font-size="34" letter-spacing="7" fill="#475569">INDIA MANUFACTURES • BHARAT CONNECTS</text>
 </svg>

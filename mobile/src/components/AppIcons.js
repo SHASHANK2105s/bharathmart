@@ -318,26 +318,56 @@ const styles = StyleSheet.create({
 });
 
 /**
- * Mobile Brand Logo with the Dynamic Saffron/Amber Industrial Smile Arc
+ * Mobile Brand Logo featuring the Indian Tricolour Flag, Emblem Crest Crown & Ashoka Chakra
  */
 export function BharathMartLogoMobile({ color = '#FFFFFF', size = 20, showTagline = false }) {
   return (
-    <View style={{ alignItems: 'flex-start' }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-        <Text style={{ fontSize: size, fontWeight: '900', color, letterSpacing: -0.5 }}>
-          Bharath<Text style={{ color: '#F97316' }}>Mart</Text>
-        </Text>
-        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#10B981', marginLeft: 4, marginBottom: 8 }} />
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      {/* Mini Indian Tricolour Emblem Badge */}
+      <View
+        style={{
+          width: Math.round(size * 1.45),
+          height: Math.round(size * 1.45),
+          borderRadius: 8,
+          backgroundColor: '#0F172A',
+          borderWidth: 1,
+          borderColor: 'rgba(245, 158, 11, 0.55)',
+          overflow: 'hidden',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          paddingVertical: 2,
+        }}
+      >
+        {/* Gold Emblem Crown Bar */}
+        <View style={{ width: '58%', height: 3, borderRadius: 1.5, backgroundColor: '#F59E0B' }} />
+        {/* Tricolour Flag Stack */}
+        <View style={{ width: '82%', flex: 1, marginTop: 1.5, borderRadius: 2, overflow: 'hidden', borderWidth: 0.5, borderColor: 'rgba(245,158,11,0.5)' }}>
+          <View style={{ flex: 1, backgroundColor: '#FF9933' }} />
+          <View style={{ flex: 1, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ color: '#000080', fontSize: Math.max(7, Math.round(size * 0.42)), fontWeight: '900', lineHeight: Math.max(8, Math.round(size * 0.46)) }}>☸</Text>
+          </View>
+          <View style={{ flex: 1, backgroundColor: '#138808' }} />
+        </View>
       </View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: -2, width: size * 5.2 }}>
-        <View style={{ height: 2.5, backgroundColor: '#F97316', flex: 1, borderBottomLeftRadius: 4, borderBottomRightRadius: 2 }} />
-        <Text style={{ color: '#F97316', fontSize: 9, fontWeight: '900', marginLeft: -2, marginTop: -3 }}>▶</Text>
+
+      <View style={{ alignItems: 'flex-start' }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <Text style={{ fontSize: size, fontWeight: '900', color, letterSpacing: -0.5 }}>
+            Bharath<Text style={{ color: '#FF9933' }}>Mart</Text>
+          </Text>
+        </View>
+        {/* 3-Band Indian Tricolour Ribbon Underline */}
+        <View style={{ marginTop: 1, width: size * 5.2, gap: 1 }}>
+          <View style={{ height: 2, backgroundColor: '#FF9933', borderRadius: 1 }} />
+          <View style={{ height: 2, backgroundColor: '#FFFFFF', borderRadius: 1 }} />
+          <View style={{ height: 2, backgroundColor: '#138808', borderRadius: 1 }} />
+        </View>
+        {showTagline && (
+          <Text style={{ fontSize: 8.5, fontWeight: '700', color: '#CBD5E1', letterSpacing: 0.6, textTransform: 'uppercase', marginTop: 2 }}>
+            India Manufactures • Bharat Connects
+          </Text>
+        )}
       </View>
-      {showTagline && (
-        <Text style={{ fontSize: 8.5, fontWeight: '700', color: '#CBD5E1', letterSpacing: 0.6, textTransform: 'uppercase', marginTop: 2 }}>
-          India Manufactures • Bharat Connects
-        </Text>
-      )}
     </View>
   );
 }
