@@ -70,6 +70,12 @@ interface ServiceListingSummary {
   isSponsored?: boolean;
 }
 
+const HOME_CATALOG_CACHE_TTL_MS = 60_000;
+const homeCatalogCache = new Map<
+  string,
+  { items: Product[]; total: number; page: number; ts: number }
+>();
+
 export default function Home() {
   useSeo({
     title: "BharathMart — Unified B2C Retail, B2B Wholesale & Commercial Services Marketplace",
@@ -150,8 +156,18 @@ export default function Home() {
 
   useEffect(() => {
     let active = true;
-    setCatalogLoading(true);
-    setCatalogPage(1);
+    const isTest = import.meta.env.MODE === "test";
+    const cacheKey = `${selectedCity}|${catalogCategory}|${catalogMode}|${catalogInStock}|${catalogSort}|${catalogQuery.trim()}`;
+    const cachedSnapshot = !isTest ? homeCatalogCache.get(cacheKey) : undefined;
+    if (cachedSnapshot && Date.now() - cachedSnapshot.ts < HOME_CATALOG_CACHE_TTL_MS) {
+      setCatalogProducts(cachedSnapshot.items);
+      setCatalogTotal(cachedSnapshot.total);
+      setCatalogPage(cachedSnapshot.page);
+      setCatalogLoading(false);
+    } else {
+      setCatalogLoading(true);
+      setCatalogPage(1);
+    }
     const params: Record<string, string> = {
       paginated: "1",
       page: "1",
@@ -174,6 +190,9 @@ export default function Home() {
         const total = Array.isArray(data) ? items.length : data?.total ?? items.length;
         setCatalogProducts(items);
         setCatalogTotal(total);
+        if (!isTest) {
+          homeCatalogCache.set(cacheKey, { items, total, page: 1, ts: Date.now() });
+        }
       })
       .catch(() => {
         if (active) {
@@ -200,13 +219,17 @@ export default function Home() {
       const batchSize = loadAll ? 60 : 24;
 
       if (loadAll) {
-        const totalPagesToFetch = Math.ceil(catalogTotal / 60);
-        const startPage = Math.floor(collected.length / 60) + 1;
-        for (let p = startPage; p <= totalPagesToFetch; p++) {
+        const bulkLimit = 100;
+        const totalPagesToFetch = Math.max(1, Math.ceil(catalogTotal / bulkLimit));
+        const startPage = Math.max(1, Math.floor(collected.length / bulkLimit) + 1);
+        const pageNumbers: number[] = [];
+        for (let p = startPage; p <= totalPagesToFetch; p++) pageNumbers.push(p);
+
+        const buildParams = (p: number) => {
           const params: Record<string, string> = {
             paginated: "1",
             page: String(p),
-            limit: "60",
+            limit: String(bulkLimit),
             hasImage: "1",
             sort: catalogSort,
           };
@@ -215,12 +238,22 @@ export default function Home() {
           if (catalogMode) params.mode = catalogMode;
           if (catalogInStock) params.inStock = "1";
           if (catalogQuery.trim()) params.q = catalogQuery.trim();
-          const res = await api.get<{ items?: Product[] }>("/products", { params });
-          const items = res.data?.items || [];
-          for (const item of items) {
-            if (!seenIds.has(item.id)) {
-              seenIds.add(item.id);
-              collected.push(item);
+          return params;
+        };
+
+        // Fetch remaining pages in parallel chunks of 3 instead of serial one-by-one roundtrips
+        for (let i = 0; i < pageNumbers.length; i += 3) {
+          const chunk = pageNumbers.slice(i, i + 3);
+          const responses = await Promise.all(
+            chunk.map((p) => api.get<{ items?: Product[] }>("/products", { params: buildParams(p) })),
+          );
+          for (const res of responses) {
+            const items = res.data?.items || [];
+            for (const item of items) {
+              if (!seenIds.has(item.id)) {
+                seenIds.add(item.id);
+                collected.push(item);
+              }
             }
           }
         }

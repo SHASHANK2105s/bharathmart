@@ -8,10 +8,10 @@ import { useWishlistStore } from "../store/wishlistStore";
 import { useCartStore } from "../store/cartStore";
 import { isB2C, priceLabel, inStock, discountPercent, defaultVariant } from "../utils/pricing";
 import { isNewProduct } from "../utils/productBadges";
-import { useReviewSummary } from "../utils/reviewSummaryBatcher";
+import { useReviewSummary, seedReviewSummary } from "../utils/reviewSummaryBatcher";
 import TrustBadges from "./TrustBadges";
 import ClippableCouponChip from "./ClippableCouponChip";
-import ResponseRateBadge from "./ResponseRateBadge";
+import ResponseRateBadge, { seedSellerResponseRate } from "./ResponseRateBadge";
 import InquiryModal from "./InquiryModal";
 import { useTranslation } from "react-i18next";
 import { trackRecommendationEvent } from "../utils/recommendationEvents";
@@ -46,7 +46,11 @@ export default function ProductCard({
   const b2c = isB2C(product);
   const outOfStock = b2c && !inStock(product);
   const hasVariants = (product.variants?.length ?? 0) > 0;
-  const reviewSummary = useReviewSummary(product.id);
+  if (product.reviewSummary) seedReviewSummary(product.id, product.reviewSummary);
+  if (product.seller?.id && product.sellerResponseRate) {
+    seedSellerResponseRate(product.seller.id, product.sellerResponseRate);
+  }
+  const reviewSummary = useReviewSummary(product.id, product.reviewSummary);
   const discount = discountPercent(product);
   const bestseller =
     bestsellerViewsThreshold != null && product.views != null && product.views >= bestsellerViewsThreshold;
@@ -180,6 +184,7 @@ export default function ProductCard({
               onError={() => setImgFailed(true)}
               className="w-full h-full object-contain group-hover:scale-[1.04] transition-transform duration-300 ease-out"
               loading="lazy"
+              decoding="async"
             />
           ) : (
             <Package size={40} className="text-slate-300 dark:text-slate-600" />
@@ -383,7 +388,13 @@ export default function ProductCard({
             </div>
             <div className="flex items-center gap-1 shrink-0">
               <TrustBadges seller={product.seller} size="sm" />
-              {product.moq && <ResponseRateBadge sellerId={product.seller.id} size="xs" />}
+              {product.moq && (
+                <ResponseRateBadge
+                  sellerId={product.seller.id}
+                  size="xs"
+                  initialData={product.sellerResponseRate}
+                />
+              )}
             </div>
           </div>
         )}

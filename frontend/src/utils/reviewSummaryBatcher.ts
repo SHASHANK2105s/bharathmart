@@ -48,11 +48,30 @@ function requestSummary(productId: string) {
   if (!flushTimer) flushTimer = setTimeout(flush, 30);
 }
 
-export function useReviewSummary(productId: string | undefined): ReviewSummary | null {
-  const [summary, setSummary] = useState<ReviewSummary | null>(productId ? cache.get(productId) ?? null : null);
+export function seedReviewSummary(productId: string | undefined, summary: ReviewSummary | null | undefined) {
+  if (!productId || !summary) return;
+  cache.set(productId, summary);
+}
+
+export function useReviewSummary(
+  productId: string | undefined,
+  initialSummary?: ReviewSummary | null,
+): ReviewSummary | null {
+  if (productId && initialSummary && !cache.has(productId)) {
+    cache.set(productId, initialSummary);
+  }
+  const [summary, setSummary] = useState<ReviewSummary | null>(() => {
+    if (!productId) return null;
+    return initialSummary ?? cache.get(productId) ?? null;
+  });
 
   useEffect(() => {
     if (!productId) return;
+    if (initialSummary) {
+      cache.set(productId, initialSummary);
+      setSummary(initialSummary);
+      return;
+    }
     const cached = cache.get(productId);
     if (cached) {
       setSummary(cached);
@@ -65,7 +84,7 @@ export function useReviewSummary(productId: string | undefined): ReviewSummary |
     return () => {
       set.delete(setSummary);
     };
-  }, [productId]);
+  }, [productId, initialSummary]);
 
   return summary;
 }

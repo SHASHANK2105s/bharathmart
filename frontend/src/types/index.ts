@@ -248,6 +248,8 @@ export interface Product {
   // Size/color/attribute variants (B2C only) — empty/undefined for a
   // product sold as a single SKU, same as before this feature existed.
   variants?: ProductVariant[];
+  reviewSummary?: { average: number; count: number };
+  sellerResponseRate?: { available: boolean; responseRate?: number; sampleSize?: number };
 }
 
 export interface Inquiry {

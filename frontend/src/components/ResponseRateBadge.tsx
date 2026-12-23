@@ -2,10 +2,15 @@ import { useEffect, useState } from "react";
 import { MessageSquareText } from "lucide-react";
 import { api } from "../api/client";
 
-type ResponseRateResult = { available: boolean; responseRate?: number } | null;
+type ResponseRateResult = { available: boolean; responseRate?: number; sampleSize?: number } | null;
 
 const responseRateCache = new Map<string, ResponseRateResult>();
 const responseRateInFlight = new Map<string, Promise<ResponseRateResult>>();
+
+export function seedSellerResponseRate(sellerId: string | undefined, rate: ResponseRateResult | undefined) {
+  if (!sellerId || sellerId === "undefined" || rate === undefined) return;
+  responseRateCache.set(sellerId, rate);
+}
 
 function fetchSellerResponseRate(sellerId: string): Promise<ResponseRateResult> {
   if (responseRateCache.has(sellerId)) {
@@ -33,14 +38,31 @@ function fetchSellerResponseRate(sellerId: string): Promise<ResponseRateResult> 
   return req;
 }
 
-export default function ResponseRateBadge({ sellerId, size = "sm" }: { sellerId: string; size?: "sm" | "xs" }) {
-  const [data, setData] = useState<ResponseRateResult>(() =>
-    sellerId && responseRateCache.has(sellerId) ? responseRateCache.get(sellerId) ?? null : null
-  );
+export default function ResponseRateBadge({
+  sellerId,
+  size = "sm",
+  initialData,
+}: {
+  sellerId: string;
+  size?: "sm" | "xs";
+  initialData?: ResponseRateResult;
+}) {
+  if (sellerId && initialData !== undefined && !responseRateCache.has(sellerId)) {
+    responseRateCache.set(sellerId, initialData);
+  }
+  const [data, setData] = useState<ResponseRateResult>(() => {
+    if (initialData !== undefined) return initialData;
+    return sellerId && responseRateCache.has(sellerId) ? responseRateCache.get(sellerId) ?? null : null;
+  });
 
   useEffect(() => {
     if (!sellerId || sellerId === "undefined") {
       setData(null);
+      return;
+    }
+    if (initialData !== undefined) {
+      responseRateCache.set(sellerId, initialData);
+      setData(initialData);
       return;
     }
     let cancelled = false;
@@ -50,7 +72,7 @@ export default function ResponseRateBadge({ sellerId, size = "sm" }: { sellerId:
     return () => {
       cancelled = true;
     };
-  }, [sellerId]);
+  }, [sellerId, initialData]);
 
   if (!data || !data.available || data.responseRate === undefined) return null;
 

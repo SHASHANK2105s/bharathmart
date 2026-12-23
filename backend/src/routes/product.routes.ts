@@ -8,13 +8,152 @@ import { getDeliverySpeedOptions } from "../utils/delivery";
 import { isPrimeMember } from "./buyerMembership.routes";
 import { mediaFiltration } from "../utils/mediaFiltration";
 import { evaluatePriceRealism } from "../utils/priceRealismModel";
-import { cacheGet, cacheSet, cacheInvalidate } from "../lib/redis";
+import { cacheGet, cacheSet, cacheInvalidate, getCacheVersion, bumpCacheVersion } from "../lib/redis";
 import { isSafeMediaOrUploadUrl } from "../utils/urlValidator";
 import { notifyWishlistersOnPriceDrop } from "../utils/growthAlerts";
 import { parseLocationPrices, parsePriceSlabs, resolveEffectiveUnitPrice } from "../utils/b2bPricing";
 
 const router = Router();
 const DEFAULT_CATALOG_CACHE_KEY = "products:default:catalog";
+const PRODUCT_LIST_CACHE_NS = "products:list";
+
+export async function invalidateProductCatalogCache(): Promise<void> {
+  await Promise.all([
+    cacheInvalidate(DEFAULT_CATALOG_CACHE_KEY),
+    bumpCacheVersion(PRODUCT_LIST_CACHE_NS),
+  ]);
+}
+
+function normalizeQueryCacheKey(query: Record<string, string | undefined>, ver: number): string {
+  const entries = Object.entries(query)
+    .filter(([, v]) => v !== undefined && v !== "")
+    .sort(([a], [b]) => a.localeCompare(b));
+  const qs = entries.map(([k, v]) => `${k}=${v}`).join("&") || "default";
+  return `${PRODUCT_LIST_CACHE_NS}:v${ver}:${qs}`;
+}
+
+function scoreSearchRelevance(
+  product: { name: string; brand?: string | null; sku?: string | null; description?: string | null; views?: number; stock?: number | null; createdAt?: Date },
+  rawQuery: string,
+): number {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return 0;
+  const name = product.name.toLowerCase();
+  const brand = (product.brand || "").toLowerCase();
+  const sku = (product.sku || "").toLowerCase();
+  const tokens = q.split(/\s+/).filter(Boolean);
+
+  let score = 0;
+  if (name === q) score += 200;
+  else if (name.startsWith(q)) score += 140;
+  else if (name.includes(q)) score += 100;
+
+  if (sku === q) score += 160;
+  else if (brand === q || brand.includes(q)) score += 70;
+
+  if (tokens.length > 1) {
+    let nameTokenHits = 0;
+    for (const tok of tokens) {
+      if (name.includes(tok)) nameTokenHits++;
+    }
+    if (nameTokenHits === tokens.length) score += 85;
+    else score += nameTokenHits * 20;
+  }
+
+  // Prefer in-stock listings strongly over out-of-stock / discontinued matches on equal text hits
+  if (product.stock === 0) score -= 120;
+  else if (typeof product.stock === "number" && product.stock > 0) score += 20;
+
+  score += Math.min(25, Math.floor((product.views || 0) / 10));
+  return score;
+}
+
+async function enrichProductsWithCardMeta<T extends { id: string; sellerId: string; seller: any }>(
+  products: T[],
+): Promise<Array<T & { reviewSummary: { average: number; count: number }; sellerResponseRate: { available: boolean; responseRate?: number; sampleSize: number } }>> {
+  if (products.length === 0) return [];
+
+  const productIds = products.map((p) => p.id);
+  const sellerIds = Array.from(new Set(products.map((p) => p.sellerId).filter(Boolean)));
+
+  const reviewPromise = prisma.review
+    .groupBy({
+      by: ["productId"],
+      where: { productId: { in: productIds } },
+      _avg: { rating: true },
+      _count: { rating: true },
+    })
+    .catch(() => [] as Array<{ productId: string; _avg: { rating: number | null }; _count: { rating: number } }>);
+
+  const missingSellerIds: string[] = [];
+  const rateBySeller = new Map<string, { available: boolean; responseRate?: number; sampleSize: number }>();
+
+  await Promise.all(
+    sellerIds.map(async (sid) => {
+      const hit = await cacheGet<{ available: boolean; responseRate?: number; sampleSize: number }>(`seller:resp_rate:${sid}`);
+      if (hit) rateBySeller.set(sid, hit);
+      else missingSellerIds.push(sid);
+    }),
+  );
+
+  const inquiryPromise =
+    missingSellerIds.length > 0
+      ? prisma.inquiry
+          .groupBy({
+            by: ["sellerId", "status"],
+            where: { sellerId: { in: missingSellerIds } },
+            _count: { _all: true },
+          })
+          .catch(() => [] as Array<{ sellerId: string; status: string; _count: { _all: number } }>)
+      : Promise.resolve([] as Array<{ sellerId: string; status: string; _count: { _all: number } }>);
+
+  const [reviewRows, inquiryRows] = await Promise.all([reviewPromise, inquiryPromise]);
+
+  const reviewByProduct = new Map<string, { average: number; count: number }>();
+  for (const row of reviewRows) {
+    if (!row.productId) continue;
+    reviewByProduct.set(row.productId, {
+      average: row._avg.rating != null ? Number(row._avg.rating.toFixed(1)) : 0,
+      count: row._count.rating || 0,
+    });
+  }
+
+  if (missingSellerIds.length > 0) {
+    const totals = new Map<string, { all: number; responded: number }>();
+    for (const sid of missingSellerIds) totals.set(sid, { all: 0, responded: 0 });
+    for (const row of inquiryRows) {
+      const entry = totals.get(row.sellerId) ?? { all: 0, responded: 0 };
+      entry.all += row._count._all;
+      if (row.status === "RESPONDED" || row.status === "CLOSED") {
+        entry.responded += row._count._all;
+      }
+      totals.set(row.sellerId, entry);
+    }
+    const MIN_SAMPLE_SIZE = 5;
+    await Promise.all(
+      missingSellerIds.map(async (sid) => {
+        const entry = totals.get(sid) ?? { all: 0, responded: 0 };
+        const val =
+          entry.all < MIN_SAMPLE_SIZE
+            ? { available: false, sampleSize: entry.all }
+            : {
+                available: true,
+                responseRate: Math.round((entry.responded / entry.all) * 100),
+                sampleSize: entry.all,
+              };
+        rateBySeller.set(sid, val);
+        await cacheSet(`seller:resp_rate:${sid}`, val, 300);
+      }),
+    );
+  }
+
+  return products.map((p) => ({
+    ...p,
+    seller: withGatedWhatsapp(p.seller),
+    reviewSummary: reviewByProduct.get(p.id) ?? { average: 0, count: 0 },
+    sellerResponseRate: rateBySeller.get(p.sellerId) ?? { available: false, sampleSize: 0 },
+  }));
+}
 
 // Public search/listing with filters: keyword, category, price range, location.
 // Only ACTIVE products are shown to buyers (moderation queue keeps others hidden).
@@ -33,33 +172,55 @@ function buildProductWhere(
     ? brand.split(",").map((b) => b.trim()).filter(Boolean)
     : [];
   const andClauses: Prisma.ProductWhereInput[] = [];
-  if (q) {
-    andClauses.push({
-      OR: [
-        { name: { contains: q, mode: "insensitive" } },
-        { description: { contains: q, mode: "insensitive" } },
-        { brand: { contains: q, mode: "insensitive" } },
-      ],
-    });
+  if (q && q.trim()) {
+    const tokens = q.trim().split(/\s+/).filter(Boolean).slice(0, 6);
+    for (const token of tokens) {
+      andClauses.push({
+        OR: [
+          { name: { contains: token, mode: "insensitive" } },
+          { description: { contains: token, mode: "insensitive" } },
+          { brand: { contains: token, mode: "insensitive" } },
+          { sku: { contains: token, mode: "insensitive" } },
+          { hsnCode: { contains: token, mode: "insensitive" } },
+          { manufacturer: { contains: token, mode: "insensitive" } },
+          { category: { name: { contains: token, mode: "insensitive" } } },
+        ],
+      });
+    }
   }
   if (inStock === "1" || inStock === "true") {
     andClauses.push({
       OR: [
         { stock: { gt: 0 } },
         { variants: { some: { stock: { gt: 0 } } } },
-        { seller: { accountType: "B2B" } },
+        { AND: [{ stock: null }, { seller: { accountType: "B2B" } }] },
       ],
     });
   }
   if (minPrice) {
-    andClauses.push({
-      OR: [{ priceMax: { gte: Number(minPrice) } }, { priceFixed: { gte: Number(minPrice) } }],
-    });
+    const minP = Number(minPrice);
+    if (Number.isFinite(minP)) {
+      andClauses.push({
+        OR: [
+          { priceMax: { gte: minP } },
+          { priceMin: { gte: minP } },
+          { priceFixed: { gte: minP } },
+          { variants: { some: { priceFixed: { gte: minP } } } },
+        ],
+      });
+    }
   }
   if (maxPrice) {
-    andClauses.push({
-      OR: [{ priceMin: { lte: Number(maxPrice) } }, { priceFixed: { lte: Number(maxPrice) } }],
-    });
+    const maxP = Number(maxPrice);
+    if (Number.isFinite(maxP)) {
+      andClauses.push({
+        OR: [
+          { priceMin: { lte: maxP } },
+          { priceFixed: { lte: maxP } },
+          { variants: { some: { priceFixed: { lte: maxP } } } },
+        ],
+      });
+    }
   }
   if (minRating) andClauses.push({ seller: { rating: { gte: Number(minRating) } } });
   if (city) andClauses.push({ seller: { city: { equals: city, mode: "insensitive" } } });
@@ -140,31 +301,19 @@ router.get("/", async (req, res, next) => {
     const query = req.query as Record<string, string | undefined>;
     const { sort, paginated } = query;
     const page = Math.max(1, Number(query.page) || 1);
-    const limit = Math.min(60, Math.max(1, Number(query.limit) || (paginated === "1" ? 24 : 60)));
+    const limit = Math.min(120, Math.max(1, Number(query.limit) || (paginated === "1" ? 24 : 60)));
     const skip = (page - 1) * limit;
 
-    const isDefaultQuery =
-      !sort &&
-      !query.q &&
-      !query.category &&
-      !query.brand &&
-      !query.city &&
-      !query.minPrice &&
-      !query.maxPrice &&
-      !query.minRating &&
-      !query.minMoq &&
-      !query.maxMoq &&
-      !query.inStock &&
-      !query.sellerId &&
-      !query.mode &&
-      !query.hasImage &&
-      !query.hasImages &&
-      paginated !== "1" &&
-      page === 1;
+    const isCacheablePublicQuery = !query.sellerId;
+    const listVersion = isCacheablePublicQuery ? await getCacheVersion(PRODUCT_LIST_CACHE_NS) : 0;
+    const cacheKey = isCacheablePublicQuery ? normalizeQueryCacheKey(query, listVersion) : "";
 
-    if (isDefaultQuery) {
-      const cached = await cacheGet<any[]>(DEFAULT_CATALOG_CACHE_KEY);
-      if (cached) return res.json(cached);
+    if (isCacheablePublicQuery) {
+      const cached = await cacheGet<any>(cacheKey);
+      if (cached) {
+        res.setHeader("Cache-Control", "public, max-age=15, stale-while-revalidate=60");
+        return res.json(cached);
+      }
     }
 
     const sortOrder: Record<string, any> = {
@@ -180,27 +329,78 @@ router.get("/", async (req, res, next) => {
       getActiveSponsoredProductIds(where),
       paginated === "1" ? prisma.product.count({ where }) : Promise.resolve(0),
     ]);
-    const useSponsoredRanking = (!sort || sort === "newest") && page === 1;
-    const include = { category: true, seller: true, variants: true } as const;
+    const useSponsoredRanking = (!sort || sort === "newest") && !query.q;
+    const include = {
+      category: { select: { id: true, name: true, slug: true } },
+      seller: {
+        select: {
+          id: true,
+          companyName: true,
+          accountType: true,
+          verificationStatus: true,
+          trustBadgeTier: true,
+          rating: true,
+          city: true,
+          state: true,
+          yearsInBusiness: true,
+          whatsappNumber: true,
+          storeSlug: true,
+        },
+      },
+      variants: {
+        select: {
+          id: true,
+          attributes: true,
+          sku: true,
+          priceFixed: true,
+          compareAtPrice: true,
+          stock: true,
+          images: true,
+          isDefault: true,
+        },
+      },
+    } as const;
 
-    let products: Awaited<ReturnType<typeof prisma.product.findMany<{ where: typeof where; include: typeof include }>>>;
+    let products: Array<any>;
     if (useSponsoredRanking && sponsoredIds.size > 0) {
       const sponsoredIdList = [...sponsoredIds];
-      const [sponsoredProducts, regularProducts] = await Promise.all([
-        prisma.product.findMany({
-          where: { ...where, id: { in: sponsoredIdList } },
-          include,
-          orderBy: { createdAt: "desc" },
-          take: MAX_SPONSORED_SLOTS,
-        }),
-        prisma.product.findMany({
+      const page1SponsoredCap = Math.min(MAX_SPONSORED_SLOTS, sponsoredIdList.length);
+      if (page === 1) {
+        const [sponsoredProducts, regularProducts] = await Promise.all([
+          prisma.product.findMany({
+            where: { ...where, id: { in: sponsoredIdList } },
+            include,
+            orderBy: { createdAt: "desc" },
+            take: MAX_SPONSORED_SLOTS,
+          }),
+          prisma.product.findMany({
+            where: { ...where, id: { notIn: sponsoredIdList } },
+            include,
+            orderBy: sortOrder[sort ?? ""] ?? { createdAt: "desc" },
+            take: limit,
+          }),
+        ]);
+        products = [...sponsoredProducts, ...regularProducts].slice(0, limit);
+      } else {
+        const adjustedSkip = Math.max(0, skip - page1SponsoredCap);
+        products = await prisma.product.findMany({
           where: { ...where, id: { notIn: sponsoredIdList } },
           include,
           orderBy: sortOrder[sort ?? ""] ?? { createdAt: "desc" },
+          skip: adjustedSkip,
           take: limit,
-        }),
-      ]);
-      products = [...sponsoredProducts, ...regularProducts].slice(0, limit);
+        });
+      }
+    } else if (query.q && (!sort || sort === "relevance") && page === 1 && limit <= 120) {
+      // Pull a slightly wider candidate pool on page 1 text searches so exact/name matches sort ahead of description-only hits
+      const candidatePool = await prisma.product.findMany({
+        where,
+        include,
+        orderBy: [{ views: "desc" }, { createdAt: "desc" }],
+        take: Math.min(180, Math.max(limit * 3, 72)),
+      });
+      candidatePool.sort((a, b) => scoreSearchRelevance(b, query.q!) - scoreSearchRelevance(a, query.q!));
+      products = candidatePool.slice(0, limit);
     } else {
       products = await prisma.product.findMany({
         where,
@@ -211,27 +411,29 @@ router.get("/", async (req, res, next) => {
       });
     }
 
-    const formatted = products.map((p: (typeof products)[number]) => ({
+    const enriched = await enrichProductsWithCardMeta(products);
+    const formatted = enriched.map((p) => ({
       ...p,
-      seller: withGatedWhatsapp(p.seller),
       isSponsored: sponsoredIds.has(p.id),
     }));
 
-    if (isDefaultQuery) {
-      await cacheSet(DEFAULT_CATALOG_CACHE_KEY, formatted, 60);
+    const responsePayload =
+      paginated === "1"
+        ? {
+            items: formatted,
+            total,
+            page,
+            limit,
+            totalPages: Math.max(1, Math.ceil(total / limit)),
+          }
+        : formatted;
+
+    if (isCacheablePublicQuery) {
+      await cacheSet(cacheKey, responsePayload, 60);
+      res.setHeader("Cache-Control", "public, max-age=15, stale-while-revalidate=60");
     }
 
-    if (paginated === "1") {
-      return res.json({
-        items: formatted,
-        total,
-        page,
-        limit,
-        totalPages: Math.max(1, Math.ceil(total / limit)),
-      });
-    }
-
-    res.json(formatted);
+    return res.json(responsePayload);
   } catch (err) {
     next(err);
   }
@@ -724,7 +926,7 @@ router.post("/", requireAuth, requireRole("SELLER"), requireVerifiedSeller, asyn
       }
       return tx.product.findUniqueOrThrow({ where: { id: created.id }, include: { variants: true } });
     });
-    await cacheInvalidate(DEFAULT_CATALOG_CACHE_KEY);
+    await invalidateProductCatalogCache();
     res.status(201).json(product);
   } catch (err) {
     next(err);
@@ -813,7 +1015,7 @@ router.put("/:id", requireAuth, requireRole("SELLER"), requireVerifiedSeller, as
       }
       return tx.product.findUniqueOrThrow({ where: { id: req.params.id }, include: { variants: true } });
     });
-    await cacheInvalidate(DEFAULT_CATALOG_CACHE_KEY);
+    await invalidateProductCatalogCache();
     const prevPrice = product.priceFixed ?? product.priceMin ?? product.priceMax;
     const currPrice = updated.priceFixed ?? updated.priceMin ?? updated.priceMax;
     if (prevPrice != null && currPrice != null && currPrice < prevPrice) {
@@ -833,7 +1035,7 @@ router.delete("/:id", requireAuth, requireRole("SELLER"), requireVerifiedSeller,
       return res.status(403).json({ error: "Not your product" });
     }
     await prisma.product.delete({ where: { id: req.params.id } });
-    await cacheInvalidate(DEFAULT_CATALOG_CACHE_KEY);
+    await invalidateProductCatalogCache();
     res.status(204).send();
   } catch (err) {
     next(err);

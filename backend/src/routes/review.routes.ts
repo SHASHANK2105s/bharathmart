@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AuthedRequest, requireAuth, requireRole } from "../middleware/auth";
+import { bumpCacheVersion } from "../lib/redis";
 
 const router = Router();
 
@@ -113,6 +114,7 @@ router.post("/", requireAuth, requireRole("BUYER"), async (req: AuthedRequest, r
       where: { id: data.sellerId },
       data: { rating: Math.round((agg._avg.rating ?? 0) * 10) / 10 },
     });
+    await bumpCacheVersion("products:list");
 
     res.status(201).json(review);
   } catch (err) {

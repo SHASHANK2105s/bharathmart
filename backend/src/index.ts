@@ -70,6 +70,7 @@ import shippingRoutes from "./routes/shipping.routes";
 import paymentRoutes, { paymentWebhookHandler } from "./routes/payment.routes";
 import { errorHandler } from "./middleware/errorHandler";
 import { attachChatSocket } from "./lib/chatSocket";
+import { gzipJsonMiddleware } from "./middleware/gzipCompression";
 import { globalLimiter, aiLimiter, chatbotLimiter } from "./middleware/rateLimit";
 import { startBoostExpiryJob } from "./jobs/boostExpiry";
 import { startSubscribeAndSaveBillingJob } from "./jobs/subscribeAndSaveBilling";
@@ -209,6 +210,7 @@ app.post("/api/orders/webhook/razorpay", express.raw({ type: "application/json" 
 app.post("/api/payments/webhook", express.raw({ type: "application/json" }), paymentWebhookHandler);
 
 app.use(express.json());
+app.use(gzipJsonMiddleware);
 app.use(morgan("dev"));
 app.use(maintenanceMiddleware);
 // General-purpose rate limit across the whole API as defense in depth

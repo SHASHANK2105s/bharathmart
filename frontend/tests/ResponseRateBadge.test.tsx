@@ -62,4 +62,15 @@ describe("ResponseRateBadge", () => {
     const badge = await screen.findByText(/90% Response Rate/i);
     expect(badge.closest("span")).toHaveClass("text-[10px]");
   });
+
+  it("renders immediately from inline initialData without firing an extra HTTP call", () => {
+    render(
+      <ResponseRateBadge
+        sellerId="sp_inline_fast"
+        initialData={{ available: true, responseRate: 92, sampleSize: 18 }}
+      />,
+    );
+    expect(screen.getByText(/92% Response Rate/i)).toBeInTheDocument();
+    expect(api.get).not.toHaveBeenCalled();
+  });
 });
