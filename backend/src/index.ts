@@ -13,7 +13,7 @@ import privacyRoutes from "./routes/privacy.routes";
 import supportRoutes from "./routes/support.routes";
 import sampleRoutes from "./routes/sample.routes";
 import categoryRoutes from "./routes/category.routes";
-import productRoutes from "./routes/product.routes";
+import productRoutes, { prewarmCatalogCache } from "./routes/product.routes";
 import inquiryRoutes from "./routes/inquiry.routes";
 import quotationRoutes from "./routes/quotation.routes";
 import proposalRoutes from "./routes/proposal.routes";
@@ -426,9 +426,12 @@ mediaFiltration.initializeRegistry().catch((err) => {
 });
 
 // Auto-seed Technopac Machinery from www.technopac.net into database
-seedTechnopac().catch((err) => {
-  console.warn("Technopac startup auto-sync notice:", err?.message || err);
-});
+seedTechnopac()
+  .then(() => prewarmCatalogCache())
+  .catch((err) => {
+    console.warn("Technopac startup auto-sync notice:", err?.message || err);
+    prewarmCatalogCache().catch(() => undefined);
+  });
 
 // Auto-seed Technopac Industrial Enterprise Portals into database
 seedIndustrialPortals().catch((err) => {

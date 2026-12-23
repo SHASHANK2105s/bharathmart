@@ -107,7 +107,9 @@ export default function ProductCard({
     else addCompare(product);
   }
 
-  const images = Array.isArray(product.images) ? product.images : [];
+  const images = (Array.isArray(product.images) ? product.images : []).map((u) =>
+    typeof u === "string" && u.startsWith("http://api.technopac.net/") ? u.replace("http://", "https://") : u,
+  );
   const activeImageSrc = images[activeImgIdx] || images[0];
   const showDualQuote = b2c && (product.priceFixed ?? 0) >= 5000 && Boolean(product.seller?.id);
 
@@ -121,7 +123,7 @@ export default function ProductCard({
         onMouseLeave={() => {
           if (activeImgIdx !== 0) setActiveImgIdx(0);
         }}
-        className="group relative bg-white dark:bg-slate-900 border border-slate-200/85 dark:border-slate-800 rounded-2xl p-3 sm:p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:-translate-y-0.5 hover:shadow-[0_12px_28px_rgba(15,23,42,0.09)] hover:border-blue-400/80 dark:hover:border-blue-500 transition-all duration-200 flex flex-col justify-between block"
+        className="group relative bg-white dark:bg-slate-900 border border-slate-200/85 dark:border-slate-800 rounded-2xl p-3 sm:p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:-translate-y-0.5 hover:shadow-[0_12px_28px_rgba(15,23,42,0.09)] hover:border-blue-400/80 dark:hover:border-blue-500 transition-all duration-200 flex flex-col justify-between block [content-visibility:auto] [contain-intrinsic-size:1px_360px]"
       >
         {/* Action controls (Wishlist & Compare) */}
         <div className="absolute top-3 right-3 flex flex-col gap-1.5 z-10">

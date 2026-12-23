@@ -2,16 +2,25 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { requireAuth, requireRole } from "../middleware/auth";
+import { cacheGet, cacheSet, cacheInvalidate } from "../lib/redis";
 
 const router = Router();
+const PROMO_BANNERS_CACHE_KEY = "promo:banners:active";
 
 // Public: active banners in display order — used by PromoBanner slots on Home.tsx.
 router.get("/", async (_req, res, next) => {
   try {
+    const cached = await cacheGet<any[]>(PROMO_BANNERS_CACHE_KEY);
+    if (cached) {
+      res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=120");
+      return res.json(cached);
+    }
     const banners = await prisma.promoBanner.findMany({
       where: { isActive: true },
       orderBy: { sortOrder: "asc" },
     });
+    await cacheSet(PROMO_BANNERS_CACHE_KEY, banners, 120);
+    res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=120");
     res.json(banners);
   } catch (err) {
     next(err);

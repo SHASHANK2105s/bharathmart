@@ -11,6 +11,7 @@ import { PLAN_ORDER } from "../utils/plans";
 import { isSafeMediaOrUploadUrl } from "../utils/urlValidator";
 import { toClean10Digit } from "../utils/smsAdapter";
 import { resolveSellerAccess } from "../utils/sellerAccess";
+import { cacheGet, cacheSet } from "../lib/redis";
 
 const safeUrlString = z
   .string()
@@ -37,6 +38,12 @@ const zWhatsappNumberOptional = z
 router.get("/", async (req, res, next) => {
   try {
     const { city, state, q } = req.query as Record<string, string | undefined>;
+    const cacheKey = `sellers:public:${city || ""}:${state || ""}:${q || ""}`;
+    const cached = await cacheGet<any[]>(cacheKey);
+    if (cached) {
+      res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=120");
+      return res.json(cached);
+    }
     const sellers = await prisma.sellerProfile.findMany({
       where: {
         status: "APPROVED",
@@ -47,7 +54,10 @@ router.get("/", async (req, res, next) => {
       orderBy: [{ isFeatured: "desc" }, { rating: "desc" }],
       take: 60,
     });
-    res.json(sellers.map(withGatedWhatsapp));
+    const shaped = sellers.map(withGatedWhatsapp);
+    await cacheSet(cacheKey, shaped, 60);
+    res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=120");
+    res.json(shaped);
   } catch (err) {
     next(err);
   }

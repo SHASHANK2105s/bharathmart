@@ -269,11 +269,15 @@ function buildProductWhere(
 // tag `isSponsored` on the response regardless of sort order, so the
 // "Sponsored" badge in SearchResults/ProductCard still shows even when a
 // buyer has explicitly sorted by price.
-async function getActiveSponsoredProductIds(where: Prisma.ProductWhereInput): Promise<Set<string>> {
+async function getActiveSponsoredUniverse(): Promise<{ boostIds: string[]; campaignProductIds: string[] }> {
+  const CACHE_KEY = "boosts:active:universe";
+  const cached = await cacheGet<{ boostIds: string[]; campaignProductIds: string[] }>(CACHE_KEY);
+  if (cached) return cached;
+
   const now = new Date();
   const [boosts, campaigns] = await Promise.all([
     prisma.productBoost.findMany({
-      where: { status: "ACTIVE", endAt: { gt: now }, product: where },
+      where: { status: "ACTIVE", endAt: { gt: now } },
       select: { productId: true },
       orderBy: { startAt: "desc" },
     }),
@@ -282,13 +286,33 @@ async function getActiveSponsoredProductIds(where: Prisma.ProductWhereInput): Pr
       select: { productIds: true, totalSpent: true, totalBudget: true, spentToday: true, dailyBudget: true },
     }),
   ]);
-  const ids = new Set(boosts.map((b: { productId: string }) => b.productId));
+
+  const boostIds = boosts.map((b: { productId: string }) => b.productId);
+  const campaignSet = new Set<string>();
   for (const c of campaigns) {
     if (c.totalSpent < c.totalBudget && c.spentToday < c.dailyBudget) {
-      for (const pid of c.productIds) ids.add(pid);
+      for (const pid of c.productIds) campaignSet.add(pid);
     }
   }
-  return ids;
+  const result = { boostIds, campaignProductIds: Array.from(campaignSet) };
+  await cacheSet(CACHE_KEY, result, 30);
+  return result;
+}
+
+async function getActiveSponsoredProductIds(where: Prisma.ProductWhereInput): Promise<Set<string>> {
+  const universe = await getActiveSponsoredUniverse();
+  const candidateIds = Array.from(new Set([...universe.boostIds, ...universe.campaignProductIds]));
+  if (candidateIds.length === 0) return new Set();
+
+  const matching = await prisma.product.findMany({
+    where: { AND: [where, { id: { in: candidateIds } }] },
+    select: { id: true },
+  });
+  return new Set(matching.map((m) => m.id));
+}
+
+function upgradeMediaUrl(url: string): string {
+  return url.startsWith("http://api.technopac.net/") ? url.replace("http://", "https://") : url;
 }
 
 // How many sponsored slots can occupy the top of a single results page —
@@ -414,6 +438,11 @@ router.get("/", async (req, res, next) => {
     const enriched = await enrichProductsWithCardMeta(products);
     const formatted = enriched.map((p) => ({
       ...p,
+      images: Array.isArray(p.images) ? p.images.map(upgradeMediaUrl) : [],
+      description:
+        typeof p.description === "string" && p.description.length > 320
+          ? `${p.description.slice(0, 317)}...`
+          : p.description,
       isSponsored: sponsoredIds.has(p.id),
     }));
 
@@ -1041,6 +1070,76 @@ router.delete("/:id", requireAuth, requireRole("SELLER"), requireVerifiedSeller,
     next(err);
   }
 });
+
+export async function prewarmCatalogCache(): Promise<void> {
+  if (process.env.NODE_ENV === "test") return;
+  try {
+    const ver = await getCacheVersion(PRODUCT_LIST_CACHE_NS);
+    const commonSelect = {
+      category: { select: { id: true, name: true, slug: true } },
+      seller: {
+        select: {
+          id: true,
+          companyName: true,
+          accountType: true,
+          verificationStatus: true,
+          trustBadgeTier: true,
+          rating: true,
+          city: true,
+          state: true,
+          yearsInBusiness: true,
+          whatsappNumber: true,
+          storeSlug: true,
+        },
+      },
+      variants: {
+        select: {
+          id: true,
+          attributes: true,
+          sku: true,
+          priceFixed: true,
+          compareAtPrice: true,
+          stock: true,
+          images: true,
+          isDefault: true,
+        },
+      },
+    } as const;
+
+    const specs: Array<{ query: Record<string, string>; paginated?: boolean; limit: number; sort: string }> = [
+      { query: { sort: "popular", hasImage: "1", limit: "8" }, limit: 8, sort: "popular" },
+      { query: { paginated: "1", page: "1", limit: "24", hasImage: "1", sort: "newest" }, paginated: true, limit: 24, sort: "newest" },
+    ];
+
+    await Promise.all(
+      specs.map(async ({ query, paginated, limit, sort }) => {
+        const key = normalizeQueryCacheKey(query, ver);
+        const where = buildProductWhere(query);
+        const orderBy = sort === "popular" ? { views: "desc" as const } : { createdAt: "desc" as const };
+        const [total, rawProducts] = await Promise.all([
+          paginated ? prisma.product.count({ where }) : Promise.resolve(0),
+          prisma.product.findMany({ where, include: commonSelect, orderBy, take: limit }),
+        ]);
+        const enriched = await enrichProductsWithCardMeta(rawProducts);
+        const items = enriched.map((p) => ({
+          ...p,
+          images: Array.isArray(p.images) ? p.images.map(upgradeMediaUrl) : [],
+          description:
+            typeof p.description === "string" && p.description.length > 320
+              ? `${p.description.slice(0, 317)}...`
+              : p.description,
+          isSponsored: false,
+        }));
+        const payload = paginated
+          ? { items, total, page: 1, limit, totalPages: Math.max(1, Math.ceil(total / limit)) }
+          : items;
+        await cacheSet(key, payload, 60);
+      }),
+    );
+  } catch {
+    // Non-fatal startup optimization
+  }
+}
 
 export default router;
 

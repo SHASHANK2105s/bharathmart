@@ -75,6 +75,18 @@ const homeCatalogCache = new Map<
   string,
   { items: Product[]; total: number; page: number; ts: number }
 >();
+const homeMarketplaceCache = new Map<
+  string,
+  {
+    categories: Category[];
+    promoBanners: PromoBanner[];
+    liveDeals: Product[];
+    trendingProducts: Product[];
+    featuredSellers: SellerProfile[];
+    popularServices: ServiceListingSummary[];
+    ts: number;
+  }
+>();
 
 export default function Home() {
   useSeo({
@@ -119,7 +131,20 @@ export default function Home() {
 
   useEffect(() => {
     let active = true;
-    setLoadingMarketplace(true);
+    const isTest = import.meta.env.MODE === "test";
+    const mktKey = selectedCity || "All India";
+    const cachedMkt = !isTest ? homeMarketplaceCache.get(mktKey) : undefined;
+    if (cachedMkt && Date.now() - cachedMkt.ts < HOME_CATALOG_CACHE_TTL_MS) {
+      setCategories(cachedMkt.categories);
+      setPromoBanners(cachedMkt.promoBanners);
+      setLiveDeals(cachedMkt.liveDeals);
+      setTrendingProducts(cachedMkt.trendingProducts);
+      setFeaturedSellers(cachedMkt.featuredSellers);
+      setPopularServices(cachedMkt.popularServices);
+      setLoadingMarketplace(false);
+    } else {
+      setLoadingMarketplace(true);
+    }
     const cityParam = selectedCity && selectedCity !== "All India" ? { city: selectedCity } : {};
 
     Promise.allSettled([
@@ -132,17 +157,37 @@ export default function Home() {
     ])
       .then(([catRes, promoRes, dealsRes, prodRes, sellerRes, svcRes]) => {
         if (!active) return;
-        if (catRes.status === "fulfilled") setCategories(catRes.value.data || []);
-        if (promoRes.status === "fulfilled") setPromoBanners(promoRes.value.data || []);
-        if (dealsRes.status === "fulfilled") setLiveDeals((dealsRes.value.data || []).slice(0, 4));
-        if (prodRes.status === "fulfilled") {
-          const list = Array.isArray(prodRes.value.data) ? prodRes.value.data : [];
-          setTrendingProducts(list.filter((p) => Array.isArray(p.images) && p.images.length > 0).slice(0, 8));
-        }
-        if (sellerRes.status === "fulfilled") setFeaturedSellers((sellerRes.value.data || []).slice(0, 6));
-        if (svcRes.status === "fulfilled") {
-          const list = Array.isArray(svcRes.value.data) ? svcRes.value.data : [];
-          setPopularServices(list.slice(0, 3));
+        const nextCats = catRes.status === "fulfilled" ? catRes.value.data || [] : cachedMkt?.categories || [];
+        const nextPromos = promoRes.status === "fulfilled" ? promoRes.value.data || [] : cachedMkt?.promoBanners || [];
+        const nextDeals = dealsRes.status === "fulfilled" ? (dealsRes.value.data || []).slice(0, 4) : cachedMkt?.liveDeals || [];
+        const nextTrending =
+          prodRes.status === "fulfilled"
+            ? (Array.isArray(prodRes.value.data) ? prodRes.value.data : [])
+                .filter((p) => Array.isArray(p.images) && p.images.length > 0)
+                .slice(0, 8)
+            : cachedMkt?.trendingProducts || [];
+        const nextSellers = sellerRes.status === "fulfilled" ? (sellerRes.value.data || []).slice(0, 6) : cachedMkt?.featuredSellers || [];
+        const nextSvcs =
+          svcRes.status === "fulfilled"
+            ? (Array.isArray(svcRes.value.data) ? svcRes.value.data : []).slice(0, 3)
+            : cachedMkt?.popularServices || [];
+
+        setCategories(nextCats);
+        setPromoBanners(nextPromos);
+        setLiveDeals(nextDeals);
+        setTrendingProducts(nextTrending);
+        setFeaturedSellers(nextSellers);
+        setPopularServices(nextSvcs);
+        if (!isTest) {
+          homeMarketplaceCache.set(mktKey, {
+            categories: nextCats,
+            promoBanners: nextPromos,
+            liveDeals: nextDeals,
+            trendingProducts: nextTrending,
+            featuredSellers: nextSellers,
+            popularServices: nextSvcs,
+            ts: Date.now(),
+          });
         }
       })
       .finally(() => {
