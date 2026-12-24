@@ -147,6 +147,18 @@ describe("Technopac CRM <-> BharathMart Bridge", () => {
     expect(inqSent.external_lead_id).toBeUndefined();
     expect(inqSent.lead_id).toBeUndefined();
     expect(inqSent.id).toBeUndefined();
+    expect(inqSent.is_test).toBeUndefined();
+
+    // [TEST] tag in website inquiry name/message automatically sets is_test: true
+    await syncInquiryToCrm({
+      id: "inq-web-test",
+      sellerUserEmail: "shashankbsshashank@gmail.com",
+      name: "[TEST] Web Buyer",
+      phone: "+919900012399",
+      message: "Normal web inquiry form submission",
+    });
+    const webTestSent = JSON.parse(fetchMock.mock.calls[4][1].body);
+    expect(webTestSent.is_test).toBe(true);
 
     const [tktUrl, tktInit] = fetchMock.mock.calls[2];
     expect(tktUrl).toBe("http://127.0.0.1:5000/api/service-complaints/webhook");
@@ -155,7 +167,7 @@ describe("Technopac CRM <-> BharathMart Bridge", () => {
       state: "Karnataka",
       priority: "Critical",
     });
-    expect(prismaMock.webhookEventLog.upsert).toHaveBeenCalledTimes(4);
+    expect(prismaMock.webhookEventLog.upsert).toHaveBeenCalledTimes(5);
   });
 
   it("enforces RBAC on /api/crm-bridge/status & allows authorized resync with seller ownership check", async () => {

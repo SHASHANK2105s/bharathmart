@@ -107,11 +107,18 @@ const PORTALS: Record<PortalType, PortalConfig> = {
   },
 };
 
+const PORTAL_ALIASES: Record<string, PortalType> = {
+  seller: "supplier",
+  buyer: "client",
+  agent: "service",
+};
+
 export default function Login() {
   const [searchParams] = useSearchParams();
-  const initialPortal = (searchParams.get("portal") as PortalType) || "client";
+  const rawPortal = (searchParams.get("portal") || "").toLowerCase();
+  const resolvedPortal = (PORTAL_ALIASES[rawPortal] || rawPortal || "client") as PortalType;
   const [activePortal, setActivePortal] = useState<PortalType>(
-    PORTALS[initialPortal] ? initialPortal : "client"
+    PORTALS[resolvedPortal] ? resolvedPortal : "client"
   );
   const redirectUrl = searchParams.get("redirect");
 
@@ -121,6 +128,10 @@ export default function Login() {
   const [code, setCode] = useState("");
   const [otpSent, setOtpSent] = useState(false);
   const [otpDelivered, setOtpDelivered] = useState(false);
+  const [otpDeliveryMessage, setOtpDeliveryMessage] = useState("");
+  const [otpUserExists, setOtpUserExists] = useState<boolean>(true);
+  const [otpName, setOtpName] = useState("");
+  const [otpAgreedToTerms, setOtpAgreedToTerms] = useState(false);
   const [devCode, setDevCode] = useState<string | null>(null);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [error, setError] = useState("");
@@ -225,12 +236,29 @@ export default function Login() {
         identifier: trimmed,
         email: trimmed,
       });
-      setOtpDelivered(!!res.data?.delivered);
-      setDevCode(res.data?.devCode || null);
+      const delivered = Boolean(res.data?.delivered);
+      const nextDevCode = res.data?.devCode || null;
+      if (!delivered && !nextDevCode) {
+        setOtpDelivered(false);
+        setDevCode(null);
+        setOtpSent(false);
+        setError(
+          res.data?.error ||
+            "Verification OTP could not be delivered because no Email/SMS gateway is configured. Please use Password Login."
+        );
+        return;
+      }
+      setOtpDelivered(delivered);
+      setDevCode(nextDevCode);
+      setOtpDeliveryMessage(res.data?.message || "");
+      setOtpUserExists(res.data?.userExists !== false);
       setOtpSent(true);
       setResendCooldown(30);
     } catch (err: any) {
-      setError(err?.response?.data?.error || "Could not dispatch verification OTP.");
+      setError(
+        err?.response?.data?.error ||
+          "Could not dispatch verification OTP. If email/SMS delivery is unavailable, please use Password Login."
+      );
     } finally {
       setLoading(false);
     }
@@ -244,13 +272,28 @@ export default function Login() {
       setError("Please enter the complete 6-digit OTP code.");
       return;
     }
+    if (!otpUserExists && !otpAgreedToTerms) {
+      setError("Please agree to the Terms of Service and Privacy Policy to create your new account.");
+      return;
+    }
     setLoading(true);
     try {
-      const res = await api.post("/auth/otp/verify", {
+      const payload: Record<string, unknown> = {
         identifier: email.trim(),
         email: email.trim(),
         code: cleanCode,
-      });
+      };
+      if (!otpUserExists) {
+        payload.agreedToTerms = otpAgreedToTerms;
+        if (otpName.trim()) payload.name = otpName.trim();
+        payload.role = portal.role === "SELLER" ? "SELLER" : portal.role === "AGENT" ? "AGENT" : "BUYER";
+      }
+      const res = await api.post("/auth/otp/verify", payload);
+      if (res.data?.mfaRequired && res.data?.mfaToken) {
+        setMfaToken(res.data.mfaToken);
+        setOtpSent(false);
+        return;
+      }
       login(res.data.user, res.data.token, res.data.refreshToken);
       redirectUser(res.data.user.targetDashboard || destinationForRole(res.data.user.role));
     } catch (err: any) {
@@ -468,10 +511,16 @@ export default function Login() {
                 </form>
               ) : (
                 <form onSubmit={verifyOtp} className="space-y-4">
-                  <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 dark:bg-emerald-950/40 dark:border-emerald-500/30 dark:text-emerald-300 rounded-xl text-xs flex flex-col gap-1.5">
+                  <div
+                    className={`p-3.5 rounded-xl text-xs flex flex-col gap-1.5 border ${
+                      otpDelivered
+                        ? "bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-950/40 dark:border-emerald-500/30 dark:text-emerald-300"
+                        : "bg-amber-50 border-amber-200 text-amber-900 dark:bg-amber-950/40 dark:border-amber-500/30 dark:text-amber-300"
+                    }`}
+                  >
                     <div className="flex items-center justify-between">
                       <span className="font-semibold">
-                        Verification Code Dispatched
+                        {otpDelivered ? "Verification Code Dispatched" : "Development Sandbox OTP Active"}
                       </span>
                       <button
                         type="button"
@@ -486,14 +535,45 @@ export default function Login() {
                       </button>
                     </div>
                     <p className="text-slate-600 dark:text-slate-300 text-[11px]">
-                      A 6-digit one-time password was dispatched to <strong className="text-slate-900 dark:text-white">{email}</strong>.
+                      {otpDelivered
+                        ? otpDeliveryMessage || (
+                            <>
+                              A 6-digit one-time password was sent to{" "}
+                              <strong className="text-slate-900 dark:text-white">{email}</strong>.
+                            </>
+                          )
+                        : "External email/SMS delivery is offline in this environment. Use the development code below."}
                     </p>
                     {devCode && (
                       <span className="mt-1 inline-block font-mono bg-white dark:bg-emerald-900/40 px-2 py-0.5 rounded border border-emerald-300 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-[11px]">
-                        Dev Sandbox Bypass Code: <strong>{devCode}</strong>
+                        Dev Sandbox Code: <strong>{devCode}</strong>
                       </span>
                     )}
                   </div>
+
+                  {!otpUserExists && (
+                    <div className="space-y-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+                      <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                        New Account Registration ({portal.role === "SELLER" ? "Seller" : portal.role === "AGENT" ? "Agent" : "Buyer"})
+                      </p>
+                      <input
+                        type="text"
+                        value={otpName}
+                        onChange={(e) => setOtpName(e.target.value)}
+                        placeholder="Your Full Name or Company Contact"
+                        className="input-glass w-full py-2 text-xs"
+                      />
+                      <label className="flex items-start gap-2 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={otpAgreedToTerms}
+                          onChange={(e) => setOtpAgreedToTerms(e.target.checked)}
+                          className="mt-0.5 rounded border-slate-300"
+                        />
+                        <span>I agree to the Terms of Service and Privacy Policy</span>
+                      </label>
+                    </div>
+                  )}
 
                   <div>
                     <div className="flex items-center justify-between mb-1.5">

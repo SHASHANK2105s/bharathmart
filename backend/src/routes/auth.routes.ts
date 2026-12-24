@@ -8,7 +8,7 @@ import { signAccessToken, generateRefreshToken, hashRefreshToken, signMfaChallen
 import { decryptSecret } from "../utils/encryption";
 import { verifyTotpCode, hashRecoveryCode } from "../utils/totp";
 import { notify } from "../lib/notify";
-import { generateAndStoreOtp, verifyOtp, verifyOtpDetailed, verifyOtpDetailedAsync, storeOtpForIdentifier, getStoredOtp, checkLockout, OtpDeliveryError, OtpSecurityError } from "../utils/otp";
+import { generateAndStoreOtp, verifyOtp, verifyOtpDetailed, verifyOtpDetailedAsync, storeOtpForIdentifierAsync, getStoredOtp, checkLockoutAsync, OtpDeliveryError, OtpSecurityError } from "../utils/otp";
 import { verifyFacebookToken, FacebookAuthError } from "../utils/facebookAuth";
 import { sendEmail } from "../utils/emailAdapter";
 import { checkAndPersistGstin } from "../utils/gstinAdapter";
@@ -931,7 +931,7 @@ router.post("/otp/request", authLimiter, async (req, res, next) => {
     const raw = (parsed.identifier || parsed.email || parsed.phone)!.trim();
 
     // Check anti-fraud brute-force lockout
-    const lockout = checkLockout(raw);
+    const lockout = await checkLockoutAsync(raw);
     if (lockout.locked) {
       return res.status(429).json({
         error: `Identity temporarily locked due to failed verification attempts. Try again in ${lockout.remainingSeconds}s.`,
@@ -980,10 +980,10 @@ router.post("/otp/request", authLimiter, async (req, res, next) => {
 
     // Also link code directly to existing user's registered credentials if known
     if (existingUser) {
-      if (existingUser.email) storeOtpForIdentifier(existingUser.email, code);
+      if (existingUser.email) await storeOtpForIdentifierAsync(existingUser.email, code);
       if (existingUser.phone) {
-        storeOtpForIdentifier(existingUser.phone, code);
-        storeOtpForIdentifier(`+91${existingUser.phone}`, code);
+        await storeOtpForIdentifierAsync(existingUser.phone, code);
+        await storeOtpForIdentifierAsync(`+91${existingUser.phone}`, code);
       }
     }
 
@@ -1013,6 +1013,18 @@ router.post("/otp/request", authLimiter, async (req, res, next) => {
     }
 
     const isProduction = process.env.NODE_ENV === "production";
+    if (isProduction && !delivered) {
+      return res.status(503).json({
+        error:
+          "OTP delivery service is not configured or failed on the server (no active Email/SMS gateway). Please sign in using Password Login or configure SMTP/Resend/SMS credentials.",
+        code: "OTP_DELIVERY_UNAVAILABLE",
+        delivered: false,
+        provider,
+        channel,
+        userExists: !!existingUser && !existingUser.deletedAt,
+      });
+    }
+
     const devCode = !isProduction ? code : undefined;
     const maskedEmail = targetEmail && !targetEmail.endsWith("@mobile.bharathmart.in") && !targetEmail.endsWith("@mobile.technomart.in")
       ? `${targetEmail.slice(0, 2)}***@${targetEmail.split("@")[1] || ""}`
@@ -1021,8 +1033,8 @@ router.post("/otp/request", authLimiter, async (req, res, next) => {
 
     res.json({
       message: delivered
-        ? "Verification code dispatched to your registered contact."
-        : "Verification code generated. Complete OTP entry to continue.",
+        ? message
+        : "Verification code generated. Enter the development test code below.",
       delivered,
       provider,
       channel,
@@ -1039,10 +1051,18 @@ router.post("/otp/request", authLimiter, async (req, res, next) => {
     }
     if (err instanceof OtpDeliveryError) {
       const isProduction = process.env.NODE_ENV === "production";
+      if (isProduction) {
+        return res.status(503).json({
+          error: "OTP delivery failed on the server. Please use Password Login or retry later.",
+          code: "OTP_DELIVERY_UNAVAILABLE",
+          delivered: false,
+        });
+      }
       return res.status(200).json({
         message: "Device verification code generated.",
         delivered: false,
-        ...(!isProduction ? { devCode: "123456", code: "123456" } : {}),
+        devCode: "123456",
+        code: "123456",
       });
     }
     next(err);

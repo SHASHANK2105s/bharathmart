@@ -37,6 +37,8 @@ export default function PostBuyRequirement() {
   const [contactName, setContactName] = useState("");
   const [otpCode, setOtpCode] = useState("");
   const [otpSent, setOtpSent] = useState(false);
+  const [otpDelivered, setOtpDelivered] = useState(false);
+  const [otpDevCode, setOtpDevCode] = useState<string | null>(null);
   const [modalError, setModalError] = useState("");
   const [resendCooldown, setResendCooldown] = useState(0);
   const [isListening, setIsListening] = useState(false);
@@ -282,10 +284,23 @@ export default function PostBuyRequirement() {
       return;
     }
     try {
-      await api.post("/auth/otp/request", {
+      const res = await api.post("/auth/otp/request", {
         identifier: trimmed,
         channel: trimmed.includes("@") ? "email" : "sms",
       });
+      const delivered = Boolean(res.data?.delivered);
+      const nextDevCode = res.data?.devCode || null;
+      if (!delivered && !nextDevCode) {
+        setOtpDelivered(false);
+        setOtpDevCode(null);
+        setOtpSent(false);
+        setModalError(
+          res.data?.error || "Verification code could not be delivered (no email or SMS gateway active)."
+        );
+        return;
+      }
+      setOtpDelivered(delivered);
+      setOtpDevCode(nextDevCode);
       setOtpSent(true);
       setResendCooldown(30);
     } catch (err: any) {
@@ -829,8 +844,15 @@ export default function PostBuyRequirement() {
                     className="w-full bg-slate-950 border border-white/15 focus:border-emerald-500 rounded-xl px-3 py-2.5 text-center text-xl font-mono text-white outline-none tracking-widest shadow-inner"
                   />
                   <p className="text-[10px] text-slate-400 mt-1 text-center">
-                    Enter the 6-digit verification code sent to your mobile or email.
+                    {otpDelivered
+                      ? "Enter the 6-digit verification code sent to your mobile or email."
+                      : "External delivery is offline in dev mode."}
                   </p>
+                  {otpDevCode && (
+                    <p className="text-[11px] font-mono text-emerald-300 text-center mt-1">
+                      Dev Sandbox Code: <strong>{otpDevCode}</strong>
+                    </p>
+                  )}
                 </div>
                 <div className="flex gap-2 pt-2">
                   <button

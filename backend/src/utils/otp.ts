@@ -310,7 +310,41 @@ export function getStoredOtp(identifier: string): string | null {
 
 export function storeOtpForIdentifier(identifier: string, code: string): void {
   const key = identifier.trim().toLowerCase();
-  otpStore.set(key, { code, expiresAt: Date.now() + OTP_TTL_MS, attempts: 0, createdAt: Date.now() });
+  const entryData: OtpEntry = { code, expiresAt: Date.now() + OTP_TTL_MS, attempts: 0, createdAt: Date.now() };
+  otpStore.set(key, entryData);
+  if (redis && redis.status === "ready") {
+    const ttlSec = Math.ceil(OTP_TTL_MS / 1000);
+    redis.set(`otp:entry:${key}`, JSON.stringify(entryData), "EX", ttlSec).catch(() => {});
+  }
+}
+
+export async function storeOtpForIdentifierAsync(identifier: string, code: string): Promise<void> {
+  const key = identifier.trim().toLowerCase();
+  const entryData: OtpEntry = { code, expiresAt: Date.now() + OTP_TTL_MS, attempts: 0, createdAt: Date.now() };
+  otpStore.set(key, entryData);
+  if (redis && redis.status === "ready") {
+    const ttlSec = Math.ceil(OTP_TTL_MS / 1000);
+    await redis.set(`otp:entry:${key}`, JSON.stringify(entryData), "EX", ttlSec).catch(() => {});
+  }
+}
+
+export async function checkLockoutAsync(identifier: string): Promise<{ locked: boolean; remainingSeconds: number }> {
+  const mem = checkLockout(identifier);
+  if (mem.locked) return mem;
+  const key = identifier.trim().toLowerCase();
+  if (redis && redis.status === "ready") {
+    try {
+      const raw = await redis.get(`otp:lock:${key}`);
+      if (raw) {
+        const lockObj = JSON.parse(raw) as LockoutEntry;
+        const remainingSeconds = Math.ceil((lockObj.lockedUntil - Date.now()) / 1000);
+        if (remainingSeconds > 0) return { locked: true, remainingSeconds };
+      }
+    } catch {
+      // fall back to in-memory lockout state
+    }
+  }
+  return { locked: false, remainingSeconds: 0 };
 }
 
 /**

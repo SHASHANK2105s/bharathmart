@@ -20,11 +20,18 @@ export interface EmailMessage {
 // Dynamically evaluates configured provider so changes to process.env are picked up immediately
 export function getEmailProvider(): string {
   const envProv = (process.env.EMAIL_PROVIDER || "").toLowerCase().trim();
-  if (envProv) return envProv;
-  if (process.env.RESEND_API_KEY) return "resend";
-  if (process.env.SENDGRID_API_KEY) return "sendgrid";
-  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) return "smtp";
-  return "console";
+  const hasResend = Boolean(process.env.RESEND_API_KEY);
+  const hasSendGrid = Boolean(process.env.SENDGRID_API_KEY);
+  const hasSmtp = Boolean(process.env.SMTP_USER && process.env.SMTP_PASS);
+
+  // If explicit provider is set (other than the Blueprint "console" placeholder), honor it.
+  if (envProv && envProv !== "console") return envProv;
+  // Auto-upgrade from "console" placeholder whenever real mail credentials are configured
+  // (e.g. admin added RESEND_API_KEY or SMTP_USER/SMTP_PASS in Render Dashboard without changing EMAIL_PROVIDER).
+  if (hasResend) return "resend";
+  if (hasSendGrid) return "sendgrid";
+  if (hasSmtp) return "smtp";
+  return envProv || "console";
 }
 
 // Cached SMTP transporter

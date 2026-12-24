@@ -94,7 +94,7 @@ services:
       - key: LOGISTICS_PROVIDER
         value: mock # Switch to "shiprocket" after configuring SHIPROCKET_* vars
       - key: EMAIL_PROVIDER
-        value: console # Switch to "smtp" after setting SMTP_* vars
+        value: console # Auto-upgrades to resend/sendgrid/smtp when RESEND_API_KEY, SENDGRID_API_KEY, or SMTP_USER+SMTP_PASS are set in Render Dashboard
 
   # 4. React/Vite PWA Frontend + Nginx Reverse Proxy (/api, /crm-api, /socket.io, SEO sitemaps & crawler SSR)
   - type: web

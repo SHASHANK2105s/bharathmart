@@ -524,6 +524,12 @@ export async function syncInquiryToCrm(inquiry: {
       ? `crm:inq:${inquiry.id}`
       : `crm:inq:${inquiry.id}:${eventType.toLowerCase()}:${inquiry.statusUpdate || "status"}`;
 
+  const isSyntheticTest = Boolean(
+    inquiry.isTest ||
+      /\[TEST(?:_ENQUIRY)?\]/i.test(inquiry.message || "") ||
+      /\[TEST\]/i.test(inquiry.name || "")
+  );
+
   return postToCrmWebhook({
     path: "/api/leads/webhook",
     idempotencyKey,
@@ -548,7 +554,7 @@ export async function syncInquiryToCrm(inquiry: {
       campaign: "bharathmart_direct_inquiry",
       requirement: inquiry.message,
       enquiry_timestamp: enquiryTimestamp,
-      ...(inquiry.isTest ? { is_test: true } : {}),
+      ...(isSyntheticTest ? { is_test: true } : {}),
       notes: [
         inquiry.sellerCompany ? `Target Seller: ${inquiry.sellerCompany}` : null,
         canonicalSellerId ? `Seller ID: ${canonicalSellerId}` : null,
