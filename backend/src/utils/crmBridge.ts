@@ -108,6 +108,22 @@ export function getCrmWebhookSecret(): string {
   return "technopac-webhook-dev-secret-change-me";
 }
 
+export function getCrmWebhookSecrets(): string[] {
+  const current = getCrmWebhookSecret();
+  const previous = String(process.env.CRM_WEBHOOK_PREVIOUS_SECRET || process.env.LEAD_WEBHOOK_PREVIOUS_SECRET || "").trim();
+  return [current, previous].filter((s, i, arr) => Boolean(s) && arr.indexOf(s) === i);
+}
+
+export function matchesAnyCrmWebhookSecret(provided: string): boolean {
+  const p = String(provided || "").trim();
+  if (!p) return false;
+  const pBuf = Buffer.from(p);
+  return getCrmWebhookSecrets().some((candidate) => {
+    const cBuf = Buffer.from(candidate);
+    return pBuf.length === cBuf.length && crypto.timingSafeEqual(pBuf, cBuf);
+  });
+}
+
 export function getBharatMartAllowedSellerIds(): string[] {
   return String(process.env.CRM_BHARAT_MART_SELLER_IDS || "")
     .split(",")
@@ -168,7 +184,7 @@ async function logCrmWebhookAttempt(params: {
   idempotencyKey: string;
   eventId: string;
   eventType: string;
-  status: "PROCESSED" | "FAILED" | "REJECTED";
+  status: "PROCESSED" | "FAILED" | "REJECTED" | "DEAD_LETTER";
   errorMessage?: string | null;
   payload: Record<string, unknown>;
 }) {
@@ -204,6 +220,7 @@ async function postToCrmWebhook(params: {
   eventId: string;
   eventType: string;
   body: Record<string, unknown>;
+  priorRetryCount?: number;
 }): Promise<CrmDeliveryResult> {
   if (!isCrmSyncEnabled()) {
     return { ok: false, skipped: true, error: "CRM sync disabled or unconfigured" };
@@ -222,6 +239,20 @@ async function postToCrmWebhook(params: {
   }
 
   const url = `${getCrmBaseUrl()}${params.path}`;
+  if (process.env.NODE_ENV === "production" && !/^https:\/\//i.test(url)) {
+    const msg = "CRM webhook URL must use HTTPS in production";
+    console.error(`[CRM-ALERT] ${msg} for event ${params.eventId}`);
+    await logCrmWebhookAttempt({
+      idempotencyKey: params.idempotencyKey,
+      eventId: params.eventId,
+      eventType: params.eventType,
+      status: "REJECTED",
+      errorMessage: msg,
+      payload: { enquiryId: params.eventId, eventType: params.eventType, result: "REJECTED_INSECURE_TRANSPORT" },
+    });
+    return { ok: false, error: msg };
+  }
+
   const rawBody = JSON.stringify(params.body);
   const maxAttempts = Math.max(1, Math.min(5, Number(process.env.CRM_SYNC_MAX_ATTEMPTS) || 3));
   const baseBackoffMs = Math.max(10, Number(process.env.CRM_SYNC_RETRY_BASE_MS) || 250);
@@ -264,7 +295,13 @@ async function postToCrmWebhook(params: {
           eventType: params.eventType,
           status: "PROCESSED",
           errorMessage: null,
-          payload: { request: params.body, response: parsed, attempts: attempt },
+          payload: {
+            enquiryId: params.eventId,
+            eventType: params.eventType,
+            crmEntityId,
+            result: "PROCESSED",
+            attempts: attempt,
+          },
         });
         return { ok: true, statusCode: response.status, crmEntityId };
       }
@@ -273,28 +310,67 @@ async function postToCrmWebhook(params: {
       lastError = parsed?.error || `CRM HTTP ${response.status}`;
 
       // Stop retries for permanent 4xx except 408 Request Timeout and 429 Too Many Requests
-      const retryable = response.status === 408 || response.status === 429 || response.status >= 500;
-      if (!retryable || attempt === maxAttempts) {
+      if (response.status === 401 || response.status === 403) {
+        const isAuth = response.status === 401;
+        console.error(
+          `[CRM-${isAuth ? "ALERT" : "FLAG"}] CRM webhook ${isAuth ? "authentication rejected (401)" : "seller allowlist rejected (403)"} for event ${params.eventId}`
+        );
         await logCrmWebhookAttempt({
           idempotencyKey: params.idempotencyKey,
           eventId: params.eventId,
           eventType: params.eventType,
-          status: "FAILED",
+          status: "REJECTED",
           errorMessage: lastError,
-          payload: { ...params.body, attempts: attempt, httpStatus: response.status },
+          payload: {
+            enquiryId: params.eventId,
+            eventType: params.eventType,
+            httpStatus: response.status,
+            flag: isAuth ? "AUTH_REJECTED" : "SELLER_NOT_ALLOWLISTED",
+            result: isAuth ? "AUTH_REJECTED_ALERT" : "ALLOWLIST_FLAGGED",
+            attempts: attempt,
+          },
+        });
+        return { ok: false, statusCode: response.status, error: lastError };
+      }
+
+      const retryable = response.status === 408 || response.status === 429 || response.status >= 500;
+      const nextRetryCount = (params.priorRetryCount || 0) + attempt;
+      if (!retryable || attempt === maxAttempts) {
+        const finalStatus = !retryable || nextRetryCount >= 5 ? "DEAD_LETTER" : "FAILED";
+        await logCrmWebhookAttempt({
+          idempotencyKey: params.idempotencyKey,
+          eventId: params.eventId,
+          eventType: params.eventType,
+          status: finalStatus,
+          errorMessage: lastError,
+          payload: {
+            webhookPath: params.path,
+            ...(retryable ? { request: params.body } : {}),
+            enquiryId: params.eventId,
+            retryCount: nextRetryCount,
+            attempts: attempt,
+            httpStatus: response.status,
+            result: finalStatus,
+          },
         });
         return { ok: false, statusCode: response.status, error: lastError };
       }
     } catch (err: any) {
       lastError = err?.name === "AbortError" ? `CRM sync timed out after ${timeoutMs}ms` : err?.message || "CRM unreachable";
+      const nextRetryCount = (params.priorRetryCount || 0) + attempt;
       if (attempt === maxAttempts) {
         await logCrmWebhookAttempt({
           idempotencyKey: params.idempotencyKey,
           eventId: params.eventId,
           eventType: params.eventType,
-          status: "FAILED",
+          status: nextRetryCount >= 5 ? "DEAD_LETTER" : "FAILED",
           errorMessage: lastError,
-          payload: { ...params.body, attempts: attempt },
+          payload: {
+            webhookPath: params.path,
+            request: params.body,
+            retryCount: nextRetryCount,
+            attempts: attempt,
+          },
         });
         return { ok: false, statusCode: lastStatusCode, error: lastError };
       }
@@ -307,6 +383,75 @@ async function postToCrmWebhook(params: {
   }
 
   return { ok: false, statusCode: lastStatusCode, error: lastError };
+}
+
+export async function replayFailedCrmDeliveries(options?: {
+  limit?: number;
+  maxDeadLetterRetries?: number;
+  includeDeadLetter?: boolean;
+}): Promise<{
+  scanned: number;
+  replayed: number;
+  deadLettered: number;
+  stillFailing: number;
+}> {
+  if (!isCrmSyncEnabled()) {
+    return { scanned: 0, replayed: 0, deadLettered: 0, stillFailing: 0 };
+  }
+  const limit = Math.max(1, Math.min(50, options?.limit ?? 20));
+  const maxDeadLetterRetries = Math.max(1, Math.min(10, options?.maxDeadLetterRetries ?? 5));
+  const statuses = options?.includeDeadLetter ? ["FAILED", "DEAD_LETTER"] : ["FAILED"];
+
+  let rows: any[] = [];
+  try {
+    rows = await prisma.webhookEventLog.findMany({
+      where: { provider: "TECHNOPAC_CRM", status: { in: statuses } },
+      orderBy: { createdAt: "asc" },
+      take: limit,
+    });
+  } catch {
+    return { scanned: 0, replayed: 0, deadLettered: 0, stillFailing: 0 };
+  }
+
+  let replayed = 0;
+  let deadLettered = 0;
+  let stillFailing = 0;
+
+  for (const row of rows) {
+    const stored = (row.payload && typeof row.payload === "object" ? row.payload : {}) as Record<string, any>;
+    const body = (stored.request && typeof stored.request === "object" ? stored.request : stored) as Record<string, unknown>;
+    const path =
+      stored.webhookPath === "/api/service-complaints/webhook" || row.eventType.startsWith("SERVICE_")
+        ? "/api/service-complaints/webhook"
+        : "/api/leads/webhook";
+    const priorRetryCount = Number(stored.retryCount || 0);
+
+    if (!options?.includeDeadLetter && priorRetryCount >= maxDeadLetterRetries) {
+      await logCrmWebhookAttempt({
+        idempotencyKey: row.idempotencyKey,
+        eventId: row.eventId,
+        eventType: row.eventType,
+        status: "DEAD_LETTER",
+        errorMessage: row.errorMessage || "Exceeded max bounded CRM retry window",
+        payload: { ...stored, webhookPath: path, request: body, retryCount: priorRetryCount },
+      });
+      deadLettered++;
+      continue;
+    }
+
+    const res = await postToCrmWebhook({
+      path,
+      idempotencyKey: row.idempotencyKey,
+      eventId: row.eventId,
+      eventType: row.eventType,
+      body,
+      priorRetryCount,
+    });
+    if (res.ok) replayed++;
+    else stillFailing++;
+  }
+
+  return { scanned: rows.length, replayed, deadLettered, stillFailing };
 }
 
 export async function probeCrmHealth(): Promise<{
@@ -360,6 +505,8 @@ export async function syncInquiryToCrm(inquiry: {
   buyerPincode?: string | null;
   createdAt?: Date | string | null;
   isTest?: boolean;
+  eventType?: "NEW" | "UPDATED" | "CANCELLED";
+  statusUpdate?: string | null;
 }): Promise<CrmDeliveryResult> {
   if (!isSellerEligibleForCrmDelivery({ sellerId: inquiry.sellerId, sellerEmail: inquiry.sellerUserEmail })) {
     return { ok: false, skipped: true, error: "Seller excluded by CRM_BHARAT_MART_SELLER filter" };
@@ -371,21 +518,24 @@ export async function syncInquiryToCrm(inquiry: {
   const enquiryTimestamp = inquiry.createdAt
     ? new Date(inquiry.createdAt).toISOString()
     : new Date().toISOString();
-  const compositeExternalId = canonicalSellerId
-    ? `bharatmart:${canonicalSellerId}:${inquiry.id}`
-    : `bm_inq_${inquiry.id}`;
+  const eventType = inquiry.eventType || "NEW";
+  const idempotencyKey =
+    eventType === "NEW"
+      ? `crm:inq:${inquiry.id}`
+      : `crm:inq:${inquiry.id}:${eventType.toLowerCase()}:${inquiry.statusUpdate || "status"}`;
 
   return postToCrmWebhook({
     path: "/api/leads/webhook",
-    idempotencyKey: `crm:inq:${inquiry.id}`,
+    idempotencyKey,
     eventId: inquiry.id,
-    eventType: "LEAD_INQUIRY",
+    eventType: eventType === "NEW" ? "LEAD_INQUIRY" : `LEAD_INQUIRY_${eventType}`,
     body: {
       source: "Bharat Mart",
+      event_type: eventType,
+      ...(inquiry.statusUpdate ? { status_update: inquiry.statusUpdate } : {}),
       seller_id: canonicalSellerId,
       seller_email: inquiry.sellerUserEmail || undefined,
       enquiry_id: inquiry.id,
-      external_lead_id: compositeExternalId,
       name: inquiry.name,
       phone: inquiry.phone,
       email: inquiry.buyerEmail || undefined,
@@ -402,6 +552,7 @@ export async function syncInquiryToCrm(inquiry: {
       notes: [
         inquiry.sellerCompany ? `Target Seller: ${inquiry.sellerCompany}` : null,
         canonicalSellerId ? `Seller ID: ${canonicalSellerId}` : null,
+        inquiry.statusUpdate ? `Inquiry Status Update: ${inquiry.statusUpdate}` : null,
         inquiry.buyerCity && !state ? `Location: ${inquiry.buyerCity}` : null,
       ]
         .filter(Boolean)

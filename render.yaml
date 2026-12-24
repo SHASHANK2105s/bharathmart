@@ -41,6 +41,10 @@ services:
         generateValue: true
       - key: LEAD_WEBHOOK_SECRET
         sync: false # Set the same shared secret on both bharathmart-crm and bharathmart-backend (CRM_WEBHOOK_SECRET)
+      - key: BHARAT_MART_ALLOWED_SELLER_IDS
+        sync: false # Required by CRM (684c425+): comma-separated BharathMart SellerProfile IDs allowed to post enquiries
+      - key: BHARAT_MART_ALLOWED_SELLER_EMAILS
+        sync: false # Optional/complementary comma-separated seller emails; every sent seller value must match its list
       - key: ALLOWED_ORIGINS
         value: "https://bharathmart-frontend.onrender.com"
 
