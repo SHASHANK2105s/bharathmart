@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AuthedRequest, requireAuth, requireRole } from "../middleware/auth";
+import { GSTIN_REGEX } from "../schemas/checkout.schema";
 import { PHONE_REGEX } from "./auth.routes";
 import { withGatedWhatsapp } from "../utils/sellerVisibility";
 import { encryptSecret } from "../utils/encryption";
@@ -203,7 +204,13 @@ router.get("/me/profile", requireAuth, async (req: AuthedRequest, res, next) => 
 
 const profileSchema = z.object({
   companyName: z.string().min(2).max(150).optional(),
-  gstNo: z.string().max(20).optional(),
+  gstNo: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .optional()
+    .transform((v) => (v ? v : undefined))
+    .refine((v) => v === undefined || GSTIN_REGEX.test(v), { message: "Enter a valid 15-character GSTIN" }),
   address: z.string().max(300).optional(),
   city: z.string().max(100).optional(),
   state: z.string().max(100).optional(),

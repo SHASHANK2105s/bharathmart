@@ -5,6 +5,7 @@ import { notify } from "./notify";
 
 interface AuthedSocket extends Socket {
   userId?: string;
+  userRole?: string;
 }
 
 /**
@@ -66,12 +67,13 @@ export function attachChatSocket(io: Server) {
       const payload = verifyAccessToken(token);
       const user = await prisma.user.findUnique({
         where: { id: payload.sub },
-        select: { id: true, isBanned: true, deletedAt: true },
+        select: { id: true, role: true, isBanned: true, deletedAt: true },
       });
       if (!user || user.isBanned || user.deletedAt) {
         return next(new Error("Account suspended or unavailable"));
       }
       socket.userId = user.id;
+      socket.userRole = user.role;
       next();
     } catch {
       next(new Error("Unauthorized"));
@@ -207,9 +209,49 @@ export function attachChatSocket(io: Server) {
       socket.leave(`auction:${auctionId}`);
     });
 
-    socket.on("tracking:join", ({ entityType, entityId }: { entityType: string; entityId: string }) => {
+    socket.on("tracking:join", async ({ entityType, entityId }: { entityType: string; entityId: string }) => {
       if (!socket.userId || !entityType || !entityId) return;
-      socket.join(`tracking:${entityType}:${entityId}`);
+      try {
+        const isStaff = ["ADMIN", "SUPER_ADMIN", "LOGISTICS_MANAGER"].includes(socket.userRole || "");
+        if (!isStaff) {
+          if (entityType === "ORDER") {
+            const ord = await prisma.order.findUnique({
+              where: { id: entityId },
+              select: {
+                buyerId: true,
+                seller: { select: { userId: true } },
+                deliveryAssignments: { select: { partner: { select: { userId: true } } } },
+              },
+            });
+            const ok =
+              ord &&
+              (ord.buyerId === socket.userId ||
+                ord.seller.userId === socket.userId ||
+                ord.deliveryAssignments.some((d) => d.partner.userId === socket.userId));
+            if (!ok) return;
+          } else if (entityType === "WORK_ORDER") {
+            const wo = await prisma.serviceWorkOrder.findUnique({
+              where: { id: entityId },
+              select: {
+                buyerId: true,
+                provider: { select: { userId: true } },
+                technician: { select: { userId: true } },
+              },
+            });
+            const ok =
+              wo &&
+              (wo.buyerId === socket.userId ||
+                wo.provider.userId === socket.userId ||
+                wo.technician?.userId === socket.userId);
+            if (!ok) return;
+          } else {
+            return;
+          }
+        }
+        socket.join(`tracking:${entityType}:${entityId}`);
+      } catch {
+        // Ignore transient authorization lookup failures
+      }
     });
   });
 }

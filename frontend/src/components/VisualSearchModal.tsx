@@ -44,6 +44,14 @@ export default function VisualSearchModal({ onClose }: { onClose: () => void }) 
     getSavedVisualProducts().then(setSaved);
   }, []);
 
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
   async function runSearch(file: File) {
     setLoading(true);
     setError("");
@@ -98,6 +106,9 @@ export default function VisualSearchModal({ onClose }: { onClose: () => void }) 
   return (
     <div className="fixed inset-0 z-50 flex items-start md:items-center justify-center bg-black/40 backdrop-blur-sm p-4" onClick={onClose}>
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="BharathMart Lens Visual Search"
         className="bg-white dark:bg-dark-surface2 rounded-3xl w-full max-w-2xl max-h-[85vh] overflow-hidden shadow-glass-lg flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
@@ -106,7 +117,7 @@ export default function VisualSearchModal({ onClose }: { onClose: () => void }) 
             <Camera size={18} className="text-brand-blue" />
             <h3 className="font-semibold text-sm">BharathMart Lens — Visual Search</h3>
           </div>
-          <button onClick={onClose} className="icon-btn-glass text-gray-400 hover:text-brand-red">
+          <button type="button" aria-label="Close visual search" onClick={onClose} className="icon-btn-glass text-gray-400 hover:text-brand-red">
             <X size={16} />
           </button>
         </div>

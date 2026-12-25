@@ -50,16 +50,16 @@ export default function Contact() {
         <div className="max-w-7xl mx-auto relative z-10 text-center md:text-left">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 backdrop-blur-md border border-white/20 text-blue-200 text-xs sm:text-sm font-medium mb-4">
             <Sparkles size={16} className="text-yellow-400" />
-            <span>Connect with Technopac Engineering Team</span>
+            <span>BharathMart &amp; Flagship OEM Engineering Desk</span>
           </div>
           <h1 className="font-display font-extrabold text-3xl sm:text-4xl md:text-6xl tracking-tight text-white mb-4">
-            Contact Technopac <br />
+            Contact BharathMart &amp; <br />
             <span className="bg-gradient-to-r from-blue-400 via-indigo-200 to-white bg-clip-text text-transparent">
-              Packaging & Processing Solutions
+              OEM Engineering Solutions
             </span>
           </h1>
           <p className="text-gray-300 text-base sm:text-lg max-w-3xl leading-relaxed">
-            Reach our Coimbatore manufacturing headquarters or our regional technical engineering hubs in Hyderabad and Mysuru. Submit your machinery specifications for an immediate engineering assessment and quotation.
+            Reach BharathMart support, marketplace compliance, or our flagship Technopac engineering works in Coimbatore, Hyderabad, and Mysuru for quotations and turnkey assessments.
           </p>
         </div>
       </section>

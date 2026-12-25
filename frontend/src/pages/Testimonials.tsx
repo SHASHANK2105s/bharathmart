@@ -112,12 +112,17 @@ export default function Testimonials() {
               </div>
 
               <div className="pt-6 border-t border-gray-100 dark:border-dark-border flex items-center gap-4">
-                <img
-                  src={t.image}
-                  alt={t.name}
-                  className="w-12 h-12 rounded-full object-cover border-2 border-brand-blue shrink-0"
-                  loading="lazy"
-                />
+                <div
+                  aria-hidden="true"
+                  className="w-12 h-12 rounded-full bg-gradient-to-br from-brand-blue to-indigo-700 text-white font-display font-bold text-sm flex items-center justify-center border-2 border-brand-blue/30 shrink-0"
+                >
+                  {t.name
+                    .split(" ")
+                    .filter(Boolean)
+                    .slice(0, 2)
+                    .map((part) => part[0]?.toUpperCase() || "")
+                    .join("")}
+                </div>
                 <div className="min-w-0">
                   <h4 className="font-bold text-sm text-brand-text dark:text-dark-text truncate flex items-center gap-1.5">
                     <span>{t.name}</span>
@@ -141,13 +146,13 @@ export default function Testimonials() {
         <div className="max-w-7xl mx-auto">
           <div className="text-center max-w-3xl mx-auto mb-12">
             <span className="text-xs font-bold uppercase tracking-widest text-brand-blue">
-              Video Walkthroughs & Case Studies
+              OEM Partner Case Studies
             </span>
             <h2 className="font-display font-bold text-2xl sm:text-4xl text-brand-text dark:text-dark-text mt-2 mb-4">
-              Real Installations in Action
+              Flagship Industrial Installations
             </h2>
             <p className="text-sm text-gray-600 dark:text-dark-textMuted">
-              Watch Technopac high-speed automated packaging and multi-head weighing systems operating on live factory floors.
+              Verified automation deployments supplied by BharathMart&apos;s flagship OEM partner Technopac Automation.
             </p>
           </div>
 

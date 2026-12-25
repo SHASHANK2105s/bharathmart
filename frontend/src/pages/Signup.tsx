@@ -131,9 +131,11 @@ const PORTAL_OPTIONS: Record<string, PortalOption & { accountType?: "B2B" | "B2C
   },
 };
 
+const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+
 export default function Signup() {
   const [searchParams] = useSearchParams();
-  const initialPortal = searchParams.get("portal") || "buyer";
+  const initialPortal = (searchParams.get("portal") || searchParams.get("role") || "buyer").toLowerCase();
   const referralCodeFromUrl = searchParams.get("ref") || "";
   const [activePortal, setActivePortal] = useState<string>(
     PORTAL_OPTIONS[initialPortal] ? initialPortal : "buyer"
@@ -160,6 +162,14 @@ export default function Signup() {
 
   const portal = PORTAL_OPTIONS[activePortal] || PORTAL_OPTIONS.buyer;
   const PortalIcon = portal.icon;
+  const pwChecks = passwordChecks(password);
+
+  useEffect(() => {
+    const paramPortal = (searchParams.get("portal") || searchParams.get("role") || "").toLowerCase();
+    if (paramPortal && PORTAL_OPTIONS[paramPortal]) {
+      setActivePortal(paramPortal);
+    }
+  }, [searchParams]);
 
   async function handleRegister(e: FormEvent) {
     e.preventDefault();
@@ -171,8 +181,16 @@ export default function Signup() {
     }
     const eErr = emailError(email);
     const pErr = newPasswordError(password);
-    if (eErr || pErr) {
-      setError(eErr || pErr || "Please verify your input fields.");
+    const mErr =
+      activePortal === "service"
+        ? phoneError(phone)
+        : phone.trim()
+        ? phoneError(phone)
+        : null;
+    const cleanGst = gstNo.trim().toUpperCase();
+    const gErr = cleanGst && !GSTIN_REGEX.test(cleanGst) ? "Enter a valid 15-character GSTIN (e.g. 29ABCDE1234F1Z5)" : null;
+    if (eErr || mErr || gErr || pErr) {
+      setError(eErr || mErr || gErr || pErr || "Please verify your input fields.");
       return;
     }
 
@@ -352,15 +370,15 @@ export default function Signup() {
 
               <div>
                 <label htmlFor="signup-phone" className="text-[11px] uppercase tracking-wider font-bold text-slate-700 dark:text-slate-300 block mb-1.5">
-                  Direct Phone / WhatsApp
+                  Mobile Number {activePortal === "service" ? "(Required)" : "(Optional)"}
                 </label>
                 <input
                   id="signup-phone"
                   type="tel"
-                  required
+                  required={activePortal === "service"}
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+91 9843212345"
+                  placeholder="10-digit mobile (e.g. 9843212345)"
                   className="input-glass w-full py-2.5 text-xs"
                 />
               </div>
@@ -427,6 +445,21 @@ export default function Signup() {
                 placeholder="Minimum 8 characters with letters and numbers"
                 required
               />
+              {password.length > 0 && (
+                <ul className="mt-2 grid grid-cols-2 gap-1 text-[11px]">
+                  {pwChecks.map((c) => (
+                    <li
+                      key={c.label}
+                      className={`flex items-center gap-1 ${
+                        c.met ? "text-emerald-600 dark:text-emerald-400" : "text-slate-500 dark:text-slate-400"
+                      }`}
+                    >
+                      <Check size={11} className={c.met ? "opacity-100" : "opacity-30"} />
+                      <span>{c.label}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
 
             {(activePortal === "buyer" || activePortal === "seller") && (

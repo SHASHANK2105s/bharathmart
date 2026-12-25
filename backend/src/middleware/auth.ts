@@ -47,10 +47,10 @@ export async function optionalAuth(req: AuthedRequest, _res: Response, next: Nex
       const payload = verifyAccessToken(header.slice(7));
       const user = await prisma.user.findUnique({
         where: { id: payload.sub },
-        select: { isBanned: true, deletedAt: true },
+        select: { id: true, role: true, isBanned: true, deletedAt: true },
       });
       if (user && !user.isBanned && !user.deletedAt) {
-        req.user = { id: payload.sub, role: payload.role };
+        req.user = { id: user.id, role: user.role as AppRole };
       }
     } catch {
       // fall through as guest on invalid/expired token

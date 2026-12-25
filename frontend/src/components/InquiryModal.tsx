@@ -1,4 +1,4 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { api } from "../api/client";
 import { useAuthStore } from "../store/authStore";
@@ -19,6 +19,14 @@ export default function InquiryModal({ sellerId, productId, productName, onClose
   );
   const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
 
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     setStatus("sending");
@@ -31,9 +39,15 @@ export default function InquiryModal({ sellerId, productId, productName, onClose
   }
 
   return (
-    <div className="glass-modal-backdrop">
-      <div className="glass-modal max-w-md w-full p-6">
-        <button onClick={onClose} className="icon-btn-glass absolute top-4 right-4 text-gray-400 hover:text-brand-red">
+    <div className="glass-modal-backdrop" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Get Best Price Inquiry"
+        onClick={(e) => e.stopPropagation()}
+        className="glass-modal max-w-md w-full p-6"
+      >
+        <button type="button" aria-label="Close inquiry modal" onClick={onClose} className="icon-btn-glass absolute top-4 right-4 text-gray-400 hover:text-brand-red">
           <X size={16} />
         </button>
         <h3 className="font-display font-bold text-lg mb-1">Get Best Price</h3>

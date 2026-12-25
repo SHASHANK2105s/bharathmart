@@ -755,6 +755,37 @@ router.post("/unified-checkout", requireAuth, requireVerifiedBuyer, async (req: 
       return { transaction: txn, orders: createdOrders, serviceBookings: createdBookings };
     });
 
+    if (paymentOrder?.provider === "razorpay" && paymentOrder.orderId) {
+      await prisma.webhookEventLog
+        .upsert({
+          where: { idempotencyKey: `razorpay_intent:${paymentOrder.orderId}` },
+          update: {
+            payload: {
+              scope: "UNIFIED_CHECKOUT",
+              userId: req.user!.id,
+              referenceCode: refCode,
+              grandTotal,
+            },
+          },
+          create: {
+            provider: "RAZORPAY",
+            eventId: paymentOrder.orderId,
+            eventType: "PAYMENT_INTENT",
+            signatureValid: true,
+            idempotencyKey: `razorpay_intent:${paymentOrder.orderId}`,
+            payloadHash: paymentOrder.orderId,
+            status: "PENDING",
+            payload: {
+              scope: "UNIFIED_CHECKOUT",
+              userId: req.user!.id,
+              referenceCode: refCode,
+              grandTotal,
+            },
+          },
+        })
+        .catch(() => undefined);
+    }
+
     if (data.paymentMethod === "ONLINE" && isMockMode) {
       for (const ord of result.orders) {
         await recordOrderCaptureLedger({
@@ -801,11 +832,63 @@ router.post("/unified-checkout/:referenceCode/verify-payment", requireAuth, asyn
     });
     if (!txn) return res.status(404).json({ error: "Marketplace transaction not found" });
 
+    if (txn.paymentStatus.startsWith("razorpay_paid:") || txn.paymentStatus.startsWith("mock_paid:")) {
+      return res.json({ verified: true, referenceCode: txn.referenceCode, paymentStatus: txn.paymentStatus });
+    }
+
+    const intentLog = await prisma.webhookEventLog.findUnique({
+      where: { idempotencyKey: `razorpay_intent:${body.razorpayOrderId}` },
+    });
+    const intentPayload = (intentLog?.payload || {}) as Record<string, any>;
+    const orderMatchesTxn = txn.orders.some((o) => o.razorpayOrderId === body.razorpayOrderId);
+    const intentMatchesTxn =
+      intentPayload.scope === "UNIFIED_CHECKOUT" &&
+      intentPayload.userId === req.user!.id &&
+      intentPayload.referenceCode === txn.referenceCode;
+    if (!orderMatchesTxn && !intentMatchesTxn) {
+      return res.status(400).json({ error: "Razorpay order does not belong to this marketplace transaction" });
+    }
+
+    const replayLog = await prisma.webhookEventLog.findFirst({
+      where: {
+        idempotencyKey: {
+          in: [`razorpay_verified:${body.razorpayOrderId}`, `razorpay_payment:${body.razorpayPaymentId}`],
+        },
+      },
+    });
+    if (replayLog) {
+      return res.status(409).json({ error: "Payment reference already redeemed" });
+    }
+
     const valid = verifyPaymentSignature(body.razorpayOrderId, body.razorpayPaymentId, body.razorpaySignature);
     if (!valid) return res.status(400).json({ error: "Invalid payment verification signature" });
 
     const paidStatus = `razorpay_paid:${body.razorpayPaymentId}`;
     await prisma.$transaction(async (tx) => {
+      await tx.webhookEventLog.createMany({
+        data: [
+          {
+            provider: "RAZORPAY",
+            eventId: body.razorpayOrderId,
+            eventType: "PAYMENT_VERIFIED",
+            signatureValid: true,
+            idempotencyKey: `razorpay_verified:${body.razorpayOrderId}`,
+            payloadHash: body.razorpayPaymentId,
+            status: "PROCESSED",
+            payload: { referenceCode: txn.referenceCode, userId: req.user!.id },
+          },
+          {
+            provider: "RAZORPAY",
+            eventId: body.razorpayPaymentId,
+            eventType: "PAYMENT_CONSUMED",
+            signatureValid: true,
+            idempotencyKey: `razorpay_payment:${body.razorpayPaymentId}`,
+            payloadHash: body.razorpayOrderId,
+            status: "PROCESSED",
+            payload: { referenceCode: txn.referenceCode, userId: req.user!.id },
+          },
+        ],
+      });
       await tx.marketplaceTransaction.update({
         where: { id: txn.id },
         data: { paymentStatus: paidStatus },
@@ -1228,6 +1311,38 @@ router.post("/monetisation/subscriptions/subscribe", requireAuth, async (req: Au
       process.env.NODE_ENV !== "production" && (process.env.PAYMENT_PROVIDER || "mock").toLowerCase() === "mock";
     if (plan.priceInr > 0 && !isMockMode) {
       const paymentOrder = await createPaymentOrder(plan.priceInr, `sub_${body.planCode}_${req.user!.id.slice(-6)}`);
+      if (paymentOrder?.orderId) {
+        await prisma.webhookEventLog
+          .upsert({
+            where: { idempotencyKey: `razorpay_intent:${paymentOrder.orderId}` },
+            update: {
+              payload: {
+                scope: "SUBSCRIPTION",
+                userId: req.user!.id,
+                targetRole: body.targetRole,
+                planCode: plan.planCode,
+                priceInr: plan.priceInr,
+              },
+            },
+            create: {
+              provider: "RAZORPAY",
+              eventId: paymentOrder.orderId,
+              eventType: "PAYMENT_INTENT",
+              signatureValid: true,
+              idempotencyKey: `razorpay_intent:${paymentOrder.orderId}`,
+              payloadHash: paymentOrder.orderId,
+              status: "PENDING",
+              payload: {
+                scope: "SUBSCRIPTION",
+                userId: req.user!.id,
+                targetRole: body.targetRole,
+                planCode: plan.planCode,
+                priceInr: plan.priceInr,
+              },
+            },
+          })
+          .catch(() => undefined);
+      }
       return res.json({
         status: "PAYMENT_REQUIRED",
         requiresAction: true,
@@ -1287,6 +1402,32 @@ router.post("/monetisation/subscriptions/verify-payment", requireAuth, async (re
     const dbPlan = await prisma.commercialPlanConfig.findUnique({ where: { planCode: body.planCode } });
     const plan = dbPlan || DEFAULT_PLANS.find((p) => p.planCode === body.planCode);
     if (!plan) return res.status(404).json({ error: "Plan not found" });
+
+    const intentLog = await prisma.webhookEventLog.findUnique({
+      where: { idempotencyKey: `razorpay_intent:${body.razorpayOrderId}` },
+    });
+    const intentPayload = (intentLog?.payload || {}) as Record<string, any>;
+    if (
+      !intentLog ||
+      intentPayload.scope !== "SUBSCRIPTION" ||
+      intentPayload.userId !== req.user!.id ||
+      intentPayload.targetRole !== body.targetRole ||
+      intentPayload.planCode !== plan.planCode
+    ) {
+      return res.status(400).json({ error: "Razorpay order does not match this subscription intent" });
+    }
+
+    const replayLog = await prisma.webhookEventLog.findFirst({
+      where: {
+        idempotencyKey: {
+          in: [`razorpay_verified:${body.razorpayOrderId}`, `razorpay_payment:${body.razorpayPaymentId}`],
+        },
+      },
+    });
+    if (replayLog) {
+      return res.status(409).json({ error: "Payment reference already redeemed" });
+    }
+
     if (!verifyPaymentSignature(body.razorpayOrderId, body.razorpayPaymentId, body.razorpaySignature)) {
       return res.status(400).json({ error: "Invalid payment signature" });
     }
@@ -1294,30 +1435,56 @@ router.post("/monetisation/subscriptions/verify-payment", requireAuth, async (re
     const now = new Date();
     const endsAt = new Date(now.getTime() + plan.durationDays * 86_400_000);
     const invoiceNumber = `SUB-INV-${Date.now().toString(36).toUpperCase()}`;
-    const sub = await prisma.commercialEntitlementSubscription.upsert({
-      where: { userId_targetRole: { userId: req.user!.id, targetRole: body.targetRole } },
-      update: {
-        planCode: plan.planCode,
-        status: "ACTIVE",
-        startsAt: now,
-        endsAt,
-        graceUntil: null,
-        pricePaidInr: plan.priceInr,
-        invoiceNumber,
-        paymentRef: body.razorpayPaymentId,
-        cancelledAt: null,
-      },
-      create: {
-        userId: req.user!.id,
-        targetRole: body.targetRole,
-        planCode: plan.planCode,
-        status: "ACTIVE",
-        startsAt: now,
-        endsAt,
-        pricePaidInr: plan.priceInr,
-        invoiceNumber,
-        paymentRef: body.razorpayPaymentId,
-      },
+    const sub = await prisma.$transaction(async (tx) => {
+      await tx.webhookEventLog.createMany({
+        data: [
+          {
+            provider: "RAZORPAY",
+            eventId: body.razorpayOrderId,
+            eventType: "PAYMENT_VERIFIED",
+            signatureValid: true,
+            idempotencyKey: `razorpay_verified:${body.razorpayOrderId}`,
+            payloadHash: body.razorpayPaymentId,
+            status: "PROCESSED",
+            payload: { userId: req.user!.id, targetRole: body.targetRole, planCode: plan.planCode },
+          },
+          {
+            provider: "RAZORPAY",
+            eventId: body.razorpayPaymentId,
+            eventType: "PAYMENT_CONSUMED",
+            signatureValid: true,
+            idempotencyKey: `razorpay_payment:${body.razorpayPaymentId}`,
+            payloadHash: body.razorpayOrderId,
+            status: "PROCESSED",
+            payload: { userId: req.user!.id, targetRole: body.targetRole, planCode: plan.planCode },
+          },
+        ],
+      });
+      return tx.commercialEntitlementSubscription.upsert({
+        where: { userId_targetRole: { userId: req.user!.id, targetRole: body.targetRole } },
+        update: {
+          planCode: plan.planCode,
+          status: "ACTIVE",
+          startsAt: now,
+          endsAt,
+          graceUntil: null,
+          pricePaidInr: plan.priceInr,
+          invoiceNumber,
+          paymentRef: body.razorpayPaymentId,
+          cancelledAt: null,
+        },
+        create: {
+          userId: req.user!.id,
+          targetRole: body.targetRole,
+          planCode: plan.planCode,
+          status: "ACTIVE",
+          startsAt: now,
+          endsAt,
+          pricePaidInr: plan.priceInr,
+          invoiceNumber,
+          paymentRef: body.razorpayPaymentId,
+        },
+      });
     });
     res.json(sub);
   } catch (err) {
@@ -1363,6 +1530,40 @@ router.post("/monetisation/sponsored-services", requireAuth, async (req: AuthedR
     const amountPaid = body.days * (body.planType === "CATEGORY_FEATURED" ? 299 : 199);
     if (!isMockMode) {
       const paymentOrder = await createPaymentOrder(amountPaid, `sboost_${listing.id.slice(-8)}`);
+      if (paymentOrder?.orderId) {
+        await prisma.webhookEventLog
+          .upsert({
+            where: { idempotencyKey: `razorpay_intent:${paymentOrder.orderId}` },
+            update: {
+              payload: {
+                scope: "SPONSORED_SERVICE",
+                userId: req.user!.id,
+                serviceListingId: listing.id,
+                planType: body.planType,
+                days: body.days,
+                amountPaid,
+              },
+            },
+            create: {
+              provider: "RAZORPAY",
+              eventId: paymentOrder.orderId,
+              eventType: "PAYMENT_INTENT",
+              signatureValid: true,
+              idempotencyKey: `razorpay_intent:${paymentOrder.orderId}`,
+              payloadHash: paymentOrder.orderId,
+              status: "PENDING",
+              payload: {
+                scope: "SPONSORED_SERVICE",
+                userId: req.user!.id,
+                serviceListingId: listing.id,
+                planType: body.planType,
+                days: body.days,
+                amountPaid,
+              },
+            },
+          })
+          .catch(() => undefined);
+      }
       return res.json({
         status: "PAYMENT_REQUIRED",
         requiresAction: true,
@@ -1417,6 +1618,33 @@ router.post("/monetisation/sponsored-services/verify-payment", requireAuth, asyn
     if (!provider || !listing || listing.providerId !== provider.id) {
       return res.status(404).json({ error: "Service listing not owned by provider" });
     }
+
+    const intentLog = await prisma.webhookEventLog.findUnique({
+      where: { idempotencyKey: `razorpay_intent:${body.razorpayOrderId}` },
+    });
+    const intentPayload = (intentLog?.payload || {}) as Record<string, any>;
+    if (
+      !intentLog ||
+      intentPayload.scope !== "SPONSORED_SERVICE" ||
+      intentPayload.userId !== req.user!.id ||
+      intentPayload.serviceListingId !== listing.id ||
+      intentPayload.planType !== body.planType ||
+      Number(intentPayload.days) !== body.days
+    ) {
+      return res.status(400).json({ error: "Razorpay order does not match this sponsored service boost intent" });
+    }
+
+    const replayLog = await prisma.webhookEventLog.findFirst({
+      where: {
+        idempotencyKey: {
+          in: [`razorpay_verified:${body.razorpayOrderId}`, `razorpay_payment:${body.razorpayPaymentId}`],
+        },
+      },
+    });
+    if (replayLog) {
+      return res.status(409).json({ error: "Payment reference already redeemed" });
+    }
+
     if (!verifyPaymentSignature(body.razorpayOrderId, body.razorpayPaymentId, body.razorpaySignature)) {
       return res.status(400).json({ error: "Invalid payment signature" });
     }
@@ -1424,6 +1652,30 @@ router.post("/monetisation/sponsored-services/verify-payment", requireAuth, asyn
     const endAt = new Date(Date.now() + body.days * 86_400_000);
     const amountPaid = body.days * (body.planType === "CATEGORY_FEATURED" ? 299 : 199);
     const boost = await prisma.$transaction(async (tx) => {
+      await tx.webhookEventLog.createMany({
+        data: [
+          {
+            provider: "RAZORPAY",
+            eventId: body.razorpayOrderId,
+            eventType: "PAYMENT_VERIFIED",
+            signatureValid: true,
+            idempotencyKey: `razorpay_verified:${body.razorpayOrderId}`,
+            payloadHash: body.razorpayPaymentId,
+            status: "PROCESSED",
+            payload: { userId: req.user!.id, serviceListingId: listing.id },
+          },
+          {
+            provider: "RAZORPAY",
+            eventId: body.razorpayPaymentId,
+            eventType: "PAYMENT_CONSUMED",
+            signatureValid: true,
+            idempotencyKey: `razorpay_payment:${body.razorpayPaymentId}`,
+            payloadHash: body.razorpayOrderId,
+            status: "PROCESSED",
+            payload: { userId: req.user!.id, serviceListingId: listing.id },
+          },
+        ],
+      });
       const b = await tx.sponsoredServiceBoost.create({
         data: {
           serviceListingId: listing.id,

@@ -114,33 +114,34 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
+          const norm = id.replace(/\\/g, "/");
           for (let i = 1; i <= 5; i++) {
-            if (id.includes(`technopacProductsPart${i}`)) {
+            if (norm.includes(`technopacProductsPart${i}`)) {
               return `catalog-part-${i}`;
             }
           }
-          if (id.includes("node_modules")) {
+          if (norm.includes("/node_modules/")) {
             if (
-              id.includes("react") ||
-              id.includes("react-dom") ||
-              id.includes("react-router-dom") ||
-              id.includes("zustand")
+              norm.includes("/node_modules/i18next") ||
+              norm.includes("/node_modules/react-i18next/")
+            ) {
+              return "vendor-i18n";
+            }
+            if (norm.includes("/node_modules/lucide-react/")) {
+              return "vendor-icons";
+            }
+            if (norm.includes("/node_modules/axios/")) {
+              return "vendor-http";
+            }
+            if (
+              norm.includes("/node_modules/react/") ||
+              norm.includes("/node_modules/react-dom/") ||
+              norm.includes("/node_modules/react-router") ||
+              norm.includes("/node_modules/scheduler/") ||
+              norm.includes("/node_modules/zustand/")
             ) {
               return "vendor-react";
             }
-            if (id.includes("recharts") || id.includes("d3-")) {
-              return "vendor-charts";
-            }
-            if (id.includes("i18next")) {
-              return "vendor-i18n";
-            }
-            if (id.includes("lucide-react")) {
-              return "vendor-icons";
-            }
-            if (id.includes("axios")) {
-              return "vendor-http";
-            }
-            return "vendor-libs";
           }
         },
       },

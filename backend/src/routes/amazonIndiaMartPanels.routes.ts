@@ -1007,10 +1007,10 @@ router.post("/developer-apps/oauth/token", async (req, res, next) => {
 
     const app = await prisma.developerApp.findUnique({ where: { clientId: client_id } });
     if (!app || app.reviewStatus === "REJECTED" || app.reviewStatus === "SUSPENDED") {
-      return res.status(401).json({ error: "Invalid or suspended developer client credentials" });
+      return res.status(403).json({ error: "Invalid or suspended developer client credentials" });
     }
     if (app.environment === "PRODUCTION" && app.reviewStatus !== "APPROVED") {
-      return res.status(403).json({ error: "Developer app requires ADMIN/Integration approval for PRODUCTION tokens" });
+      return res.status(403).json({ error: "Developer app requires ADMIN/Integration approval before issuing PRODUCTION OAuth tokens" });
     }
     const providedHash = crypto.createHash("sha256").update(client_secret).digest("hex");
     const a = Buffer.from(providedHash);
@@ -1019,8 +1019,8 @@ router.post("/developer-apps/oauth/token", async (req, res, next) => {
       return res.status(401).json({ error: "Invalid client_secret" });
     }
 
-    const owner = await prisma.user.findUnique({ where: { id: app.ownerUserId }, select: { id: true, role: true } });
-    if (!owner) return res.status(401).json({ error: "App owner account missing" });
+    const owner = await prisma.user.findUnique({ where: { id: app.ownerUserId }, select: { id: true, role: true, isBanned: true, deletedAt: true } });
+    if (!owner || owner.isBanned || owner.deletedAt) return res.status(401).json({ error: "App owner account missing or suspended" });
 
     const accessToken = signAccessToken({ sub: owner.id, role: owner.role as any });
     return res.json({

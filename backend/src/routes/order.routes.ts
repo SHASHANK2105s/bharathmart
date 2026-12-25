@@ -156,7 +156,11 @@ const checkoutSchema = z.object({
   // Cash on Delivery, Online, or Direct Free UPI
   paymentMethod: z.enum(["ONLINE", "COD", "UPI_DIRECT"]).optional().default("ONLINE"),
   creditLineId: z.string().trim().optional(),
-  upiUtr: z.string().trim().optional(),
+  upiUtr: z
+    .string()
+    .trim()
+    .regex(/^[a-zA-Z0-9_-]{8,35}$/, "UPI reference / UTR must be 8-35 alphanumeric characters")
+    .optional(),
   upiApp: z.enum(["gpay", "phonepe", "paytm", "bhim", "amazonpay", "cred", "whatsapp", "other", "vpa"]).optional(),
   upiVpa: z.string().trim().max(320).optional(),
   upiFlow: z.enum(["intent", "qr", "collect"]).optional(),
@@ -191,6 +195,7 @@ interface CheckoutVariant {
 interface CheckoutProduct {
   id: string;
   name: string;
+  status: string;
   sellerId: string;
   categoryId: string;
   moq: number | null;
@@ -396,6 +401,12 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
     });
     if (products.length !== uniqueProductIds.length) {
       return res.status(400).json({ error: "One or more products not found" });
+    }
+    const inactiveProduct = products.find((p) => p.status !== "ACTIVE");
+    if (inactiveProduct) {
+      return res.status(400).json({
+        error: `"${inactiveProduct.name}" is currently ${inactiveProduct.status.toLowerCase()} and unavailable for checkout.`,
+      });
     }
 
     // Strict Anti-Scam Protection: Orders can ONLY be placed with AI-verified suppliers
@@ -2298,6 +2309,89 @@ router.get("/:id/invoice", requireAuth, async (req: AuthedRequest, res, next) =>
 // Buyer-initiated cancellation before dispatch (Amazon parity):
 // Valid for PLACED or CONFIRMED orders. Restores product & variant stock,
 // records reason, dispatches alerts and webhooks.
+async function restoreOrderCancellationBenefitsInTx(
+  tx: Prisma.TransactionClient,
+  order: {
+    id: string;
+    buyerId: string;
+    totalAmount: number;
+    checkoutGroupId: string | null;
+    couponCode: string | null;
+    couponCodes?: string[];
+    redeemedLoyaltyPoints: number;
+    paymentStatus: string;
+  }
+) {
+  const siblingCancelledRemaining = order.checkoutGroupId
+    ? await tx.order.count({
+        where: { checkoutGroupId: order.checkoutGroupId, status: { not: "CANCELLED" }, id: { not: order.id } },
+      })
+    : 0;
+
+  if (siblingCancelledRemaining === 0) {
+    const codesToRestore =
+      order.couponCodes && order.couponCodes.length > 0
+        ? order.couponCodes
+        : order.couponCode
+        ? [order.couponCode]
+        : [];
+    for (const code of codesToRestore) {
+      await tx.coupon.updateMany({
+        where: { code, usedCount: { gt: 0 } },
+        data: { usedCount: { decrement: 1 } },
+      });
+    }
+  }
+
+  if (order.redeemedLoyaltyPoints > 0) {
+    const account = await tx.loyaltyAccount.findUnique({ where: { userId: order.buyerId } });
+    if (account) {
+      await tx.loyaltyAccount.update({
+        where: { id: account.id },
+        data: { balance: { increment: order.redeemedLoyaltyPoints } },
+      });
+      await tx.loyaltyTransaction.create({
+        data: {
+          accountId: account.id,
+          type: "REDEEMED_CHECKOUT",
+          points: order.redeemedLoyaltyPoints,
+          note: `Refunded — order #${order.id.slice(-8)} cancelled`,
+        },
+      });
+    }
+  }
+
+  if (order.paymentStatus.startsWith("credit_net_") && order.totalAmount > 0) {
+    const creditTx = order.checkoutGroupId
+      ? await tx.b2bCreditTransaction.findFirst({
+          where: {
+            txType: "UTILIZE",
+            referenceNote: { startsWith: `Checkout ${order.checkoutGroupId.slice(0, 8)}` },
+          },
+          select: { creditLineId: true },
+        })
+      : null;
+    const creditLine = creditTx
+      ? await tx.b2bCreditLine.findUnique({ where: { id: creditTx.creditLineId } })
+      : await tx.b2bCreditLine.findFirst({ where: { buyerUserId: order.buyerId, utilizedInr: { gt: 0 } } });
+    if (creditLine && creditLine.utilizedInr > 0) {
+      const releaseInr = Math.min(creditLine.utilizedInr, order.totalAmount);
+      await tx.b2bCreditLine.update({
+        where: { id: creditLine.id },
+        data: { utilizedInr: { decrement: releaseInr } },
+      });
+      await tx.b2bCreditTransaction.create({
+        data: {
+          creditLineId: creditLine.id,
+          txType: "REPAY",
+          amountInr: releaseInr,
+          referenceNote: `Released — cancelled order #${order.id.slice(-8)}`,
+        },
+      });
+    }
+  }
+}
+
 router.post("/:id/cancel", requireAuth, requireRole("BUYER"), async (req: AuthedRequest, res, next) => {
   try {
     const { id } = req.params;
@@ -2357,6 +2451,7 @@ router.post("/:id/cancel", requireAuth, requireRole("BUYER"), async (req: Authed
           });
         }
       }
+      await restoreOrderCancellationBenefitsInTx(tx, order);
     });
 
     await releaseReservationsForOrder(order.id, "BUYER_CANCELLED").catch(() => undefined);
@@ -2540,6 +2635,7 @@ router.patch("/:id/status", requireAuth, requireRole("SELLER"), async (req: Auth
             });
           }
         }
+        await restoreOrderCancellationBenefitsInTx(tx, order);
       }
       return nextOrder;
     });

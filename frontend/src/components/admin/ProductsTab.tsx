@@ -17,16 +17,32 @@ export default function ProductsTab() {
   const [products, setProducts] = useState<Product[]>([]);
   const [status, setStatus] = useState<(typeof statusFilters)[number]>("PENDING");
   const [q, setQ] = useState("");
+  const [actionError, setActionError] = useState("");
 
   function load() {
-    api.get("/admin/products", { params: { status, q: q || undefined } }).then((res) => setProducts(res.data));
+    setActionError("");
+    api
+      .get("/admin/products", { params: { status, q: q || undefined } })
+      .then((res) => setProducts(res.data))
+      .catch((err: any) => setActionError(err?.response?.data?.error || "Failed to load products."));
   }
 
   useEffect(load, [status]);
 
   async function decide(id: string, next: "ACTIVE" | "REJECTED") {
-    await api.patch(`/admin/products/${id}/status`, { status: next });
-    load();
+    let reason: string | undefined;
+    if (next === "REJECTED") {
+      const input = window.prompt("Optional rejection reason shown in audit log:");
+      if (input === null) return;
+      reason = input.trim() || undefined;
+    }
+    setActionError("");
+    try {
+      await api.patch(`/admin/products/${id}/status`, { status: next, reason });
+      load();
+    } catch (err: any) {
+      setActionError(err?.response?.data?.error || "Failed to update product status.");
+    }
   }
 
   async function remove(id: string) {
@@ -69,6 +85,9 @@ export default function ProductsTab() {
       </div>
 
       <div className="space-y-3">
+        {actionError && (
+          <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{actionError}</p>
+        )}
         {products.map((p) => (
           <div key={p.id} className="card p-4 flex items-center justify-between flex-wrap gap-3">
             <div className="flex items-center gap-3 min-w-0">

@@ -154,7 +154,7 @@ export default function ProductDetail() {
       .then((res) => {
         setProduct(res.data);
         setActiveImage(0);
-        setQty(1);
+        setQty(Math.max(1, Number(res.data?.moq ?? 1) || 1));
         const def = defaultVariant(res.data);
         setSelectedAttrs(def ? (def.attributes as Record<string, string>) : {});
         recordView(id);
@@ -165,9 +165,48 @@ export default function ProductDetail() {
         }
       })
       .catch(() => {
-        setNotFound(true);
+        const fallback = TECHNOPAC_PRODUCTS.find((p) => p.id === id);
+        if (fallback) {
+          setProduct({
+            id: fallback.id,
+            name: fallback.name,
+            description: fallback.description || fallback.tagline || "",
+            images: fallback.images?.length ? fallback.images : fallback.imageUrl ? [fallback.imageUrl] : [],
+            specs: fallback.specsRecord || {},
+            status: "ACTIVE",
+            moq: 1,
+            createdAt: new Date().toISOString(),
+            category: { id: fallback.categorySlug, name: fallback.categoryName, slug: fallback.categorySlug },
+            seller: {
+              id: "seller-technopac-flagship",
+              companyName: "Technopac Automation (Flagship OEM)",
+              accountType: "B2B",
+              verificationStatus: "VERIFIED",
+              city: "Coimbatore",
+              state: "Tamil Nadu",
+              rating: 4.9,
+              status: "APPROVED",
+            },
+          } as unknown as Product);
+          setActiveImage(0);
+          setQty(1);
+        } else {
+          setNotFound(true);
+        }
       });
   }, [id]);
+
+  useEffect(() => {
+    if (!showProposalModal && !showFatModal) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setShowProposalModal(false);
+        setShowFatModal(false);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showProposalModal, showFatModal]);
 
   useEffect(() => {
     if (!id) return;
@@ -241,6 +280,8 @@ export default function ProductDetail() {
   const displayStock = effectiveStock(product, selectedVariant);
   const displayCompareAt = effectiveCompareAtPrice(product, selectedVariant);
   const displayPrice = effectivePrice(product, selectedVariant);
+  const effectiveMoq = Math.max(1, Number(product.moq ?? 1) || 1);
+  const isTechnopacSeller = Boolean(product.seller?.companyName?.toLowerCase().includes("technopac"));
   const outOfStock = b2c && (noStockForCombo || (selectionComplete && (displayStock == null ? !inStock(product) : displayStock <= 0)));
   const canAddToCart = b2c && selectionComplete && !noStockForCombo;
 
@@ -544,7 +585,7 @@ export default function ProductDetail() {
                         <button
                           type="button"
                           aria-label="Decrease quantity"
-                          onClick={() => setQty((q) => Math.max(1, q - 1))}
+                          onClick={() => setQty((q) => Math.max(effectiveMoq, q - 1))}
                           className="px-3 py-2 text-slate-700 dark:text-slate-200 hover:text-brand-blue"
                         >
                           −
@@ -1081,9 +1122,20 @@ export default function ProductDetail() {
 
       {/* Industrial Machine Proposal Modal */}
       {showProposalModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-white/20 rounded-3xl max-w-lg w-full p-6 text-white shadow-2xl relative">
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+          onClick={() => setShowProposalModal(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Request Technical Proposal and Layout"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-slate-900 border border-white/20 rounded-3xl max-w-lg w-full p-6 text-white shadow-2xl relative"
+          >
             <button
+              type="button"
+              aria-label="Close proposal dialog"
               onClick={() => {
                 setShowProposalModal(false);
                 setProposalSubmitted(false);
@@ -1101,7 +1153,8 @@ export default function ProductDetail() {
                 </div>
                 <h3 className="text-xl font-bold mb-1">Request Technical Proposal & Layout</h3>
                 <p className="text-xs text-slate-300 mb-4">
-                  Receive a complete commercial quotation, 2D/3D plant footprint drawing, and utility consumption schedule for <span className="text-white font-semibold">{product.name}</span> directly from Technopac engineering.
+                  Receive a complete commercial quotation, plant footprint drawing, and utility consumption schedule for <span className="text-white font-semibold">{product.name}</span> from{" "}
+                  {product.seller?.companyName || "this verified BharathMart supplier"}.
                 </p>
 
                 <div className="bg-white/5 border border-white/10 rounded-xl p-3 mb-4 space-y-1 text-xs">
@@ -1206,7 +1259,9 @@ export default function ProductDetail() {
                     type="submit"
                     className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs uppercase tracking-wider transition shadow-lg flex items-center justify-center gap-2"
                   >
-                    <span>Transmit Proposal Request to Coimbatore Works</span>
+                    <span>
+                      {isTechnopacSeller ? "Transmit Proposal Request to Coimbatore Works" : `Send Proposal Request to ${product.seller?.companyName || "Supplier"}`}
+                    </span>
                     <ArrowRight size={14} />
                   </button>
                 </form>
@@ -1218,7 +1273,7 @@ export default function ProductDetail() {
                 </div>
                 <h4 className="text-base font-bold text-white">Engineering Proposal Dispatched!</h4>
                 <p className="text-xs text-slate-300 mt-2 max-w-sm mx-auto">
-                  Technopac's engineering team has received your inquiry for <span className="text-white font-semibold">{product.name}</span>. A detailed proposal will be sent to {propEmail || "your email"} within 2 hours.
+                  {product.seller?.companyName || "The supplier"}'s engineering team has received your inquiry for <span className="text-white font-semibold">{product.name}</span>. A detailed proposal will be sent to {propEmail || "your email"}.
                 </p>
                 <button
                   onClick={() => setShowProposalModal(false)}
@@ -1234,9 +1289,20 @@ export default function ProductDetail() {
 
       {/* Book Factory Acceptance Test (FAT) Modal */}
       {showFatModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-white/20 rounded-3xl max-w-lg w-full p-6 text-white shadow-2xl relative">
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+          onClick={() => setShowFatModal(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Schedule Pre-Dispatch FAT Trial"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-slate-900 border border-white/20 rounded-3xl max-w-lg w-full p-6 text-white shadow-2xl relative"
+          >
             <button
+              type="button"
+              aria-label="Close FAT dialog"
               onClick={() => {
                 setShowFatModal(false);
                 setFatSubmitted(false);
@@ -1250,11 +1316,11 @@ export default function ProductDetail() {
               <>
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-semibold mb-2">
                   <Factory size={14} />
-                  <span>Coimbatore Works Live Inspection</span>
+                  <span>{isTechnopacSeller ? "Coimbatore Works Live Inspection" : `${product.seller?.companyName || "Factory"} Live Inspection`}</span>
                 </div>
                 <h3 className="text-xl font-bold mb-1">Schedule Pre-Dispatch FAT Trial</h3>
                 <p className="text-xs text-slate-300 mb-4">
-                  Visit Technopac's 50,000 sq ft Coimbatore manufacturing works to witness live trial runs with your sample product, verify packaging hermeticity, and audit cycle speed.
+                  Visit {product.seller?.companyName || "the manufacturer"}'s {product.seller?.city ? `${product.seller.city} ` : ""}facility to witness live trial runs with your sample product and verify speed &amp; compliance.
                 </p>
 
                 <form
@@ -1328,7 +1394,10 @@ export default function ProductDetail() {
                   </div>
 
                   <div className="p-3 bg-white/5 border border-white/10 rounded-xl text-[11px] text-slate-300">
-                    📍 Location: Technopac Automation, 23/1A-2, S.F No. 344/2, Idikarai Road, Sengalipalayam, Coimbatore - 641022, Tamil Nadu, India.
+                    📍 Location:{" "}
+                    {isTechnopacSeller
+                      ? "Technopac Automation, 23/1A-2, S.F No. 344/2, Idikarai Road, Sengalipalayam, Coimbatore - 641022, Tamil Nadu, India."
+                      : `${product.seller?.companyName || "Verified Manufacturer"} — ${[product.seller?.city, product.seller?.state].filter(Boolean).join(", ") || "India"}`}
                   </div>
 
                   <button

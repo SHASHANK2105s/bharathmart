@@ -30,7 +30,7 @@ export default function TopCitiesGrid() {
       <img
         src="/images/backgrounds/top-cities-skyline.jpg"
         alt=""
-        loading="eager"
+        loading="lazy"
         decoding="async"
         className="absolute inset-0 w-full h-full object-cover object-center opacity-70"
         aria-hidden="true"

@@ -1314,6 +1314,32 @@ export default function Home() {
           </div>
         </SurfaceCard>
       </section>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify({
+            "@context": "https://schema.org",
+            "@graph": [
+              {
+                "@type": "Organization",
+                name: "BharathMart",
+                url: "https://bharathmart-frontend.onrender.com/",
+                logo: "https://bharathmart-frontend.onrender.com/images/backgrounds/hero-ecosystem-hd.jpg",
+              },
+              {
+                "@type": "WebSite",
+                name: "BharathMart Marketplace",
+                url: "https://bharathmart-frontend.onrender.com/",
+                potentialAction: {
+                  "@type": "SearchAction",
+                  target: "https://bharathmart-frontend.onrender.com/search?q={search_term_string}",
+                  "query-input": "required name=search_term_string",
+                },
+              },
+            ],
+          }),
+        }}
+      />
     </div>
   );
 }

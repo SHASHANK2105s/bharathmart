@@ -935,30 +935,38 @@ async function processWhatsappBotMessage(phone: string, body: string, userId?: s
 
   if (/^status\b/i.test(text)) {
     intent = "ORDER_STATUS";
-    const latestOrder = await prisma.order.findFirst({
-      where: userId ? { buyerId: userId } : {},
-      orderBy: { createdAt: "desc" },
-      select: { id: true, status: true, totalAmount: true, trackingNumber: true, carrier: true },
-    });
-    reply = latestOrder
-      ? `Order #${latestOrder.id.slice(-8).toUpperCase()} is currently ${latestOrder.status} (₹${latestOrder.totalAmount.toLocaleString("en-IN")})${latestOrder.trackingNumber ? ` via ${latestOrder.carrier || "Courier"} AWB ${latestOrder.trackingNumber}` : ""}.`
-      : "No recent orders found for this account yet.";
+    if (!userId) {
+      reply = "No verified BharathMart account is linked to this mobile number yet. Sign in at bharathmart-frontend.onrender.com and verify your phone number to check live order status.";
+    } else {
+      const latestOrder = await prisma.order.findFirst({
+        where: { buyerId: userId },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, status: true, totalAmount: true, trackingNumber: true, carrier: true },
+      });
+      reply = latestOrder
+        ? `Order #${latestOrder.id.slice(-8).toUpperCase()} is currently ${latestOrder.status} (₹${latestOrder.totalAmount.toLocaleString("en-IN")})${latestOrder.trackingNumber ? ` via ${latestOrder.carrier || "Courier"} AWB ${latestOrder.trackingNumber}` : ""}.`
+        : "No recent orders found for this account yet.";
+    }
   } else if (/^reorder\b/i.test(text)) {
     intent = "QUICK_REORDER";
-    const lastOrder = await prisma.order.findFirst({
-      where: userId ? { buyerId: userId } : {},
-      orderBy: { createdAt: "desc" },
-      include: { items: { select: { productId: true, quantity: true } } },
-    });
-    if (lastOrder && userId && lastOrder.items.length > 0) {
-      const cart = await prisma.cart.upsert({ where: { userId }, update: {}, create: { userId } });
-      for (const item of lastOrder.items) {
-        const exists = await prisma.cartItem.findFirst({ where: { cartId: cart.id, productId: item.productId, variantId: null } });
-        if (!exists) await prisma.cartItem.create({ data: { cartId: cart.id, productId: item.productId, quantity: item.quantity } });
-      }
-      reply = `Added ${lastOrder.items.length} item(s) from your last order #${lastOrder.id.slice(-8).toUpperCase()} into your BharathMart Cart. Open /checkout to complete payment.`;
+    if (!userId) {
+      reply = "Sign in to link your phone number and enable 1-word WhatsApp reorders.";
     } else {
-      reply = "Sign in to sync your phone number and enable 1-word WhatsApp reorders.";
+      const lastOrder = await prisma.order.findFirst({
+        where: { buyerId: userId },
+        orderBy: { createdAt: "desc" },
+        include: { items: { select: { productId: true, quantity: true } } },
+      });
+      if (lastOrder && lastOrder.items.length > 0) {
+        const cart = await prisma.cart.upsert({ where: { userId }, update: {}, create: { userId } });
+        for (const item of lastOrder.items) {
+          const exists = await prisma.cartItem.findFirst({ where: { cartId: cart.id, productId: item.productId, variantId: null } });
+          if (!exists) await prisma.cartItem.create({ data: { cartId: cart.id, productId: item.productId, quantity: item.quantity } });
+        }
+        reply = `Added ${lastOrder.items.length} item(s) from your last order #${lastOrder.id.slice(-8).toUpperCase()} into your BharathMart Cart. Open /checkout to complete payment.`;
+      } else {
+        reply = "No past order items found for your account to reorder.";
+      }
     }
   } else if (/^(rfq|chahiye|need|quote)\b/i.test(text) || /chahiye|kilo|ton|machine/i.test(text)) {
     intent = "VERNACULAR_RFQ";
@@ -1043,13 +1051,33 @@ router.get("/whatsapp/webhook", (req, res) => {
   return res.status(403).json({ error: "Webhook verification failed or token unconfigured" });
 });
 
+function verifyWhatsappWebhookSignature(req: { headers: Record<string, any>; body: any }): boolean {
+  const secret = process.env.WHATSAPP_APP_SECRET || process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN;
+  if (!secret) return false;
+  const sigHeader = String(req.headers["x-hub-signature-256"] || "");
+  if (!sigHeader.startsWith("sha256=")) return false;
+  const providedHex = sigHeader.slice(7);
+  const rawPayload = Buffer.isBuffer(req.body) ? req.body.toString("utf8") : JSON.stringify(req.body || {});
+  const expectedHex = crypto.createHmac("sha256", secret).update(rawPayload).digest("hex");
+  const a = Buffer.from(providedHex, "utf8");
+  const b = Buffer.from(expectedHex, "utf8");
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 router.post("/whatsapp/webhook", async (req, res, next) => {
   try {
+    if (!verifyWhatsappWebhookSignature(req)) {
+      return res.status(401).json({ error: "Invalid or missing WhatsApp webhook signature" });
+    }
     const entryMsg = req.body?.entry?.[0]?.changes?.[0]?.value?.messages?.[0];
     const phone = entryMsg?.from || req.body?.phone;
     const text = entryMsg?.text?.body || req.body?.message;
     if (!phone || !text) return res.status(400).json({ error: "Missing WhatsApp sender phone or text body" });
-    const user = await prisma.user.findFirst({ where: { phone: { endsWith: String(phone).slice(-10) } }, select: { id: true } });
+    const clean10 = String(phone).replace(/\D/g, "").slice(-10);
+    const user =
+      clean10.length === 10
+        ? await prisma.user.findFirst({ where: { phone: { endsWith: clean10 } }, select: { id: true } })
+        : null;
     const out = await processWhatsappBotMessage(String(phone), String(text), user?.id || null);
     res.json(out);
   } catch (err) {
@@ -1060,6 +1088,49 @@ router.post("/whatsapp/webhook", async (req, res, next) => {
 // =============================================================================
 // 7. REAL-TIME DISPATCH & TECHNICIAN TELEMETRY MAP
 // =============================================================================
+
+async function authorizeTrackingAccess(
+  entityType: string,
+  entityId: string,
+  userId: string,
+  role: string,
+  mode: "VIEW" | "PING"
+): Promise<{ exists: boolean; allowed: boolean }> {
+  if (["ADMIN", "SUPER_ADMIN", "LOGISTICS_MANAGER"].includes(role)) {
+    return { exists: true, allowed: true };
+  }
+  if (entityType === "ORDER") {
+    const order = await prisma.order.findUnique({
+      where: { id: entityId },
+      select: {
+        buyerId: true,
+        seller: { select: { userId: true } },
+        deliveryAssignments: { select: { partner: { select: { userId: true } } } },
+      },
+    });
+    if (!order) return { exists: false, allowed: false };
+    const isSellerOrCourier =
+      order.seller.userId === userId ||
+      order.deliveryAssignments.some((d) => d.partner.userId === userId);
+    const isBuyer = order.buyerId === userId;
+    return { exists: true, allowed: mode === "VIEW" ? isSellerOrCourier || isBuyer : isSellerOrCourier };
+  }
+  if (entityType === "WORK_ORDER") {
+    const wo = await prisma.serviceWorkOrder.findUnique({
+      where: { id: entityId },
+      select: {
+        buyerId: true,
+        provider: { select: { userId: true } },
+        technician: { select: { userId: true } },
+      },
+    });
+    if (!wo) return { exists: false, allowed: false };
+    const isProviderOrTech = wo.provider.userId === userId || wo.technician?.userId === userId;
+    const isBuyer = wo.buyerId === userId;
+    return { exists: true, allowed: mode === "VIEW" ? isProviderOrTech || isBuyer : isProviderOrTech };
+  }
+  return { exists: false, allowed: false };
+}
 
 router.get("/tracking/public/:token", async (req, res, next) => {
   try {
@@ -1074,6 +1145,12 @@ router.get("/tracking/public/:token", async (req, res, next) => {
 router.get("/tracking/:entityType/:entityId", requireAuth, async (req: AuthedRequest, res, next) => {
   try {
     const { entityType, entityId } = req.params;
+    if (entityType !== "ORDER" && entityType !== "WORK_ORDER") {
+      return res.status(400).json({ error: "Invalid tracking entity type" });
+    }
+    const authz = await authorizeTrackingAccess(entityType, entityId, req.user!.id, req.user!.role, "VIEW");
+    if (!authz.exists) return res.status(404).json({ error: "Tracking entity not found" });
+    if (!authz.allowed) return res.status(403).json({ error: "Forbidden: not authorized to view tracking telemetry" });
     const row = await prisma.dispatchLiveLocation.findUnique({
       where: { entityType_entityId: { entityType, entityId } },
     });
@@ -1098,6 +1175,16 @@ router.post("/tracking/ping", requireAuth, async (req: AuthedRequest, res, next)
   try {
     const parsed = pingTrackingSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid location ping" });
+
+    const authz = await authorizeTrackingAccess(
+      parsed.data.entityType,
+      parsed.data.entityId,
+      req.user!.id,
+      req.user!.role,
+      "PING"
+    );
+    if (!authz.exists) return res.status(404).json({ error: "Tracking entity not found" });
+    if (!authz.allowed) return res.status(403).json({ error: "Forbidden: only assigned seller/courier/technician can publish telemetry" });
 
     const existing = await prisma.dispatchLiveLocation.findUnique({
       where: { entityType_entityId: { entityType: parsed.data.entityType, entityId: parsed.data.entityId } },

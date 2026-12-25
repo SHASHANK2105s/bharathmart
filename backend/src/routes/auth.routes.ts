@@ -16,6 +16,7 @@ import { authLimiter, otpVerifyLimiter, identifyLimiter } from "../middleware/ra
 import { requireAuth, AuthedRequest } from "../middleware/auth";
 import { auditLogger } from "../services/auditLogger.service";
 import { recordSecurityEvent } from "../services/securityQuality.service";
+import { GSTIN_REGEX } from "../schemas/checkout.schema";
 import { isSafeMediaOrUploadUrl } from "../utils/urlValidator";
 
 const router = Router();
@@ -313,7 +314,13 @@ const registerSchema = z.object({
   // B2B store since buyers expect a real registered business behind bulk
   // pricing, but we don't hard-block signup on it — GST can be added later
   // in Company Profile and still gates the "Verified Supplier" badge.
-  gstNo: z.string().trim().min(3).max(20).optional(),
+  gstNo: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .optional()
+    .transform((v) => (v ? v : undefined))
+    .refine((v) => v === undefined || GSTIN_REGEX.test(v), { message: "Enter a valid 15-character GSTIN" }),
   // Phase 4 (buyer loyalty & referral program): another user's
   // referralCode, entered at signup. Optional, and silently ignored if it
   // doesn't match anyone — a bad/mistyped code shouldn't block signup the
@@ -1086,7 +1093,13 @@ const otpVerifySchema = z.object({
   serviceArea: z.string().min(2).max(100).optional(),
   city: z.string().min(2).max(100).optional(),
   state: z.string().min(2).max(100).optional(),
-  gstNo: z.string().trim().min(3).max(20).optional(),
+  gstNo: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .optional()
+    .transform((v) => (v ? v : undefined))
+    .refine((v) => v === undefined || GSTIN_REGEX.test(v), { message: "Enter a valid 15-character GSTIN" }),
   // Optional Amazon Associates & Delivery Partner onboarding fields
   channelName: z.string().trim().min(2).max(120).optional(),
   platformType: z.enum(["CONTENT_CREATOR", "YOUTUBE", "BLOG_MEDIA", "CONSULTANT", "B2B_BROKER"]).optional(),

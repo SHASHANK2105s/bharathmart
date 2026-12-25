@@ -73,18 +73,29 @@ export default function AddressBook({ selectable, selectedId, onSelect }: Addres
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    setSaving(true);
     setError("");
+    const cleanPin = form.pincode.trim();
+    const cleanPhone = form.phone.replace(/[\s\-()]/g, "").replace(/^(?:\+?91|0)/, "");
+    if (!/^[1-9]\d{5}$/.test(cleanPin)) {
+      setError("Enter a valid 6-digit Indian PIN code (e.g. 560001).");
+      return;
+    }
+    if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
+      setError("Enter a valid 10-digit Indian mobile number starting with 6-9.");
+      return;
+    }
+    const payload = { ...form, pincode: cleanPin, phone: cleanPhone };
+    setSaving(true);
     try {
       if (editing === "new") {
-        await api.post("/addresses", form);
+        await api.post("/addresses", payload);
       } else if (editing) {
-        await api.patch(`/addresses/${editing}`, form);
+        await api.patch(`/addresses/${editing}`, payload);
       }
       setEditing(null);
       refresh();
-    } catch {
-      setError("Couldn't save that address — check the fields and try again.");
+    } catch (err: any) {
+      setError(err?.response?.data?.error || "Couldn't save that address — check the fields and try again.");
     } finally {
       setSaving(false);
     }

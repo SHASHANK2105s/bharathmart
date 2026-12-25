@@ -12,7 +12,7 @@ import { Coupon } from "../types";
 import { useGstMode, computeGstBreakdown } from "../context/GstModeContext";
 
 export default function Cart() {
-  const { items, savedItems, updateQuantity, remove, totalAmount, sellerIds, saveForLater, moveToCart, removeSaved } =
+  const { items, savedItems, updateQuantity, remove, totalAmount, sellerIds, saveForLater, moveToCart, removeSaved, lastError, clearError } =
     useCartStore();
   const navigate = useNavigate();
   const multiSeller = sellerIds().size > 1;
@@ -121,6 +121,14 @@ export default function Cart() {
       ) : (
         <div className="grid md:grid-cols-3 gap-6 items-start">
           <div className="md:col-span-2 space-y-3">
+            {lastError && (
+              <div className="card p-3 text-xs text-red-700 bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-800 flex items-center justify-between gap-2">
+                <span>{lastError}</span>
+                <button type="button" onClick={clearError} aria-label="Dismiss error" className="text-red-500 hover:text-red-700">
+                  <X size={14} />
+                </button>
+              </div>
+            )}
             {multiSeller && (
               <div className="card p-4 text-sm text-brand-blue bg-blue-50/70 dark:bg-blue-950/30 border-blue-200 dark:border-blue-800 flex items-center gap-2">
                 <Truck size={16} className="shrink-0" />
@@ -171,21 +179,33 @@ export default function Cart() {
                         <p className="text-xs text-red-600 mt-0.5">Only {stock} left — reduce quantity to check out.</p>
                       )}
                       <div className="flex items-center gap-2 mt-2">
-                        <button
-                          onClick={() => updateQuantity(item.productId, item.quantity - 1, item.variantId, item.offerId)}
-                          className="w-7 h-7 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-200 flex items-center justify-center hover:border-brand-blue"
-                          aria-label="Decrease quantity"
-                        >
-                          <Minus size={13} />
-                        </button>
-                        <span className="text-sm font-semibold w-8 text-center tabular-nums">{item.quantity}</span>
-                        <button
-                          onClick={() => updateQuantity(item.productId, item.quantity + 1, item.variantId, item.offerId)}
-                          className="w-7 h-7 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-200 flex items-center justify-center hover:border-brand-blue"
-                          aria-label="Increase quantity"
-                        >
-                          <Plus size={13} />
-                        </button>
+                        {(() => {
+                          const minQty = Math.max(1, Number(item.offer?.minOrderQty ?? item.product?.moq ?? 1) || 1);
+                          return (
+                            <>
+                              <button
+                                onClick={() => updateQuantity(item.productId, item.quantity - 1, item.variantId, item.offerId)}
+                                disabled={item.quantity <= minQty}
+                                className="w-7 h-7 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-200 flex items-center justify-center hover:border-brand-blue disabled:opacity-40 disabled:cursor-not-allowed"
+                                aria-label="Decrease quantity"
+                              >
+                                <Minus size={13} />
+                              </button>
+                              <span className="text-sm font-semibold w-8 text-center tabular-nums">{item.quantity}</span>
+                              <button
+                                onClick={() => updateQuantity(item.productId, item.quantity + 1, item.variantId, item.offerId)}
+                                disabled={stock != null && item.quantity >= stock}
+                                className="w-7 h-7 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-200 flex items-center justify-center hover:border-brand-blue disabled:opacity-40 disabled:cursor-not-allowed"
+                                aria-label="Increase quantity"
+                              >
+                                <Plus size={13} />
+                              </button>
+                              {minQty > 1 && (
+                                <span className="text-[11px] text-slate-400">Min {minQty}</span>
+                              )}
+                            </>
+                          );
+                        })()}
                       </div>
                     </div>
                   </div>

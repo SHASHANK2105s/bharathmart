@@ -754,12 +754,12 @@ export const productSchema = z.object({
   // shouldn't have to re-send it.
   categoryId: z.string().min(1, "Please choose a category"),
   // B2B (wholesale) fields — only kept when the seller's store is B2B.
-  priceMin: z.number().optional(),
-  priceMax: z.number().optional(),
-  moq: z.number().int().optional(),
+  priceMin: z.number().nonnegative().optional(),
+  priceMax: z.number().nonnegative().optional(),
+  moq: z.number().int().min(1).optional(),
   priceSlabs: z.array(priceSlabSchema).optional(),
   // B2C (retail) fields — only kept when the seller's store is B2C.
-  priceFixed: z.number().optional(),
+  priceFixed: z.number().positive().optional(),
   // Optional strikethrough "MRP" shown next to priceFixed with a discount
   // badge when higher than priceFixed (see ProductCard.tsx).
   compareAtPrice: z.number().optional(),

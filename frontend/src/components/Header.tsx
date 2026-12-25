@@ -50,8 +50,9 @@ const VisualSearchModal = lazy(() => import("./VisualSearchModal"));
 
 type SearchScope = "all" | "b2c" | "b2b" | "suppliers" | "services" | "spares" | "technicians";
 
-function roleDashboardPath(role?: string): string {
+function roleDashboardPath(role?: string, sellerTeamAccess?: { sellerId?: string } | null): string {
   if (role === "SELLER") return "/dashboard/seller";
+  if (sellerTeamAccess?.sellerId && role !== "ADMIN" && role !== "SUPER_ADMIN") return "/dashboard/seller";
   if (role === "AGENT") return "/dashboard/agent";
   if (role === "ENGINEER" || role === "TECHNICIAN") return "/dashboard/service";
   if (role === "AFFILIATE") return "/dashboard/affiliate";
@@ -166,7 +167,7 @@ export default function Header() {
     }
   }
 
-  const accountHref = roleDashboardPath(user?.role);
+  const accountHref = roleDashboardPath(user?.role, user?.sellerTeamAccess);
   const topLevelCategories = categories.filter((c) => !c.parentId).slice(0, 6);
 
   return (
@@ -424,10 +425,10 @@ export default function Header() {
                 )}
                 <Link
                   to={accountHref}
-                  className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition whitespace-nowrap"
+                  className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900/8 hover:bg-slate-900/15 text-slate-800 dark:bg-white/10 dark:hover:bg-white/20 text-xs font-semibold dark:text-white transition whitespace-nowrap"
                 >
                   <UserIcon size={13} />
-                  <span>{user.role === "SELLER" ? "Seller Hub" : user.role !== "BUYER" ? "Console" : "My Account"}</span>
+                  <span>{accountHref === "/dashboard/seller" ? "Seller Hub" : user.role !== "BUYER" ? "Console" : "My Account"}</span>
                 </Link>
                 <button
                   type="button"
@@ -473,6 +474,7 @@ export default function Header() {
               type="button"
               onClick={() => setMobileMenuOpen((o) => !o)}
               aria-label="Toggle Navigation Menu"
+              aria-expanded={mobileMenuOpen}
               className="lg:hidden w-8 h-8 rounded-lg flex items-center justify-center text-slate-800 dark:text-slate-200 hover:text-brand-blue dark:hover:text-white bg-white/60 dark:bg-white/10 hover:bg-white dark:hover:bg-white/15 border border-slate-200/70 dark:border-white/10 transition shrink-0"
             >
               {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
@@ -529,6 +531,8 @@ export default function Header() {
               <div className="relative" ref={categoriesMenuRef}>
                 <button
                   type="button"
+                  aria-haspopup="true"
+                  aria-expanded={categoriesOpen}
                   onClick={() => {
                     setCategoriesOpen((o) => !o);
                     setSolutionsOpen(false);
@@ -626,6 +630,8 @@ export default function Header() {
             <div className="relative shrink-0" ref={solutionsMenuRef}>
               <button
                 type="button"
+                aria-haspopup="true"
+                aria-expanded={solutionsOpen}
                 onClick={() => {
                   setSolutionsOpen((o) => !o);
                   setCategoriesOpen(false);

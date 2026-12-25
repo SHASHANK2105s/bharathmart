@@ -644,6 +644,14 @@ router.patch("/users/:id/ban", async (req: AuthedRequest, res, next) => {
     if (req.params.id === req.user!.id) {
       return res.status(400).json({ error: "You can't ban your own account" });
     }
+    const targetUser = await prisma.user.findUnique({
+      where: { id: req.params.id },
+      select: { id: true, role: true },
+    });
+    if (!targetUser) return res.status(404).json({ error: "User not found" });
+    if (targetUser.role === "SUPER_ADMIN" && req.user!.role !== "SUPER_ADMIN") {
+      return res.status(403).json({ error: "Only a SUPER_ADMIN can suspend or unban another SUPER_ADMIN account" });
+    }
     const { isBanned } = banSchema.parse(req.body);
     const user = await prisma.user.update({
       where: { id: req.params.id },

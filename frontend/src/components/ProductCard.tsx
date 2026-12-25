@@ -115,24 +115,24 @@ export default function ProductCard({
 
   return (
     <>
-      <Link
-        to={`/products/${product.id}`}
+      <div
         onMouseEnter={() => {
           if (images.length > 1) setActiveImgIdx(1);
         }}
         onMouseLeave={() => {
           if (activeImgIdx !== 0) setActiveImgIdx(0);
         }}
-        className="group relative bg-white dark:bg-slate-900 border border-slate-200/85 dark:border-slate-800 rounded-2xl p-3 sm:p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:-translate-y-0.5 hover:shadow-[0_12px_28px_rgba(15,23,42,0.09)] hover:border-blue-400/80 dark:hover:border-blue-500 transition-all duration-200 flex flex-col justify-between block [content-visibility:auto] [contain-intrinsic-size:1px_360px]"
+        className="group relative bg-white dark:bg-slate-900 border border-slate-200/85 dark:border-slate-800 rounded-2xl p-3 sm:p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:-translate-y-0.5 hover:shadow-[0_12px_28px_rgba(15,23,42,0.09)] hover:border-blue-400/80 dark:hover:border-blue-500 transition-all duration-200 flex flex-col justify-between [content-visibility:auto] [contain-intrinsic-size:1px_360px]"
       >
         {/* Action controls (Wishlist & Compare) */}
         <div className="absolute top-3 right-3 flex flex-col gap-1.5 z-10">
           {(!user || user.role === "BUYER") && (
             <button
+              type="button"
               onClick={toggleWishlist}
               title={!user ? "Sign in to save to wishlist" : saved ? "Remove from wishlist" : "Save to wishlist"}
               aria-label={!user ? "Sign in to save to wishlist" : saved ? "Remove from wishlist" : "Save to wishlist"}
-              className={`w-7 h-7 rounded-lg bg-white/95 dark:bg-slate-800/95 shadow-xs border border-slate-200 dark:border-slate-700 flex items-center justify-center transition-colors ${
+              className={`w-8 h-8 rounded-lg bg-white/95 dark:bg-slate-800/95 shadow-xs border border-slate-200 dark:border-slate-700 flex items-center justify-center transition-colors ${
                 saved ? "text-red-500" : "text-slate-400 hover:text-red-500"
               }`}
             >
@@ -140,11 +140,12 @@ export default function ProductCard({
             </button>
           )}
         <button
+          type="button"
           onClick={toggleCompare}
           disabled={!inCompare && useCompareStore.getState().items.length >= MAX_COMPARE_ITEMS}
           title={inCompare ? "Remove from compare" : "Add to compare"}
           aria-label={inCompare ? "Remove from compare" : "Add to compare"}
-          className={`w-7 h-7 rounded-lg shadow-xs border flex items-center justify-center transition-colors ${
+          className={`w-8 h-8 rounded-lg shadow-xs border flex items-center justify-center transition-colors ${
             inCompare
               ? "bg-brand-blue text-white border-brand-blue"
               : "bg-white/95 dark:bg-slate-800/95 border-slate-200 dark:border-slate-700 text-slate-400 hover:text-brand-blue"
@@ -179,18 +180,20 @@ export default function ProductCard({
       <div>
         {/* Uniform Product Image Well */}
         <div className="relative aspect-[4/3] w-full bg-gradient-to-b from-slate-50 to-slate-100/70 dark:from-slate-800/60 dark:to-slate-900 rounded-xl overflow-hidden flex items-center justify-center p-3 mb-3 border border-slate-100 dark:border-slate-800/90">
-          {activeImageSrc && !imgFailed ? (
-            <img
-              src={activeImageSrc}
-              alt={product.name}
-              onError={() => setImgFailed(true)}
-              className="w-full h-full object-contain group-hover:scale-[1.04] transition-transform duration-300 ease-out"
-              loading="lazy"
-              decoding="async"
-            />
-          ) : (
-            <Package size={40} className="text-slate-300 dark:text-slate-600" />
-          )}
+          <Link to={`/products/${product.id}`} className="w-full h-full flex items-center justify-center">
+            {activeImageSrc && !imgFailed ? (
+              <img
+                src={activeImageSrc}
+                alt={product.name}
+                onError={() => setImgFailed(true)}
+                className="w-full h-full object-contain group-hover:scale-[1.04] transition-transform duration-300 ease-out"
+                loading="lazy"
+                decoding="async"
+              />
+            ) : (
+              <Package size={40} className="text-slate-300 dark:text-slate-600" />
+            )}
+          </Link>
           {images.length > 1 && !imgFailed && (
             <div className="absolute bottom-1.5 left-1/2 -translate-x-1/2 flex items-center gap-1 bg-white/90 dark:bg-slate-900/85 backdrop-blur-xs px-1.5 py-0.5 rounded-full border border-slate-200/80 dark:border-slate-700">
               {images.slice(0, 4).map((_, idx) => (
@@ -203,7 +206,7 @@ export default function ProductCard({
                     e.stopPropagation();
                     setActiveImgIdx(idx);
                   }}
-                  className={`w-1.5 h-1.5 rounded-full transition-colors ${
+                  className={`w-2 h-2 rounded-full transition-colors ${
                     activeImgIdx === idx ? "bg-brand-blue" : "bg-slate-300 dark:bg-slate-600"
                   }`}
                 />
@@ -213,37 +216,37 @@ export default function ProductCard({
         </div>
 
         {/* Category / Spec Kicker + Product Title */}
-        {product.category?.name && (
-          <p className="text-[10px] font-bold uppercase tracking-[0.06em] text-slate-400 dark:text-slate-500 truncate mb-0.5">
-            {product.category.name}
-          </p>
-        )}
-        <h3
-          className="font-semibold text-sm text-slate-900 dark:text-slate-100 group-hover:text-brand-blue dark:group-hover:text-blue-400 transition-colors leading-snug line-clamp-2 min-h-[2.5rem] mb-1.5"
-          title={product.name}
-        >
-          {product.name}
-        </h3>
+        <Link to={`/products/${product.id}`} className="block">
+          {product.category?.name && (
+            <p className="text-[10px] font-bold uppercase tracking-[0.06em] text-slate-400 dark:text-slate-500 truncate mb-0.5">
+              {product.category.name}
+            </p>
+          )}
+          <h3
+            className="font-semibold text-sm text-slate-900 dark:text-slate-100 group-hover:text-brand-blue dark:group-hover:text-blue-400 transition-colors leading-snug line-clamp-2 min-h-[2.5rem] mb-1.5"
+            title={product.name}
+          >
+            {product.name}
+          </h3>
+        </Link>
 
         {/* Rating Pill + Verified Assurance Badge */}
         <div className="flex items-center gap-1.5 mb-2 flex-wrap">
-          {((reviewSummary != null && reviewSummary.count > 0 && reviewSummary.average > 0) ||
-            (product.seller?.rating ?? 0) > 0) ? (
+          {reviewSummary != null && reviewSummary.count > 0 && reviewSummary.average > 0 ? (
             <>
               <span className="inline-flex items-center gap-0.5 bg-emerald-600 text-white text-[11px] font-bold px-1.5 py-0.5 rounded-md leading-none">
-                <span>
-                  {reviewSummary != null && reviewSummary.count > 0 && reviewSummary.average > 0
-                    ? reviewSummary.average.toFixed(1)
-                    : product.seller!.rating.toFixed(1)}
-                </span>
+                <span>{reviewSummary.average.toFixed(1)}</span>
                 <Star size={9} fill="white" className="text-white shrink-0" />
               </span>
-              {reviewSummary?.count != null && reviewSummary.count > 0 && (
-                <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                  ({reviewSummary.count.toLocaleString("en-IN")})
-                </span>
-              )}
+              <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                ({reviewSummary.count.toLocaleString("en-IN")})
+              </span>
             </>
+          ) : (product.seller?.rating ?? 0) > 0 ? (
+            <span className="inline-flex items-center gap-1 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-semibold px-1.5 py-0.5 rounded-md leading-none border border-slate-200 dark:border-slate-700">
+              <span>Store {product.seller!.rating.toFixed(1)}</span>
+              <Star size={9} fill="currentColor" className="text-amber-500 shrink-0" />
+            </span>
           ) : (
             <span className="text-[11px] text-slate-400 font-medium">New Listing</span>
           )}
@@ -292,7 +295,9 @@ export default function ProductCard({
             {b2c
               ? outOfStock
                 ? "Temporarily unavailable"
-                : `Free delivery • ${product.deliveryEstimateDays ? `${product.deliveryEstimateDays}d` : "3–5 days"}`
+                : product.deliveryEstimateDays
+                ? `Est. ${product.deliveryEstimateDays}d delivery`
+                : "Standard delivery"
               : "B2B Wholesale"}
           </span>
           <span>•</span>
@@ -401,7 +406,7 @@ export default function ProductCard({
           </div>
         )}
       </div>
-    </Link>
+    </div>
     {showInquiry && product.seller?.id && (
       <InquiryModal
         sellerId={product.seller.id}

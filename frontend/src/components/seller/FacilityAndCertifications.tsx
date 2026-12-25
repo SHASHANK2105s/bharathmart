@@ -42,22 +42,32 @@ export default function FacilityAndCertifications() {
   const [certDocUrl, setCertDocUrl] = useState("");
   const [certDocUploading, setCertDocUploading] = useState(false);
   const [certSubmitting, setCertSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
 
   useEffect(() => {
-    api.get("/sellers/me/profile").then((res) => {
-      setFacilityPhotos(res.data.facilityPhotos ?? []);
-      setFacilityVideoUrl(res.data.facilityVideoUrl ?? "");
-    });
-    api.get("/sellers/me/certifications").then((res) => setCertifications(res.data));
+    api
+      .get("/sellers/me/profile")
+      .then((res) => {
+        setFacilityPhotos(res.data.facilityPhotos ?? []);
+        setFacilityVideoUrl(res.data.facilityVideoUrl ?? "");
+      })
+      .catch((err: any) => setErrorMsg(err?.response?.data?.error || "Could not load facility profile."));
+    api
+      .get("/sellers/me/certifications")
+      .then((res) => setCertifications(res.data))
+      .catch((err: any) => setErrorMsg(err?.response?.data?.error || "Could not load certifications."));
   }, []);
 
   async function addPhoto(file: File) {
     setPhotoUploading(true);
+    setErrorMsg("");
     try {
       const body = new FormData();
       body.append("image", file);
       const res = await api.post("/uploads/image", body);
       setFacilityPhotos((prev) => [...prev, res.data.url]);
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.error || "Photo upload failed.");
     } finally {
       setPhotoUploading(false);
     }
@@ -70,9 +80,12 @@ export default function FacilityAndCertifications() {
   async function saveMedia() {
     setMediaSaving(true);
     setMediaSaved(false);
+    setErrorMsg("");
     try {
       await api.put("/sellers/me/profile", { facilityPhotos, facilityVideoUrl: facilityVideoUrl || undefined });
       setMediaSaved(true);
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.error || "Could not save facility media.");
     } finally {
       setMediaSaving(false);
     }
@@ -80,11 +93,14 @@ export default function FacilityAndCertifications() {
 
   async function uploadCertDoc(file: File) {
     setCertDocUploading(true);
+    setErrorMsg("");
     try {
       const body = new FormData();
       body.append("verificationDoc", file);
       const res = await api.post("/uploads/verification-doc", body);
       setCertDocUrl(res.data.url);
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.error || "Certificate document upload failed.");
     } finally {
       setCertDocUploading(false);
     }
@@ -93,6 +109,7 @@ export default function FacilityAndCertifications() {
   async function submitCertification() {
     if (!certName.trim()) return;
     setCertSubmitting(true);
+    setErrorMsg("");
     try {
       const res = await api.post("/sellers/me/certifications", {
         name: certName,
@@ -104,6 +121,8 @@ export default function FacilityAndCertifications() {
       setCertIssuingBody("");
       setCertDocUrl("");
       setShowCertForm(false);
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.error || "Failed to submit certification.");
     } finally {
       setCertSubmitting(false);
     }
@@ -111,6 +130,11 @@ export default function FacilityAndCertifications() {
 
   return (
     <div className="space-y-6">
+      {errorMsg && (
+        <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300">
+          {errorMsg}
+        </div>
+      )}
       <div className="card p-5">
         <h3 className="font-semibold text-sm mb-1 flex items-center gap-2">
           <Factory size={16} className="text-brand-blue" /> Factory / Facility Media

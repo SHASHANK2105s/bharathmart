@@ -1,4 +1,15 @@
 User-agent: *
 Allow: /
+Disallow: /admin
+Disallow: /dashboard
+Disallow: /checkout
+Disallow: /cart
+Disallow: /wishlist
+Disallow: /login
+Disallow: /signup
+Disallow: /forgot-password
+Disallow: /reset-password
+Disallow: /chat
+Disallow: /api/
 
-Sitemap: https://bharathmart.up.railway.app/sitemap.xml
+Sitemap: https://bharathmart-frontend.onrender.com/sitemap.xml

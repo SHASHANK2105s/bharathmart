@@ -31,7 +31,7 @@ const GALLERY_SCENES = [
 
 export default function BrandShowcase() {
   const [activeSceneIdx, setActiveSceneIdx] = useState(0);
-  const [showMotionClip, setShowMotionClip] = useState(true);
+  const [showMotionClip, setShowMotionClip] = useState(false);
   const activeScene = GALLERY_SCENES[activeSceneIdx];
 
   return (

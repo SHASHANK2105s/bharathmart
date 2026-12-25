@@ -220,10 +220,12 @@ router.patch("/items/:productId", async (req: AuthedRequest, res, next) => {
     const existing = await findLine(cart.id, req.params.productId, variantId ?? null, offerId ?? null);
     if (!existing) return res.status(404).json({ error: "Cart line not found" });
 
-    if (quantity != null && !(savedForLater ?? existing.savedForLater)) {
-      const [prod, off] = await Promise.all([
-        prisma.product.findUnique({ where: { id: req.params.productId }, select: { name: true, moq: true } }),
-        offerId ? prisma.productOffer.findUnique({ where: { id: offerId }, select: { minOrderQty: true } }) : null,
+    const nextSavedState = savedForLater ?? existing.savedForLater;
+    if (quantity != null && !nextSavedState) {
+      const [prod, off, vari] = await Promise.all([
+        prisma.product.findUnique({ where: { id: req.params.productId }, select: { name: true, moq: true, stock: true } }),
+        offerId ? prisma.productOffer.findUnique({ where: { id: offerId }, select: { minOrderQty: true, stock: true } }) : null,
+        variantId ? prisma.productVariant.findUnique({ where: { id: variantId }, select: { stock: true } }) : null,
       ]);
       if (prod) {
         const moqCheck = validateMoq({
@@ -234,6 +236,19 @@ router.patch("/items/:productId", async (req: AuthedRequest, res, next) => {
         });
         if (!moqCheck.ok) {
           return res.status(400).json({ error: moqCheck.error, minOrderQty: moqCheck.minOrderQty });
+        }
+        const availableStock = off ? off.stock : vari ? vari.stock : prod.stock;
+        if (availableStock != null) {
+          const reservedElsewhere = await getReservedByOthers(cart.id, req.params.productId, variantId ?? null, offerId ?? null);
+          const effectiveAvailable = Math.max(0, availableStock - reservedElsewhere);
+          if (quantity > effectiveAvailable) {
+            return res.status(409).json({
+              error:
+                effectiveAvailable <= 0
+                  ? "Currently out of stock or temporarily reserved in another buyer's checkout."
+                  : `Only ${effectiveAvailable} units currently available to reserve.`,
+            });
+          }
         }
       }
     }

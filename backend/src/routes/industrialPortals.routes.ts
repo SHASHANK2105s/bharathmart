@@ -336,6 +336,17 @@ router.patch(
         }
       }
       const data = updateTicketSchema.parse(req.body);
+      const existingTicket = await prisma.serviceTicket.findUnique({
+        where: { id },
+        select: { id: true, assignedEngineer: true },
+      });
+      if (!existingTicket) return res.status(404).json({ error: "Service ticket not found" });
+      if (req.user!.role === "AGENT" && existingTicket.assignedEngineer) {
+        const agentUser = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { name: true } });
+        if (agentUser && existingTicket.assignedEngineer !== agentUser.name) {
+          return res.status(403).json({ error: "Service ticket is assigned to another engineer" });
+        }
+      }
 
       const updateData: any = { status: data.status };
       if (data.assignedEngineer !== undefined) updateData.assignedEngineer = data.assignedEngineer;
@@ -538,6 +549,17 @@ router.patch(
         const ap = await prisma.agentProfile.findUnique({ where: { userId: req.user!.id }, select: { status: true } });
         if (!ap || ap.status !== "APPROVED") {
           return res.status(403).json({ error: "Agent approval required before modifying FAT checklists" });
+        }
+      }
+      const existingItem = await prisma.fatChecklistItem.findUnique({
+        where: { id },
+        include: { session: { select: { leadInspector: true } } },
+      });
+      if (!existingItem) return res.status(404).json({ error: "FAT checklist item not found" });
+      if (req.user!.role === "AGENT" && existingItem.session?.leadInspector) {
+        const agentUser = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { name: true } });
+        if (agentUser && existingItem.session.leadInspector !== agentUser.name) {
+          return res.status(403).json({ error: "FAT checklist belongs to another assigned lead inspector" });
         }
       }
       const data = fatChecklistUpdateSchema.parse(req.body);

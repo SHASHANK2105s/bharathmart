@@ -32,12 +32,9 @@ function sameLine(item: CartItem, productId: string, variantId?: string, offerId
 interface CartState {
   items: CartItem[];
   savedItems: CartItem[];
-  // True once the initial cart fetch (or, for a guest, the synchronous
-  // localStorage read) has settled. ProductCard-style callers don't need
-  // this, but it's here for any page that wants to show a loading state
-  // instead of a flash of "cart is empty" while a signed-in buyer's cart
-  // is still being fetched from the server.
   loaded: boolean;
+  lastError: string | null;
+  clearError: () => void;
   load: () => Promise<void>;
   add: (product: Product, quantity?: number, variant?: ProductVariant, offer?: any) => void;
   updateQuantity: (productId: string, quantity: number, variantId?: string, offerId?: string) => void;
@@ -172,10 +169,9 @@ let activeUserId: string | null = useAuthStore.getState().user?.id ?? null;
 export const useCartStore = create<CartState>((set, get) => ({
   items: activeUserId ? [] : loadStoredItems(GUEST_CART_KEY),
   savedItems: activeUserId ? [] : loadStoredSaved(),
-  // Guest carts are available synchronously (localStorage); a signed-in
-  // buyer's cart isn't "loaded" until the initial GET /cart below
-  // resolves.
   loaded: !activeUserId,
+  lastError: null,
+  clearError: () => set({ lastError: null }),
   load: async () => {
     if (!activeUserId) {
       set({ items: loadStoredItems(GUEST_CART_KEY), savedItems: loadStoredSaved(), loaded: true });
@@ -193,38 +189,46 @@ export const useCartStore = create<CartState>((set, get) => ({
   },
   add: (product, quantity = 1, variant, offer) => {
     // Cart is B2C-only — wholesale (MOQ/quote) listings go through
-    // Request Quote instead. Defensive check in case a caller bypasses
-    // the UI gating (ProductDetail/ProductCard hide Add to Cart for B2B).
+    // Request Quote instead.
     if (product.seller?.accountType !== "B2C") return;
+    const minQty = Math.max(1, Number(offer?.minOrderQty ?? product.moq ?? 1) || 1);
+    const effectiveQty = Math.max(minQty, quantity);
     set((state) => {
-      const items = addLocal(state.items, product, quantity, variant, offer);
+      const items = addLocal(state.items, product, effectiveQty, variant, offer);
       if (!activeUserId) persistItems(GUEST_CART_KEY, items);
-      return { items };
+      return { items, lastError: null };
     });
     if (activeUserId) {
       api
         .post<ServerCartResponse>("/cart/items", {
           productId: product.id,
-          quantity,
+          quantity: effectiveQty,
           variantId: variant?.id,
           offerId: offer?.id,
         })
         .then((res) => applyServerCart(res.data))
-        .catch(() => undefined);
+        .catch((err: any) => {
+          set({ lastError: err?.response?.data?.error || "Could not update cart on server." });
+        });
     }
   },
   updateQuantity: (productId, quantity, variantId, offerId) => {
-    const clamped = Math.max(1, quantity);
+    const targetItem = get().items.find((i) => sameLine(i, productId, variantId, offerId));
+    const minQty = Math.max(1, Number(targetItem?.offer?.minOrderQty ?? targetItem?.product?.moq ?? 1) || 1);
+    const clamped = Math.max(minQty, quantity);
     set((state) => {
       const items = state.items.map((i) => (sameLine(i, productId, variantId, offerId) ? { ...i, quantity: clamped } : i));
       if (!activeUserId) persistItems(GUEST_CART_KEY, items);
-      return { items };
+      return { items, lastError: null };
     });
     if (activeUserId) {
       api
         .patch<ServerCartResponse>(`/cart/items/${productId}`, { quantity: clamped, variantId, offerId })
         .then((res) => applyServerCart(res.data))
-        .catch(() => undefined);
+        .catch((err: any) => {
+          set({ lastError: err?.response?.data?.error || "Requested quantity exceeds available stock or MOQ." });
+          get().load().catch(() => undefined);
+        });
     }
   },
   remove: (productId, variantId, offerId) => {

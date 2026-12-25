@@ -31,6 +31,18 @@ export default function LoginPromptModal() {
     setDismissed(true);
   };
 
+  useEffect(() => {
+    if (!visible) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setVisible(false);
+        setDismissed(true);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [visible]);
+
   const onAuthPage = SUPPRESSED_PATHS.includes(pathname);
 
   if (user || dismissed || !visible || onAuthPage) return null;

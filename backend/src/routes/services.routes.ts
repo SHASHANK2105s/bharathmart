@@ -1545,16 +1545,90 @@ router.post("/work-orders/:id/pay", requireAuth, async (req: AuthedRequest, res,
         return res.json({ status: "PAID", provider: "mock", workOrder: updated });
       }
       const order = await createPaymentOrder(payableAmount, `srv_${wo.id}`);
+      if (order?.orderId) {
+        await prisma.webhookEventLog
+          .create({
+            data: {
+              provider: "RAZORPAY",
+              eventId: order.orderId,
+              eventType: "PAYMENT_INTENT",
+              signatureValid: true,
+              idempotencyKey: `razorpay_intent:${order.orderId}`,
+              payloadHash: order.orderId,
+              status: "PENDING",
+              payload: {
+                scope: "WORK_ORDER",
+                userId: req.user!.id,
+                workOrderId: wo.id,
+                payableAmount,
+              },
+            },
+          })
+          .catch(() => undefined);
+      }
       return res.json({ status: "PAYMENT_CREATED", payment: order });
+    }
+
+    if (wo.paymentStatus.startsWith("razorpay_paid:") || wo.paymentStatus.startsWith("mock_paid:")) {
+      return res.json({ status: "PAID", workOrder: wo });
     }
 
     if (!body.razorpayOrderId || !body.razorpayPaymentId || !body.razorpaySignature) {
       return res.status(400).json({ error: "Missing payment verification credentials" });
     }
+
+    const intentLog = await prisma.webhookEventLog.findUnique({
+      where: { idempotencyKey: `razorpay_intent:${body.razorpayOrderId}` },
+    });
+    const intentPayload = (intentLog?.payload || {}) as Record<string, any>;
+    if (
+      !intentLog ||
+      intentPayload.scope !== "WORK_ORDER" ||
+      intentPayload.userId !== req.user!.id ||
+      intentPayload.workOrderId !== wo.id
+    ) {
+      return res.status(400).json({ error: "Razorpay order does not belong to this work order" });
+    }
+
+    const replayLog = await prisma.webhookEventLog.findFirst({
+      where: {
+        idempotencyKey: {
+          in: [`razorpay_verified:${body.razorpayOrderId}`, `razorpay_payment:${body.razorpayPaymentId}`],
+        },
+      },
+    });
+    if (replayLog) {
+      return res.status(409).json({ error: "Payment reference already redeemed" });
+    }
+
     const valid = verifyPaymentSignature(body.razorpayOrderId, body.razorpayPaymentId, body.razorpaySignature);
     if (!valid) return res.status(400).json({ error: "Payment verification signature invalid" });
 
     const updated = await prisma.$transaction(async (tx) => {
+      await tx.webhookEventLog.createMany({
+        data: [
+          {
+            provider: "RAZORPAY",
+            eventId: body.razorpayOrderId!,
+            eventType: "PAYMENT_VERIFIED",
+            signatureValid: true,
+            idempotencyKey: `razorpay_verified:${body.razorpayOrderId}`,
+            payloadHash: body.razorpayPaymentId!,
+            status: "PROCESSED",
+            payload: { userId: req.user!.id, workOrderId: wo.id },
+          },
+          {
+            provider: "RAZORPAY",
+            eventId: body.razorpayPaymentId!,
+            eventType: "PAYMENT_CONSUMED",
+            signatureValid: true,
+            idempotencyKey: `razorpay_payment:${body.razorpayPaymentId}`,
+            payloadHash: body.razorpayOrderId!,
+            status: "PROCESSED",
+            payload: { userId: req.user!.id, workOrderId: wo.id },
+          },
+        ],
+      });
       await tx.serviceBooking.update({
         where: { id: wo.bookingId },
         data: {
@@ -1638,49 +1712,54 @@ router.post("/amc-contracts", requireAuth, async (req: AuthedRequest, res, next)
     const provider = await prisma.serviceProviderProfile.findUnique({ where: { id: body.providerId } });
     if (!provider) return res.status(404).json({ error: "Service provider not found" });
 
+    if (body.linkedOrderId) {
+      const linkedOrder = await prisma.order.findUnique({
+        where: { id: body.linkedOrderId },
+        select: { id: true, buyerId: true },
+      });
+      if (!linkedOrder || (linkedOrder.buyerId !== req.user!.id && !isAdminLike(req.user!.role))) {
+        return res.status(403).json({ error: "Linked order does not belong to this buyer" });
+      }
+    }
+    if (body.serviceListingId) {
+      const listing = await prisma.serviceListing.findUnique({
+        where: { id: body.serviceListingId },
+        select: { id: true, providerId: true },
+      });
+      if (!listing || listing.providerId !== provider.id) {
+        return res.status(400).json({ error: "Service listing does not belong to the selected provider" });
+      }
+    }
+    if (body.linkedProductId) {
+      const prod = await prisma.product.findUnique({
+        where: { id: body.linkedProductId },
+        select: { id: true },
+      });
+      if (!prod) return res.status(404).json({ error: "Linked product not found" });
+    }
+
     const startsAt = new Date();
     const endsAt = new Date(startsAt);
     endsAt.setMonth(endsAt.getMonth() + body.durationMonths);
     const nextServiceDate = new Date(startsAt);
     nextServiceDate.setMonth(nextServiceDate.getMonth() + (body.frequency === "MONTHLY" ? 1 : body.frequency === "QUARTERLY" ? 3 : body.frequency === "HALF_YEARLY" ? 6 : 12));
 
-    const created = await prisma.$transaction(async (tx) => {
-      const amc = await tx.serviceAmcContract.create({
-        data: {
-          contractNumber: `AMC-${Date.now().toString(36).toUpperCase()}`,
-          buyerId: req.user!.id,
-          providerId: provider.id,
-          serviceListingId: body.serviceListingId ?? null,
-          linkedProductId: body.linkedProductId ?? null,
-          linkedOrderId: body.linkedOrderId ?? null,
-          machineSerial: body.machineSerial ?? null,
-          frequency: body.frequency,
-          startsAt,
-          endsAt,
-          nextServiceDate,
-          contractValue: body.contractValue,
-          warrantyCoverage: body.warrantyCoverage ?? "Periodic preventive visits + priority breakdown dispatch",
-        },
-      });
-      const valPaise = toPaise(body.contractValue);
-      if (valPaise > 0) {
-        const commPaise = Math.round(valPaise * 0.08);
-        const payoutPaise = Math.max(0, valPaise - commPaise);
-        await recordImmutableLedgerEntry(tx, {
-          entryGroupId: `amc_create_${amc.id}`,
-          entryType: "SELLER_PAYABLE",
-          direction: "CREDIT",
-          amountPaise: payoutPaise,
-          idempotencyKey: `amc_payable_${amc.id}`,
-          referenceType: "ServiceAmcContract",
-          referenceId: amc.id,
-          buyerId: req.user!.id,
-          sellerId: provider.sellerProfileId ?? undefined,
-          actorId: req.user!.id,
-          description: `AMC Contract ${amc.contractNumber} provider receivable`,
-        });
-      }
-      return amc;
+    const created = await prisma.serviceAmcContract.create({
+      data: {
+        contractNumber: `AMC-${Date.now().toString(36).toUpperCase()}`,
+        buyerId: req.user!.id,
+        providerId: provider.id,
+        serviceListingId: body.serviceListingId ?? null,
+        linkedProductId: body.linkedProductId ?? null,
+        linkedOrderId: body.linkedOrderId ?? null,
+        machineSerial: body.machineSerial ?? null,
+        frequency: body.frequency,
+        startsAt,
+        endsAt,
+        nextServiceDate,
+        contractValue: body.contractValue,
+        warrantyCoverage: body.warrantyCoverage ?? "Periodic preventive visits + priority breakdown dispatch",
+      },
     });
     res.status(201).json(created);
   } catch (err) {

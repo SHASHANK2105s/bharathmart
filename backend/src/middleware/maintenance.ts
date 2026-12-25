@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { Request, Response, NextFunction } from "express";
 
 let runtimeMaintenanceActive = process.env.MAINTENANCE_MODE === "true" || process.env.MAINTENANCE_MODE === "1";
@@ -38,10 +39,16 @@ export function maintenanceMiddleware(req: Request, res: Response, next: NextFun
   }
 
   // Bypass if correct emergency bypass token provided via header or query parameter
-  const bypassSecret = process.env.MAINTENANCE_BYPASS_TOKEN || "technomart-maintenance-override";
-  const providedToken = req.headers["x-maintenance-bypass-token"] || req.query["bypass_token"];
+  const bypassSecret = process.env.MAINTENANCE_BYPASS_TOKEN;
+  const rawProvided = req.headers["x-maintenance-bypass-token"] ?? req.query["bypass_token"];
+  const providedToken = typeof rawProvided === "string" ? rawProvided : "";
 
-  if (providedToken === bypassSecret) {
+  if (
+    bypassSecret &&
+    bypassSecret.length >= 16 &&
+    providedToken.length === bypassSecret.length &&
+    crypto.timingSafeEqual(Buffer.from(providedToken), Buffer.from(bypassSecret))
+  ) {
     res.setHeader("X-Maintenance-Bypass", "active");
     return next();
   }

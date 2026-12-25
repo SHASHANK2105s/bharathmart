@@ -2,7 +2,8 @@ import { randomUUID } from "crypto";
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
-import { AuthedRequest, requireAuth, requireRole } from "../middleware/auth";
+import { AuthedRequest, requireAuth, requireRole, requireVerifiedSeller } from "../middleware/auth";
+import { PHONE_REGEX } from "./auth.routes";
 import { authLimiter } from "../middleware/rateLimit";
 import { auditLogger } from "../services/auditLogger.service";
 import { notify } from "../lib/notify";
@@ -14,11 +15,11 @@ import { isSafeMediaOrUploadUrl } from "../utils/urlValidator";
 const router = Router();
 
 const inquirySchema = z.object({
-  sellerId: z.string(),
+  sellerId: z.string().min(1),
   productId: z.string().optional(),
-  name: z.string().min(2),
-  phone: z.string().min(10),
-  message: z.string().min(5),
+  name: z.string().trim().min(2).max(100),
+  phone: z.string().trim().refine((v) => PHONE_REGEX.test(v), "Enter a valid 10-digit Indian mobile number starting with 6-9"),
+  message: z.string().trim().min(5).max(2000),
 });
 
 // Buyer sends a "Get Best Price" inquiry to one seller (optionally about a specific product)
@@ -89,7 +90,7 @@ router.get("/received", requireAuth, requireRole("SELLER"), async (req: AuthedRe
 
 const statusSchema = z.object({ status: z.enum(["NEW", "RESPONDED", "CLOSED"]) });
 
-router.patch("/:id/status", requireAuth, requireRole("SELLER"), async (req: AuthedRequest, res, next) => {
+router.patch("/:id/status", requireAuth, requireRole("SELLER"), requireVerifiedSeller, async (req: AuthedRequest, res, next) => {
   try {
     const { status } = statusSchema.parse(req.body);
     const sellerProfile = await prisma.sellerProfile.findUnique({ where: { userId: req.user!.id } });
@@ -158,7 +159,7 @@ const quotationSchema = z.object({
   ...quotationExtendedFieldsSchema,
 });
 
-router.post("/:id/quotations", requireAuth, requireRole("SELLER"), async (req: AuthedRequest, res, next) => {
+router.post("/:id/quotations", requireAuth, requireRole("SELLER"), requireVerifiedSeller, async (req: AuthedRequest, res, next) => {
   try {
     const data = quotationSchema.parse(req.body);
     const sellerProfile = await prisma.sellerProfile.findUnique({ where: { userId: req.user!.id } });
@@ -718,6 +719,7 @@ router.post(
   "/buy-requirements/:id/quotations",
   requireAuth,
   requireRole("SELLER"),
+  requireVerifiedSeller,
   async (req: AuthedRequest, res, next) => {
     try {
       const data = buyReqQuotationSchema.parse(req.body);

@@ -45,6 +45,8 @@ const TurnkeySolutions = lazy(() => import("./pages/TurnkeySolutions"));
 const Industries = lazy(() => import("./pages/Industries"));
 const QualityInfrastructure = lazy(() => import("./pages/QualityInfrastructure"));
 const Contact = lazy(() => import("./pages/Contact"));
+import { useSeo } from "./utils/useSeo";
+const NotFound = lazy(() => import("./pages/NotFound"));
 const SupportPage = lazy(() => import("./pages/SupportPage"));
 const Faq = lazy(() => import("./pages/Faq"));
 const TrackOrder = lazy(() => import("./pages/TrackOrder"));
@@ -97,11 +99,6 @@ export default function App() {
   }, [search]);
 
   useEffect(() => {
-    const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
-    if (canonical) canonical.href = `${window.location.origin}${pathname}`;
-  }, [pathname]);
-
-  useEffect(() => {
     const token = localStorage.getItem("bharathmart_token") || localStorage.getItem("technomart_token");
     if (token) {
       api
@@ -117,27 +114,31 @@ export default function App() {
 
   if (isAdminConsole) {
     return (
-      <RouteErrorBoundary>
-        <Suspense fallback={<div className="py-24 text-center text-sm text-gray-400">Loading…</div>}>
-          <Routes>
-            <Route path="/admin" element={<AdminPanel />} />
-            <Route path="/admin/*" element={<AdminPanel />} />
-          </Routes>
-        </Suspense>
-      </RouteErrorBoundary>
+      <ErrorBoundary fallbackTitle="BharathMart Admin Console Incident">
+        <RouteErrorBoundary>
+          <Suspense fallback={<div className="py-24 text-center text-sm text-gray-400">Loading…</div>}>
+            <Routes>
+              <Route path="/admin" element={<AdminPanel />} />
+              <Route path="/admin/*" element={<AdminPanel />} />
+            </Routes>
+          </Suspense>
+        </RouteErrorBoundary>
+      </ErrorBoundary>
     );
   }
 
   if (isSellerConsole) {
     return (
-      <RouteErrorBoundary>
-        <Suspense fallback={<div className="py-24 text-center text-sm text-slate-400">Loading Seller Hub…</div>}>
-          <Routes>
-            <Route path="/dashboard/seller" element={<SellerDashboard />} />
-            <Route path="/dashboard/seller/*" element={<SellerDashboard />} />
-          </Routes>
-        </Suspense>
-      </RouteErrorBoundary>
+      <ErrorBoundary fallbackTitle="BharathMart Seller Hub Incident">
+        <RouteErrorBoundary>
+          <Suspense fallback={<div className="py-24 text-center text-sm text-slate-400">Loading Seller Hub…</div>}>
+            <Routes>
+              <Route path="/dashboard/seller" element={<SellerDashboard />} />
+              <Route path="/dashboard/seller/*" element={<SellerDashboard />} />
+            </Routes>
+          </Suspense>
+        </RouteErrorBoundary>
+      </ErrorBoundary>
     );
   }
 
@@ -212,7 +213,6 @@ export default function App() {
             <Route path="/distributor-portal" element={<DistributorPortal />} />
             <Route path="/portal/distributor" element={<Navigate to="/distributor-portal" replace />} />
 
-            <Route path="/dashboard/seller" element={<SellerDashboard />} />
             <Route path="/dashboard/products" element={<Navigate to="/dashboard/seller?tab=products" replace />} />
             <Route path="/products/manage" element={<Navigate to="/dashboard/seller?tab=products" replace />} />
             <Route path="/dashboard/agent" element={<AgentDashboard />} />
@@ -249,7 +249,7 @@ export default function App() {
             <Route path="/machine" element={<Navigate to="/products" replace />} />
             <Route path="/machines" element={<Navigate to="/products" replace />} />
             <Route path="/machinery" element={<Navigate to="/products" replace />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>
       </RouteErrorBoundary>
