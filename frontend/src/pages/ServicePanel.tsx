@@ -21,6 +21,7 @@ import {
 import { useAuthStore } from "../store/authStore";
 import { TECHNOPAC_COMPANY } from "../data/technopacCompany";
 import { resolveCrmPublicBaseUrl } from "../components/crm/UnifiedCrmHub";
+import { useSeo } from "../utils/useSeo";
 
 interface ServiceTicket {
   id: string;
@@ -79,6 +80,7 @@ const SAMPLE_TICKETS: ServiceTicket[] = [
 ];
 
 export default function ServicePanel() {
+  useSeo({ title: "Field Engineering & AMC Service Portal", robots: "noindex,nofollow" });
   const { user } = useAuthStore();
   const [tickets, setTickets] = useState<ServiceTicket[]>(SAMPLE_TICKETS);
   const [pmSchedules, setPmSchedules] = useState<

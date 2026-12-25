@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { TECHNOPAC_COMPANY } from "../data/technopacCompany";
 import { useAuthStore } from "../store/authStore";
+import { useSeo } from "../utils/useSeo";
 
 interface FatInspectionSlot {
   id: string;
@@ -78,6 +79,7 @@ const SAMPLE_CHECKLIST: FatChecklistEntry[] = [
 ];
 
 export default function FatPortal() {
+  useSeo({ title: "Factory Acceptance Test (FAT) Portal", robots: "noindex,nofollow" });
   const { user } = useAuthStore();
   const [slots, setSlots] = useState<(FatInspectionSlot & { checklist?: FatChecklistEntry[] })[]>(SAMPLE_FAT_SLOTS);
   const [selectedSlot, setSelectedSlot] = useState<FatInspectionSlot & { checklist?: FatChecklistEntry[] }>(SAMPLE_FAT_SLOTS[0]);

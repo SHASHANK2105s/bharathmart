@@ -14,6 +14,7 @@ import {
 import { api } from "../api/client";
 import { useAuthStore } from "../store/authStore";
 import { AlertBanner, KpiCard, PageHeader, SurfaceCard, EmptyState } from "../components/ui";
+import { useSeo } from "../utils/useSeo";
 
 interface AffiliateLinkItem {
   id: string;
@@ -55,6 +56,7 @@ interface AffiliateProfileData {
 }
 
 export default function AffiliatePortal() {
+  useSeo({ title: "Associates & Affiliate Portal", robots: "noindex,nofollow" });
   const { user } = useAuthStore();
   const [loading, setLoading] = useState(true);
   const [enrolled, setEnrolled] = useState(false);

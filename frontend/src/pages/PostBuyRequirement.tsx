@@ -7,10 +7,16 @@ import { Category } from "../types";
 import AIRequirementRFQ from "../components/AIRequirementRFQ";
 import AIPurchasingCopilot from "../components/AIPurchasingCopilot";
 import { CommerceBackground, IndustrialBackground } from "../components/backgrounds/MarketplaceBackgrounds";
+import { useSeo } from "../utils/useSeo";
 
 const RFQ_AUTOSAVE_KEY = "bharathmart_rfq_autosave_v2";
 
 export default function PostBuyRequirement() {
+  useSeo({
+    title: "Post B2B Buy Requirement (RFQ)",
+    description: "Submit custom specifications, target quantities, and drawings to receive competitive quotations from GST-verified Indian suppliers.",
+    canonical: "/post-requirement",
+  });
   const [searchParams] = useSearchParams();
   const { user, login } = useAuthStore();
   const [categories, setCategories] = useState<Category[]>([]);

@@ -191,10 +191,10 @@ router.get("/overview", requirePermission("devops.view"), async (req, res, next)
     const telemetry = getInMemoryTelemetrySummary();
     const domainHost = (() => {
       try {
-        const raw = process.env.PRODUCTION_DOMAIN_URL || process.env.FRONTEND_URL || "https://bharathmart.up.railway.app";
+        const raw = process.env.PRODUCTION_DOMAIN_URL || process.env.FRONTEND_URL || "https://bharathmart-frontend.onrender.com";
         return new URL(raw).hostname;
       } catch {
-        return "bharathmart.up.railway.app";
+        return "bharathmart-frontend.onrender.com";
       }
     })();
 

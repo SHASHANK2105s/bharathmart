@@ -28,7 +28,7 @@ router.get("/ondc/logs", requireAuth, async (req: AuthedRequest, res, next) => {
     });
     res.json({
       bppId: process.env.ONDC_BPP_ID || "bharathmart.in",
-      bppUri: process.env.ONDC_BPP_URI || "https://bharathmart.up.railway.app/api/future/ondc",
+      bppUri: process.env.ONDC_BPP_URI || "https://bharathmart-frontend.onrender.com/api/future/ondc",
       becknVersion: "1.2.0",
       logs,
     });

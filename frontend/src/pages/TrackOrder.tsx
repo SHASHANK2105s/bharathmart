@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Search, Check, Truck, PackageCheck, Clock, MapPinned, X, RotateCcw, PackageSearch, Navigation, QrCode } from "lucide-react";
 import { api } from "../api/client";
+import { useSeo } from "../utils/useSeo";
 
 interface TrackingEvent {
   status: string;
@@ -38,6 +39,11 @@ const STEPS: { key: string; label: string; icon: typeof Clock }[] = [
 // Public guest order tracking (gap-analysis item — Amazon-style "track
 // your package with order number + email/phone", no account required).
 export default function TrackOrder() {
+  useSeo({
+    title: "Track Order & Live Courier Status",
+    description: "Track your BharathMart package, courier AWB scans, Digital Product Passport, and delivery ETA.",
+    canonical: "/track-order",
+  });
   const [searchParams] = useSearchParams();
   const [orderId, setOrderId] = useState("");
   const [contact, setContact] = useState("");

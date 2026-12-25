@@ -18,8 +18,14 @@ import { useAuthStore } from "../store/authStore";
 import { TECHNOPAC_COMPANY, TECHNOPAC_PRODUCTS } from "../data/technopacData";
 import { ServicesBackground } from "../components/backgrounds/MarketplaceBackgrounds";
 import { AlertBanner } from "../components/ui";
+import { useSeo } from "../utils/useSeo";
 
 export default function BookService() {
+  useSeo({
+    title: "Book Machinery Service & AMC Dispatch",
+    description: "Schedule breakdown repairs, preventive maintenance, calibration, and annual maintenance contracts on BharathMart.",
+    canonical: "/book-service",
+  });
   const { user } = useAuthStore();
   const navigate = useNavigate();
   const [model, setModel] = useState("tp-vffs-servo-100");

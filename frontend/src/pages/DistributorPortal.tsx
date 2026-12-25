@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { TECHNOPAC_COMPANY } from "../data/technopacCompany";
 import { useAuthStore } from "../store/authStore";
+import { useSeo } from "../utils/useSeo";
 
 interface DistributorDeal {
   id: string;
@@ -59,6 +60,7 @@ const SAMPLE_DEALS: DistributorDeal[] = [
 ];
 
 export default function DistributorPortal() {
+  useSeo({ title: "Global Export & Distributor Portal", robots: "noindex,nofollow" });
   const { user } = useAuthStore();
   const [deals, setDeals] = useState<DistributorDeal[]>(SAMPLE_DEALS);
   const [registeredDeal, setRegisteredDeal] = useState(false);

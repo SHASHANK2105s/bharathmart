@@ -3,8 +3,14 @@ import { Link } from "react-router-dom";
 import { Star, Play, CheckCircle2, Quote, ArrowRight, Sparkles, Building2, TrendingUp, Award, Clock } from "lucide-react";
 import { CLIENT_TESTIMONIALS, CASE_STUDIES_LIST, IMPACT_METRICS, TECHNOPAC_COMPANY } from "../data/technopacCompany";
 import { SectionBackground } from "../components/backgrounds/MarketplaceBackgrounds";
+import { useSeo } from "../utils/useSeo";
 
 export default function Testimonials() {
+  useSeo({
+    title: "Customer Stories & Industrial Case Studies",
+    description: "Case studies and industrial engineering deployments across Indian food, pharma, and consumer manufacturing plants.",
+    canonical: "/testimonials",
+  });
   const [activeFilter, setActiveFilter] = useState("ALL");
   const [playingVideo, setPlayingVideo] = useState<string | null>(null);
 

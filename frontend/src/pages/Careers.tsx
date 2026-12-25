@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { TECHNOPAC_COMPANY } from "../data/technopacCompany";
 import { api } from "../api/client";
+import { useSeo } from "../utils/useSeo";
 
 interface JobOpening {
   id: string;
@@ -114,6 +115,11 @@ const JOBS: JobOpening[] = [
 ];
 
 export default function Careers() {
+  useSeo({
+    title: "Careers & Engineering Openings",
+    description: "Explore engineering, CNC machining, automation PLC, and B2B industrial sales careers with BharathMart & flagship OEM partners.",
+    canonical: "/careers",
+  });
   const [selectedJob, setSelectedJob] = useState<JobOpening | null>(null);
   const [applied, setApplied] = useState(false);
   const [submitting, setSubmitting] = useState(false);

@@ -2,8 +2,14 @@ import { Link } from "react-router-dom";
 import { CheckCircle2, ShieldCheck, Factory, Award, ArrowRight, PhoneCall, Cpu, Sparkles } from "lucide-react";
 import { TECHNOPAC_COMPANY } from "../data/technopacCompany";
 import { ManufacturingBackground } from "../components/backgrounds/MarketplaceBackgrounds";
+import { useSeo } from "../utils/useSeo";
 
 export default function QualityInfrastructure() {
+  useSeo({
+    title: "Quality Standards & Manufacturing Infrastructure",
+    description: "ISO-audited quality checks, CNC machining bays, FAT inspection protocols, and PLC engineering verification on BharathMart.",
+    canonical: "/quality-infrastructure",
+  });
   const infraHighlights = [
     {
       title: "50,000+ Sq. Ft. Manufacturing Facility",

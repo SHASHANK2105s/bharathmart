@@ -29,6 +29,7 @@ import {
   EngineeringCapability
 } from "../data/technopacCompany";
 import { IndustrialBackground } from "../components/backgrounds/MarketplaceBackgrounds";
+import { useSeo } from "../utils/useSeo";
 
 const iconMap: Record<string, any> = {
   process: Cog,
@@ -43,6 +44,11 @@ const iconMap: Record<string, any> = {
 };
 
 export default function Industries() {
+  useSeo({
+    title: "Industries Served & Commercial Sectors",
+    description: "Explore food processing, pharma, chemicals, agro commodities, and heavy manufacturing supply chains on BharathMart.",
+    canonical: "/industries",
+  });
   const [selectedIndustry, setSelectedIndustry] = useState(INDUSTRY_SECTORS[0]);
   const [selectedServiceId, setSelectedServiceId] = useState<string>("process");
   const [selectedMegaProjectId, setSelectedMegaProjectId] = useState<"food" | "pharma" | "chemical">("food");

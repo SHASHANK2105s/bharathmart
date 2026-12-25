@@ -4,6 +4,7 @@ import { LifeBuoy, Send, X } from "lucide-react";
 import { api } from "../api/client";
 import { useAuthStore } from "../store/authStore";
 import { SupportTicket } from "../types";
+import { useSeo } from "../utils/useSeo";
 
 const statusColors: Record<SupportTicket["status"], string> = {
   OPEN: "bg-brand-yellow/25 text-brand-text border-brand-yellow/30",
@@ -18,6 +19,11 @@ const statusColors: Record<SupportTicket["status"], string> = {
 // TechnoMart itself." See components/admin/SupportTab.tsx for the staff
 // triage side of the same SupportTicket data.
 export default function SupportPage() {
+  useSeo({
+    title: "Customer Support Helpdesk",
+    description: "Open and track support tickets for orders, refunds, technical inquiries, and seller disputes on BharathMart.",
+    canonical: "/support",
+  });
   const { user } = useAuthStore();
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [selected, setSelected] = useState<SupportTicket | null>(null);

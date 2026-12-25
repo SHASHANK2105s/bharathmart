@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { MessageCircle, Send, Paperclip, Search, PhoneCall, CheckCheck, Check, FileText, ArrowLeft } from "lucide-react";
 import { api } from "../api/client";
 import { useAuthStore } from "../store/authStore";
+import { useSeo } from "../utils/useSeo";
 
 interface ChatConversation {
   id: string;
@@ -31,6 +32,7 @@ interface ChatMsg {
 }
 
 export default function ChatPage() {
+  useSeo({ title: "Messages & Buyer-Seller Chat", robots: "noindex,nofollow" });
   const { user } = useAuthStore();
   const [searchParams] = useSearchParams();
   const [conversations, setConversations] = useState<ChatConversation[]>([]);

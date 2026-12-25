@@ -20,6 +20,7 @@ import { useCompareStore, MAX_COMPARE_ITEMS } from "../store/compareStore";
 import { TECHNOPAC_PRODUCTS, MachineryProduct } from "../data/technopacData";
 import { Product } from "../types";
 import { api } from "../api/client";
+import { useSeo } from "../utils/useSeo";
 
 // Helper to convert Technopac product to store Product
 function machineryToStoreProduct(m: MachineryProduct): Product {
@@ -63,6 +64,11 @@ function machineryToStoreProduct(m: MachineryProduct): Product {
 }
 
 export default function Compare() {
+  useSeo({
+    title: "Compare Products & Industrial Specifications",
+    description: "Side-by-side comparison of technical specs, MOQ, seller verification, and pricing across BharathMart.",
+    canonical: "/compare",
+  });
   const navigate = useNavigate();
   const { items, remove, clear, add } = useCompareStore();
   const [highlightDiffs, setHighlightDiffs] = useState<boolean>(true);

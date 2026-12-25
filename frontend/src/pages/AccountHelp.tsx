@@ -1,6 +1,12 @@
 import { Link } from "react-router-dom";
+import { useSeo } from "../utils/useSeo";
 
 export default function AccountHelp() {
+  useSeo({
+    title: "Account Recovery & Help",
+    description: "Help resetting passwords, recovering email/mobile access, or appealing suspended accounts on BharathMart.",
+    canonical: "/account-help",
+  });
   const options = [
     {
       title: "Forgot your password?",

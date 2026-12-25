@@ -7,6 +7,7 @@ import Header from "../src/components/Header";
 import ProductCard from "../src/components/ProductCard";
 import DealCard from "../src/components/DealCard";
 import LoginPromptModal from "../src/components/LoginPromptModal";
+import ForgotPassword from "../src/pages/ForgotPassword";
 import { useAuthStore } from "../src/store/authStore";
 import { api } from "../src/api/client";
 import "../src/i18n";
@@ -167,5 +168,15 @@ describe("Phase 17 Frontend Audit & Hardening Regressions", () => {
     expect(screen.getByRole("dialog")).toBeTruthy();
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("Auth routes set noindex,nofollow robots metadata", () => {
+    render(
+      <MemoryRouter initialEntries={["/forgot-password"]}>
+        <ForgotPassword />
+      </MemoryRouter>
+    );
+    const robots = document.querySelector('meta[name="robots"]');
+    expect(robots?.getAttribute("content")).toBe("noindex,nofollow");
   });
 });

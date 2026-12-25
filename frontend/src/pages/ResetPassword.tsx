@@ -4,8 +4,10 @@ import { Check, X } from "lucide-react";
 import { api } from "../api/client";
 import PasswordInput from "../components/PasswordInput";
 import { newPasswordError, passwordChecks } from "../utils/validation";
+import { useSeo } from "../utils/useSeo";
 
 export default function ResetPassword() {
+  useSeo({ title: "Reset Password", robots: "noindex,nofollow" });
   const [searchParams] = useSearchParams();
   const token = searchParams.get("token") || "";
   const navigate = useNavigate();

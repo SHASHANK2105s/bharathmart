@@ -4,6 +4,7 @@ import { Code2, Copy, KeyRound, Play, RefreshCw, Send, ShieldCheck, Trash2 } fro
 import { api } from "../api/client";
 import { useAuthStore } from "../store/authStore";
 import { AlertBanner, EmptyState, SurfaceCard } from "../components/ui";
+import { useSeo } from "../utils/useSeo";
 
 const AVAILABLE_SCOPES = [
   "products:read",
@@ -15,6 +16,7 @@ const AVAILABLE_SCOPES = [
 ];
 
 export default function DeveloperPortal() {
+  useSeo({ title: "SP-API Developer Console", robots: "noindex,nofollow" });
   const { user } = useAuthStore();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(false);

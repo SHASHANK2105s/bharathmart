@@ -4,8 +4,14 @@ import { CheckCircle2, ArrowRight, Cog, Cpu, ShieldCheck, Wrench, Factory, FileT
 import { TURNKEY_SOLUTIONS_LIST, TECHNOPAC_COMPANY } from "../data/technopacCompany";
 import TurnkeyLineEstimator from "../components/TurnkeyLineEstimator";
 import { ManufacturingBackground } from "../components/backgrounds/MarketplaceBackgrounds";
+import { useSeo } from "../utils/useSeo";
 
 export default function TurnkeySolutions() {
+  useSeo({
+    title: "Turnkey Plant Solutions & Line Engineering",
+    description: "End-to-end packaging and processing turnkey project planning, layout simulation, FAT staging, and installation via BharathMart.",
+    canonical: "/turnkey-solutions",
+  });
   const [activeSolution, setActiveSolution] = useState(TURNKEY_SOLUTIONS_LIST[0]);
   const [selectedIndustry, setSelectedIndustry] = useState<string>("All");
 

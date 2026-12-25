@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
+import { useSeo } from "../utils/useSeo";
 import {
   Calculator,
   TrendingUp,
@@ -107,6 +108,11 @@ function formatINR(amount: number): string {
 }
 
 export default function RoiCalculator() {
+  useSeo({
+    title: "Automation ROI & Payback Calculator",
+    description: "Calculate machinery capital payback timeline, labor savings, and 5-year automation ROI before issuing an RFQ on BharathMart.",
+    canonical: "/roi-calculator",
+  });
   const [presets, setPresets] = useState<PresetItem[]>(PRESETS);
   const [selectedPresetId, setSelectedPresetId] = useState<string>("vffs-multihead");
   const [machineCost, setMachineCost] = useState<number>(1850000);

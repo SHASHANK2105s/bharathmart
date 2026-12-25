@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useAuthStore } from "../store/authStore";
 import { TECHNOPAC_COMPANY } from "../data/technopacCompany";
+import { useSeo } from "../utils/useSeo";
 
 interface ProcurementTender {
   id: string;
@@ -59,6 +60,7 @@ const SAMPLE_TENDERS: ProcurementTender[] = [
 ];
 
 export default function SupplierPanel() {
+  useSeo({ title: "OEM Component Supplier Hub", robots: "noindex,nofollow" });
   const { user } = useAuthStore();
   const [activeTab, setActiveTab] = useState<"tenders" | "pos" | "mtc" | "invoices">("tenders");
   const [tenderApplied, setTenderApplied] = useState<string | null>(null);

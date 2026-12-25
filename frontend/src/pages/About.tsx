@@ -2,8 +2,14 @@ import { Link } from "react-router-dom";
 import { CheckCircle2, ArrowRight, Factory, Globe2, Award, Users, PhoneCall, Sparkles } from "lucide-react";
 import { TECHNOPAC_COMPANY } from "../data/technopacCompany";
 import { LogisticsBackground } from "../components/backgrounds/MarketplaceBackgrounds";
+import { useSeo } from "../utils/useSeo";
 
 export default function About() {
+  useSeo({
+    title: "About BharathMart & Flagship OEM Engineering",
+    description: "Learn how BharathMart unifies Indian B2B procurement, B2C shopping, and certified engineering services alongside Technopac Automation.",
+    canonical: "/about",
+  });
   const coreValues = [
     {
       title: "Thinking Beyond Boundaries",

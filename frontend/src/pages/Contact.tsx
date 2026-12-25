@@ -3,8 +3,14 @@ import { Mail, Phone, MapPin, Clock, MessageCircle, Send, CheckCircle2, Globe2, 
 import { TECHNOPAC_COMPANY, MACHINERY_CATEGORIES } from "../data/technopacCompany";
 import { api } from "../api/client";
 import { ServicesBackground } from "../components/backgrounds/MarketplaceBackgrounds";
+import { useSeo } from "../utils/useSeo";
 
 export default function Contact() {
+  useSeo({
+    title: "Contact BharathMart & Engineering Support",
+    description: "Contact BharathMart buyer/seller support or Coimbatore, Hyderabad, and Mysuru OEM engineering hubs for commercial quotes.",
+    canonical: "/contact",
+  });
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");

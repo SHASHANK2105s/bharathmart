@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import { useAuthStore } from "../store/authStore";
 import { AgentProfile } from "../types";
 import UnifiedCrmHub from "../components/crm/UnifiedCrmHub";
+import { useSeo } from "../utils/useSeo";
 
 interface AgentServiceTicket {
   id: string;
@@ -35,6 +36,7 @@ const statusMeta: Record<AgentProfile["status"], { icon: typeof Clock; label: st
 };
 
 export default function AgentDashboard() {
+  useSeo({ title: "Service Agent Dashboard", robots: "noindex,nofollow" });
   const { user } = useAuthStore();
   const [profile, setProfile] = useState<AgentProfile | null>(null);
   const [loading, setLoading] = useState(false);

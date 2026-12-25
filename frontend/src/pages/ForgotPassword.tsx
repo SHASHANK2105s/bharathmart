@@ -2,8 +2,10 @@ import { FormEvent, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import { emailError } from "../utils/validation";
+import { useSeo } from "../utils/useSeo";
 
 export default function ForgotPassword() {
+  useSeo({ title: "Forgot Password", robots: "noindex,nofollow" });
   const [email, setEmail] = useState("");
   const [touched, setTouched] = useState(false);
   const [error, setError] = useState("");

@@ -2,8 +2,10 @@ import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { ShieldCheck, FileText, ArrowLeft } from "lucide-react";
 import { api } from "../api/client";
+import { useSeo } from "../utils/useSeo";
 
 export default function SharedQuotationPage() {
+  useSeo({ title: "Shared Commercial Quotation", robots: "noindex,nofollow" });
   const { token } = useParams();
   const [quote, setQuote] = useState<any>(null);
   const [loading, setLoading] = useState(true);

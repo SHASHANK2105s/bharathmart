@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { useAuthStore } from "../store/authStore";
 import { TECHNOPAC_COMPANY } from "../data/technopacCompany";
+import { useSeo } from "../utils/useSeo";
 
 interface InstalledMachine {
   id: string;
@@ -78,6 +79,7 @@ const SAMPLE_INSTALLED_MACHINES: InstalledMachine[] = [
 ];
 
 export default function ClientPanel() {
+  useSeo({ title: "Enterprise Client & Plant Portal", robots: "noindex,nofollow" });
   const { user } = useAuthStore();
   const [activeTab, setActiveTab] = useState<"machinery" | "fat" | "docs" | "rfqs" | "spares">("machinery");
   const [sparesRequested, setSparesRequested] = useState<string | null>(null);
