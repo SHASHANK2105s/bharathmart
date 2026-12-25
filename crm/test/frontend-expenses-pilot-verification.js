@@ -1,6 +1,9 @@
 const fs = require('fs');
 const assert = require('assert');
-const db = require('../db');
+// 20 Dec 2026: throwaway database with the standard test employees (it used to read the development database).
+const tb = require('./_bootstrap');
+tb.setup({ name: 'frontend-expenses-pilot', isolate: true });
+const { db } = tb.initIsolatedDb();
 
 console.log('--- TECHNOPAC CRM FRONTEND EXPENSES & PILOT READINESS ---');
 

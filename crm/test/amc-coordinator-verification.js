@@ -82,7 +82,7 @@ async function run() {
   // ---- reminders once + renewal follow-up records
   const sweep = require('../services/amc-coordinator-panel').runAmcCoordinatorSweep;
   const s1 = sweep(); const s2 = sweep();
-  check('hourly sweep: expiry reminders per contract and period, follow-up records created', s1.sent > 0 && notes(AC, `AMC expiring in 30 days%${A1}%`) === 1 && notes(AC, `AMC expired: ${A3}%`) === 1 && s1.renewals_started === 4, JSON.stringify(s1));
+  check('hourly sweep: expiry reminders per contract and period, follow-up records created', s1.sent > 0 && notes(AC, `AMC expiring in 30 days%${A1}%`) === 1 && notes(AC, `AMC expired: ${A3}%`) === 1 && s1.renewals_started === 5 /* 21 Dec 2026: also the contract of a state without a coordinator */, JSON.stringify(s1));
   check('duplicate reminder prevention (second run sends nothing)', s2.sent === 0 && s2.renewals_started === 0 && notes(AC, `AMC expiring in 30 days%${A1}%`) === 1, JSON.stringify(s2));
   check('no reminder for another state\'s contract', notes(AC, `%${ATN}%`) === 0);
 
@@ -107,7 +107,7 @@ async function run() {
   const p0 = await call('POST', `/amc-coordinator/proposals/${rid}/prepare`, AC, { value: 1000, coverage: 'comprehensive', duration_months: 12, visits_per_year: 6 });
   const p1 = await call('POST', `/amc-coordinator/proposals/${rid}/prepare`, SM, { value: 48000, coverage: 'gold', duration_months: 12, visits_per_year: 6 });
   const p2 = await call('POST', `/amc-coordinator/proposals/${rid}/prepare`, SM, { value: 48000, coverage: 'comprehensive', duration_months: 12, visits_per_year: 6, note: 'Spares included' });
-  check('the coordinator cannot prepare a proposal; the manager prepares it (validated)', p0.status === 403 && p0.body.code === 'AMC_PROPOSAL_PREPARER_ONLY' && p1.status === 400 && p2.status === 200, `${p0.status}/${p1.status}/${p2.status}`);
+  check('the coordinator cannot change price or terms; the manager prepares them (validated)', p0.status === 403 && p0.body.code === 'AMC_TERMS_CHANGE_NEEDS_MANAGER' && p1.status === 400 && p2.status === 200 && p2.body.changes.length === 3, `${p0.status}/${p1.status}/${p2.status} ${JSON.stringify(p2.body.changes)}`);
   check('approvers told (not the preparer)', notes(SA, `Renewal proposal to approve: ${A1}`) === 1 && notes(SM, `Renewal proposal to approve: ${A1}`) === 0);
   const ap0 = await call('POST', `/amc-coordinator/proposals/${rid}/decision`, SM, { decision: 'approve' });
   const ap1 = await call('POST', `/amc-coordinator/proposals/${rid}/decision`, AC, { decision: 'approve' });
@@ -115,7 +115,7 @@ async function run() {
   const ap3 = await call('POST', `/amc-coordinator/proposals/${rid}/decision`, SA, { decision: 'return', note: 'Make it 46,000' });
   check('approval: not by the preparer, not by the coordinator; sending back needs a note', ap0.status === 403 && ap0.body.code === 'AMC_PROPOSAL_SELF_APPROVAL' && ap1.status === 403 && ap2.status === 400 && ap3.status === 200 && notes(SM, `Renewal proposal sent back: ${A1}`) === 1, `${ap0.status}/${ap1.status}/${ap2.status}/${ap3.status}`);
   const cd0 = await call('POST', `/amc-coordinator/proposals/${rid}/customer`, AC, { decision: 'accepted' });
-  await call('POST', `/amc-coordinator/proposals/${rid}/prepare`, SM, { value: 46000, coverage: 'comprehensive', duration_months: 12, visits_per_year: 6 });
+  await call('POST', `/amc-coordinator/proposals/${rid}/prepare`, SM, { value: 46000, coverage: 'comprehensive', duration_months: 12, visits_per_year: 6, note: 'Spares included, agreed price' });
   const ap4 = await call('POST', `/amc-coordinator/proposals/${rid}/decision`, SA, { decision: 'approve', note: 'ok' });
   check('the customer decides only on an approved proposal; approval tells the coordinator', cd0.status === 409 && ap4.status === 200 && notes(AC, `Renewal proposal approved: ${A1}`) === 1, `${cd0.status}/${ap4.status}`);
   const pend = await call('GET', '/amc-coordinator/dashboard', AC);
@@ -123,14 +123,15 @@ async function run() {
 
   // ---- renew guard, acceptance, forward, renewal on approved terms
   const rg0 = await call('POST', `/amc/${A2}/renew`, AC, { amc_value: 1 });
-  check('the coordinator cannot renew without an approved, accepted proposal', rg0.status === 403 && rg0.body.code === 'AMC_RENEWAL_NEEDS_APPROVED_PROPOSAL', String(rg0.status));
-  const acc = await call('POST', `/amc-coordinator/proposals/${rid}/customer`, AC, { decision: 'accepted', note: 'PO to follow' });
-  const fw = await call('POST', `/amc-coordinator/proposals/${rid}/forward`, AC, { note: 'Start from expiry' });
-  check('customer acceptance recorded and forwarded to the authorised team', acc.status === 200 && fw.status === 200 && notes(SM, `Renewal confirmed by the customer: ${A1}`) === 1 && notes(SM, `Create the renewal contract: ${A1}`) === 1, `${acc.status}/${fw.status}`);
+  check('the coordinator cannot set a price through the renew address', rg0.status === 403 && rg0.body.code === 'AMC_TERMS_CHANGE_NEEDS_MANAGER' && db.prepare('SELECT COUNT(*) n FROM amc WHERE renewed_from_id = ?').get(A2).n === 0, String(rg0.status));
+  const acc0 = await call('POST', `/amc-coordinator/proposals/${rid}/customer`, AC, { decision: 'accepted', note: 'PO to follow' });
   const fin0 = await call('POST', `/amc-coordinator/proposals/${rid}/finalise`, AC, {});
+  const acc = await call('POST', `/amc-coordinator/proposals/${rid}/customer`, AC, { decision: 'accepted', note: 'PO to follow', accepted_how: 'purchase_order', accepted_ref: 'PO-77' });
+  const fw = await call('POST', `/amc-coordinator/proposals/${rid}/forward`, AC, { note: 'Start from expiry' });
+  check('acceptance needs how and its reference; then the renewal starts by itself, nothing left to forward', acc0.status === 400 && acc0.body.code === 'AMC_ACCEPTANCE_REQUIRED' && acc.status === 200 && acc.body.status === 'renewed' && fw.status === 409 && notes(SM, `Renewal confirmed by the customer: ${A1}`) === 1, `${acc0.status}/${acc.status}/${fw.status}`);
   const rn = await call('POST', `/amc/${A1}/renew`, AC, { amc_value: 1, coverage: 'labour_only', duration_months: 60 });
-  const newA = db.prepare('SELECT * FROM amc WHERE id = ?').get(rn.body.id) || {};
-  check('coordinator finalise refused; renewing through the AMC screen uses exactly the approved terms', fin0.status === 403 && rn.status === 201 && newA.amc_value === 46000 && newA.coverage === 'comprehensive' && newA.visits_per_year === 6 && Math.round((newA.expiry_date - newA.start_date) / (30.44 * DAY)) === 12, JSON.stringify([fin0.status, rn.status, newA.amc_value, newA.coverage, newA.visits_per_year]));
+  const newA = db.prepare('SELECT * FROM amc WHERE id = ?').get(acc.body.new_amc_id || '') || {};
+  check('coordinator finalise refused; the new contract has exactly the approved terms; a second renewal is refused', fin0.status === 403 && rn.status === 409 && rn.body.renewed_into === newA.id && newA.accepted_ref === 'PO-77' && Number(newA.approved_by) === Number(SA) && newA.amc_value === 46000 && newA.coverage === 'comprehensive' && newA.visits_per_year === 6 && Math.round((newA.expiry_date - newA.start_date) / (30.44 * DAY)) === 12, JSON.stringify([fin0.status, rn.status, newA.amc_value, newA.coverage, newA.visits_per_year]));
   check('renewal record marked renewed with the new contract', db.prepare('SELECT status, new_amc_id FROM amc_renewals WHERE id = ?').get(rid).new_amc_id === newA.id);
 
   // second path: State Head prepares, Service Manager approves, Service Manager finalises
@@ -138,9 +139,9 @@ async function run() {
   const r5 = db.prepare("SELECT id FROM amc_renewals WHERE amc_id = ? AND status = 'proposal_requested'").get(A5).id;
   const p5 = await call('POST', `/amc-coordinator/proposals/${r5}/prepare`, SH, { value: 35000, coverage: 'non_comprehensive', duration_months: 12, visits_per_year: 4 });
   const a5 = await call('POST', `/amc-coordinator/proposals/${r5}/decision`, SM, { decision: 'approve' });
-  await call('POST', `/amc-coordinator/proposals/${r5}/customer`, AC, { decision: 'accepted' });
+  const c5 = await call('POST', `/amc-coordinator/proposals/${r5}/customer`, AC, { decision: 'accepted', accepted_how: 'email', accepted_ref: 'Mail 12 Dec' });
   const f5 = await call('POST', `/amc-coordinator/proposals/${r5}/finalise`, SM, {});
-  check('State Head prepares, Service Manager approves and creates the renewal contract', p5.status === 200 && a5.status === 200 && f5.status === 201 && !!f5.body.new_amc_id && db.prepare('SELECT amc_value FROM amc WHERE id = ?').get(f5.body.new_amc_id).amc_value === 35000, `${p5.status}/${a5.status}/${f5.status}`);
+  check('State Head prepares, Service Manager approves; it starts with the acceptance and cannot be created twice', p5.status === 200 && a5.status === 200 && f5.status === 409 && db.prepare('SELECT amc_value FROM amc WHERE id = ?').get(c5.body.new_amc_id).amc_value === 35000 && db.prepare('SELECT COUNT(*) n FROM amc WHERE renewed_from_id = ?').get(A5).n === 1, `${p5.status}/${a5.status}/${f5.status}`);
 
   // rejection path
   await call('POST', `/amc-coordinator/renewals/${A2}/request-proposal`, AC, { note: 'Customer wants a quote' });
@@ -203,7 +204,7 @@ async function run() {
   const x1 = await call('GET', '/amc-coordinator/reports/export?kind=active', AC);
   db.prepare('UPDATE users SET action_permissions = NULL WHERE id = ?').run(AC);
   check('export needs the Export right; CSV; audited', x0.status === 403 && x1.status === 200 && /^﻿?contract,customer/.test(x1.text || '') && audits('amc_report_exported', 'active') === 1, `${x0.status}/${x1.status}`);
-  check('audit history: follow-up, request, prepare, approve, return, accept, reject, forward, handover, coordination', ['amc_renewal_followup', 'amc_renewal_proposal_requested', 'amc_renewal_proposal_prepared', 'amc_renewal_proposal_approved', 'amc_renewal_proposal_returned', 'amc_renewal_customer_accepted', 'amc_renewal_customer_rejected', 'amc_renewal_forwarded', 'amc_pm_handover_created', 'amc_coordination_updated'].every((a) => audits(a) >= 1));
+  check('audit history: follow-up, request, prepare, approve, return, accept, reject, handover, coordination', ['amc_renewal_followup', 'amc_renewal_proposal_requested', 'amc_renewal_proposal_prepared', 'amc_renewal_proposal_approved', 'amc_renewal_proposal_returned', 'amc_renewal_customer_accepted', 'amc_renewal_customer_rejected', 'amc_pm_handover_created', 'amc_coordination_updated'].every((a) => audits(a) >= 1));
   const hist = await call('GET', `/amc-coordinator/contracts/${A1}`, AC);
   check('contract detail shows renewals, handovers, communication and activity', hist.body.renewals.length >= 1 && hist.body.comms.length >= 1 && hist.body.activity.length >= 1);
 }

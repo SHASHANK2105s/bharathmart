@@ -64,8 +64,9 @@
     const rows = (d.rows || []).filter(FILTERS[board.filter] || FILTERS.all);
     const tab = (k, n) => `<button type="button" class="sf-tab${board.filter === k ? ' on' : ''}" data-filter="${k}" aria-pressed="${board.filter === k}">${esc(FILTER_LABEL[k])} (${n})</button>`;
     el.innerHTML = `
-      <div class="sf-cards">${CARDS.map(([k, label, icon, filter, tone]) => `<button type="button" class="sf-card t-${tone}${board.filter === filter ? ' on' : ''}" data-card="${filter}" aria-label="${esc(label)}: ${Number(c[k]) || 0}. Open the list">
+      <div class="sf-cards">${CARDS.map(([k, label, icon, filter, tone]) => `<button type="button" class="sf-card t-${tone}${Number(c[k]) ? '' : ' zero'}${board.filter === filter ? ' on' : ''}" data-card="${filter}" aria-label="${esc(label)}: ${Number(c[k]) || 0}. Open the list">
         <span class="sf-card-ico" aria-hidden="true">${icon}</span><span class="sf-card-txt"><span class="sf-card-label">${esc(label)}</span><b class="sf-card-n">${Number(c[k]) || 0}</b></span><span class="sf-card-go" aria-hidden="true">›</span></button>`).join('')}</div>
+      <div id="sfPlan" hidden></div>
       <div class="sf-queue">
         <div class="sf-queue-head"><h2>My Work Queue <span>(Next Actions)</span></h2>
           <div class="sf-tabs" role="group" aria-label="Show">${tab('all', (d.rows || []).length)}${tab('today', (d.rows || []).filter(FILTERS.today).length)}${tab('overdue', (d.rows || []).filter(FILTERS.overdue).length)}
@@ -86,6 +87,7 @@
     el.querySelectorAll('[data-card]').forEach((b) => { b.onclick = () => { if (b.dataset.card === 'visits') { const v = $('seNavVisits'); if (v) v.click(); return; } board.filter = board.filter === b.dataset.card ? 'all' : b.dataset.card; renderBoard(); }; });
     el.querySelectorAll('[data-filter]').forEach((b) => { b.onclick = () => { board.filter = b.dataset.filter; renderBoard(); }; });
     el.querySelectorAll('[data-do]').forEach((b) => { b.onclick = () => act(b.dataset.do, b.dataset.lead, b.dataset.design); });
+    if (window.seDayPlan) window.seDayPlan.mount(act); // 18 Dec 2026 (Batch 4): today's plan, in order
   }
   function act(what, leadId, designId) {
     if (what === 'design') { design.open = designId || null; go('designrequests'); return; }
@@ -95,18 +97,18 @@
     else if (what === 'quote') window.openQuickCall(leadId, { tab: 'sales' });
     else window.openQuickCall(leadId);
   }
-  window.refreshSeBoard = () => loadBoard(true);
+  window.refreshSeBoard = () => { if (window.seDayPlan) window.seDayPlan.load(true); return loadBoard(true); };
 
   // ======================================================================== 2. Design requests page
   const design = { data: null, box: 'open', open: null, detail: null, busy: false, msg: '', form: null };
   const TONE = { requested: 'amber', in_progress: 'amber', pending_approval: 'amber', approved: 'blue', sent_to_se: 'green', shared: 'blue', changes_requested: 'red', customer_approved: 'green', cancelled: 'grey' };
-  async function loadDesigns() {
+  async function loadDesigns(keepMsg = '') {
     const body = $('drBody'); if (!body) return;
     const intro = $('drIntro');
     if (intro) intro.textContent = isSe() ? 'For a customised machine: send the requirement to the designer, share the approved drawing with the customer, and record whether they approve it.'
       : 'Drawings asked for by Sales Engineers. Prepare the drawing, get it approved, and send the customer-facing version to the Sales Engineer.';
     body.innerHTML = '<p class="sf-state" role="status">Loading design requests…</p>';
-    try { design.data = await api(`/design-requests?box=${design.box === 'approvals' ? 'approvals' : design.box === 'open' ? 'open' : 'all'}`); design.msg = ''; }
+    try { design.data = await api(`/design-requests?box=${design.box === 'approvals' ? 'approvals' : design.box === 'open' ? 'open' : 'all'}`); design.msg = keepMsg; }
     catch (e) { body.innerHTML = `<div class="sf-state sf-err" role="alert">${esc(e.message)}</div>`; return; }
     if (design.open) { await openDesign(design.open); return; }
     renderDesigns();
@@ -128,7 +130,7 @@
     body.querySelectorAll('[data-box]').forEach((b) => { b.onclick = () => { design.box = b.dataset.box; loadDesigns(); }; });
     body.querySelectorAll('[data-open]').forEach((b) => { b.onclick = () => openDesign(b.dataset.open); });
     const nb = $('drNew'); if (nb) nb.onclick = () => { design.form = { lead_id: '', note: '', priority: 'normal' }; renderDesigns(); const s = $('drLead'); if (s) s.focus(); };
-    wireNewForm(body, () => renderDesigns());
+    wireNewForm(body, (sent) => { if (sent) loadDesigns(design.msg); else renderDesigns(); }); // a request just sent is in the list at once
   }
   function myOpenLeads() {
     const leads = (window.cache && window.cache.leads) || (typeof cache !== 'undefined' && cache.leads) || [];
@@ -367,6 +369,15 @@
     new MutationObserver(() => { const now = v.classList.contains('active'); if (now && !was) onShow(); was = now; }).observe(v, { attributes: true, attributeFilter: ['class'] });
     if (was) onShow();
   }
+  // 19 Dec 2026: after the customer window closes, My Day (cards, today's plan, queue) is read again, so a customer just
+  // called is not still shown as "to call". Not on My Day now: it is read when the person returns to it.
+  function watchCustomerWindow() {
+    const o = $('qqOverlay'); if (!o || o.dataset.sfWatch) return; o.dataset.sfWatch = '1'; let open = !o.hidden;
+    new MutationObserver(() => {
+      const now = !o.hidden; if (open && !now && isSe()) { board.at = 0; if ($('view-dashboard') && $('view-dashboard').classList.contains('active')) window.refreshSeBoard(); else if (window.seDayPlan) window.seDayPlan.stale(); }
+      open = now;
+    }).observe(o, { attributes: true, attributeFilter: ['hidden'] });
+  }
   function start() {
     watchView('view-designrequests', () => { design.msg = ''; loadDesigns(); });
     watchView('view-dashboard', () => { if (isSe()) loadBoard(false); });
@@ -378,7 +389,8 @@
       if (key !== lastUser) { lastUser = key; showNav(); board.data = null; if (!isSe()) { const b = $('sfBoard'); if (b) b.remove(); const v = $('view-dashboard'); if (v) v.classList.remove('sf-has-board'); } if (isSe() && $('view-dashboard') && $('view-dashboard').classList.contains('active')) loadBoard(true); }
     }, 700);
     // Workspace Sales tab: add the Design block when it appears.
-    new MutationObserver(() => { const p = $('qqWsPane-sales'); if (p && !p.dataset.sfDesign) workspaceDesign(p); }).observe(document.body, { childList: true, subtree: true });
+    watchCustomerWindow();
+    new MutationObserver(() => { watchCustomerWindow(); const p = $('qqWsPane-sales'); if (p && !p.dataset.sfDesign) workspaceDesign(p); }).observe(document.body, { childList: true, subtree: true });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

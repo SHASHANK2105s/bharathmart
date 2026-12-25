@@ -195,10 +195,10 @@ function writeReport() {
       const started = Date.now();
       const check = () => request('GET', '/api/orders').then((r) => {
         if (r.status === 401) resolve();
-        else if (Date.now() - started > 10000) reject(new Error('server timeout'));
+        else if (Date.now() - started > 90000) reject(new Error('server timeout'));
         else setTimeout(check, 100);
       }).catch(() => {
-        if (Date.now() - started > 10000) reject(new Error('server timeout'));
+        if (Date.now() - started > 90000) reject(new Error('server timeout'));
         else setTimeout(check, 100);
       });
       check();

@@ -35,7 +35,7 @@ import {
   BarChart,
   Bar,
 } from "recharts";
-import { TECHNOPAC_COMPANY } from "../data/technopacData";
+import { TECHNOPAC_COMPANY } from "../data/technopacCompany";
 import { IndustrialBackground } from "../components/backgrounds/MarketplaceBackgrounds";
 
 interface PresetItem {

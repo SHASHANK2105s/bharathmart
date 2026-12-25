@@ -39,9 +39,17 @@ async function run() {
   const otherOv = await json('GET', '/amc/mine-overview', null, other);
   check('another salesman does not see it', otherOv.status === 200 && !(otherOv.body.need || []).some((x) => x.order_id === 'ORD-AMC-1'));
 
-  const cr = await json('POST', '/amc', { order_id: 'ORD-AMC-1', start_date: iso(0), duration_months: 12, visits_per_year: 4, amc_value: 50000, coverage: 'comprehensive', billing: 'half_yearly', notes: 'Includes training' }, se);
+  const terms = { order_id: 'ORD-AMC-1', start_date: iso(0), duration_months: 12, visits_per_year: 4, amc_value: 50000, coverage: 'comprehensive', billing: 'half_yearly', notes: 'Includes training' };
+  // 21 Dec 2026 (owner decision D8): the salesman's "new AMC" is a request; only an approver, with the customer's acceptance, activates it.
+  const ask = await json('POST', '/amc', terms, se);
+  const askRow = db.prepare("SELECT * FROM amc_requests WHERE order_id = 'ORD-AMC-1'").get() || {};
+  check('the salesman cannot activate an AMC: it becomes a request for the AMC desk with his terms', ask.status === 202 && ask.body.stage === 'requested' && !db.prepare("SELECT 1 FROM amc WHERE order_id = 'ORD-AMC-1'").get()
+    && askRow.status === 'pending' && askRow.amc_value === 50000 && askRow.coverage === 'comprehensive' && /half_yearly/.test(askRow.terms_json || ''), `${ask.status} ${JSON.stringify(ask.body).slice(0, 160)}`);
+  const noAcc = await json('POST', '/amc', terms, SA);
+  check('an approver cannot activate it either without the customer\'s acceptance', noAcc.status === 400 && noAcc.body.code === 'AMC_ACCEPTANCE_REQUIRED' && !db.prepare("SELECT 1 FROM amc WHERE order_id = 'ORD-AMC-1'").get(), `${noAcc.status} ${noAcc.body.error}`);
+  const cr = await json('POST', '/amc', { ...terms, accepted_how: 'signed_copy', accepted_ref: 'SIGNED-1' }, SA);
   const amc = db.prepare("SELECT * FROM amc WHERE order_id = 'ORD-AMC-1'").get() || {};
-  check('the salesman records the AMC with coverage, annual value and billing', cr.status === 201 && amc.amc_value === 50000 && amc.coverage === 'comprehensive' && amc.billing === 'half_yearly' && amc.amc_notes === 'Includes training', `${cr.status} ${JSON.stringify(cr.body)} ${JSON.stringify({ v: amc.amc_value, c: amc.coverage })}`);
+  check('the approver records the signed AMC: coverage, value, billing, approval and acceptance kept, the open request answered', cr.status === 201 && amc.accepted_ref === 'SIGNED-1' && Number(amc.approved_by) === Number(SA) && (db.prepare("SELECT status s FROM amc_requests WHERE order_id = 'ORD-AMC-1'").get() || {}).s === 'converted' && amc.amc_value === 50000 && amc.coverage === 'comprehensive' && amc.billing === 'half_yearly' && amc.amc_notes === 'Includes training', `${cr.status} ${JSON.stringify(cr.body)} ${JSON.stringify({ v: amc.amc_value, c: amc.coverage })}`);
   const visits = db.prepare('SELECT COUNT(*) n FROM service_visits WHERE amc_id = ?').get(amc.id).n;
   check('the service visits are scheduled (4 a year)', visits === 4, String(visits));
   const bell = db.prepare("SELECT * FROM notifications WHERE type = 'amc_recorded' AND user_id = ?").get(SA);
@@ -59,9 +67,15 @@ async function run() {
   const otherRenew = await json('POST', `/amc/${amc.id}/renew`, {}, other);
   check('another salesman cannot renew it', otherRenew.status === 403, String(otherRenew.status));
   const rn = await json('POST', `/amc/${amc.id}/renew`, { amc_value: 55000 }, se);
-  const fresh = db.prepare('SELECT * FROM amc WHERE id = ?').get(rn.body && rn.body.id) || {};
-  check('he renews it at 55,000 (coverage and billing carried over); the old contract is marked renewed', rn.status === 201 && fresh.amc_value === 55000 && fresh.coverage === 'comprehensive' && fresh.billing === 'half_yearly'
-    && db.prepare('SELECT status FROM amc WHERE id = ?').get(amc.id).status === 'renewed', `${rn.status} ${JSON.stringify(rn.body)}`);
+  const ren = db.prepare('SELECT * FROM amc_renewals WHERE amc_id = ?').get(amc.id) || {};
+  check('he asks for the renewal at 55,000: a request for the AMC desk, nothing renewed', rn.status === 202 && rn.body.stage === 'requested' && ren.status === 'proposal_requested' && /55000/.test(ren.request_note) && db.prepare('SELECT status FROM amc WHERE id = ?').get(amc.id).status === 'active', `${rn.status} ${JSON.stringify(rn.body)} ${ren.request_note}`);
+  const sm = db.prepare("INSERT INTO users (name, email, password_hash, role, tier, access_scope, state, branch, is_active, must_change_password, created_at, availability_status) VALUES ('AMC Approver','amc-sm@t.test','x','staff','service_manager','all_india','Karnataka','Karnataka',1,0,?,'Active')").run(now).lastInsertRowid;
+  const p1 = await json('POST', `/amc/${amc.id}/renew`, { amc_value: 55000, note: 'Agreed with the customer' }, SA);
+  const p2 = await json('POST', `/amc-coordinator/proposals/${ren.id}/decision`, { decision: 'approve' }, sm);
+  const p3 = await json('POST', `/amc-coordinator/proposals/${ren.id}/customer`, { decision: 'accepted', accepted_how: 'email', accepted_ref: 'Mail 1' }, SA);
+  const fresh = db.prepare('SELECT * FROM amc WHERE id = ?').get(p3.body.new_amc_id || '') || {};
+  check('prepared, approved and accepted: renewed at 55,000 (coverage and billing carried over); the old contract is marked renewed', p1.status === 202 && p2.status === 200 && p3.status === 200 && fresh.amc_value === 55000 && fresh.coverage === 'comprehensive' && fresh.billing === 'half_yearly'
+    && db.prepare('SELECT status FROM amc WHERE id = ?').get(amc.id).status === 'renewed', `${p1.status}/${p2.status}/${p3.status} ${JSON.stringify(p3.body)}`);
 
   const sp = await json('POST', '/spares/requests', { part_id: part.id, qty: 2, order_id: 'ORD-AMC-1', notes: 'URGENT: machine stopped' }, se);
   const list = await json('GET', '/spares/requests', null, se);

@@ -86,7 +86,14 @@
     document.querySelectorAll('.view').forEach((x) => x.classList.remove('active'));
     v.classList.add('active'); window.scrollTo(0, 0);
     document.querySelectorAll('#navList .nav-item').forEach((b) => b.classList.remove('active'));
-    shell(); render();
+    shell(); render(); navCue();
+  }
+  // 23 Dec 2026 (NEW-DEF-03): on a phone the bottom bar scrolls sideways; its right-edge fade shows until the end is reached.
+  function navCue() {
+    const n = document.getElementById('shdNav'); if (!n || !document.body.classList.contains('dlr-nav')) return;
+    const upd = () => n.classList.toggle('dlr-nav-end', n.scrollLeft + n.clientWidth >= n.scrollWidth - 4);
+    if (!n.dataset.dlrCue) { n.dataset.dlrCue = '1'; n.addEventListener('scroll', upd, { passive: true }); window.addEventListener('resize', upd); }
+    upd();
   }
   window.dealerPortalOpen = open;
   window.dealerPortalCurrent = () => st.tab;
@@ -188,6 +195,19 @@
       <ul class="dlr-legend">${parts.map((p) => `<li><button type="button" class="dlr-legend-b" data-card="chart-${p.key}" data-tab="enquiries" data-filter='${esc(JSON.stringify(CHART_FILTER[p.key] || {}))}'><i style="background:${COL[p.key]}"></i>${esc(p.label)}<b>${num(p.value)}</b></button></li>`).join('')}</ul></div>`;
   }
 
+  // 23 Dec 2026 (dealer brief E): who handles the enquiry - name, designation, state / branch, assignment status; the
+  // official contact only when Technopac allows it for the dealership (the server leaves it out otherwise).
+  function engineerCard(e) {
+    const g = e.engineer;
+    if (!g) return `<div class="dlr-rep dlr-eng" role="status"><span class="dlr-av">?</span><div><b>Awaiting Sales Engineer assignment</b><div class="dlr-muted">Technopac assigns an engineer who covers the customer's area. Your requests on this enquiry reach Technopac meanwhile.</div></div></div>`;
+    const where = [g.branch, g.state].filter(Boolean).join(', ');
+    const contact = [g.phone, g.email].filter(Boolean);
+    return `<div class="dlr-rep dlr-eng"><span class="dlr-av">${esc(initials(g.name || 'TS'))}</span><div><b>${esc(g.label)}</b>${g.designation ? ` <span class="dlr-muted">· ${esc(g.designation)}</span>` : ''}
+      ${where ? `<div class="dlr-muted">${esc(where)}</div>` : ''}<div class="dlr-muted">${pill('converted', g.status_label || 'Sales Engineer assigned')}${g.assigned_at ? ` since ${esc(fmtDay(g.assigned_at))}` : ''}</div>
+      ${contact.length ? `<div class="dlr-line">${contact.map((x) => esc(x)).join(' · ')}</div>` : ''}
+      <div class="dlr-muted">Quotation requests and messages on this enquiry go to this engineer.</div></div></div>`;
+  }
+
   /* ------------------------------------------------------------------ sections */
   const PANES = {
     async dashboard() {
@@ -221,7 +241,9 @@
       const f = st.regForm || { state: p.dealer.state || '', product_category: st.q.product || '' };
       const inp = (id, label, type = 'text', req = false, max = 120, cls = '', ph = '') => field(`${label}${req ? ' <i class="dlr-req">*</i>' : ''}`, `<input type="${type}" id="rg_${id}" maxlength="${max}" ${req ? 'required' : ''} value="${esc(f[id] || '')}" placeholder="${esc(ph)}">`, cls);
       return `<form class="dlr-card dlr-form" id="dlrRegForm" novalidate>
-        ${dup ? `<div class="prod-status prod-status-${dup.code === 'DUPLICATE_YOURS' ? 'error' : 'warn'}" role="alert">${esc(dup.error)} ${dup.code === 'DUPLICATE_YOURS' ? openBtn('enquiry', dup.your_enquiry, `Open ${dup.your_enquiry}`) : '<br><button type="button" class="dlr-btn" id="rgConfirm">Send it for a Technopac check</button>'}</div>` : ''}
+        ${dup ? `<div class="prod-status prod-status-${['DUPLICATE_YOURS', 'DUPLICATE_SUBMISSION'].includes(dup.code) ? 'error' : 'warn'}" role="alert">${esc(dup.error)} ${['DUPLICATE_YOURS', 'DUPLICATE_SUBMISSION'].includes(dup.code) ? openBtn('enquiry', dup.your_enquiry, `Open ${dup.your_enquiry}`)
+          : ['RETURNING_CUSTOMER', 'REPEAT_REASON_REQUIRED'].includes(dup.code) ? `${dup.previous_enquiry ? openBtn('enquiry', dup.previous_enquiry, `Open ${dup.previous_enquiry}`) : ''}${dup.reason_required || dup.code === 'REPEAT_REASON_REQUIRED' ? `<br><label>Why is this a separate requirement? <input id="rgRepeatReason" maxlength="300" placeholder="For example: second machine for a new plant" value="${esc(dup.repeat_reason || '')}"></label>` : ''}<br><button type="button" class="dlr-btn" id="rgNewReq">Register as a new requirement</button>`
+          : '<br><button type="button" class="dlr-btn" id="rgConfirm">Send it for a Technopac check</button>'}</div>` : ''}
         <h3 class="dlr-form-h">Customer Details</h3><div class="dlr-grid2">${inp('name', 'Customer Name', 'text', true, 100)}${inp('company', 'Company Name (optional)', 'text', false)}${inp('phone', 'Phone Number', 'tel', true, 20, '', '10-digit mobile')}${inp('email', 'Email', 'email', false)}</div>
         <h3 class="dlr-form-h">Location Details</h3><div class="dlr-grid3">${field('State <i class="dlr-req">*</i>', `<select id="rg_state" required><option value="">Choose the state</option>${STATES.map((x) => `<option ${String(f.state || '').toLowerCase() === x.toLowerCase() ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`)}${inp('city', 'City', 'text', true, 60)}${inp('pincode', 'PIN', 'text', false, 6, '', '6 digits')}</div>
         <h3 class="dlr-form-h">Requirement Details</h3><div class="dlr-grid2">${field('Machine Required <i class="dlr-req">*</i>', `<input type="text" id="rg_product_category" list="dlrProducts" maxlength="80" required value="${esc(f.product_category || '')}" placeholder="Choose or type the machine"><datalist id="dlrProducts">${machines.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>`)}
@@ -230,14 +252,14 @@
           ${inp('contact_person', 'Contact person', 'text', false, 100)}${inp('address', 'Address', 'text', false, 300)}${inp('industry', 'Industry', 'text', false, 80)}${inp('machine_type', 'Machine type', 'text', false, 80)}${inp('application', 'Application', 'text', false, 200)}${inp('capacity', 'Capacity / output', 'text', false, 80)}
           ${inp('quantity', 'Quantity', 'number', false, 6)}${inp('timeline', 'Expected purchase timeline', 'text', false, 60)}${inp('budget', 'Budget (if known)', 'text', false, 60)}
           ${field('Customer notes', `<textarea id="rg_requirements" rows="2" maxlength="2000">${esc(f.requirements || '')}</textarea>`, 'dlr-f-wide')}${field('Attachment (PDF, image, drawing)', '<input type="file" id="rg_file" accept=".pdf,.jpg,.jpeg,.png,.webp,.dwg,.dxf,.doc,.docx,.xls,.xlsx,.mp4">', 'dlr-f-wide')}</div></details>
-        <p class="dlr-muted">The source is recorded as Dealer Referral for your dealership. If the customer is already registered with Technopac you are told, without seeing the other record.</p>
+        <p class="dlr-muted">The source is recorded as Dealer / Distributor, with your dealership's name. If the customer is already registered with Technopac you are told, without seeing the other record.</p>
         <div class="dlr-actions"><button type="button" class="dlr-btn" data-go="dashboard">Cancel</button><button type="submit" class="dlr-btn dlr-btn-primary">Submit Enquiry</button></div></form>`;
     },
     async enquiries() {
       const r = await api(`/dealer-portal/enquiries?${listQ({ stage: st.q.stage, ...periodQ() })}`);
       return `<div class="dlr-card">${toolbar({ placeholder: 'Search by customer / enquiry no.', key: 'stage', allLabel: 'All Stages', statuses: [['submitted', 'New'], ['in_progress', 'In Progress'], ['quotation_shared', 'Quotation Sent'], ['converted', 'Order Confirmed'], ['closed', 'Closed – not successful'], ['duplicate_check', 'Duplicate check'], ['on_hold', 'On hold']], period: true })}
         ${table(['Enquiry ID', 'Customer', 'Requirement', 'Location', 'Assigned To', 'Stage', 'Last Update', ''], r.rows.map((e) => `<tr><td>${openBtn('enquiry', e.id)}${e.shared ? '<div class="dlr-muted">shared by Technopac</div>' : ''}</td><td>${esc(e.customer)}</td>
-          <td class="dlr-wrap">${esc(e.machine || e.product_category || '—')}</td><td>${esc([e.city, e.state].filter(Boolean).join(', ') || '—')}</td><td>${esc(e.engineer ? e.engineer.label : (e.claim ? '—' : 'Being assigned'))}</td>
+          <td class="dlr-wrap">${esc(e.machine || e.product_category || '—')}</td><td>${esc([e.city, e.state].filter(Boolean).join(', ') || '—')}</td><td>${esc(e.engineer ? e.engineer.label : (e.claim ? '—' : 'Awaiting assignment'))}</td>
           <td>${pill(e.stage, e.stage_label)}${e.decision_note ? `<div class="dlr-muted">${esc(e.decision_note)}</div>` : ''}</td><td class="dlr-nowrap">${esc(fmtDay(e.updated_at))}</td><td>${viewBtn('enquiry', e.id)}</td></tr>`), 'No enquiries match.')}${pager(r)}</div>`;
     },
     async customers() {
@@ -270,7 +292,7 @@
     async invoices() {
       const tabs = subTabs([['orders', 'Orders'], ['dispatch', 'Dispatch details'], ['invoices', 'Invoices & Payments']], 'invoices');
       let r; try { r = await api(`/dealer-portal/invoices?${qs({ search: st.q.search, status: st.q.status, page: st.q.page })}`); }
-      catch (e) { return `<div class="dlr-card">${tabs}<p class="dlr-muted" id="dlrInvOff">${esc(e.message || 'Invoices are not shared with your dealership.')} Ask your Technopac sales manager if you need invoice access.</p></div>`; }
+      catch (e) { return `<div class="dlr-card">${tabs}<p class="dlr-muted" id="dlrInvOff">${esc(String(e.message || 'Invoices are not shared with your dealership').replace(/\.$/, ''))}. Ask your Technopac sales manager if you need invoice access.</p></div>`; }
       const head = ['Invoice No.', 'Invoice Date', 'Customer', 'Order', 'Amount (₹)'].concat(r.show_payment_status ? ['Payment Status', 'Due Date'] : []).concat(r.show_payment_amounts ? ['Received (₹)', 'Outstanding (₹)'] : []).concat(['']);
       return `<div class="dlr-card">${tabs}${toolbar({ placeholder: 'Search invoice, customer, order', statuses: r.show_payment_status ? [['unpaid', 'Unpaid'], ['partial', 'Partially Paid'], ['paid', 'Paid'], ['overdue', 'Overdue']] : null })}
         ${table(head, r.rows.map((x) => `<tr><td><b>${esc(x.invoice_no)}</b></td><td class="dlr-nowrap">${esc(fmtDay(x.invoice_date))}</td><td>${esc(x.customer)}</td><td>${openBtn('order', x.order_id)}</td><td>${num(x.amount)}</td>
@@ -351,12 +373,12 @@
       const inp = (k, label, max = 120) => field(label, `<input type="text" id="pf_${k}" maxlength="${max}" value="${esc(p[k === 'name' ? 'dealer_name' : k === 'legal_name' ? 'business_name' : k] || '')}" ${pend && k !== 'contact_person' ? 'disabled' : ''}>`);
       return `<div class="dlr-dash-row"><div class="dlr-card"><div class="dlr-rep dlr-rep-lg"><span class="dlr-av">${esc(initials(p.dealer_name))}</span><div><b>${esc(p.dealer_name)}</b><div class="dlr-muted">${esc(p.type || 'Dealer')} · ${esc(p.dealer_id)}</div></div></div>
           <dl class="dlr-kv"><dt>Company Name</dt><dd>${esc(p.business_name || p.dealer_name || '—')}</dd><dt>Contact Person</dt><dd>${esc(p.contact_person || '—')}</dd><dt>Phone</dt><dd>${esc(p.phone || '—')}</dd><dt>Email</dt><dd>${esc(p.email || '—')}</dd>
-          <dt>Address</dt><dd>${esc([p.address, p.city, p.state].filter(Boolean).join(', ') || '—')}</dd><dt>Territory</dt><dd>${esc(p.territory || '—')}</dd><dt>Authorised products</dt><dd>${p.products.length ? esc(p.products.join(', ')) : 'All products'}</dd>
+          <dt>Address</dt><dd>${esc(p.address || '—')}</dd><dt>City / State</dt><dd>${esc([p.city, p.state].filter(Boolean).join(', ') || '—')}</dd><dt>Territory</dt><dd>${esc(p.territory || '—')}</dd><dt>Authorised products</dt><dd>${p.products.length ? esc(p.products.join(', ')) : 'All products'}</dd>
           <dt>Technopac Sales Engineer</dt><dd>${p.representative ? `${esc(p.representative.name)}<br>${esc(p.representative.phone || '')} ${esc(p.representative.email || '')}` : 'Not assigned yet'}</dd><dt>Account status</dt><dd>${pill(p.status === 'active' ? 'approved' : 'on_hold', p.status)}</dd><dt>Agreement valid to</dt><dd>${esc(fmtDay(p.agreement_end))}</dd><dt>Signed in as</dt><dd>${esc(p.login.name)} (${esc(p.login.email)})</dd></dl>
           <p class="dlr-muted">Territory, products, the assigned engineer, permissions and account status are managed by Technopac. To change your password use the account menu.</p></div>
         <form class="dlr-card dlr-form" id="dlrProfile"><h3 class="dlr-form-h">Edit business details</h3><p class="dlr-muted">The contact person is saved at once. Other changes are sent to Technopac for approval${pend ? '; one request is already waiting, so those fields are locked until it is decided' : ''}.</p>
           <div class="dlr-grid2">${inp('contact_person', 'Contact person', 100)}${inp('name', 'Dealer name', 160)}${inp('legal_name', 'Registered business name', 160)}${inp('email', 'Email')}${inp('phone', 'Phone', 20)}${inp('address', 'Address', 300)}${inp('city', 'City', 60)}${inp('state', 'State', 60)}${inp('gst_number', 'GST number', 20)}
-          ${field('Reason for the change', '<input type="text" id="pf_reason" maxlength="300">')}</div><div class="dlr-actions"><button type="submit" class="dlr-btn dlr-btn-primary">Save</button></div></form></div>
+          ${field('Reason for the change', `<input type="text" id="pf_reason" maxlength="300" ${pend ? 'disabled' : ''}>`)}</div><div class="dlr-actions"><button type="submit" class="dlr-btn dlr-btn-primary">Save</button></div></form></div>
         <div class="dlr-card"><div class="dlr-card-h"><h3>Change requests</h3></div>${table(['Requested', 'Changes', 'Status', 'Note'], p.requests.map((r) => `<tr><td class="dlr-nowrap">${esc(fmtDay(r.created_at))}</td><td class="dlr-wrap">${Object.entries(r.changes).map(([k, v]) => `${esc(k.replace(/_/g, ' '))}: ${esc(v.old || '—')} → <b>${esc(v.new)}</b>`).join('<br>')}</td>
           <td>${pill(r.status === 'pending' ? 'submitted' : r.status === 'approved' ? 'approved' : 'rejected', r.status)}</td><td>${esc(r.decision_note || '—')}</td></tr>`), 'No change requests.')}</div>`;
     },
@@ -415,9 +437,16 @@
   function thread(msgs) {
     return `<div class="dlr-thread">${msgs.length ? msgs.map((m) => `<div class="dlr-msg ${m.from_dealer ? 'dlr-msg-me' : 'dlr-msg-tp'}"><div class="dlr-muted">${esc(m.author || '')} · ${esc(m.kind_label)} · ${esc(fmtTime(m.created_at))}</div><div class="dlr-pre">${esc(m.body)}</div></div>`).join('') : '<p class="dlr-muted">No messages yet.</p>'}</div>`;
   }
+  const DELIVERY_ISSUES = [['damaged', 'Damaged machine or goods'], ['missing_components', 'Missing components / accessories'], ['wrong_machine', 'Wrong machine or model'], ['delay', 'Delivery delayed'],
+    ['transport_docs', 'Transport documents (LR / e-way bill) missing or wrong'], ['missing_invoice', 'Invoice missing or wrong'], ['other', 'Other delivery issue']];
   function actionForm(type, id, extraKinds = []) {
     const kinds = (KINDS[type] || []).filter(([k]) => k !== 'reopen' || extraKinds.includes('reopen'));
-    return `<form class="dlr-msgform" data-msg="${type}" data-id="${esc(id)}">${field('Action', `<select class="dlr-kind">${kinds.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select>`)}
+    // 19 Dec 2026 (D-2): on an order or customer the dealer says who the question is for; Service, AMC and spare parts
+    // questions go to those departments, sales questions to the Sales Engineer.
+    const topic = ['order', 'customer'].includes(type) ? field('Question for', '<select class="dlr-topic"><option value="sales">Sales / order</option><option value="service">Service</option><option value="amc">AMC</option><option value="spares">Spare parts</option></select>') : '';
+    // 23 Dec 2026 (owner decision G): a delivery issue says what is wrong; that decides which Technopac team answers.
+    const cat = kinds.some(([k]) => k === 'delivery_issue') ? `<div class="dlr-cat-wrap" hidden style="display:none">${field('What is wrong with the delivery', `<select class="dlr-cat"><option value="">Choose…</option>${DELIVERY_ISSUES.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select>`)}</div>` : '';
+    return `<form class="dlr-msgform" data-msg="${type}" data-id="${esc(id)}">${field('Action', `<select class="dlr-kind">${kinds.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select>`)}${topic}${cat}
       ${field('Details', '<textarea class="dlr-body" rows="2" maxlength="2000"></textarea>', 'dlr-f-wide')}<button type="submit" class="dlr-btn">Send to Technopac</button></form>`;
   }
   const uploadForm = (type, id) => `<form class="dlr-upload" data-up="${type}" data-id="${esc(id)}">${field('Add a file (PDF, image, video, drawing; up to 25 MB)', '<input type="file" required>')}<button type="submit" class="dlr-btn">Upload</button></form>`;
@@ -433,7 +462,7 @@
       const c = e.customer; const r = e.requirement;
       const tl = (e.timeline || []);
       return `${back()}<div class="dlr-card"><h2>${esc(e.id)} · ${esc(c.company || c.name)} ${pill(e.stage, e.stage_label)}</h2>
-        <p class="dlr-muted">Handled by: <b>${esc(e.engineer ? e.engineer.label : 'Being assigned')}</b>${e.engineer && e.engineer.phone ? ` · ${esc(e.engineer.phone)}` : ''}</p>
+        ${engineerCard(e)}
         <ol class="dlr-timeline" aria-label="Enquiry progress">${tl.map((s) => `<li class="${s.done ? 'done' : 'next'}${['closed', 'on_hold'].includes(s.key) ? ' stop' : ''}"><span class="dlr-tl-dot">${s.done ? icon('check', 12) : ''}</span><span class="dlr-tl-l">${esc(s.label)}</span><span class="dlr-tl-t">${s.done ? esc(s.at ? fmtDay(s.at) : '') : 'Next'}</span></li>`).join('')}</ol>
         <div class="dlr-grid">
         <dl class="dlr-kv"><dt>Contact</dt><dd>${esc(c.contact_person || '—')}</dd><dt>Phone</dt><dd>${esc(c.phone || '—')}</dd><dt>Email</dt><dd>${esc(c.email || '—')}</dd><dt>Location</dt><dd>${esc([c.address, c.city, c.state].filter(Boolean).join(', '))}</dd><dt>Industry</dt><dd>${esc(c.industry || '—')}</dd><dt>Submitted</dt><dd>${esc(fmtDay(e.submitted_at))}${e.registered_by ? ` by ${esc(e.registered_by)}` : ''}</dd></dl>
@@ -466,11 +495,12 @@
     if (type === 'order') {
       const o = await api(`/dealer-portal/orders/${encodeURIComponent(id)}`);
       return `${back()}<div class="dlr-card"><h2>${esc(o.id)} · ${esc(o.customer)} <span class="prod-pill">${esc(o.progress)}</span></h2>
-        <ol class="dlr-steps dlr-timeline">${o.progress_steps.map((s) => `<li class="${s.done ? 'done' : ''}">${s.done ? icon('check', 14) : ''}<span>${esc(s.label)}</span></li>`).join('')}</ol>
+        <ol class="dlr-timeline" aria-label="Order progress">${o.progress_steps.map((s, i, all) => `<li class="${s.done ? 'done' : i === all.findIndex((x) => !x.done) ? 'next' : ''}"><span class="dlr-tl-dot">${s.done ? icon('check', 12) : ''}</span><span class="dlr-tl-l">${esc(s.label)}</span></li>`).join('')}</ol>
         <dl class="dlr-kv"><dt>Product</dt><dd>${esc(o.item || '—')}</dd><dt>Quantity</dt><dd>${num(o.quantity)}</dd><dt>Ordered</dt><dd>${esc(fmtDay(o.order_date))}</dd>${o.value != null ? `<dt>Order value</dt><dd>${inr(o.value)}</dd>` : ''}<dt>Quotation</dt><dd>${o.quote_id ? esc(o.quote_id) : '—'}</dd>
         <dt>Expected delivery</dt><dd>${esc(fmtDay(o.expected_delivery))}</dd><dt>Dispatch</dt><dd>${pill(o.dispatch_status, o.dispatch_label)}${o.dispatch ? ` ${esc(fmtDay(o.dispatch.date))}${o.dispatch.carrier ? ` · ${esc(o.dispatch.carrier)}` : ''}${o.dispatch.reference ? ` · LR ${esc(o.dispatch.reference)}` : ''}` : ''}</dd>
-        <dt>Installation</dt><dd>${esc(String(o.installation || 'pending').replace(/_/g, ' '))}${o.installation_date ? ` · ${esc(fmtDay(o.installation_date))}` : ''}</dd><dt>Payment</dt><dd>${esc(o.payment_status || '—')}</dd></dl>
-        ${o.dispatch_status === 'in_transit' ? `<div class="dlr-actions"><button type="button" class="dlr-btn dlr-btn-primary" data-delivered="${esc(o.id)}">Confirm delivery received</button></div>` : ''}
+        <dt>Installation</dt><dd>${esc(String(o.installation || 'pending').replace(/_/g, ' '))}${o.installation_date ? ` · ${esc(fmtDay(o.installation_date))}` : ''}</dd>${o.payment_status ? `<dt>Payment</dt><dd>${esc(o.payment_status)}</dd>` : ''}</dl>
+        <dl class="dlr-kv"><dt>Delivery</dt><dd>${o.delivered_on ? `Delivered on ${esc(fmtDay(o.delivered_on))} <span class="dlr-muted">(recorded by Technopac)</span>` : o.dispatch ? 'Not yet recorded by Technopac' : '—'}${o.acknowledged_at ? `<br><span class="dlr-muted">You acknowledged the customer's delivery on ${esc(fmtDay(o.acknowledged_at))}</span>` : ''}</dd></dl>
+        ${o.dispatch && !o.acknowledged_at ? `<div class="dlr-actions"><button type="button" class="dlr-btn" data-delivered="${esc(o.id)}">Acknowledge customer delivery</button><span class="dlr-muted">Optional. Technopac records the official delivery; this only tells Technopac the customer has it.</span></div>` : ''}
         <h3>Documents</h3>${files(o.documents)}${uploadForm('order', o.id)}
         <h3>Messages with Technopac</h3>${thread(o.messages)}${actionForm('order', o.id)}</div>`;
     }
@@ -523,23 +553,27 @@
     const reg = pane.querySelector('#dlrRegForm');
     if (reg) {
       const collect = () => { const o = {}; ['name', 'company', 'contact_person', 'phone', 'email', 'address', 'city', 'state', 'pincode', 'industry', 'product_category', 'machine_type', 'application', 'capacity', 'quantity', 'timeline', 'budget', 'description', 'requirements'].forEach((k) => { o[k] = val(`rg_${k}`); }); return o; };
-      const submit = async (confirm) => {
+      const submit = async (confirm, newReq) => {
         const body = collect(); st.regForm = body; const file = (document.getElementById('rg_file') || {}).files?.[0];
         const miss = [['name', 'customer name'], ['phone', 'mobile number'], ['city', 'city'], ['state', 'state'], ['product_category', 'product category'], ['description', 'requirement description']].filter(([k]) => !body[k]).map(([, l]) => l);
         if (miss.length) { err(`Fill in: ${miss.join(', ')}`); return; }
         if (body.phone.replace(/\D/g, '').length < 10) { err('Enter a 10-digit mobile number.'); return; }
         try {
-          const out = await api('/dealer-portal/enquiries', { method: 'POST', body: { ...body, quantity: body.quantity || undefined, confirm_duplicate: confirm || undefined } });
+          const out = await api('/dealer-portal/enquiries', { method: 'POST', body: { ...body, quantity: body.quantity || undefined, confirm_duplicate: confirm || undefined, new_requirement: newReq ? true : undefined, repeat_reason: newReq ? newReq.reason || undefined : undefined } });
           if (file && !out.duplicate_check) { try { await upload('enquiry', out.id, file, 'enquiry attachment'); } catch (x) { toastOk(`Registered, but the file could not be uploaded: ${x.message}`); } }
           st.regForm = null; st.regDup = null; cache.custList = null; toastOk(out.duplicate_check ? `Sent for a Technopac duplicate check: ${out.id}` : `Enquiry registered: ${out.id}`);
           st.tab = 'enquiries'; st.q = {}; st.detail = { type: 'enquiry', id: out.id }; render();
         } catch (x) {
-          if (x.data && ['POSSIBLE_DUPLICATE', 'DUPLICATE_YOURS'].includes(x.data.code)) { st.regDup = { ...x.data, error: x.message }; render(); return; }
+          if (x.data && ['POSSIBLE_DUPLICATE', 'DUPLICATE_YOURS', 'DUPLICATE_SUBMISSION', 'RETURNING_CUSTOMER', 'REPEAT_REASON_REQUIRED'].includes(x.data.code)) {
+            const keep = st.regDup && st.regDup.code === 'RETURNING_CUSTOMER' && x.data.code === 'REPEAT_REASON_REQUIRED' ? { previous_enquiry: st.regDup.previous_enquiry, reason_required: true } : {};
+            st.regDup = { ...keep, ...x.data, error: x.message, repeat_reason: newReq ? newReq.reason : '' }; render(); return;
+          }
           err(x.message || 'Could not register the enquiry.');
         }
       };
       reg.addEventListener('submit', (e) => { e.preventDefault(); guard(reg.querySelector('[type=submit]'), () => submit(false)); });
       pane.querySelector('#rgConfirm')?.addEventListener('click', (e) => guard(e.target, () => submit(true)));
+      pane.querySelector('#rgNewReq')?.addEventListener('click', (e) => guard(e.target, () => submit(false, { reason: val('rgRepeatReason') })));
     }
     pane.querySelector('#dlrQReq')?.addEventListener('submit', (e) => {
       e.preventDefault(); const fm = e.currentTarget;
@@ -597,11 +631,17 @@
         toastOk(`Spare parts request sent: ${out.id}`); delete st.q.newSpare; render();
       });
     });
+    pane.querySelectorAll('form[data-msg] .dlr-kind').forEach((sel) => sel.addEventListener('change', () => {
+      const f = sel.closest('form'); const issue = sel.value === 'delivery_issue'; const w = f.querySelector('.dlr-cat-wrap'); if (w) { w.hidden = !issue; w.style.display = issue ? '' : 'none'; }
+      const t = f.querySelector('.dlr-topic'); if (t) t.closest('label').style.display = issue ? 'none' : '';
+    }));
     pane.querySelectorAll('form[data-msg]').forEach((f) => f.addEventListener('submit', (e) => {
       e.preventDefault();
       guard(f.querySelector('[type=submit]'), async () => {
         const body = f.querySelector('.dlr-body').value.trim(); if (body.length < 3) throw new Error('Write the details.');
-        await api('/dealer-portal/messages', { method: 'POST', body: { entity_type: f.dataset.msg, entity_id: f.dataset.id, kind: f.querySelector('.dlr-kind').value, body } });
+        const kindV = f.querySelector('.dlr-kind').value; const catV = f.querySelector('.dlr-cat')?.value || '';
+        if (kindV === 'delivery_issue' && !catV) throw new Error('Choose what is wrong with the delivery.');
+        await api('/dealer-portal/messages', { method: 'POST', body: { entity_type: f.dataset.msg, entity_id: f.dataset.id, kind: kindV, topic: kindV === 'delivery_issue' ? undefined : (f.querySelector('.dlr-topic')?.value || undefined), category: catV || undefined, body } });
         toastOk('Sent to Technopac'); render();
       });
     }));
@@ -615,8 +655,8 @@
     });
     pane.querySelectorAll('[data-ack]').forEach((b) => b.addEventListener('click', () => guard(b, async () => { await api('/dealer-portal/messages', { method: 'POST', body: { entity_type: 'quotation', entity_id: b.dataset.ack, kind: 'acknowledged' } }); toastOk('Quotation acknowledged'); render(); })));
     pane.querySelectorAll('[data-delivered]').forEach((b) => b.addEventListener('click', () => guard(b, async () => {
-      if (!window.confirm('Confirm that the customer has received this machine?')) return;
-      await api('/dealer-portal/messages', { method: 'POST', body: { entity_type: 'order', entity_id: b.dataset.delivered, kind: 'delivery_confirmed' } }); toastOk('Delivery confirmed'); render();
+      if (!window.confirm('Tell Technopac that the customer has received this machine? This does not change the official delivery record.')) return;
+      await api('/dealer-portal/messages', { method: 'POST', body: { entity_type: 'order', entity_id: b.dataset.delivered, kind: 'delivery_ack' } }); toastOk('Delivery acknowledged'); render();
     })));
     pane.querySelector('#dlrReadAll')?.addEventListener('click', (e) => guard(e.target, async () => { await api('/notifications/mark-all-read', { method: 'POST' }); render(); }));
     pane.querySelectorAll('[data-read]').forEach((b) => b.addEventListener('click', () => guard(b, async () => { await api(`/notifications/${b.dataset.read}/read`, { method: 'PATCH' }); render(); })));
@@ -641,7 +681,7 @@
     navDone = true;
     const sw = document.getElementById('crmAppSwitcherLabel'); if (sw) sw.textContent = 'Dealer Portal';
     open('dashboard');
-    setTimeout(navSync, 300);
+    setTimeout(navSync, 300); setTimeout(navCue, 400);
   }
   const originalShowApp = window.showApp;
   if (typeof originalShowApp === 'function' && !originalShowApp.__dlr) {

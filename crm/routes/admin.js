@@ -190,7 +190,7 @@ router.get('/overview', (req, res) => {
     FROM leads l
     LEFT JOIN users u ON u.id = l.owner_id
     WHERE l.status NOT IN ('won', 'lost')
-      AND (l.sla_breached = 1 OR (l.sla_deadline IS NOT NULL AND l.sla_deadline < ?))
+      AND (l.sla_breached = 1 OR (l.sla_deadline IS NOT NULL AND l.sla_deadline < ? AND COALESCE(l.disposition, '') <> 'wrong_number'))
     ORDER BY l.sla_deadline ASC
   `).all(now);
 
@@ -330,7 +330,7 @@ router.get('/overview', (req, res) => {
 // Helper: Compute company-wide Branch Operations Scorecard
 function computeBranchScorecard() {
   const branches = db.prepare('SELECT * FROM branches ORDER BY state ASC, branch_name ASC').all();
-  const allLeads = db.prepare('SELECT id, branch_id, branch, state, status, owner_id, sla_breached, sla_deadline FROM leads').all();
+  const allLeads = db.prepare('SELECT id, branch_id, branch, state, status, owner_id, sla_breached, sla_deadline, disposition FROM leads').all();
   const allQuotes = db.prepare('SELECT id, lead_id, amount, status FROM quotations').all();
   const allOrders = db.prepare('SELECT id, lead_id, amount, stage FROM orders').all();
   const allComplaints = db.prepare('SELECT id, branch_id, branch, state, status, priority, sla_breached_at, sla_due_at FROM service_complaints').all();
@@ -355,7 +355,7 @@ function computeBranchScorecard() {
 
     const newLeads = bLeads.filter((l) => l.status === 'new').length;
     const unassignedLeads = bLeads.filter((l) => l.owner_id === null && !['won', 'lost'].includes(l.status)).length;
-    const leadBreaches = bLeads.filter((l) => !['won', 'lost'].includes(l.status) && (l.sla_breached === 1 || (l.sla_deadline && l.sla_deadline < now))).length;
+    const leadBreaches = bLeads.filter((l) => !['won', 'lost'].includes(l.status) && (l.sla_breached === 1 || (l.sla_deadline && l.sla_deadline < now && l.disposition !== 'wrong_number'))).length;
 
     const bQuotes = allQuotes.filter((q) => bLeadIds.has(q.lead_id));
     const activeQuotes = bQuotes.filter((q) => ['draft', 'sent', 'viewed', 'accepted'].includes(q.status));
@@ -1363,7 +1363,7 @@ router.get('/exceptions', (req, res) => {
     FROM leads l
     LEFT JOIN users u ON u.id = l.owner_id
     WHERE l.status NOT IN ('won', 'lost')
-      AND (l.sla_breached = 1 OR (l.sla_deadline IS NOT NULL AND l.sla_deadline < ?))
+      AND (l.sla_breached = 1 OR (l.sla_deadline IS NOT NULL AND l.sla_deadline < ? AND COALESCE(l.disposition, '') <> 'wrong_number'))
     ORDER BY l.sla_deadline ASC
   `).all(now).map((l) => ({
     ...l,

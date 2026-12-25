@@ -32,6 +32,8 @@ function notifyFailure(id, source, reason) {
   }
 }
 function recordFailure({ source, payload, reason }) {
+  // 18 Dec 2026: an ad-platform test lead is never a problem to fix; it is kept as dismissed with the reason.
+  try { if (require('./ad-lead-connectors').isTestLead(payload, source)) return recordTestLead({ source, payload }); } catch (_) { /* fall through */ }
   const safe = cleanPayload(payload || {});
   let json = JSON.stringify(safe);
   if (json.length > MAX_JSON) json = JSON.stringify({ _truncated: true, source, external_lead_id: safe.external_lead_id || safe.lead_id || null,
@@ -154,4 +156,32 @@ function verifyLocationAndRetry(id, input, user, ingest) {
   const result = retry(id, user.id, { state, city, _original_location: original, _location_verified: verified }, ingest);
   return { ...result, location: { state, city }, original };
 }
-module.exports = { cleanPayload, recordFailure, list, retry, dismiss, resolveByExternalId, openCounts, isCentral, centralView, verifiedState, verifyLocationAndRetry };
+
+// 18 Dec 2026 (owner-approved automation): ad-platform test leads are kept as a DISMISSED record (proof the connection
+// works) and never become an enquiry, never reach an engineer and raise no alert.
+function recordTestLead({ source, payload }) {
+  const ads = require('./ad-lead-connectors');
+  const safe = cleanPayload(payload || {}); const json = JSON.stringify(safe).slice(0, MAX_JSON);
+  const fp = fingerprint(source, safe); const now = Date.now(); const note = ads.testLeadReason(source);
+  const seen = db.prepare("SELECT id FROM enquiry_capture_failures WHERE fingerprint=? AND status='dismissed'").get(fp);
+  if (seen) return { id: seen.id, created: false, dismissed: true };
+  const info = db.prepare(`INSERT INTO enquiry_capture_failures (source,external_lead_id,fingerprint,payload_json,failure_reason,status,resolved_by,resolved_at,resolution_note,created_at,updated_at)
+    VALUES (?,?,?,?,?,'dismissed',NULL,?,?,?,?)`).run(String(source || 'Unknown').slice(0, 100), safe.external_lead_id || safe.lead_id || safe.leadgen_id || null,
+    fp, json, 'Test lead from the ad platform', now, note, now, now);
+  auditLog(null, 'capture_test_lead_dismissed', 'enquiry_capture_failure', String(info.lastInsertRowid), { source, method: 'automatic' });
+  return { id: Number(info.lastInsertRowid), created: true, dismissed: true };
+}
+/** Background job: test leads already waiting in the failed-capture queue are dismissed with the reason. */
+function dismissTestCaptures() {
+  const ads = require('./ad-lead-connectors'); let dismissed = 0;
+  const rows = db.prepare("SELECT id,source,payload_json FROM enquiry_capture_failures WHERE status IN ('pending','failed')").all();
+  for (const r of rows) {
+    let payload = {}; try { payload = JSON.parse(r.payload_json || '{}'); } catch (_) { continue; }
+    if (!ads.isTestLead(payload, r.source)) continue;
+    const note = ads.testLeadReason(r.source || payload.source);
+    const ch = db.prepare("UPDATE enquiry_capture_failures SET status='dismissed',resolved_by=NULL,resolved_at=?,resolution_note=?,updated_at=? WHERE id=? AND status IN ('pending','failed')").run(Date.now(), note, Date.now(), r.id);
+    if (ch.changes) { dismissed++; auditLog(null, 'capture_test_lead_dismissed', 'enquiry_capture_failure', String(r.id), { source: r.source, method: 'automatic' }); }
+  }
+  return { dismissed };
+}
+module.exports = { recordTestLead, dismissTestCaptures, cleanPayload, recordFailure, list, retry, dismiss, resolveByExternalId, openCounts, isCentral, centralView, verifiedState, verifyLocationAndRetry };

@@ -305,44 +305,52 @@ function report() {
     const pastDeadline = Date.now() - 1 * 3600000;
     db.prepare('UPDATE leads SET assigned_at = ?, sla_deadline = ? WHERE id = ?').run(pastAssigned, pastDeadline, breachLead.id);
 
-    // Run the background SLA breach sweep
+    // 21 Dec 2026 (owner rule, audit D5): with the Super Admin's move switch off (the default) a missed deadline alerts the
+    // managers and the enquiry stays with its engineer. The move tests below run with the switch on.
+    const fcSla = require('../services/lead-first-contact-sla');
+    fcSla.saveConfig({ ...fcSla.getConfig(), enabled: true, auto_move_on_overdue: false }, users.admin.id, 'Managers decide (default)');
+    leadsRouter.runSlaBreachSweep();
+    const stayed = db.prepare('SELECT owner_id FROM leads WHERE id = ?').get(breachLead.id).owner_id;
+    record('Move switch off (default): the overdue enquiry stays with its engineer', String(users.repA.id), String(stayed), Number(stayed) === Number(users.repA.id), 'Automatic Reassignment Tests');
+    // 23 Dec 2026 (owner, Inside Sales Batch C): the move switch was removed. Switching it on is refused, an old saved "on"
+    // value is ignored, and the sweep only marks the enquiry overdue and gives the managers a suggested engineer.
+    const switchOn = fcSla.saveConfig({ ...fcSla.getConfig(), enabled: true, auto_move_on_overdue: true }, users.admin.id, 'Managers agreed to automatic moves');
+    record('Removed move switch cannot be switched on', '400', String(switchOn && switchOn.status), !!switchOn && switchOn.status === 400, 'Automatic Reassignment Tests');
+    (() => { const r = db.prepare("SELECT value FROM app_settings WHERE key='lead_first_contact_sla_config'").get(); const c = r ? JSON.parse(r.value) : {}; c.auto_move_on_overdue = true;
+      db.prepare("INSERT INTO app_settings(key,value,updated_at) VALUES('lead_first_contact_sla_config',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at").run(JSON.stringify(c), Date.now()); })();
+    const suggestedFor = (leadId) => { const a = db.prepare("SELECT details FROM audit_logs WHERE action = 'lead_first_contact_overdue' AND entity_id = ? ORDER BY id DESC").get(leadId); return a ? JSON.parse(a.details || '{}').suggested_owner_id : undefined; };
+
+    // Run the background SLA breach sweep (an old saved "on" value is ignored)
     leadsRouter.runSlaBreachSweep();
 
-    const reassignedLead = (await api(users.admin, 'GET', `/api/leads/${breachLead.id}`)).data;
-    record('SLA breached lead reassigned away from Rep A', `!${users.repA.id}`, String(reassignedLead.owner_id), reassignedLead.owner_id !== users.repA.id, 'Automatic Reassignment Tests');
-    record('Reassigned to eligible Karnataka Processing rep (B or C)', 'true', String([users.repB.id, users.repC.id].includes(reassignedLead.owner_id)), [users.repB.id, users.repC.id].includes(reassignedLead.owner_id), 'Automatic Reassignment Tests');
-    record('Excluded Capping rep and Tamil Nadu rep', 'true', String(![users.repOtherProd.id, users.repOtherState.id].includes(reassignedLead.owner_id)), ![users.repOtherProd.id, users.repOtherState.id].includes(reassignedLead.owner_id), 'Automatic Reassignment Tests');
-    record('SLA breach flags stamped on lead', '1', String(reassignedLead.sla_breached), reassignedLead.sla_breached === 1 && reassignedLead.sla_escalated === 1 && reassignedLead.reassignment_type === 'AUTOMATIC_SLA_BREACH', 'Automatic Reassignment Tests');
-    record('Previous owner stamped', String(users.repA.id), String(reassignedLead.previous_owner_id), reassignedLead.previous_owner_id === users.repA.id, 'Automatic Reassignment Tests');
-    record('Fresh SLA deadline granted to new rep', 'true', String(reassignedLead.sla_deadline > Date.now()), reassignedLead.sla_deadline > Date.now(), 'Automatic Reassignment Tests');
+    const keptLead = (await api(users.admin, 'GET', `/api/leads/${breachLead.id}`)).data;
+    const sug = suggestedFor(breachLead.id);
+    record('Overdue enquiry stays with Rep A even with an old "move" setting saved', String(users.repA.id), String(keptLead.owner_id), keptLead.owner_id === users.repA.id, 'Automatic Reassignment Tests');
+    record('Suggested engineer is an eligible Karnataka Processing rep (B or C)', 'true', String(sug), [users.repB.id, users.repC.id].includes(sug), 'Automatic Reassignment Tests');
+    record('Capping rep and Tamil Nadu rep are never suggested', 'true', String(sug), ![users.repOtherProd.id, users.repOtherState.id].includes(sug), 'Automatic Reassignment Tests');
+    record('SLA breach flags stamped on lead (no reassignment type)', '1', String(keptLead.sla_breached), keptLead.sla_breached === 1 && keptLead.sla_escalated === 1 && keptLead.reassignment_type !== 'AUTOMATIC_SLA_BREACH', 'Automatic Reassignment Tests');
 
-    // Follow-up task ownership transfer
+    // Follow-up tasks stay with the engineer who still owns the enquiry
     const activeTaskAfter = db.prepare('SELECT * FROM tasks WHERE id = ?').get(tskActive.id);
     const doneTaskAfter = db.prepare('SELECT * FROM tasks WHERE id = ?').get(tskDone.id);
-    record('Active task transferred to new owner', String(reassignedLead.owner_id), String(activeTaskAfter.owner_id), activeTaskAfter.owner_id === reassignedLead.owner_id, 'Task Preservation Tests');
+    record('Active task stays with Rep A (the enquiry was not moved)', String(users.repA.id), String(activeTaskAfter.owner_id), activeTaskAfter.owner_id === users.repA.id, 'Task Preservation Tests');
     record('Completed task remains with original rep A', String(users.repA.id), String(doneTaskAfter.owner_id), doneTaskAfter.owner_id === users.repA.id, 'Task Preservation Tests');
 
-    // Audit trail in assignment_history
+    // Audit trail: overdue recorded once as "not moved"; no automatic move in assignment_history
     const history = db.prepare('SELECT * FROM assignment_history WHERE lead_id = ? ORDER BY created_at DESC').all(breachLead.id);
-    const breachAudit = history.find((h) => h.reason === 'sla_breach');
-    record('Audit trail logged in assignment_history', 'sla_breach', breachAudit?.reason, !!breachAudit && breachAudit.previous_owner_id === users.repA.id && breachAudit.new_owner_id === reassignedLead.owner_id, 'Audit & Notification Tests');
+    record('No automatic move in assignment_history', '0', String(history.filter((h) => h.reason === 'sla_breach').length), !history.some((h) => h.reason === 'sla_breach'), 'Audit & Notification Tests');
+    record('Overdue recorded in the audit log as not moved', 'moved:false', String(!!sug), /"moved":false/.test((db.prepare("SELECT details FROM audit_logs WHERE action = 'lead_first_contact_overdue' AND entity_id = ?").get(breachLead.id) || {}).details || ''), 'Audit & Notification Tests');
 
-    // Notifications generated
+    // Notifications: managers get the overdue notice with the suggestion; nobody is told the enquiry moved
     const notifs = db.prepare('SELECT * FROM notifications WHERE lead_id = ?').all(breachLead.id);
-    const newOwnerNotif = notifs.find((n) => n.user_id === reassignedLead.owner_id);
-    const managerNotif = notifs.find((n) => n.user_id === users.manager.id);
-    record('New salesperson notified of reassignment', 'true', String(!!newOwnerNotif), !!newOwnerNotif, 'Audit & Notification Tests');
-    record('Manager notified of SLA breach escalation', 'true', String(!!managerNotif), !!managerNotif, 'Audit & Notification Tests');
-    const prevOwnerNotif = notifs.find((n) => n.user_id === users.repA.id && n.type === 'lead_sla_breached_owner');
-    const stateHeadNotif = notifs.find((n) => n.user_id === users.stateHead.id);
-    record('Previous owner notified that the lead was reassigned', 'true', String(!!prevOwnerNotif), !!prevOwnerNotif, 'Audit & Notification Tests');
-    record('State head notified of SLA breach escalation', 'true', String(!!stateHeadNotif), !!stateHeadNotif, 'Audit & Notification Tests');
+    const managerNotif = notifs.find((n) => n.user_id === users.manager.id && n.type === 'lead_sla_breached_manager');
+    const stateHeadNotif = notifs.find((n) => n.user_id === users.stateHead.id && n.type === 'lead_sla_breached_manager');
+    record('Manager notified of the overdue enquiry with the suggested engineer', 'true', String(!!managerNotif), !!managerNotif && /Suggested engineer/.test(managerNotif.message || ''), 'Audit & Notification Tests');
+    record('State head notified of the overdue enquiry', 'true', String(!!stateHeadNotif), !!stateHeadNotif, 'Audit & Notification Tests');
+    record('No "reassigned" notice to another salesperson', 'false', String(notifs.some((n) => [users.repB.id, users.repC.id].includes(n.user_id))), !notifs.some((n) => [users.repB.id, users.repC.id].includes(n.user_id)), 'Audit & Notification Tests');
 
-    // Section 5: Exclusion of Inactive / On Break / Checked Out Staff
-    // Mark repB as 'On Break'
+    // Section 5: Exclusion of Inactive / On Break / Checked Out Staff (from the suggestion)
     db.prepare("UPDATE users SET availability_status = 'On Break' WHERE id = ?").run(users.repB.id);
-
-    // Create another lead for Rep A and breach it; Rep B is on break, so must go to Rep C
     res = await api(users.admin, 'POST', '/api/leads', {
       name: 'Availability Filter Test',
       phone: '9888800007',
@@ -354,17 +362,12 @@ function report() {
     });
     const availLead = res.data;
     db.prepare('UPDATE leads SET assigned_at = ?, sla_deadline = ? WHERE id = ?').run(pastAssigned, pastDeadline, availLead.id);
-
     leadsRouter.runSlaBreachSweep();
-
     const availLeadAfter = (await api(users.admin, 'GET', `/api/leads/${availLead.id}`)).data;
-    record('On-Break rep excluded; assigned to active Rep C', String(users.repC.id), String(availLeadAfter.owner_id), availLeadAfter.owner_id === users.repC.id, 'Availability Filter Tests');
-
-    // Restore repB availability
+    record('On-Break rep is not suggested; Rep C is, and the enquiry stays with Rep A', String(users.repC.id), String(suggestedFor(availLead.id)), suggestedFor(availLead.id) === users.repC.id && availLeadAfter.owner_id === users.repA.id, 'Availability Filter Tests');
     db.prepare("UPDATE users SET availability_status = 'Active' WHERE id = ?").run(users.repB.id);
 
-    // Section 6: Exhaustion Handling (No eligible backup available)
-    // Create lead in Tamil Nadu for users.repOtherState (only 1 rep in Tamil Nadu)
+    // Section 6: No eligible backup (Tamil Nadu has one rep): still overdue and escalated, no suggestion
     res = await api(users.admin, 'POST', '/api/leads', {
       name: 'Exhaustion Test Lead',
       phone: '9888800008',
@@ -376,26 +379,23 @@ function report() {
     });
     const exhaustLead = res.data;
     db.prepare('UPDATE leads SET assigned_at = ?, sla_deadline = ? WHERE id = ?').run(pastAssigned, pastDeadline, exhaustLead.id);
-
     leadsRouter.runSlaBreachSweep();
-
     const exhaustAfter = (await api(users.admin, 'GET', `/api/leads/${exhaustLead.id}`)).data;
-    record('Exhausted lead stays with current owner', String(users.repOtherState.id), String(exhaustAfter.owner_id), exhaustAfter.owner_id === users.repOtherState.id, 'Exhaustion Handling Tests');
-    record('Exhausted lead marked EXHAUSTED and breached', 'EXHAUSTED', exhaustAfter.reassignment_type, exhaustAfter.reassignment_type === 'EXHAUSTED' && exhaustAfter.sla_breached === 1, 'Exhaustion Handling Tests');
-
-    // Idempotency: second sweep must not throw or loop on exhausted lead
+    record('No backup: the enquiry stays with its owner, marked overdue, no suggestion', String(users.repOtherState.id), String(exhaustAfter.owner_id), exhaustAfter.owner_id === users.repOtherState.id && exhaustAfter.sla_breached === 1 && suggestedFor(exhaustLead.id) === null, 'Exhaustion Handling Tests');
     leadsRouter.runSlaBreachSweep();
-    const exhaustSecondSweep = (await api(users.admin, 'GET', `/api/leads/${exhaustLead.id}`)).data;
-    record('Subsequent sweep skips exhausted lead safely', 'EXHAUSTED', exhaustSecondSweep.reassignment_type, exhaustSecondSweep.reassignment_type === 'EXHAUSTED', 'Exhaustion Handling Tests');
+    const auditCount = db.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action = 'lead_first_contact_overdue' AND entity_id = ?").get(exhaustLead.id).n;
+    record('Subsequent sweep does not repeat the overdue record', '1', String(auditCount), auditCount === 1, 'Exhaustion Handling Tests');
 
     // Section 7: Manual Reassignment Support
+    // A manager moves the overdue enquiry by hand to the suggested engineer, with a reason (kept, and audited).
     res = await api(users.admin, 'POST', `/api/leads/${breachLead.id}/assign`, {
-      owner_id: users.repA.id,
-      reason: 'Manual management reassignment',
+      owner_id: sug,
+      reason: 'Manual management reassignment after the overdue notice',
     });
     record('Manual reassignment succeeds', '200', String(res.status), res.status === 200, 'Manual Reassignment Tests');
     const manualLead = (await api(users.admin, 'GET', `/api/leads/${breachLead.id}`)).data;
-    record('Manual reassignment updates owner and grants fresh deadline', String(users.repA.id), String(manualLead.owner_id), manualLead.owner_id === users.repA.id && manualLead.sla_deadline > Date.now(), 'Manual Reassignment Tests');
+    const manualHist = db.prepare("SELECT * FROM assignment_history WHERE lead_id = ? AND method = 'manual' ORDER BY id DESC").get(breachLead.id);
+    record('Manual reassignment updates owner, grants a fresh deadline and is recorded with its reason', String(sug), String(manualLead.owner_id), manualLead.owner_id === sug && manualLead.sla_deadline > Date.now() && !!manualHist && /Manual management/.test(`${manualHist.reason || ''} ${manualHist.detail || ''}`), 'Manual Reassignment Tests');
 
   } catch (err) {
     fatal = err;

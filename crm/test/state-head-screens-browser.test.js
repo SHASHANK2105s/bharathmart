@@ -173,8 +173,14 @@ async function run() {
   await evaluate(`document.getElementById('sheAssign').click(); true`);
   await waitFor(() => evaluate(`!!document.querySelector('#shxBody tr[data-id="ENQ-X3"] .shx-to')`), 'assign screen', 20000);
   check('screen: Assign / Reassign lists open enquiries only (won and lost hidden)', await evaluate(`!document.querySelector('#shxBody tr[data-id="ENQ-X1"]') && !document.querySelector('#shxBody tr[data-id="ENQ-X4"]')`));
+  tb.checkInToday(db, [SE]); // 11 Dec 2026 owner rule: a Sales Engineer gets a new enquiry only when checked in today
   await evaluate(`(() => { const s = document.querySelector('#shxBody tr[data-id="ENQ-X3"] .shx-to'); s.value = '${SE}'; document.querySelector('#shxBody [data-assign="ENQ-X3"]').click(); return true; })()`);
-  await waitFor(() => Number(db.prepare("SELECT owner_id FROM leads WHERE id = 'ENQ-X3'").get().owner_id) === Number(SE), 'assigned', 15000);
+  // 21 Dec 2026: a manual assignment asks for the reason (owner rule, 18 Dec); the screen now asks and sends it.
+  await waitFor(() => evaluate(`(() => { const o = [...document.querySelectorAll('.tp-dialog')].find((x) => /Reason for this assignment/.test(x.textContent)); if (!o) return false;
+    const t = o.querySelector('[data-field="reason"] textarea'); t.value = 'Mysuru territory engineer has capacity'; t.dispatchEvent(new Event('input', { bubbles: true })); o.querySelector('[data-confirm]').click(); return true; })()`), 'assignment reason window', 10000);
+  await waitFor(() => Number(db.prepare("SELECT owner_id FROM leads WHERE id = 'ENQ-X3'").get().owner_id) === Number(SE), 'assigned', 15000)
+    .catch(async (e) => { throw new Error(`${e.message}: ${await evaluate("document.getElementById('shxStatus')?.textContent || ''").catch(() => '')}`); });
+  check('browser: the written reason is kept in the assignment history', /Mysuru/.test((db.prepare("SELECT detail FROM assignment_history WHERE lead_id = 'ENQ-X3' ORDER BY id DESC LIMIT 1").get() || {}).detail || ''));
   check('screen: assigning from the screen saves through the existing assign API', true);
   check('screen: no console errors or refused requests across all the new screens', [...new Set(problems)].length === 0, JSON.stringify([...new Set(problems)]));
 

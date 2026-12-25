@@ -39,7 +39,7 @@ function salesLeads(user, q = {}, opts = {}) {
   const analytics = require('./inside-sales-analytics');
   const { visibleLeadsFilter } = require('../routes/leads');
   const f = analytics.filtersFor(user, { ...q, category: '' });
-  const all = require('./machine-type').attach(visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), user)).filter(isSales);
+  const all = require('./machine-type').attach(require('../routes/leads').readVisibleLeads(user, 'rowid')).filter(isSales);
   const prod = norm(q.product);
   const byProduct = (l) => !prod || norm(l.product).includes(prod) || norm(l.machine_type) === prod || norm(l.machine_type_label).includes(prod);
   const inPeriod = analytics.filterLeads(all, f).filter(byProduct);
@@ -52,15 +52,26 @@ let ruleCache = { at: 0, fn: null };
 const firstOverdue = (l, now) => { if (!ruleCache.fn || Math.abs(now - ruleCache.at) > 5000) ruleCache = { at: now, fn: require('./lead-first-contact-sla').overdueRule(now) }; return open(l) && ruleCache.fn(l); };
 
 /* ------------------------------------------------------------------ dashboard */
+// 23 Dec 2026 (Inside Sales Batch D): the complete Action Queue, 100 at a time (the dashboard lists the oldest 100).
+function actionQueue(user, q = {}) {
+  guard(user);
+  const { buildDesk } = require('./enquiry-desk');
+  return buildDesk(user, { ...q, queue: 'new', per_page: 1, action_queue: 1, action_limit: Math.min(100, Math.max(1, parseInt(q.limit, 10) || 100)), action_offset: q.offset, action_type: q.type }).action_queue;
+}
+
+// 24 Dec 2026 (NEW-IS-03): the desk build and the dashboard's own reads share one read of the person's visible enquiries.
 function dashboard(user, q = {}) {
+  return require('../routes/leads').withVisibleLeadsCache(() => dashboardNow(user, q));
+}
+function dashboardNow(user, q = {}) {
   guard(user);
   const now = Date.now();
   const { buildDesk } = require('./enquiry-desk');
-  const desk = buildDesk(user, { ...q, queue: 'new', per_page: 10 });
+  const desk = buildDesk(user, { ...q, queue: 'new', per_page: 10, action_queue: 1, action_limit: 100 });
   const { f, leads } = salesLeads(user, q);
   const names = new Map(db.prepare('SELECT id, name FROM users').all().map((u) => [Number(u.id), u.name]));
   const ids = new Set(leads.map((l) => String(l.id)));
-  const hist = db.prepare('SELECT lead_id, new_owner_id, previous_owner_id, method, reason, created_at, actor_id FROM assignment_history WHERE created_at BETWEEN ? AND ? ORDER BY created_at DESC').all(f.fromMs, f.toMs)
+  const hist = db.prepare('SELECT lead_id, new_owner_id, previous_owner_id, method, reason, created_at, actor_id FROM assignment_history WHERE created_at BETWEEN ? AND ? ORDER BY created_at DESC, id ASC').all(f.fromMs, f.toMs)
     .filter((h) => ids.has(String(h.lead_id)));
   // Assignment tiles classify each enquiry once by its latest successful assignment
   // (manual reassignment replaces the earlier automatic classification for that lead).
@@ -102,13 +113,29 @@ function dashboard(user, q = {}) {
   ].sort((a, b) => b.at - a.at).slice(0, 10);
   const leadNames = new Map(leads.map((l) => [String(l.id), l.company || l.name || l.id])); recent.forEach((r) => { if (!r.customer) r.customer = leadNames.get(String(r.lead_id)) || r.lead_id; });
   const opts = desk.analytics ? desk.analytics.options : {};
+  // 23 Dec 2026 (Inside Sales Batch C): the four headline figures of the one-person dashboard. Dealer items are the dealer
+  // duplicate checks and dealer messages waiting for this login (same counts as the Dealer Desk tabs).
+  let dealer = { allowed: false, claims: 0, messages: 0 };
+  try { const o = require('./dealer-admin').overview(user); dealer = { allowed: !!(o.can.claims || o.can.answer), claims: o.can.claims ? Number(o.queues.claims) || 0 : 0, messages: o.can.answer ? Number(o.queues.messages) || 0 : 0 }; } catch (_) { /* no dealer rights */ }
+  const headline = [
+    card('new_today', 'New Enquiries Today', todayRows.length, { section: 'enquiries', today: true }, 'Sales enquiries received today (IST)'),
+    card('attention', 'Needs Manual Attention', desk.action_queue.total, { section: 'dashboard', anchor: 'action-queue' }, 'Open items in the Action Queue, all dates'),
+    card('overdue', 'Overdue First Contact', c.overdue, { section: 'followups', tab: 'overdue' }, 'Assigned, first contact deadline passed'),
+    card('dealer', 'Open Dealer Items', dealer.claims + dealer.messages, { section: 'dealer' }, `${dealer.claims} duplicate check${dealer.claims === 1 ? '' : 's'} · ${dealer.messages} message${dealer.messages === 1 ? '' : 's'}`),
+  ];
   return {
-    period: { from: f.from, to: f.to }, cards, funnel, trend,
+    period: { from: f.from, to: f.to }, cards, headline, action_queue: desk.action_queue, dealer,
+    // Other open work kept one click away (all dates): assignment exceptions, invalid flags, missed calls and the older
+    // records held for missing details (retired 23 Dec 2026; shown only while any remain).
+    other_queues: ['assignment_exceptions', 'invalid', 'missed', 'details'].map((k) => ({ queue: k, count: c[k] || 0 })),
+    funnel, trend,
     by_source: group(leads, (l) => srcName(l.source), 'source'), by_state: group(leads, (l) => l.state, 'state').slice(0, 12), by_city: group(leads, (l) => (l.city ? `${l.city}${l.state ? `, ${l.state}` : ''}` : null), 'city').slice(0, 12),
     assignment: { automatic: auto.length, manual: manual.length, waiting: c.unassigned, exceptions: c.assignment_exceptions || 0, by_engineer: [...byEng.values()].sort((a, b) => b.assigned - a.assigned) },
     first_contact: sla, exceptions, recent,
     options: { sources: opts.sources || [], states: opts.states || [], cities_by_state: opts.cities_by_state || {}, engineers: opts.engineers || [], statuses: ['new', 'assigned', 'contacted', 'quoted', 'won', 'lost'], products: [...new Set(leads.map((l) => l.machine_type_label || l.product).filter(Boolean))].sort().slice(0, 60) },
-    can: { classify: !!(desk.options && desk.options.can_classify_requests), escalate: !!(desk.options && desk.options.can_escalate), review_duplicates: !!(desk.options && desk.options.can_review_duplicates) },
+    // 23 Dec 2026 (Inside Sales audit DEF-IS-09): buildDesk returns these at the top level, not under options - reading
+    // options made every flag false whatever the person's rights.
+    can: { classify: !!desk.can_classify_requests, escalate: !!desk.can_escalate, review_duplicates: !!desk.can_review_duplicates },
   };
 }
 
@@ -151,7 +178,7 @@ function assignments(user, q = {}) {
   const { f, leads } = salesLeads(user, { ...q, status: unique ? (q.status || '') : '' });
   const ids = new Set(leads.map((l) => String(l.id))); const byId = new Map(leads.map((l) => [String(l.id), l]));
   const names = new Map(db.prepare('SELECT id, name FROM users').all().map((u) => [Number(u.id), u.name]));
-  let rows = db.prepare('SELECT * FROM assignment_history WHERE created_at BETWEEN ? AND ? ORDER BY created_at DESC').all(f.fromMs, f.toMs).filter((h) => ids.has(String(h.lead_id)));
+  let rows = db.prepare('SELECT * FROM assignment_history WHERE created_at BETWEEN ? AND ? ORDER BY created_at DESC, id ASC').all(f.fromMs, f.toMs).filter((h) => ids.has(String(h.lead_id)));
   const method = norm(q.method);
   if (String(q.unique) === 'true' || String(q.unique) === '1') {
     const currentlyAssigned = new Set(leads.filter((l) => l.owner_id).map((l) => String(l.id)));
@@ -193,4 +220,4 @@ function assignments(user, q = {}) {
     rules_note: 'Assignment rules (coverage, availability, check-in, language, workload, fair rotation, dealer preference) are set by the Super Admin. Inside Sales can view them and reassign with a reason; no distance-based assignment.' };
 }
 
-module.exports = { dashboard, followups, remind, assignments, isSales, TABS };
+module.exports = { dashboard, actionQueue, followups, remind, assignments, isSales, TABS };

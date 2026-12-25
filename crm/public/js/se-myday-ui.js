@@ -88,7 +88,7 @@
     const isFollow = (t) => !isPay(t) && t._kind !== 'newlead' && (isQuote(t) || t._kind === 'callback' || (t._kind === 'task' && /follow|call ?back|callback|^call$/i.test(String(t.type || 'Follow-up'))));
     const onDay = (t) => t.due_date === t0;
     const steps = [
-      ['fresh', 'Fresh leads', 'enquiries assigned to you today', now.filter((t) => t._kind === 'newlead'), 8],
+      ['fresh', 'New enquiries', 'enquiries assigned to you today', now.filter((t) => t._kind === 'newlead'), 8],
       ['follow', 'Follow-ups', "call-backs, follow-ups and quotation follow-ups set for today", now.filter(isFollow), 6],
       ['pay', 'Payment follow-ups', 'instalments due or promised today', now.filter(isPay), 5],
     ];
@@ -137,6 +137,12 @@
     (L.steps || []).forEach(([, , , items]) => items.forEach((t) => { if (!t.lead_id || seen.has(t.lead_id) || uncallable(t)) return; /* payments due are calls too (1 Dec 2026) */ seen.add(t.lead_id); out.push({ id: t.lead_id, name: String(t.lead_name || 'Customer').split(' · ')[0] }); }));
     return out;
   }
+  // 18 Dec 2026 (D3): the list counts calls; "Start calling" counts customers. Say both, so the figures add up.
+  function callsNote(items) {
+    const ids = [...new Set(items.map((t) => t.lead_id).filter(Boolean))]; const why = ids.map((id) => uncallable({ lead_id: id })).filter(Boolean);
+    const text = typeof window.seSkippedText === 'function' ? window.seSkippedText(why) : '';
+    return ` · <b>${num(ids.length - why.length)}</b> customer${ids.length - why.length === 1 ? '' : 's'} to call now${text ? ` <small class="smd-skip">(${esc(text)})</small>` : ''}`;
+  }
   let run = null;
   function runBar() {
     let bar = $('smdRunBar');
@@ -152,10 +158,12 @@
     if (!run) return; const next = run.list[run.i]; if (!next) { runBar(); return; }
     run.i += 1; run.waiting = true;
     const bar = $('smdRunBar'); if (bar) bar.hidden = true;
-    if (typeof window.openQuickCall === 'function') window.openQuickCall(next.id);
+    const open = () => { if (run && typeof window.openQuickCall === 'function') window.openQuickCall(next.id); };
+    if (window.seCallsPage && window.seCallsPage.ensureLead) window.seCallsPage.ensureLead(next.id).then(open, open); else open();
   }
   // 11 Dec 2026 (SE redesign §11): the Customer Workspace offers "Save & next" while a Start-calling run is on.
-  window.seMyDayRun = { active: () => !!(run && run.list[run.i]), nextName: () => (run && run.list[run.i] ? run.list[run.i].name : ''), next: () => openNext() };
+  window.seMyDayRun = { active: () => !!(run && run.list[run.i]), nextName: () => (run && run.list[run.i] ? run.list[run.i].name : ''), next: () => openNext(),
+    start: (list) => { if (!list || !list.length) return; run = { list, i: 0, waiting: false }; openNext(); } };
   function startRun() {
     const L = lists(); const list = queueOf({ steps: L.steps.filter(([k]) => filt === 'all' || k === filt) }); if (!list.length) return;
     run = { list, i: 0, waiting: false }; openNext();
@@ -184,6 +192,19 @@
     payLoading = true;
     api('/collections/pending').then((r) => { payOpen = Number(r && r.totals && r.totals.outstanding) || 0; payAt = Date.now(); render(); }).catch(() => { payAt = Date.now(); }).finally(() => { payLoading = false; });
   }
+  // 23 Dec 2026 (dealer brief F): dealers waiting for this engineer (open dealer messages they answer, open dealer
+  // quotation requests on their enquiries), GET /api/dealer-admin/my-waiting; at most once a minute.
+  let dlrItems = []; let dlrAt = 0; let dlrLoading = false;
+  function loadDealerWaiting() {
+    if (dlrLoading || Date.now() - dlrAt < 60000 || typeof api !== 'function') return;
+    dlrLoading = true;
+    api('/dealer-admin/my-waiting').then((r) => { dlrItems = (r && r.items) || []; dlrAt = Date.now(); render(); }).catch(() => { dlrAt = Date.now(); }).finally(() => { dlrLoading = false; });
+  }
+  function dealerStrip() {
+    loadDealerWaiting();
+    if (!dlrItems.length) return '';
+    return `<section class="smd-dealer" aria-label="Dealers waiting for you"><h3>Dealers waiting for you <span>${num(dlrItems.length)}</span></h3><ul>${dlrItems.slice(0, 5).map((i) => `<li><span><b>${esc(i.dealer || 'Dealer')}</b> · ${esc(i.label)}${i.lead_id ? ` · ${esc(i.lead_id)}` : ''}${i.text ? `<br><span class="smd-dealer-t">${esc(i.text)}</span>` : ''}</span>${i.lead_id ? `<button type="button" class="smd-main" data-smd="open" data-lead="${esc(i.lead_id)}">Open</button>` : ''}</li>`).join('')}</ul>${dlrItems.length > 5 ? `<p class="smd-dealer-t">and ${num(dlrItems.length - 5)} more</p>` : ''}</section>`;
+  }
   function ribbon(L) {
     loadPayOpen();
     const t0 = today();
@@ -198,7 +219,7 @@
     const by = Object.fromEntries(L.steps.map(([k, , , items]) => [k, items]));
     const all = L.steps.flatMap(([, , , items]) => items);
     const quotes = quotationQueue();
-    const boxes = [['all', 'All calls', all], ['fresh', 'Fresh leads', by.fresh], ['follow', 'Follow-ups', by.follow], ['pay', 'Payment follow-ups', by.pay], ['quote', 'Quotation follow-ups', quotes]];
+    const boxes = [['all', 'All calls', all], ['fresh', 'New enquiries', by.fresh], ['follow', 'Follow-ups', by.follow], ['pay', 'Payment follow-ups', by.pay], ['quote', 'Quotation follow-ups', quotes]];
     return `<div class="exec-pipeline-ribbon smd-ribbon" role="tablist" aria-label="Filter today’s work">${boxes.map(([k, label, items], n) => `<div role="tab" aria-selected="${k === 'quote' ? tab === 'quotations' : filt === k}" class="exec-stage-card smd-rc${(k === 'quote' ? tab === 'quotations' : filt === k) ? ' active' : ''}${items.length ? '' : ' smd-rc-empty'}${k === 'pay' && items.length ? ' smd-rc-pay' : ''}" data-filt="${k}" tabindex="0" title="Show ${esc(label.toLowerCase())}">
         <div class="exec-stage-label"><span class="smd-rc-n">${n + 1}</span><span class="smd-plan-l">${esc(label)}</span></div>
         <div class="exec-stage-count">${num(items.length)}</div>
@@ -209,30 +230,33 @@
     const r = reason(t); const w = when(t);
     const name = String(t.lead_name || 'Customer'); const [who, company] = name.split(' · ');
     const lead = esc(t.lead_id || '');
+    // 18 Dec 2026 (D4): no call or WhatsApp button while Inside Sales verifies the number; the card says why.
+    const held = uncallable(t) === 'number to verify';
     const canLog = t.lead_id && typeof canUseQuickCall === 'function' && canUseQuickCall();
     const primary = t._kind === 'collection'
       ? `<button type="button" class="smd-main" data-smd="pay" data-order="${esc(t.order_id)}">Report payment</button>`
       : t._kind === 'response' ? `<button type="button" class="smd-main" data-smd="review" data-lead="${lead}">Review response</button>`
       : t._kind === 'quote_response' ? `<button type="button" class="smd-main" data-smd="review-quote" data-quote="${esc(t.id)}">Review quote</button>`
-      : canLog ? `<button type="button" class="smd-main quick-update-btn" data-quick-lead="${lead}" data-smd="log" data-lead="${lead}"${/\bAMC\b/i.test(String(t.type || '')) ? ` data-ctx="amc" data-ctx-note="${esc(String(t.notes || t.type || '').slice(0, 200))}"` : ''}>Log call</button>`
+      : canLog ? `<button type="button" class="smd-main quick-update-btn" data-quick-lead="${lead}" data-smd="log" data-lead="${lead}"${/\bAMC\b/i.test(String(t.type || '')) ? ` data-ctx="amc" data-ctx-note="${esc(String(t.notes || t.type || '').slice(0, 200))}"` : ''}>${held ? 'View' : 'Open'}</button>`
         : `<button type="button" class="smd-main" data-smd="open" data-lead="${lead}">Open</button>`;
     const menu = [
       t._kind === 'task' ? `<button type="button" role="menuitem" data-smd="resched" data-task="${esc(t.id)}">Reschedule</button>` : '',
       t._kind === 'task' ? `<button type="button" role="menuitem" data-smd="done" data-task="${esc(t.id)}">Mark done</button>` : '',
-      t.lead_id ? `<button type="button" role="menuitem" data-smd="open" data-lead="${lead}">Open enquiry</button>` : '',
-      t.lead_phone ? `<button type="button" role="menuitem" data-smd="wa" data-phone="${esc(t.lead_phone)}">WhatsApp</button>` : '',
+      t.lead_id && !canLog ? `<button type="button" role="menuitem" data-smd="open" data-lead="${lead}">Open</button>` : '', // 18 Dec 2026 (Batch 2): the main button already opens the customer
+      t.lead_phone && !held ? `<button type="button" role="menuitem" data-smd="wa" data-phone="${esc(t.lead_phone)}">WhatsApp</button>` : '',
     ].filter(Boolean).join('');
     return `<li class="smd-card ${w.tone === 'red' ? 'is-late' : ''}">
       <span class="smd-av" aria-hidden="true">${esc(who.trim().charAt(0).toUpperCase() || '?')}</span>
       <div class="smd-main-col">
         <div class="smd-who"><b>${esc(who)}</b>${company ? `<span>${esc(company)}</span>` : ''}</div>
         <div class="smd-why"><span class="smd-tag smd-tag-${esc(r.tag.toLowerCase().replace(/[^a-z]+/g, '-'))}">${esc(r.tag)}</span><span class="smd-text" title="${esc(r.text)}">${esc(r.text)}</span></div>
+        ${held ? '<div class="smd-req"><b>Number being verified by Inside Sales.</b> Calling and WhatsApp start again when it is confirmed.</div>' : ''}
         ${t._kind !== 'newlead' && reqSum[t.lead_id] ? `<div class="smd-req" title="${esc(reqSum[t.lead_id])}"><span aria-hidden="true">📋</span> ${esc(reqSum[t.lead_id])}</div>` : ''}
       </div>
       <span class="smd-when ${w.tone}">${esc(w.text)}</span>
       <div class="smd-acts">
         ${primary}
-        ${t.lead_phone && t.lead_id ? `<button type="button" class="smd-icon" data-smd="call" data-lead="${lead}" title="Call ${esc(t.lead_phone)}" aria-label="Call ${esc(who)}">📞</button>` : ''}
+        ${t.lead_phone && t.lead_id && !held ? `<button type="button" class="smd-icon" data-smd="call" data-lead="${lead}" title="Call ${esc(t.lead_phone)}" aria-label="Call ${esc(who)}">📞</button>` : ''}
         ${menu ? `<div class="smd-more"><button type="button" class="smd-icon" data-smd="menu" aria-haspopup="true" aria-expanded="false" aria-label="More actions for ${esc(who)}">⋯</button><div class="smd-menu" role="menu" hidden>${menu}</div></div>` : ''}
       </div></li>`;
   }
@@ -245,7 +269,7 @@
   function focusedQueue() {
     const w = window._myWork || {};
     const all = (typeof window.buildMyDayItems === 'function' ? window.buildMyDayItems() : []).filter(active);
-    if (focusMode === 'calls') return { title: 'Calls to make', items: filterMachineItems(all).filter((t) => t.due_date && t.due_date <= today()), kind: 'tasks' };
+    if (focusMode === 'calls') return { title: 'Calls to make', items: filterMachineItems(all).filter((t) => (t.due_date && t.due_date <= today()) || (typeof window.isMyDayOverdue === 'function' && window.isMyDayOverdue(t))), kind: 'tasks' };
     if (focusMode === 'uncontacted') return { title: 'Uncontacted enquiries', items: filterMachineItems((w.new_leads || []).map((l) => ({ ...l, lead_id: l.id, lead_name: l.name, lead_phone: l.phone, _kind: 'newlead', notes: 'First call' }))), kind: 'tasks' };
     if (focusMode === 'quotations') return { title: 'Quotations to follow up', items: filterMachineItems((w.quotations_awaiting_followup || []).map((q) => ({ ...q, lead_id: q.lead_id, lead_name: q.lead_name || 'Customer', _kind: 'quote', notes: `Quotation ${q.quote_no || q.number || q.id}` }))), kind: 'quotes' };
     if (focusMode === 'orders') return { title: 'Orders to follow up or collect', items: filterMachineItems((w.orders_requiring_followup || []).map((o) => ({ ...o, lead_id: o.lead_id, lead_name: o.lead_name || 'Customer', _kind: 'order', notes: `Order ${o.order_no || o.order_number || o.id}` }))), kind: 'orders' };
@@ -364,8 +388,9 @@
     }
     const narrow = window.matchMedia && window.matchMedia('(max-width: 700px)').matches;
     box.innerHTML = `
-      <p class="smd-sum"><span>${tab === 'focus' && focusedQueue() ? `<b>${num(focusedQueue().items.length)}</b> ${esc(focusedQueue().title.toLowerCase())}` : tab === 'quotations' ? `<b>${num(quoteCount)}</b> quotation follow-ups` : tab === 'completed' ? `<b>${num(completed.length)}</b> activities completed today` : due ? `<b>${num(due)}</b> call${due === 1 ? '' : 's'} due${dueCustomers !== due ? ` for <b>${num(dueCustomers)}</b> customer${dueCustomers === 1 ? '' : 's'}` : ''}${L.late.length ? ` · <b class="late">${num(L.late.length)} ${L.late.length === 1 ? 'is' : 'are'} late</b>` : ''}` : 'No calls due right now'}</span>
-        ${(() => { const q = queueOf({ steps: L.steps.filter(([k]) => filt === 'all' || k === filt) }); return q.length && tab === 'now' ? `<button type="button" class="smd-start" data-smd-start="1">▶ Start calling · ${num(q.length)} customer${q.length === 1 ? '' : 's'}</button>${(() => { const sk = skippedOf({ steps: L.steps.filter(([k]) => filt === 'all' || k === filt) }); return sk ? ` <small class="smd-skip">${num(sk)} left out: number to verify or e-mail only</small>` : ''; })()}` : ''; })()}</p>
+      <p class="smd-sum"><span>${tab === 'focus' && focusedQueue() ? `<b>${num(focusedQueue().items.length)}</b> ${esc(focusedQueue().title.toLowerCase())}${focusMode === 'calls' ? callsNote(focusedQueue().items) : ''}` : tab === 'quotations' ? `<b>${num(quoteCount)}</b> quotation follow-ups` : tab === 'completed' ? `<b>${num(completed.length)}</b> activities completed today` : due ? `<b>${num(due)}</b> call${due === 1 ? '' : 's'} due${dueCustomers !== due ? ` for <b>${num(dueCustomers)}</b> customer${dueCustomers === 1 ? '' : 's'}` : ''}${L.late.length ? ` · <b class="late">${num(L.late.length)} ${L.late.length === 1 ? 'is' : 'are'} late</b>` : ''}` : 'No calls due right now'}</span>
+        ${(() => { const q = queueOf({ steps: L.steps.filter(([k]) => filt === 'all' || k === filt) }); return q.length && tab === 'now' ? `<button type="button" class="smd-start" data-smd-start="1">▶ Start calling · ${num(q.length)} customer${q.length === 1 ? '' : 's'}</button>${(() => { const sk = skippedOf({ steps: L.steps.filter(([k]) => filt === 'all' || k === filt) }); return sk ? ` <small class="smd-skip">${num(sk)} not included: number being verified or e-mail only</small>` : ''; })()}` : ''; })()}</p>
+      ${tab === 'focus' ? '' : dealerStrip()}
       ${tab === 'focus' ? '' : `<div class="smd-tabs" role="tablist" aria-label="My Day">${tabs.map(([k, l, n]) => `<button type="button" role="tab" aria-selected="${tab === k}" class="smd-tab${tab === k ? ' on' : ''}" data-tab="${k}" aria-label="${esc(l)}, ${num(n)}">${esc(narrow ? ({ now: 'To call', quotations: 'Quotes', responses:'Responses', completed:'Done', later: 'Later', nostep: 'No step' })[k] : l)} <span>${num(n)}</span></button>`).join('')}</div>`}
       ${tab === 'focus' ? '' : ribbon(L)}
       <div class="smd-body" role="tabpanel">${body}</div>

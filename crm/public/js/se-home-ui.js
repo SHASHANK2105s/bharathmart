@@ -80,7 +80,7 @@
       const overdue = t.due_date < today;
       return `<li><div class="seh-li-main"><b>${esc(t.lead_name || t.lead_id || 'Customer')}</b>
         <span>${esc(t._kind === 'newlead' ? 'New enquiry' : (t.type || 'Call'))}${t.due_at ? ` · ${esc(fmtTime(t.due_at))}` : ''}${overdue ? ' · <em class="seh-late">overdue</em>' : ''}</span></div>
-        ${t.lead_id && typeof window.canUseQuickCall === 'function' && window.canUseQuickCall() ? `<button type="button" class="seh-mini" data-log="${esc(t.lead_id)}">Log call</button>` : ''}</li>`;
+        ${t.lead_id && typeof window.canUseQuickCall === 'function' && window.canUseQuickCall() ? `<button type="button" class="seh-mini" data-log="${esc(t.lead_id)}">Open</button>` : ''}</li>`;
     }).join('')}</ul>`;
     body.querySelectorAll('[data-log]').forEach((b) => { b.onclick = () => window.openQuickCall(b.dataset.log); });
   }
@@ -95,7 +95,7 @@
     const list = visitsCache.filter((v) => v.status !== 'cancelled' && (v.status !== 'completed' || String(v.scheduled_date) >= today))
       .sort((a, b) => String(a.scheduled_date).localeCompare(String(b.scheduled_date)));
     $('sehVisitsCard').querySelector('[data-count]').textContent = list.length ? `(${list.length})` : '';
-    if (!list.length) { body.innerHTML = '<p class="seh-empty">No visits planned. Book one from Log call ("Wants a visit") or Visits.</p>'; return; }
+    if (!list.length) { body.innerHTML = '<p class="seh-empty">No visits planned. Book one from a customer (Sales tab, “Book a visit”) or Visits.</p>'; return; }
     body.innerHTML = `<div class="se-table-container"><table class="se-dashboard-table"><thead><tr><th>Customer</th><th>Purpose</th><th>Date</th><th>Status</th></tr></thead><tbody>
       ${list.slice(0, 10).map((v) => `<tr><td><b>${esc(v.customer_name || v.item || v.lead_id || '')}</b></td><td>${esc(v.purpose || '')}</td>
         <td>${esc(String(v.scheduled_date || '').split('-').reverse().join('/'))}${v.scheduled_date === today ? ' <span class="seh-today">today</span>' : ''}</td>

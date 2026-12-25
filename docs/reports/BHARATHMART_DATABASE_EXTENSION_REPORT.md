@@ -1,10 +1,20 @@
 # BHARATHMART — DATABASE EXTENSION REPORT
 
-- **Migration Applied:** `20261210120000_master_commercial_service_expansion` (`61` total migrations cleanly applied via `npx prisma migrate deploy` on PostgreSQL 18.4, zero drift, `@prisma/client v5.22.0` regenerated).
-- **Additive Non-Destructive Guarantees:** Preserved every existing table and legacy column (including retaining `Order.deliverySpeedCharge` in `schema.prisma` to eliminate any accidental `DROP COLUMN`).
+- **Git Branch / Baseline:** `v5-commercial-expansion` @ `764fa65` (with subsequent local parity updates verified on isolated QA database).
+- **Latest Migrations Applied:**
+  - `20261210120000_master_commercial_service_expansion`
+  - `20261223133000_master_commercial_parity_extensions`
+  - **Total Migrations Verified:** `68` migration directories validated via `npx prisma validate` and applied cleanly via `npx prisma migrate deploy` on PostgreSQL (`bharathmart_qa`, `350` users, `345` products seeded), zero drift, Prisma client regenerated.
+- **Additive Non-Destructive Guarantees:** Preserved every existing table and legacy column (including retaining `Order.deliverySpeedCharge` in `schema.prisma` to eliminate accidental `DROP COLUMN`).
 - **Schema Extensions Added (`schema.prisma`):**
   - **Enums:** `ProductType`, `ProductRelationType`, `ServicePricingModel`, `ServiceWorkOrderStatus`.
-  - **Extended Existing Models:** `Product` (`productType`, `modelNumber`, `isCustomizable`, `installationAvailable`, `deliveryEstimateDays`), `SellerProfile` (`isServiceProvider`), `Order` (`transactionRefId`), `Quotation` (`versionNumber`), `BuyerPurchaseOrder` (`supplierStatus`, `supplierAcceptedAt`, `supplierRejectionNote`, `revisionNumber`, `invoiceReconciled`, `reconciledInvoiceNo`).
+  - **Extended Existing Models:**
+    - `Product`: added `productType`, `modelNumber`, `isCustomizable`, `installationAvailable`, `deliveryEstimateDays`, plus `barcode` (indexed) in `20261223133000_master_commercial_parity_extensions`.
+    - `ProductVariant`: added `barcode`.
+    - `CartItem` & `OrderItem`: added per-item `giftWrap` (`Boolean`) and `giftMessage` (`String?`).
+    - `StockAlert`: added `priceDropTarget` (`Float?`) and `priceDropNotifiedAt` (`DateTime?`).
+    - `TechnicianProfile`: added `shiftScheduleJson` (`Json?`) and `maxDailyJobs` (`Int`).
+    - `SellerProfile` (`isServiceProvider`), `Order` (`transactionRefId`), `Quotation` (`versionNumber`), `BuyerPurchaseOrder` (`supplierStatus`, `supplierAcceptedAt`, `supplierRejectionNote`, `revisionNumber`, `invoiceReconciled`, `reconciledInvoiceNo`).
   - **Catalogue & Cart Models:** `ProductRelation`, `SavedCart`, `ProductServiceAddon`.
   - **B2B Models:** `QuotationRevision`, `PurchaseOrderShipment`, `BusinessPaymentTermApproval`.
   - **Unified Transaction Group:** `MarketplaceTransaction` (`PRODUCT_ONLY`, `SERVICE_ONLY`, `HYBRID_PRODUCT_SERVICE`).

@@ -1,23 +1,21 @@
-# BHARATHMART — END-TO-END TEST REPORT (JOURNEYS A–L)
+# BHARATHMART — END-TO-END TEST REPORT
 
 ## 1. Automated Verification Executed After Final Code Edits
 
-| Suite / Runner | Command / Task | Result | Coverage Summary |
+| Suite / Package | Command | Result | Coverage Summary |
 |---|---|---|---|
-| **Backend Schema & Build** | `npx prisma validate` & `npm run build` (`task-1218`) | **PASS (`0` errors)** | `61` migrations applied cleanly on PG18 (`127.0.0.1:15432`); `tsc` clean |
-| **Backend Vitest Suite (Full PG18 E2E)** | `npx vitest run --no-file-parallelism --testTimeout=30000` (`task-1218`) | **PASS (`22/22` files, `133/133` tests, `0` failed, `0` skipped)** | Journeys A–L, Master Commercial & Service Expansion (`master_commercial_journeys.test.ts`), V3–V9 reliability/OWASP/RMA/KYC/GST/RBAC |
-| **Backend Domain Scripts** | `test:buybox` & `test:media` (`task-1218`) | **PASS (`5/5` BuyBox + `17/17` Media)** | Multi-seller Buy Box ranking & SHA-256/perceptual hash anti-piracy |
-| **Frontend TypeScript, RTL & Build** | `npx tsc --noEmit`, `npx vitest run --no-file-parallelism`, `npm run build` (`task-1233`) | **PASS (`7/7` files, `28/28` tests, `2,447` modules + SW `183` entries)** | `commercial_service_ui.test.tsx` (`ServiceMarketplace`, `ServiceProviderTab`, `BuyerServicesTab`, `ServiceOpsAdminTab`) + V2–V6 regressions |
-| **Mobile Screen Wiring & Expo Android Bundle** | `MOBILE_NAV_CHECK` & `npx expo export --platform android` (`task-1121`) | **PASS (`38/38` screens wired, `1,005` modules -> `.hbc`)** | `AppEntry-debe6127c45895f693a24e82c3dcaed3.hbc` compiled offline cleanly |
-| **Live Headless Chromium CDP Service Panels Smoke** | `node qa_service_cdp_smoke.mjs` (`task-1254`) | **PASS (`4/4` live views, `0` JS errors, `0` HTTP 500)** | `/services` (`3032` chars), `/dashboard/buyer?tab=services` (`3072`), `/dashboard/seller?tab=services` (`2556`), `/admin?tab=serviceOps` (`3591`) |
+| **Backend Schema & Build** | `npx prisma validate` & `npm run build` | **PASS (`0` errors)** | `68` migration directories validated on PostgreSQL `bharathmart_qa`; `tsc` clean |
+| **Backend Full E2E Vitest Suite** | `npm test` (`vitest run` against `bharathmart_qa`, `BypassSandbox: true`) | **PASS (`31/31` files, `171/171` tests, `0` failed, `0` skipped)** | Duration `21.33s`; covers B2C, B2B procurement, Services (`master_commercial_journeys.test.ts` + `master_commercial_parity_gaps.test.ts`), V3–V9 reliability, OWASP, RMA, KYC, GST, and RBAC |
+| **Backend Doctor Diagnostic** | `npm run doctor` | **PASS (`8` passed, `3` warnings, `0` failures)** | DB connected (`271.43ms`, `350` users, `345` products); warnings: Redis in-memory fallback, `AV_SCAN_MODE=disabled`, default `MOCK` payment gateways |
+| **Frontend TypeScript, RTL & PWA Build** | `npx tsc --noEmit`, `npx vitest run`, `npm run build` | **PASS (`15/15` files, `60/60` tests, `0` failed, `2,473` Vite modules)** | Includes new `tests/master_commercial_parity_ui.test.tsx` (`4/4` tests), `commercial_service_ui.test.tsx` (`4/4`), `v2`–`v6`, `criteria_rating_ui.test.tsx`, `visual_design_system.test.tsx`; SW built (`dist/sw.js`, `167` entries / `3364.13 KiB`) |
+| **Mobile Navigation, AST & i18n Check** | `npm test` (`node scripts/verify-mobile.js`) | **PASS (`71` files, `56` screens)** | Zero AST syntax errors; all navigation targets verified against `56` registered screens; i18n locales verified |
+| **CRM Integration CI Suite** | `npm run test:ci` | **PASS (`0` failed)** | `bharatmart-webhook-verification.js` PASS, `website-webhook-verification.js` PASS, `credential-free-enhancements-verification.js` **`64/64` checks passed** |
+| **Python AI Microservices Syntax Check** | `python -m py_compile` across `ai-services/**/*.py` | **PASS (`0` errors)** | Clean bytecode compilation across all Python AI service modules |
 
-## 2. Journey Coverage Matrix (A–L)
-
-| Journey | Scenario | Test File / Suite | Verdict |
-|---|---|---|---|
-| **Journey A & E** | B2C discovery, cart, checkout, paid cancel refund/ledger, GST invoice, seller registration & KYC | `final_production_audit.test.ts`, `v9_production_activation.test.ts`, `panel_rbac_parity.test.ts` | **PASS (PG18 + Mock Adapters)** |
-| **Journey B & G** | B2B RFQ, Quote revisions v1->v2, comparison matrix, Enterprise requisitions/POs, supplier PO accept/partial ship/invoice reconcile & verified payment-term gating | `b2bProcurement.routes`, `master_commercial_journeys.test.ts` | **PASS (PG18)** |
-| **Journey C & F** | Service category creation, unified seller+provider onboarding, service listing + sponsored disclosure, technician, quote revision, 12-state WorkOrder lifecycle, direct gateway settlement, commission ledger & 5-axis `ServiceReview`, AMC contract | `master_commercial_journeys.test.ts` | **PASS (PG18 + Mock Payment)** |
-| **Journey D** | Product ecosystem (spares + linked service add-on) + `POST /api/commerce/unified-checkout` (`MarketplaceTransaction` `HYBRID_PRODUCT_SERVICE`) | `master_commercial_journeys.test.ts` | **PASS (PG18)** |
-| **Journey H, I, J & L** | Admin verification & compliance checklist, consolidated analytics, duplicate webhook/payment fail/refund, stock concurrency, and cross-account/technician RBAC blocking (`403`) | `v7_launch_assurance.test.ts`, `v9_audit_hardening.test.ts`, `master_commercial_journeys.test.ts` | **PASS (PG18)** |
-| **Journey K** | Service rescheduling (`RESCHEDULED`), booking cancellation (`CANCELLED`), and Admin SLA breach sweep | `master_commercial_journeys.test.ts` | **PASS (PG18)** |
+## 2. Newly Added Parity Verification Tests ([master_commercial_parity_gaps.test.ts](file:///C:/samp/backend/tests/master_commercial_parity_gaps.test.ts) & [master_commercial_parity_ui.test.tsx](file:///C:/samp/frontend/tests/master_commercial_parity_ui.test.tsx))
+1. **Guest telemetry & Barcode/Spares Search:** Verifies `optionalAuth` returns `200` on guest AI search/compatibility calls, barcode exact lookup, and 7-intent unified search returning spares & technicians.
+2. **Price-Drop Alerts:** Verifies `POST|DELETE /api/stock-alerts/price-drop/:id` triggers buyer notifications on price drop.
+3. **Cart Gift Wrap, Atomic Bundle Deduction & Linked Installations:** Verifies `CartItem`/`OrderItem` `giftWrap`+`giftMessage`, atomic `BUNDLE_COMPONENT` stock deduction, and automatic linked `ServiceBooking` + `ServiceWorkOrder` creation on checkout.
+4. **Technician Shifts, Slot Blocking & AMC Ledger:** Verifies `availabilityJson` & `shiftScheduleJson`/`maxDailyJobs` enforcement, sponsored service telemetry, and immutable ledger recording for AMC contracts.
+5. **Hourly Recurring Procurement Scheduler:** Verifies `runDueRecurringProcurementSchedules` executes due schedules.
+6. **Non-Mock Gateway Flows & Web Parity Regression UI:** Verifies non-mock Razorpay checkout sessions (`/unified-checkout` & `/monetisation/subscriptions`) and frontend `Header`, `SearchResults` 5-entity tabs, `Suppliers` side-by-side compare, and `Compare` dynamic specs.

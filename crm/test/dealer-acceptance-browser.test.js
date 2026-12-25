@@ -130,6 +130,7 @@ async function run() {
   const IS = addUser('Isha Inside Sales (test)', 'is.ka@accept.test', 'inside_sales', 'Karnataka', { scope: 'state_wise' });
   const SUP = addUser('Sam Service Coordinator (test)', 'support.ka@accept.test', 'support', 'Karnataka', { scope: 'state_wise' });
   db.prepare("UPDATE users SET action_permissions = ? WHERE id = ?").run(JSON.stringify({ service_assignment: ['V', 'E'] }), SUP);
+  const SMG = addUser('Service Manager KA (test)', 'sm.assign@accept.test', 'service_manager', 'Karnataka', { scope: 'state_wise' });
   const STORES = addUser('Stores (test)', 'stores@accept.test', 'purchase_stores', 'Karnataka', { scope: 'all_india' });
   db.prepare("UPDATE users SET state = 'Karnataka', branch = 'Karnataka' WHERE id = ?").run(PROD);
   tb.checkInToday(db, [seP, seB, seC, seT, IS, SUP]);
@@ -195,6 +196,7 @@ async function run() {
 
   await T('SA-01b', 'Dealers & Accounts', 'Super Admin', 'Create a dealer portal login from the Control Centre (reason required)', 'Login created with a one-time password; audit entry carries the reason', async (e) => {
     await saPage('dashboard'); e.push(await shot('sa', 'SA-01b-dealers-accounts'));
+    await waitFor(() => ev(`!!document.querySelector('#sacPanelBody [data-dlr-open="${DA.id}"]')`), 'dealer row in the list', 15000);
     await ev(`document.querySelector('#sacPanelBody [data-dlr-open="${DA.id}"]').click(); true`);
     await waitFor(() => ev(`!!document.querySelector('#dlaPane [data-act="newlogin"]')`), 'dealer page', 15000);
     await ev(`document.querySelector('#dlaPane [data-act="newlogin"]').click(); true`);
@@ -328,11 +330,11 @@ async function run() {
   await T('MT-03f', 'New Enquiry', 'Dealer', 'PIN code left empty', 'Allowed (PIN is optional in the existing rule)', async () => {
     const l = leadBy('9811500001'); return { ok: !!l && !l.pincode, actual: `${l && l.id} pincode=${l && l.pincode}` };
   }, 'api');
-  await T('MT-03g', 'New Enquiry', 'Dealer', 'Same phone as one of my own enquiries', 'Refused with the existing enquiry number (no second enquiry)', async (e) => {
+  await T('MT-03g', 'New Enquiry', 'Dealer', 'Same phone as one of my own enquiries (same day)', 'Refused as an accidental repeat with the existing enquiry number (no second enquiry) - owner decision D-1, 19 Dec', async (e) => {
     const before = db.prepare('SELECT COUNT(*) n FROM leads').get().n;
     const r = await reg({ ...base, company: 'Kaveri Test Foods', phone: '9811500001' });
     e.push(await shot('dealer', 'MT-03g-own-duplicate'));
-    return { ok: db.prepare('SELECT COUNT(*) n FROM leads').get().n === before && /already one of your enquiries/.test(r.err + r.text), actual: `"${(r.err || r.text).slice(0, 140)}"` };
+    return { ok: db.prepare('SELECT COUNT(*) n FROM leads').get().n === before && /(already one of your enquiries|It was not sent again)/.test(r.err + r.text) && /ENQ-\d+/.test(r.err + r.text), actual: `"${(r.err || r.text).slice(0, 140)}"` };
   });
   await T('MT-03h', 'New Enquiry', 'Dealer', 'Phone / email already registered by someone else (dealer B)', 'Warning without revealing the other customer; "send for a Technopac check" creates a duplicate check, not a new enquiry', async (e) => {
     await api('POST', '/dealer-portal/enquiries', DB1, { name: 'Other Buyer', company: 'Other Test Co', phone: '9811500007', email: 'buyer@other.accept.test', city: C1, state: 'Karnataka', product_category: 'Test VFFS 300', description: 'B customer' });
@@ -562,6 +564,8 @@ async function run() {
     return { ok: po.status === 201 && !!OID && o.confirmation_status !== 'confirmed' && !(d.body.rows || []).some((x) => x.id === OID), actual: `PO ${po.status}; order ${OID} ${o && o.confirmation_status}; dealer rows ${(d.body.rows || []).length}` };
   }, 'api');
   await T('MT-08b', 'Orders & Dispatch', 'State Head + Dealer', 'Order confirmed by the State Head', 'Dealer sees "Order Confirmed"; dashboard Confirmed Orders = 1; notification', async (e) => {
+    // 19 Dec 2026: since 13 Dec (SE D1) an order is confirmed only with a payment plan; same fixture as the other suites.
+    require('./_bootstrap').givePaymentPlan(OID);
     const c = await api('POST', `/orders/${OID}/confirm`, SH, {});
     await openAs(A1); await nav('orders'); const t = await rowText(OID); e.push(await shot('dealer', 'MT-08b-order-confirmed'));
     const d = await api('GET', '/dealer-portal/dashboard?period=all', A1); const card = (d.body.summary || []).find((x) => x.key === 'orders');
@@ -584,10 +588,12 @@ async function run() {
     await ev(`document.querySelector('#dlrPane .dlr-subtab[data-sub="dispatch"]')?.click(); true`); await sleep(1500); const t2 = await pane(); e.push(await shot('dealer', 'MT-08d-dispatch-details'));
     return { ok: r.status === 200 && /Dispatched/.test(t) && /LR-ACC-001/.test(t2), actual: `dispatch ${r.status} ${r.body.error || ''}; list shows Dispatched=${/Dispatched/.test(t)}; LR shown=${/LR-ACC-001/.test(t2)}` };
   });
-  await T('MT-08e', 'Orders & Dispatch', 'Production + State Head + Dealer', 'Installation scheduled (delivery reached)', 'Dealer sees "Delivered"', async (e) => {
+  // 23 Dec 2026 (decision G): Production / Dispatch records the official delivery with evidence; the dealer only sees it.
+  await T('MT-08e', 'Orders & Dispatch', 'Production + State Head + Dealer', 'Production records the delivery (with proof), installation scheduled', 'Dealer sees "Delivered"', async (e) => {
+    const rec = await multipart(`/orders/${OID}/delivery`, PROD, { delivered_on: today(), received_by: 'Test receiver' }, { field: 'evidence', buf: PNG, type: 'image/png', name: 'pod.png' });
     const s1 = await api('PATCH', `/orders/${OID}`, PROD, { stage: 'Installation' }); const s2 = await api('POST', `/orders/${OID}/installation/assign`, SH, { engineer_id: users.serviceKA });
     await openAs(A1); await nav('orders'); const t = await rowText(OID); e.push(await shot('dealer', 'MT-08e-delivered'));
-    return { ok: s1.status === 200 && /Delivered/.test(t), actual: `installation stage ${s1.status}, assign ${s2.status}; dealer shows Delivered=${/Delivered/.test(t)}` };
+    return { ok: rec.status === 200 && s1.status === 200 && /Delivered/.test(t), actual: `delivery recorded ${rec.status} ${rec.body.error || ''}; installation stage ${s1.status}, assign ${s2.status}; dealer shows Delivered=${/Delivered/.test(t)}` };
   });
   await T('MT-08f', 'Orders & Dispatch', 'Dealer', 'Dealer cannot confirm, verify payment, release or change dispatch', 'All refused (403)', async () => {
     const r = await Promise.all([api('POST', `/orders/${OID}/confirm`, A1, {}), api('POST', `/orders/${OID}/financial-clearance`, A1, {}), api('PATCH', `/orders/${OID}`, A1, { stage: 'Installed' }), api('PATCH', `/orders/${OID}/dispatch`, A1, { dispatch_reference: 'X' })]);
@@ -607,12 +613,13 @@ async function run() {
     const sc = TKT && db.prepare('SELECT * FROM service_complaints WHERE id = ?').get(TKT);
     return { ok: !!sc && /Sealing jaw/.test(await pane()), actual: `request ${row.id} -> ticket ${TKT} status=${sc && sc.status}` };
   });
-  await T('MT-09b', 'Service Requests', 'Service Coordinator + Dealer', 'Service Coordinator assigns an engineer; status visible to the dealer', 'Dealer sees the updated status', async (e) => {
-    const r = await api('PATCH', `/service-complaints/${TKT}/reassign`, SUP, { owner_id: users.serviceKA, reason: 'Nearest engineer' });
+  await T('MT-09b', 'Service Requests', 'Service Manager + Dealer', 'The coordinator cannot assign; the Service Manager assigns an engineer; status visible to the dealer', 'Dealer sees the updated status', async (e) => {
+    const no = await api('PATCH', `/service-complaints/${TKT}/reassign`, SUP, { owner_id: users.serviceKA, reason: 'Nearest engineer' });
+    const r = await api('PATCH', `/service-complaints/${TKT}/reassign`, SMG, { owner_id: users.serviceKA, reason: 'Nearest engineer' });
     await openAs(A1); await nav('service'); const t = await pane(); e.push(await shot('dealer', 'MT-09b-service-status'));
     const d = await api('GET', `/dealer-portal/service/${TKT}`, A1); const row = await rowText(TKT);
     const sc = db.prepare('SELECT owner_id FROM service_complaints WHERE id = ?').get(TKT);
-    return { ok: r.status === 200 && sc.owner_id === users.serviceKA && !!d.body.status_label && row.includes(d.body.status_label), actual: `assign ${r.status} ${r.body.error || ''}; dealer detail status "${d.body.status_label || ''}"; list row shows it=${row.includes(d.body.status_label || '??')}` };
+    return { ok: no.status === 403 && r.status === 200 && sc.owner_id === users.serviceKA && !!d.body.status_label && row.includes(d.body.status_label), actual: `coordinator ${no.status}; assign ${r.status} ${r.body.error || ''}; dealer detail status "${d.body.status_label || ''}"; list row shows it=${row.includes(d.body.status_label || '??')}` };
   });
   await T('MT-09c', 'Service Requests', 'Dealer', 'Missing description, unauthorised customer (dealer B\'s enquiry), bad attachment type', 'All refused', async () => {
     const bLead = db.prepare("SELECT id FROM leads WHERE dealer_id = 'DLR-ACC-B' LIMIT 1").get().id;
@@ -673,8 +680,9 @@ async function run() {
     const keys = await ev(`[...document.querySelectorAll('#dlrPane [data-report]')].map((b) => b.dataset.report)`);
     const r = await api('GET', '/dealer-portal/reports?report=enquiries&period=all', A1); const own = db.prepare('SELECT COUNT(*) n FROM leads WHERE dealer_id = ?').get(DA.id).n;
     const conv = await api('GET', '/dealer-portal/reports?report=conversion&period=all', A1);
+    const list = await api('GET', '/dealer-portal/enquiries?period=all&size=200', A1); // 23 Dec (DEF-07): report = the dealer's Enquiries list (saved leads + requests waiting for the duplicate check)
     await ev(`document.querySelector('#dlrPane [data-report="conversion"]').click(); true`); await sleep(1500); e.push(await shot('dealer', 'MT-14-conversion-report'));
-    return { ok: keys.length === 7 && r.body.rows.length === own && !JSON.stringify(r.body.rows).includes('Other Test Co'), actual: `reports ${keys.length}; enquiry rows ${r.body.rows.length} vs dealer A enquiries ${own}; conversion ${JSON.stringify(conv.body.rows)}` };
+    return { ok: keys.length === 7 && r.body.rows.length === list.body.total && r.body.rows.length >= own && !JSON.stringify(r.body.rows).includes('Other Test Co'), actual: `reports ${keys.length}; enquiry rows ${r.body.rows.length} vs dealer A list ${list.body.total} (saved leads ${own}); conversion ${JSON.stringify(conv.body.rows)}` };
   });
   await T('MT-14b', 'Reports', 'Dealer', 'CSV download is audited; switched off it is refused', 'CSV 200 + audit; with export off: 403 and no button', async (e) => {
     const c = await ev(`fetch('/api/dealer-portal/reports/export?report=enquiries&period=all').then(async (r) => ({ s: r.status, t: r.headers.get('content-type') }))`);
@@ -812,8 +820,11 @@ async function run() {
     return { ok: r.status === 409 && opt && !opt.eligible, actual: `${r.status} "${r.body.error}"; option eligible=${opt && opt.eligible} (${opt && opt.reason})` };
   }, 'api');
   let AMCID = null;
-  await T('AMC-03', 'AMC Enquiries (tracking)', 'AMC Coordinator + Dealer', 'Coordinator creates the contract from the request (existing AMC Desk action); dealer tracks it', 'Dealer sees "AMC contract created" with the contract number', async (e) => {
-    const c = await api('POST', `/amc/requests/${AMR}/convert`, AMCC, { start_date: today() });
+  await T('AMC-03', 'AMC Enquiries (tracking)', 'AMC Coordinator + Dealer', 'Coordinator prepares the contract, it is approved and the customer accepts (D8, 21 Dec 2026); dealer tracks it', 'Dealer sees "AMC contract created" with the contract number', async (e) => {
+    const p = await api('POST', `/amc/requests/${AMR}/convert`, AMCC, { start_date: today() });
+    const ap = await api('POST', `/amc/requests/${AMR}/approve`, SA, { decision: 'approve' });
+    const c = await api('POST', `/amc/requests/${AMR}/accept`, AMCC, { how: 'signed_copy', reference: 'SIGNED-AMC-1' });
+    if (p.status !== 202 || ap.status !== 200) return { ok: false, actual: `prepare ${p.status} approve ${ap.status} ${ap.body.error || ''}` };
     AMCID = c.body.amc_id || (c.body.amc || {}).id || (db.prepare('SELECT converted_amc_id x FROM amc_requests WHERE id = ?').get(AMR) || {}).x;
     const dp = require('../services/dealer-portal'); if (dp.runDealerSweep) { dp.runDealerSweep(); dp.runDealerSweep(); }
     await openAs(A1); await nav('service'); await sleep(800); const t = await ev(`document.getElementById('dlrAmcCard')?.textContent || document.getElementById('dlrPane').textContent`); e.push(await shot('dealer', 'AMC-03-contract-created-tracked'));

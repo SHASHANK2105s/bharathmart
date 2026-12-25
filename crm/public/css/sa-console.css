@@ -166,3 +166,7 @@ button.scc-kpi:hover { box-shadow: var(--sa-shadow-hover); transform: translateY
 .scc-esc-rule { border: 1px solid var(--sa-border, #e6eaf0); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
 .scc-esc-rule summary { cursor: pointer; line-height: 1.4; }
 .scc-esc-level { border-top: 1px dashed var(--sa-border, #e6eaf0); padding-top: 8px; margin-top: 8px; }
+
+/* Support Coordinator settings (20 Dec 2026): one group per fieldset */
+.scc-fieldset { border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 12px 10px; margin: 0 0 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px 14px; }
+.scc-fieldset legend { font-weight: 700; color: #0b2a5b; padding: 0 4px; }

@@ -30,8 +30,17 @@ const DEFAULT_RULES = {
   renewal_followup_gap_days: 7,    // a contract in the renewal window with no contact for this many days is an exception
   pm_confirm_days: 3,              // a maintenance visit within this many days without customer confirmation is an exception
   history_years: 5,
+  // 21 Dec 2026 (owner decision C): an overdue maintenance visit is never moved automatically. From the first day overdue
+  // the engineer and the AMC Coordinator are reminded; the Service Manager after these days; State Head and Super Admin after.
+  visit_overdue_manager_days: 1,
+  visit_overdue_top_days: 3,
+  // 21 Dec 2026 (2.11 payments): an unpaid AMC instalment goes to the Service Manager and Super Admin after these days;
+  // payment_holds_pm 1 = an engineer cannot start a maintenance visit while an instalment is past due (default 0 = off).
+  payment_escalate_days: 15,
+  payment_holds_pm: 0,
 };
-const LIMITS = { request_overdue_days: [1, 60], proposal_overdue_days: [1, 60], renewal_followup_gap_days: [1, 90], pm_confirm_days: [1, 30], history_years: [1, 15] };
+const LIMITS = { request_overdue_days: [1, 60], proposal_overdue_days: [1, 60], renewal_followup_gap_days: [1, 90], pm_confirm_days: [1, 30], history_years: [1, 15],
+  visit_overdue_manager_days: [0, 30], visit_overdue_top_days: [1, 60], payment_escalate_days: [1, 90], payment_holds_pm: [0, 1] };
 function getRules() {
   let saved = {};
   try { const r = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(RULES_KEY); saved = r ? JSON.parse(r.value) || {} : {}; } catch (_) { saved = {}; }
@@ -72,6 +81,7 @@ function requestRows(user, q = {}) {
   ensure();
   const { visibleLeadsFilter } = require('../routes/leads');
   const nm = names();
+  const amcR = require('../routes/amc'); amcR.ensureAmcStages(); // 21 Dec 2026 (D8): prepared → approved → customer accepted → active
   const all = db.prepare(`SELECT r.*, l.name AS lead_name, l.company, l.phone, l.city, l.state AS lead_state, l.owner_id AS lead_owner FROM amc_requests r JOIN leads l ON l.id = r.lead_id ORDER BY r.created_at DESC`).all()
     .filter((r) => isSA(user) || user.access_scope === 'all_india' || same(r.state || r.lead_state, user.state) || visibleLeadsFilter([{ id: r.lead_id, state: r.lead_state, owner_id: r.lead_owner }], user).length > 0);
   const activeOn = db.prepare("SELECT id, expiry_date FROM amc WHERE order_id = ? AND status NOT IN ('cancelled','renewed') ORDER BY expiry_date DESC LIMIT 1");
@@ -82,7 +92,8 @@ function requestRows(user, q = {}) {
     const missing = []; if (!r.order_id) missing.push('machine / order'); if (!r.phone) missing.push('phone'); if (!r.machine) missing.push('machine name');
     return { id: r.id, lead_id: r.lead_id, order_id: r.order_id, customer: r.company || r.lead_name, phone: r.phone, city: r.city, state: r.state || r.lead_state, machine: r.machine,
       coverage: r.coverage, visits_per_year: r.visits_per_year, duration_months: r.duration_months, value: r.amc_value, notes: r.notes,
-      status: r.status, status_label: REQ_STATUS[r.status] || r.status, requested_by: nm.get(Number(r.requested_by)) || null, created_at: r.created_at,
+      status: r.status, status_label: (r.status === 'pending' && amcR.AMC_STAGE[r.stage]) || REQ_STATUS[r.status] || r.status, stage: r.status === 'pending' ? (r.stage || null) : null,
+      can_approve: r.status === 'pending' && r.stage === 'prepared' && Number(r.prepared_by) !== Number(user.id) && amcR.canApproveAmc(user, r.state || r.lead_state), approval_note: r.approval_note || null, requested_by: nm.get(Number(r.requested_by)) || null, created_at: r.created_at,
       age_days: Math.floor((Date.now() - num(r.created_at)) / DAY), amc_id: r.amc_id, decided_by: nm.get(Number(r.decided_by)) || null, decision_note: r.decision_note,
       active_amc: activeAmc, missing, validated: !!r.validated_at, validated_by: nm.get(Number(r.validated_by)) || null, validation_note: r.validation_note || null, type_correction: corr.get(r.id) || null };
   });

@@ -312,14 +312,14 @@ async function run() {
   check('125 notifications: grouped with counts; mark one read; nobody else can mark your notice', nl.counts.all > 0 && mr.body.changed === 1 && nl2.counts.unread === nl.counts.unread - 1 && other2.status === 403, { all: nl.counts.all, unread: nl.counts.unread });
   const ov = await call('GET', '/finance/v2/admin-overview', SA); const ovAcc = await call('GET', '/finance/v2/admin-overview', ACC);
   check('129 Super Admin overview: rules in force, queues and bank accounts (masked); refused to Accounts', ov.status === 200 && ov.body.rules.dispatch_clearance_required === true && ov.body.bank_accounts.length >= 1 && ovAcc.status === 403, `${ov.status} ${ovAcc.status}`);
-  const noReason = await call('PUT', '/finance/settings', SA, { rights: { [ACC3]: ['view_invoices'] } });
+  const noReason = await call('PUT', '/finance/settings', SA, { rights: { [ACC3]: ['view_invoices'] } }, { 'X-Change-Reason': '' });
   check('130 a Finance rights change without an audit reason is refused', noReason.status === 400, noReason.status);
 
   /* ---------------- 12b. Super Admin Control Centre: Accounts / Finance (2.14) ---------------- */
   const reg = await call('GET', '/sa-console/registry', SA);
   const p14 = (reg.body.panels || []).find((p) => p.id === '2-14');
   check('129 Control Centre lists Accounts / Finance as built with its 7 administration pages', p14 && p14.admin_status === 'implemented' && p14.sections.map((x) => x.id).join(',') === 'overview,rights,approvals,rules,bank,access,activity', p14 && p14.sections.map((x) => x.id));
-  const cc = (reason) => ({ 'X-Change-Source': 'control-centre', ...(reason ? { 'X-Change-Reason': encodeURIComponent(reason) } : {}) });
+  const cc = (reason) => ({ 'X-Change-Source': 'control-centre', 'X-Change-Reason': reason ? encodeURIComponent(reason) : '' });
   const ccNo = await call('PUT', '/finance/settings', SA, { due_soon_days: 4 }, cc(''));
   const ccOk = await call('PUT', '/finance/settings', SA, { due_soon_days: 4, rights: { [ACC3]: ['view_invoices', 'view_reports'] } }, cc('Reminder one day earlier (test)'));
   const ccAcc = await call('PUT', '/finance/settings', ACC, { due_soon_days: 9 }, cc('Not allowed (test)'));

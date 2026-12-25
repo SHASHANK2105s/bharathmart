@@ -36,7 +36,10 @@ function handleCallEnded(call) {
   const lead = call.lead_id ? db.prepare('SELECT * FROM leads WHERE id = ?').get(call.lead_id) : null;
   const notified = []; let taskId = null; let customerMessage = 'not sent';
 
-  if (lead && lead.owner_id && !['won', 'lost'].includes(lead.status)) {
+  if (String(call.department || '').toLowerCase() === 'service') {
+    // 20 Dec 2026: a call to the service line belongs to the service desk (state coordinators, then the Service Manager) and the engineer it rang.
+    notified.push(...require('../service-support').onMissedCall(call));
+  } else if (lead && lead.owner_id && !['won', 'lost'].includes(lead.status)) {
     try {
       taskId = require('../../routes/leads').upsertFollowUpTask(lead.id, lead.owner_id, now, `Missed call from the customer (${number}) - call back now`);
     } catch (_) { taskId = null; }

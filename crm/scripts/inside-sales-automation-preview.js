@@ -24,7 +24,7 @@ async function api(uid, method, route, body) {
   return { status: res.status, body: j };
 }
 
-async function run() {
+async function run({ keepAlive = true } = {}) {
   if (db.stageMigrationsPromise) await db.stageMigrationsPromise;
   const hash = bcrypt.hashSync(PASS, 10);
   const ucols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
@@ -136,6 +136,10 @@ async function run() {
   console.log('Demo enquiries:\n' + summary.join('\n'));
   console.log(`Logins (password ${PASS}): sa.auto@ (Super Admin), is.auto@ (Inside Sales), se-a.auto@ / se-b.auto@ / se-c.auto@ / se-d.auto@ (Sales Engineers), sm.auto@ (Sales Manager), sh.auto@ (State Head), it.auto@ (IT Administrator), amc.auto@ (AMC Coordinator) - all @technopac.test`);
   console.log(`PREVIEW READY ${server.baseUrl.replace('127.0.0.1', 'localhost')}/ (Ctrl+C to stop)`);
-  setInterval(() => {}, 1 << 30);
+  if (keepAlive) setInterval(() => {}, 1 << 30);
+  return { server, baseUrl: server.baseUrl, db };
 }
-run().catch((e) => { console.error(e); process.exit(1); });
+// 23 Dec 2026 (Inside Sales Batch C): the browser suites load this preview in their own process (same isolated
+// throw-away database, set up by tb.setup above) and stop its server themselves; run on its own it works as before.
+if (require.main === module) run().catch((e) => { console.error(e); process.exit(1); });
+else module.exports = { start: () => run({ keepAlive: false }), stop: async () => { if (server) await tb.stopChild(server.child); server = null; } };

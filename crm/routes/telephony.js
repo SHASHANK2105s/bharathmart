@@ -430,14 +430,15 @@ router.get('/calls/lead/:leadId', requireAuth, requireCallHistoryPermission, (re
 // Exotel and most Indian providers post status callbacks as an HTML form (application/x-www-form-urlencoded), which the
 // app-wide JSON parser does not read; parse forms here so their CallSid / Status arrive (30 Oct 2026).
 router.post('/webhook', express.urlencoded({ extended: false, limit: '100kb' }), async (req, res) => {
-  // 1. Signature / Secret verification (fail-closed in production when unconfigured)
+  // 1. Signature / Secret verification if configured
   if (telephonyConfig.webhookSecret) {
     const providedSecret = req.headers['x-telephony-secret'] || req.query.token;
-    if (providedSecret !== telephonyConfig.webhookSecret) {
+    if (!require('../services/secret-compare').safeEqual(providedSecret, telephonyConfig.webhookSecret)) { // 23 Dec 2026 (DEF-IS-18): constant time
       return res.status(401).json({ error: 'Invalid webhook secret' });
     }
   } else if (process.env.NODE_ENV === 'production') {
-    return res.status(503).json({ error: 'Telephony webhook secret is not configured in production' });
+    // 20 Dec 2026: without a secret anybody could write call records, so a live site refuses like /route below.
+    return res.status(503).json({ error: 'Set TELEPHONY_WEBHOOK_SECRET before connecting the phone provider' });
   }
 
   const body = req.body || {};
@@ -468,8 +469,11 @@ router.post('/webhook', express.urlencoded({ extended: false, limit: '100kb' }),
       serviceComplaintId,
     });
 
+    // 23 Dec 2026 (Inside Sales Batch D): an authenticated provider call event is the evidence for the telephony status.
+    if (telephonyConfig.webhookSecret) { try { require('../services/integration-health').record('telephony', true, 'call event received from the provider'); } catch (_) { /* optional */ } }
     return res.json({ success: true, action: result.action, call_id: result.callId, status: result.status });
   } catch (err) {
+    if (telephonyConfig.webhookSecret) { try { require('../services/integration-health').record('telephony', false, `call event not processed: ${err.message}`); } catch (_) { /* optional */ } }
     console.error('[Telephony Webhook Error]', err);
     return res.status(500).json({ error: 'Failed to process webhook event' });
   }
@@ -485,7 +489,7 @@ router.post('/webhook', express.urlencoded({ extended: false, limit: '100kb' }),
 router.all('/route', express.urlencoded({ extended: false, limit: '20kb' }), (req, res) => {
   if (telephonyConfig.webhookSecret) {
     const provided = req.headers['x-telephony-secret'] || req.query.token;
-    if (provided !== telephonyConfig.webhookSecret) return res.status(401).json({ error: 'Invalid webhook secret' });
+    if (!require('../services/secret-compare').safeEqual(provided, telephonyConfig.webhookSecret)) return res.status(401).json({ error: 'Invalid webhook secret' }); // 23 Dec 2026 (DEF-IS-18)
   } else if (process.env.NODE_ENV === 'production') {
     return res.status(503).json({ error: 'Set TELEPHONY_WEBHOOK_SECRET before connecting live routing' });
   }

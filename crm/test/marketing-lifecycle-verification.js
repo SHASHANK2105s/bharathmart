@@ -429,7 +429,7 @@ async function run() {
     // Step 12: Sales Progression & Conversion Tracking
     // ------------------------------------------------------------------------
     // Move Lead 1 to Quoted and generate Quotation
-    await request('PATCH', `/api/leads/${l1.id}`, { status: 'quoted' }, repKA);
+    // The stage becomes Quoted by itself when the quotation is made (owner decision D2, 18 Dec 2026).
     const quoteRes = await request('POST', '/api/quotations', {
       lead_id: l1.id,
       amount: 450000,
@@ -445,7 +445,7 @@ async function run() {
     test('Progression: Won order created for attributed lead (200)', orderRes.status === 200, 200, orderRes.status);
 
     // Move Lead 2 to Contacted
-    await request('PATCH', `/api/leads/${l2.id}`, { status: 'contacted' }, repKA);
+    await request('PATCH', `/api/leads/${l2.id}`, { status: 'contacted', reason: 'Customer was spoken to at the event' }, admin);
 
     // ------------------------------------------------------------------------
     // Step 13: Closed-Loop Analytics & ROI Engine

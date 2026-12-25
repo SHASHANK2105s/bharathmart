@@ -65,7 +65,7 @@ const safeJson = (s) => { try { return JSON.parse(s || '{}') || {}; } catch (_) 
  */
 function build({ user, visibleLeadsFilter, period = 'all', now = Date.now() }) {
   const p = periodRange(period, now);
-  const leads = visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), user);
+  const leads = require('../routes/leads').readVisibleLeads(user, 'rowid');
   const byId = new Map(leads.map((l) => [l.id, l]));
   const names = new Map(db.prepare('SELECT id, name FROM users').all().map((u) => [u.id, u.name]));
   const who = (l) => (l && l.owner_id ? (names.get(l.owner_id) || `User ${l.owner_id}`) : 'Not assigned');

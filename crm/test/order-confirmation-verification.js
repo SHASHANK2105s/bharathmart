@@ -59,6 +59,9 @@ async function run() {
 
   const before = await json('POST', `/api/order-confirmations/${oid}/send`, {}, se);
   check('no confirmation before a verified payment (409)', before.status === 409 && before.body.code === 'NO_VERIFIED_PAYMENT', String(before.status));
+  // Bank payments need an active company bank account (collections rule, 12 Dec 2026); fictional account.
+  require('../services/finance-panel').ensure();
+  db.prepare("INSERT INTO fin_bank_accounts (label, bank_name, account_no, ifsc, status, created_by, created_at) VALUES ('Confirmation test account', 'Test Bank', '112233445577', 'TEST0001234', 'active', ?, ?)").run(acc, Date.now());
   const rep = await report(oid, { amount: 236000, payment_method: 'NEFT', reference_number: 'UTR-OC-001', payment_date: today(), notes: 'Advance' }, se);
   check('a recorded (not yet verified) payment sends nothing', rep.status === 201 && !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'order_confirmations'").get()
     || !db.prepare('SELECT 1 FROM order_confirmations WHERE order_id = ?').get(oid), `${rep.status}`);

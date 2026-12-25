@@ -24,14 +24,30 @@ function getSettingAuditValue(key, value) {
     justdial_webhook_secret_configured: Boolean(value.justdial_webhook_secret),
     alibaba_credentials_configured: Boolean(value.alibaba_credentials),
     linkedin_lead_gen_token_configured: Boolean(value.linkedin_lead_gen_token),
+    google_ads_lead_key_configured: Boolean(value.google_ads_lead_key),
+    meta_app_secret_configured: Boolean(value.meta_app_secret),
+    meta_page_access_token_configured: Boolean(value.meta_page_access_token),
+    meta_verify_token_configured: Boolean(value.meta_verify_token),
   };
 }
+// 23 Dec 2026 (Inside Sales audit DEF-IS-07): the direct Google Ads / Meta lead connectors (services/ad-lead-connectors.js)
+// read these four from the stored credentials, but PATCH /integrations did not list them, so they were dropped silently.
 const INTEGRATION_SECRET_FIELDS = [
   'indiamart_api_key',
   'justdial_webhook_secret',
   'alibaba_credentials',
   'linkedin_lead_gen_token',
+  'google_ads_lead_key',
+  'meta_app_secret',
+  'meta_page_access_token',
+  'meta_verify_token',
 ];
+// What the screens and API answers show: configured yes / no and a mask - never the value.
+function integrationStatus(cfg) {
+  const out = {};
+  for (const f of INTEGRATION_SECRET_FIELDS) out[f] = cfg[f] ? (f === 'alibaba_credentials' ? 'configured' : '••••••••') : null;
+  return out;
+}
 function serializeIntegrationSecret(field, value) {
   if (field === 'alibaba_credentials') {
     if (typeof value === 'string') {
@@ -101,8 +117,9 @@ function activeBranches() {
 function canonicalState(value) {
   if (!value) return null;
   const normalized = String(value).trim().toLowerCase();
-  const match = activeBranches().find((b) => b.state.toLowerCase() === normalized);
-  return match ? match.state : null;
+  // Asked once per enquiry by the location checks: the list is kept until the database changes (db/statement-cache.js).
+  const states = db.memo('settings:states', () => { const m = new Map(); activeBranches().forEach((b) => { const k = b.state.toLowerCase(); if (!m.has(k)) m.set(k, b.state); }); return m; });
+  return states.get(normalized) || null;
 }
 function branchForState(value) {
   const state = canonicalState(value);
@@ -119,7 +136,7 @@ function getBranchCoordinates(branchOrState) {
 // ---- SLA hours (Stage 3 "SLA Based Assignment") ----
 const DEFAULT_LEAD_RESPONSE_SLA_HOURS = 4;
 const DEFAULT_SLA_HOURS_MAP = {
-  'Website': 4, 'Website / Forms': 4, 'Bharat Mart': 4, 'WhatsApp': 4, 'Phone Call': 4, 'Walk-in / Manual Entry': 4, 'Walk-in / Others': 4,
+  'Website': 4, 'Website / Forms': 4, 'WhatsApp': 4, 'Phone Call': 4, 'Walk-in / Manual Entry': 4, 'Walk-in / Others': 4,
   'Existing Customer': 6, 'JustDial': 8, 'IndiaMART': 8, 'Alibaba': 8, 'Export Leads': 8,
   'Dealer / Distributor': 12, 'Referrals': 24, 'Trade Shows & Exhibitions': 24,
   'Social Media': 24, 'Email': 24, 'Google Ads': 24, 'LinkedIn': 24,
@@ -233,7 +250,13 @@ function getGeofenceRadiusKm() {
 // a row the enquiry goes to another salesman of the state (a fresh voice); after the second number it closes as lost.
 // Assignment is always strict coverage followed by lowest workload, pending calls, and fair rotation.
 // The old distance keys stay stored/readable for backward compatibility but are never selectors.
-const DEFAULT_ASSIGNMENT_RULES = { no_connect_max_attempts: 4, no_connect_retry_days: 1, no_answer_handover_after: 3, no_answer_close_after: 6, assign_by: 'least_busy', nearest_tie_km: 15 };
+// no_answer_retry_hours (18 Dec 2026, owner): after an unanswered call with no time chosen, the CRM sets the next try this
+// many hours later inside office hours (services/contact-status.js), moving to the next working morning when needed.
+const DEFAULT_ASSIGNMENT_RULES = { no_connect_max_attempts: 4, no_connect_retry_days: 1, no_answer_handover_after: 3, no_answer_close_after: 6, no_answer_retry_hours: 3, assign_by: 'least_busy', nearest_tie_km: 15,
+  // 21 Dec 2026 (owner rule: never close an enquiry automatically; audit D3): 'propose' = the State Head decides.
+  no_answer_close_mode: 'propose',
+  // 21 Dec 2026 (owner decision D9: no automatic reassignment): the fresh-voice hand-over after unanswered calls is off.
+  no_answer_handover_enabled: false };
 function getAssignmentRules() {
   const rules = { ...DEFAULT_ASSIGNMENT_RULES, ...getSetting('assignment_rules', {}) };
   // Distance was historically selectable, but the current approved policy is strict
@@ -414,6 +437,8 @@ router.get('/', requireTier('super_admin'), (req, res) => {
       justdial_configured: !!getIntegrationConfig().justdial_webhook_secret,
       alibaba_configured: !!getIntegrationConfig().alibaba_credentials,
       linkedin_configured: !!getIntegrationConfig().linkedin_lead_gen_token,
+      google_ads_configured: !!getIntegrationConfig().google_ads_lead_key,
+      meta_ads_configured: !!(getIntegrationConfig().meta_app_secret && getIntegrationConfig().meta_page_access_token),
     },
     integration_config: {
       indiamart_configured: !!getIntegrationConfig().indiamart_api_key,
@@ -424,6 +449,9 @@ router.get('/', requireTier('super_admin'), (req, res) => {
       justdial_webhook_secret: getIntegrationConfig().justdial_webhook_secret ? '••••••••' : null,
       alibaba_credentials: getIntegrationConfig().alibaba_credentials ? 'configured' : null,
       linkedin_lead_gen_token: getIntegrationConfig().linkedin_lead_gen_token ? '••••••••' : null,
+      google_ads_configured: !!getIntegrationConfig().google_ads_lead_key,
+      meta_ads_configured: !!(getIntegrationConfig().meta_app_secret && getIntegrationConfig().meta_page_access_token),
+      ...integrationStatus(getIntegrationConfig()),
     },
   });
 });
@@ -432,6 +460,9 @@ router.patch('/integrations', requireTier('super_admin'), (req, res) => {
   const current = getSetting('integration_credentials', {});
   const next = { ...current };
   const body = req.body || {};
+  // 23 Dec 2026 (DEF-IS-07): a field this endpoint does not store is refused by name instead of a silent 200.
+  const unknown = Object.keys(body).filter((k) => !INTEGRATION_SECRET_FIELDS.includes(k));
+  if (unknown.length) return res.status(400).json({ error: `Unknown integration field(s): ${unknown.join(', ')}`, code: 'UNKNOWN_INTEGRATION_FIELD', allowed: INTEGRATION_SECRET_FIELDS });
   const suppliedFields = INTEGRATION_SECRET_FIELDS.filter((field) => body[field] !== undefined);
   const hasNewSecret = suppliedFields.some((field) => {
     const value = body[field];
@@ -474,12 +505,23 @@ router.patch('/integrations', requireTier('super_admin'), (req, res) => {
       justdial_configured: !!next.justdial_webhook_secret,
       alibaba_configured: !!next.alibaba_credentials,
       linkedin_configured: !!next.linkedin_lead_gen_token,
+      google_ads_configured: !!next.google_ads_lead_key,
+      meta_ads_configured: !!(next.meta_app_secret && next.meta_page_access_token),
     },
+    saved_fields: suppliedFields,
+    masked: integrationStatus(next),
   });
 });
 
 router.patch('/default-lead-sla', requireTier('super_admin'), (req, res) => {
-  const hours = Number(req.body && req.body.hours);
+  // 23 Dec 2026 (Inside Sales Batch D, DEF-IS-32): the company-wide time REPLACES every source's own time (getSlaHours);
+  // it can now be cleared (hours empty / null) so each source's own response time applies again.
+  const raw = req.body ? req.body.hours : undefined;
+  if (raw === null || raw === '') {
+    setSetting('default_lead_response_sla_hours', null, req.user.id);
+    return res.json({ default_lead_response_sla_hours: null, message: "Company-wide response time cleared: each source's own time applies" });
+  }
+  const hours = Number(raw);
   if (!Number.isFinite(hours) || hours <= 0 || hours > 168) {
     return res.status(400).json({ error: 'hours must be a positive number between 0.1 and 168' });
   }
@@ -650,7 +692,7 @@ router.put('/lost-reasons', requireTier('super_admin'), (req, res) => {
 // These were fixed in code: the call-back after sending a quotation (11:00 the next day), the staff reminders before and
 // after the validity date, and the manager escalation for a quotation with no reply. The defaults are those values, so
 // nothing changes until the Super Admin edits them. Customer reminder messages have their own setting (client reminders).
-const DEFAULT_QUOTATION_FOLLOWUP = { callback_after_days: 1, callback_time: '11:00', pre_expiry_days: [7, 3, 1], expired_days: [1, 3, 7], no_reply_escalation_days: 7 };
+const DEFAULT_QUOTATION_FOLLOWUP = { callback_after_days: 1, callback_time: '11:00', pre_expiry_days: [7, 3, 1], expired_days: [1, 3, 7], no_reply_escalation_days: 7, later_call_days: [5, 10] };
 function getQuotationFollowupRules() {
   const s = getSetting('quotation_followup_rules', null) || {};
   const d = DEFAULT_QUOTATION_FOLLOWUP;
@@ -663,6 +705,8 @@ function getQuotationFollowupRules() {
     pre_expiry_days: days(s.pre_expiry_days, d.pre_expiry_days),
     expired_days: days(s.expired_days, d.expired_days),
     no_reply_escalation_days: Number.isInteger(ned) && ned >= 1 && ned <= 60 ? ned : d.no_reply_escalation_days,
+    // 18 Dec 2026 (Sales Engineer Batch 4, B9): the later follow-up calls, in days after sending. An empty list = only the first call.
+    later_call_days: Array.isArray(s.later_call_days) ? s.later_call_days.map(Number).filter((n) => Number.isInteger(n) && n >= 2 && n <= 60).sort((a, b) => a - b) : d.later_call_days,
   };
 }
 
@@ -722,7 +766,16 @@ router.put('/quotation-followup', requireTier('super_admin'), (req, res) => {
   if (post.error) return res.status(400).json({ error: post.error });
   const ned = Number(b.no_reply_escalation_days);
   if (!Number.isInteger(ned) || ned < 1 || ned > 60) return res.status(400).json({ error: 'Escalate a quotation with no reply after 1 to 60 days' });
-  const rules = { callback_after_days: cad, callback_time: time, pre_expiry_days: pre.list, expired_days: post.list.sort((a, x) => a - x), no_reply_escalation_days: ned };
+  // Later follow-up calls (older callers leave it out and keep the current days).
+  let later = getQuotationFollowupRules().later_call_days;
+  if (b.later_call_days !== undefined) {
+    if (!Array.isArray(b.later_call_days) || b.later_call_days.length > 4) return res.status(400).json({ error: 'Later follow-up calls: up to 4 days, or empty for none' });
+    later = b.later_call_days.map(Number);
+    if (later.some((x) => !Number.isInteger(x) || x < 2 || x > 60 || x <= cad)) return res.status(400).json({ error: 'Later follow-up calls: each day must be a whole number from 2 to 60, after the first call' });
+    if (new Set(later).size !== later.length) return res.status(400).json({ error: 'Later follow-up calls: a day is listed twice' });
+    later.sort((a, x) => a - x);
+  }
+  const rules = { callback_after_days: cad, callback_time: time, pre_expiry_days: pre.list, expired_days: post.list.sort((a, x) => a - x), no_reply_escalation_days: ned, later_call_days: later };
   setSetting('quotation_followup_rules', rules, req.user.id); // audited by setSetting
   res.json({ rules: getQuotationFollowupRules(), defaults: DEFAULT_QUOTATION_FOLLOWUP, configured: true });
 });
@@ -768,6 +821,44 @@ function getCallOutcomes() {
     const s = byKey.get(d.key) || {};
     const label = typeof s.label === 'string' && s.label.trim() ? s.label.trim() : d.label;
     return { key: d.key, group: d.group, label, default_label: d.label, active: s.active !== false };
+  });
+}
+
+// 17 Dec 2026: Dropdown lists (services/dropdown-lists.js). Everyone signed in reads them (forms and filters use them);
+// the IT Administrator (feature it.technical_modules: Configure) and the Super Admin change them, with a reason.
+{
+  const { requireFeaturePermissionOnly } = require('../services/rbac-discount-engine');
+  const dropdowns = () => require('../services/dropdown-lists');
+  const canChange = (user) => dropdowns().canEdit(user);
+  router.get('/dropdown-lists', (req, res) => res.json({ lists: dropdowns().describe(req.user), can_edit: canChange(req.user) }));
+  router.get('/dropdown-lists/history', requireTier('super_admin', 'crm_admin'), (req, res) => res.json({ items: dropdowns().history(req.query.limit) }));
+  // 23 Dec 2026 (DEF-IS-15): restore a list to how it was before one saved change (audited; later changes never silently lost).
+  router.post('/dropdown-lists/history/:id/restore', requireTier('super_admin', 'crm_admin'), requireFeaturePermissionOnly({ crm_admin: 'it.technical_modules' }, ['E']), (req, res) => {
+    const r = dropdowns().restore(req.params.id, req.body || {}, req.user);
+    res.status(r.status).json(r.body);
+  });
+  router.put('/dropdown-lists/:key', requireTier('super_admin', 'crm_admin'), requireFeaturePermissionOnly({ crm_admin: 'it.technical_modules' }, ['E']), (req, res) => {
+    const reason = (req.body && req.body.reason) || (req.get('X-Change-Reason') ? decodeURIComponent(req.get('X-Change-Reason')) : '');
+    const r = dropdowns().save(req.params.key, { ...(req.body || {}), reason }, req.user);
+    res.status(r.status).json(r.body);
+  });
+}
+
+// 17 Dec 2026: Daily IT Health Report (services/it-health-report.js). IT Administrator and Super Admin see today's
+// report and can mail it to themselves; who else receives it and when is the Super Admin's setting.
+{
+  const ihr = () => require('../services/it-health-report');
+  router.get('/it-health-report', requireTier('super_admin', 'crm_admin'), (req, res) => {
+    res.json({ report: ihr().build(), config: ihr().getConfig(), history: ihr().history(14), can_configure: req.user.tier === 'super_admin' || req.user.role === 'admin' });
+  });
+  router.post('/it-health-report/send-me', requireTier('super_admin', 'crm_admin'), async (req, res) => {
+    try { const r = await ihr().sendTo(req.user); res.json({ ok: true, emailed: r.emailed, notified: r.rung, attention: r.report.attention }); }
+    catch (e) { res.status(500).json({ error: 'The report could not be sent: ' + e.message }); }
+  });
+  router.put('/it-health-report/config', requireTier('super_admin'), (req, res) => {
+    const r = ihr().saveConfig(req.body || {}, req.user);
+    if (r.error) return res.status(400).json({ error: r.error });
+    res.json(r);
   });
 }
 
@@ -962,6 +1053,11 @@ router.patch('/assignment-rules', requireTier('super_admin'), (req, res) => {
     if (!Number.isInteger(value) || value < 1) return res.status(400).json({ error: `${key} must be a positive whole number` });
     next[key] = value;
   }
+  if (req.body.no_answer_retry_hours !== undefined && req.body.no_answer_retry_hours !== null && String(req.body.no_answer_retry_hours).trim() !== '') {
+    const value = parseInt(req.body.no_answer_retry_hours, 10);
+    if (!Number.isInteger(value) || value < 1 || value > 48) return res.status(400).json({ error: 'Next try after an unanswered call must be 1 to 48 hours' });
+    next.no_answer_retry_hours = value;
+  }
   if (req.body.assign_by !== undefined) {
     if (!['nearest', 'least_busy'].includes(req.body.assign_by)) return res.status(400).json({ error: 'assign_by must be least_busy' });
     // Accept the legacy value during rollout but persist the approved workload-first rule.
@@ -971,6 +1067,19 @@ router.patch('/assignment-rules', requireTier('super_admin'), (req, res) => {
     const v = Number(req.body.nearest_tie_km);
     if (!Number.isFinite(v) || v < 0 || v > 200) return res.status(400).json({ error: 'nearest_tie_km must be 0 to 200 km' });
     next.nearest_tie_km = Math.round(v);
+  }
+  if (req.body.no_answer_handover_enabled !== undefined) {
+    if (typeof req.body.no_answer_handover_enabled !== 'boolean') return res.status(400).json({ error: 'Hand-over after unanswered calls: on or off' });
+    next.no_answer_handover_enabled = req.body.no_answer_handover_enabled;
+  }
+  if (req.body.retry_ladder !== undefined) {
+    const v = require('../services/contact-status').validateLadder(req.body.retry_ladder);
+    if (v.error) return res.status(400).json({ error: v.error });
+    next.retry_ladder = v.ladder;
+  }
+  if (req.body.no_answer_close_mode !== undefined) {
+    if (!['propose', 'auto'].includes(req.body.no_answer_close_mode)) return res.status(400).json({ error: 'After the last unanswered call: choose propose (State Head decides) or auto' });
+    next.no_answer_close_mode = req.body.no_answer_close_mode;
   }
   if (next.no_answer_close_after <= next.no_answer_handover_after) return res.status(400).json({ error: 'Close after must be more unanswered calls than Hand over after' });
   // 13 Dec 2026 (startup automation brief s7B): "Allow State-Level Fallback When City Is Unknown". Off unless management
@@ -1220,24 +1329,25 @@ router.put('/rbac-matrix', requireTier('super_admin', 'crm_admin'), (req, res) =
     }
   }
 
-  // Section 2.2: the CRM/IT Administrator configures the system but holds no commercial
-  // authority. It cannot change the Super Admin's or its own row (no self-escalation), and cannot
-  // grant or change pricing/margin, discount-approval or accounts permissions for any role.
+  // Section 2.2: the CRM/IT Administrator configures the system but holds no business authority. It cannot change the
+  // Super Admin's or its own row (no self-escalation). 23 Dec 2026 (DEF-IS-05): for every other role it may change only
+  // the technical modules below (an allow-list, so a new business module is protected by default); enquiries, assignment,
+  // quotations, orders, payments, clearance, vendor finance, stock valuation and every other business right stay with
+  // the Super Admin. A cell sent unchanged (the matrix screen sends the whole role) is not reported as ignored.
+  const IT_TECHNICAL_MODULES = new Set(['user_role_management', 'scheduled_reports']);
   const ignored = [];
   if (req.user.tier === 'crm_admin') {
-    const COMMERCIAL_MODULES = ['price_list_margins', 'discount_approvals', 'accounts_payments'];
+    const { getPermissionMatrix } = require('../services/rbac-discount-engine');
+    const current = getPermissionMatrix();
+    const same = (a, b) => JSON.stringify([...(a || [])].sort()) === JSON.stringify([...(b || [])].sort());
     for (const tier of Object.keys(incoming)) {
-      if (tier === 'super_admin' || tier === 'crm_admin') {
-        Object.keys(incoming[tier] || {}).forEach((m) => ignored.push(`${tier}.${m}`));
-        delete incoming[tier];
-        continue;
+      const locked = tier === 'super_admin' || tier === 'crm_admin';
+      for (const modKey of Object.keys(incoming[tier] || {})) {
+        if (!locked && IT_TECHNICAL_MODULES.has(modKey)) continue;
+        if (!same(incoming[tier][modKey], current[tier] && current[tier][modKey])) ignored.push(`${tier}.${modKey}`);
+        delete incoming[tier][modKey];
       }
-      for (const modKey of COMMERCIAL_MODULES) {
-        if (incoming[tier] && modKey in incoming[tier]) {
-          ignored.push(`${tier}.${modKey}`);
-          delete incoming[tier][modKey];
-        }
-      }
+      if (!Object.keys(incoming[tier] || {}).length) delete incoming[tier];
     }
   }
 
@@ -1913,7 +2023,10 @@ module.exports.getAssignmentRules = getAssignmentRules;
 module.exports.getServiceAssignmentRules = getServiceAssignmentRules;
 module.exports.getBreakConfig = getBreakConfig;
 module.exports.getIntegrationConfig = getIntegrationConfig;
+module.exports.getSetting = getSetting;
+module.exports.setSetting = setSetting;
 module.exports.getLostReasons = getLostReasons;
+module.exports.getCallOutcomes = getCallOutcomes;
 module.exports.getEnquirySources = getEnquirySources;
 module.exports.manualSourceProblem = manualSourceProblem;
 module.exports.automaticOnlySourcesFor = automaticOnlySourcesFor; // 10 Dec 2026: Super Admin Control Centre (Inside Sales > Sources)

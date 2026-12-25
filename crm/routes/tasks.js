@@ -45,31 +45,36 @@ function resolveResponseForTask(task, actorId, outcome) {
   audit(actorId, 'customer_response_action_completed', 'lead_action', response.id, { task_id: task.id, previous_status: response.response_status, new_status: 'resolved' });
 }
 
+// 22 Dec 2026 (performance): the follow-up list read. Someone who sees only their own work (scope 'own', alone or inside an
+// intersection) reads only their own follow-ups; everyone else reads them all, as before. matchesTaskOwner still decides
+// every row, so who sees what is unchanged.
+const TASK_LIST_SQL = `
+    SELECT t.*, u.name as owner_name, u.state as owner_state, u.branch as owner_branch,
+           u.branch_id as owner_branch_id, l.name as lead_name, l.phone as lead_phone,
+           l.status as _lead_status, l.owner_id as _lead_owner, l.assigned_at as _lead_assigned
+    FROM tasks t
+    LEFT JOIN users u ON u.id = t.owner_id
+    LEFT JOIN leads l ON l.id = t.lead_id`;
+function readTaskRows(user) {
+  const scope = resolveBranchScope(user);
+  const own = user.role !== 'admin' && scope && !scope.unrestricted
+    && (scope.kind === 'own' ? scope : scope.kind === 'intersection' ? (scope.restrictions || []).find((r) => r.kind === 'own') : null);
+  let rows = own ? db.prepare(`${TASK_LIST_SQL}\n    WHERE t.owner_id = ?\n    ORDER BY t.due_date ASC, t.rowid`).all(own.selfId)
+    : db.prepare(`${TASK_LIST_SQL}\n    ORDER BY t.due_date ASC\n  `).all();
+  if (user.role !== 'admin' && !scope.unrestricted) rows = rows.filter((t) => matchesTaskOwner(t, scope));
+  return rows;
+}
+
 // Visibility gated the same access_scope way as every other list in the app (leads, orders,
 // amc, attendance) — a State Head/Branch Head/Sales Manager sees their whole team's follow-ups,
 // not just their own; an individual contributor sees only their own.
 router.get('/', requireModulePermission('calls_whatsapp_followups', 'V', { emptyListOnDeny: true }), (req, res) => {
-  let rows = db.prepare(`
-    SELECT t.*, u.name as owner_name, u.state as owner_state, u.branch as owner_branch,
-           u.branch_id as owner_branch_id, l.name as lead_name, l.phone as lead_phone
-    FROM tasks t
-    LEFT JOIN users u ON u.id = t.owner_id
-    LEFT JOIN leads l ON l.id = t.lead_id
-    ORDER BY t.due_date ASC
-  `).all();
-
-  // SCOPING (fixed): this compared `owner_branch === req.user.branch` on two free-text labels.
-  // That made branch scope depend on the exact spelling of a legacy string rather than on the
-  // `branch_id` every other route authorises against, so a task could be shown to (or hidden
-  // from) a branch head purely because two labels were formatted differently. Scope is now
-  // resolved from the authenticated user through the shared branch-scope helper, which also
-  // applies the user's explicit `assigned_cities` restriction. An unresolvable management scope
-  // matches nothing rather than everything.
-  const scope = resolveBranchScope(req.user);
-  if (req.user.role !== 'admin' && !scope.unrestricted) {
-    rows = rows.filter((t) => matchesTaskOwner(t, scope));
-  }
-  res.json(rows);
+  const rows = readTaskRows(req.user);
+  // 18 Dec 2026 (D3): why an open follow-up is no longer its owner's work (enquiry lost, or moved to another engineer).
+  const { staleReason } = require('../services/se-workboard');
+  res.json(rows.map(({ _lead_status, _lead_owner, _lead_assigned, ...t }) => ({
+    ...t, stale_reason: t.lead_id ? staleReason(t, { status: _lead_status, owner_id: _lead_owner, assigned_at: _lead_assigned }) : null,
+  })));
 });
 
 // Row-level equivalent of userPredicateFromScope for a task's owner.
@@ -282,10 +287,8 @@ router.patch('/:id/done', requireModulePermission('calls_whatsapp_followups', 'E
   db.prepare("UPDATE tasks SET status = 'done', updated_at = ? WHERE id = ?").run(Date.now(), task.id);
   resolveResponseForTask(task, req.user.id, 'Marked done');
   syncLeadCallbackAfterTaskUpdate(task.lead_id);
-  const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(task.lead_id);
-  if (lead && lead.status === 'assigned') {
-    db.prepare("UPDATE leads SET status = 'contacted' WHERE id = ?").run(lead.id);
-  }
+  // 18 Dec 2026 (D2): ticking a follow-up off no longer moves the enquiry to "Contacted"; a recorded call, visit or
+  // quotation does that.
   res.json({ ok: true });
 });
 
@@ -300,3 +303,5 @@ module.exports.runFollowupSweep = function runFollowupSweep() {
     .forEach((task) => notifyFollowup(task, 'followup_due'));
   return changed;
 };
+module.exports.readTaskRows = readTaskRows; // 22 Dec 2026: compared with the full read by test/lead-scope-read-verification.js
+module.exports.matchesTaskOwner = matchesTaskOwner;

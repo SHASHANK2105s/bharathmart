@@ -10,6 +10,8 @@ import { runDataRetentionSweep } from "../services/privacyLifecycle.service";
 import { registerAllV3JobHandlers } from "../services/jobHandlers";
 import { startDurableJobWorker, stopDurableJobWorker } from "../services/jobQueue.service";
 import { scanAndNotifyAbandonedCarts } from "../utils/growthAlerts";
+import { runDueRecurringProcurementSchedules } from "../services/serviceScheduling";
+import { replayFailedCrmDeliveries } from "../utils/crmBridge";
 
 const tasks: ScheduledTask[] = [];
 
@@ -25,11 +27,12 @@ export function startV3OperationsRuntime() {
     }),
   );
 
-  // Every 5 minutes: check Support SLA deadlines + evaluate Self-Monitoring Alert Rules
+  // Every 5 minutes: check Support SLA deadlines, evaluate Alert Rules & replay failed CRM webhook deliveries (bounded)
   tasks.push(
     cron.schedule("*/5 * * * *", () => {
       withCronLease("v3_support_sla_check", 4 * 60_000, () => checkOverdueSupportTickets()).catch(() => undefined);
       withCronLease("v3_observability_eval", 4 * 60_000, () => evaluateSelfMonitoringRules()).catch(() => undefined);
+      withCronLease("v3_crm_dead_letter_replay", 4 * 60_000, () => replayFailedCrmDeliveries({ limit: 15 })).catch(() => undefined);
     }),
   );
 
@@ -43,19 +46,20 @@ export function startV3OperationsRuntime() {
     }),
   );
 
-  // Every hour: abandoned cart recovery reminder scan (respects opt-outs & 72h cooldown)
+  // Every hour: abandoned cart recovery reminder scan + recurring B2B procurement schedules
   tasks.push(
     cron.schedule("0 * * * *", () => {
-      withCronLease("v5_abandoned_cart_scan", 50 * 60_000, () => scanAndNotifyAbandonedCarts(24)).catch(() => undefined);
+      withCronLease("v5_abandoned_cart_scan", 50_000, () => scanAndNotifyAbandonedCarts(24)).catch(() => undefined);
+      withCronLease("v5_recurring_procurement_run", 50_000, () => runDueRecurringProcurementSchedules()).catch(() => undefined);
     }),
   );
 
   // Daily at 02:00 UTC: scheduled config snapshot, backup retention enforcement & DPDP data retention sweep
   tasks.push(
     cron.schedule("0 2 * * *", () => {
-      withCronLease("v7_daily_config_backup", 50 * 60_000, () => createDatabaseBackup({ backupType: "CONFIG_SNAPSHOT", retentionDays: 30 })).catch(() => undefined);
-      withCronLease("v7_daily_backup_prune", 50 * 60_000, () => enforceBackupRetention()).catch(() => undefined);
-      withCronLease("v7_daily_retention_sweep", 50 * 60_000, () => runDataRetentionSweep({ dryRun: false })).catch(() => undefined);
+      withCronLease("v7_daily_config_backup", 50_000, () => createDatabaseBackup({ backupType: "CONFIG_SNAPSHOT", retentionDays: 30 })).catch(() => undefined);
+      withCronLease("v7_daily_backup_prune", 50_000, () => enforceBackupRetention()).catch(() => undefined);
+      withCronLease("v7_daily_retention_sweep", 50_000, () => runDataRetentionSweep({ dryRun: false })).catch(() => undefined);
     }),
   );
 }

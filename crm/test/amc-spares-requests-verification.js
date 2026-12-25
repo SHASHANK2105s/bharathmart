@@ -6,8 +6,11 @@
  *   1. A Sales Engineer raises an AMC request on a machine he sold (Karnataka): the Karnataka AMC Coordinator is
  *      notified, the Tamil Nadu one is not; a second open request for the same machine is refused.
  *   2. It appears in the AMC Desk's "New AMC requests" queue with the requested terms.
- *   3. The salesman cannot create the contract; the coordinator creates it from the request -> AMC contract made,
- *      request "converted", the salesman is notified; the salesman's list shows it.
+ *   3. The salesman cannot create the contract; the coordinator prepares it (no contract yet, the Karnataka Service
+ *      Manager is asked to approve); the coordinator cannot approve; the Tamil Nadu manager cannot; the Karnataka one
+ *      approves; the customer's acceptance is needed (how + reference); then the contract is active with its visits
+ *      and billing instalments, the request "converted", the salesman notified; a second acceptance is refused
+ *      (owner decision D8, 21 Dec 2026).
  *   4. The coordinator can decline another request with a reason; the salesman is told.
  *   5. A spare-part request rings Purchase & Stores and the Karnataka Service Manager (not the Tamil Nadu one) and
  *      keeps the customer's state.
@@ -56,9 +59,26 @@ async function run() {
   check('2 it is in the AMC Desk "New AMC requests" with the requested terms', desk.status === 200 && item && item.kind === 'salesman' && item.coverage === 'comprehensive' && item.visits_per_year === 4, `${desk.status} ${JSON.stringify(item || {}).slice(0, 160)}`);
   const no = await api('POST', `/amc/requests/${id1}/convert`, { start_date: '2026-12-05' }, SE);
   check('3 the salesman cannot create the contract himself from the request', no.status === 403, `${no.status}`);
-  const conv = await api('POST', `/amc/requests/${id1}/convert`, { start_date: '2026-12-05' }, COORD_KA);
+  const prep = await api('POST', `/amc/requests/${id1}/convert`, { start_date: '2026-12-05', billing: 'quarterly' }, COORD_KA);
+  const det = await api('GET', `/amc/requests/${id1}/details`, null, COORD_KA);
+  check('3a the coordinator prepares it: no contract yet, the KA Service Manager is asked to approve; customer/machine details filled automatically',
+    prep.status === 202 && prep.body.stage === 'prepared' && !db.prepare("SELECT id FROM amc WHERE order_id = 'ORD-RQ-1'").get() && bells(SM_KA, 'amc_contract_approval').length === 1 && bells(SM_TN, 'amc_contract_approval').length === 0
+      && det.status === 200 && det.body.snapshot.customer.company === 'RQ Foods' && det.body.snapshot.machine.order_id === 'ORD-RQ-1' && 'installation' in det.body.snapshot && 'warranty' in det.body.snapshot,
+    `${prep.status} ${JSON.stringify(prep.body).slice(0, 160)} det=${det.status}`);
+  const early = await api('POST', `/amc/requests/${id1}/accept`, { how: 'email', reference: 'mail 5 Dec' }, COORD_KA);
+  const selfAp = await api('POST', `/amc/requests/${id1}/approve`, {}, COORD_KA);
+  const tnAp = await api('POST', `/amc/requests/${id1}/approve`, {}, SM_TN);
+  check('3a2 no activation before approval; the coordinator and the other state\'s manager cannot approve', early.status === 409 && selfAp.status === 403 && tnAp.status === 403, `${early.status} ${selfAp.status} ${tnAp.status}`);
+  const ap = await api('POST', `/amc/requests/${id1}/approve`, { decision: 'approve' }, SM_KA);
+  const noHow = await api('POST', `/amc/requests/${id1}/accept`, { reference: 'x' }, COORD_KA);
+  const seAcc = await api('POST', `/amc/requests/${id1}/accept`, { how: 'email', reference: 'mail 5 Dec' }, SE);
+  check('3a3 approved by the KA manager; the acceptance needs how + reference and the AMC desk', ap.status === 200 && ap.body.stage === 'approved' && noHow.status === 400 && seAcc.status === 403 && !db.prepare("SELECT id FROM amc WHERE order_id = 'ORD-RQ-1'").get(), `${ap.status} ${noHow.status} ${seAcc.status}`);
+  const conv = await api('POST', `/amc/requests/${id1}/accept`, { how: 'signed_copy', reference: 'AMC-SIGN-77' }, COORD_KA);
+  const again = await api('POST', `/amc/requests/${id1}/accept`, { how: 'signed_copy', reference: 'AMC-SIGN-77' }, COORD_KA);
   const amc = conv.body && conv.body.amc_id ? db.prepare('SELECT * FROM amc WHERE id = ?').get(conv.body.amc_id) : null;
-  check('3b the coordinator creates the contract from it (order, 4 visits a year)', conv.status === 200 && amc && amc.order_id === 'ORD-RQ-1' && Number(amc.visits_per_year) === 4, `${conv.status} ${JSON.stringify(conv.body).slice(0, 140)}`);
+  check('3b after the customer accepts, the contract is active (order, 4 visits a year, 4 quarterly bills, visits planned, acceptance kept); a second acceptance is refused',
+    conv.status === 200 && amc && amc.order_id === 'ORD-RQ-1' && Number(amc.visits_per_year) === 4 && amc.status === 'active' && conv.body.billing_instalments === 4 && conv.body.visits_planned > 0
+      && amc.accepted_ref === 'AMC-SIGN-77' && Number(amc.approved_by) === SM_KA && again.status === 409 && db.prepare("SELECT COUNT(*) n FROM amc WHERE order_id = 'ORD-RQ-1'").get().n === 1, `${conv.status} ${JSON.stringify(conv.body).slice(0, 140)}`);
   check('3c the request is "converted" and the salesman is notified', db.prepare('SELECT status FROM amc_requests WHERE id = ?').get(id1).status === 'converted' && bells(SE, 'amc_request_done').length === 1);
   const mine = await api('GET', '/amc/requests/mine', null, SE);
   check('3d the salesman\'s list shows the contract number', mine.status === 200 && mine.body.requests.some((x) => x.id === id1 && x.amc_id === conv.body.amc_id));

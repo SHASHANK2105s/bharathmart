@@ -65,6 +65,31 @@ export default function ServiceOpsAdminTab() {
     }
   }
 
+  async function handleToggleCategory(cat: any) {
+    setErrorMsg("");
+    try {
+      await api.patch(`/services/admin/categories/${cat.id}`, { isActive: !cat.isActive });
+      setStatusMsg(`Category "${cat.name}" updated.`);
+      load();
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.error || "Could not update service category.");
+    }
+  }
+
+  async function handleResolveDispute(woId: string, resolution: "SETTLE" | "REFUND") {
+    setErrorMsg("");
+    try {
+      await api.patch(`/services/admin/work-orders/${woId}/resolve-dispute`, {
+        resolution,
+        note: `Resolved via Admin Service Ops (${resolution})`,
+      });
+      setStatusMsg(`Work order dispute resolved (${resolution}).`);
+      load();
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.error || "Could not resolve work order dispute.");
+    }
+  }
+
   async function handleLegalToggle(ruleRef: string, legalCounselStatus: "APPROVED" | "ACTION_REQUIRED" | "PENDING_LEGAL_REVIEW") {
     setErrorMsg("");
     try {
@@ -119,12 +144,43 @@ export default function ServiceOpsAdminTab() {
         </form>
         <div className="flex flex-wrap gap-2 text-xs">
           {(overview?.categories || []).map((c: any) => (
-            <span key={c.id} className="px-2.5 py-1 rounded-lg bg-gray-100 dark:bg-slate-800 font-medium">
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => handleToggleCategory(c)}
+              title="Click to toggle category active status"
+              className={`px-2.5 py-1 rounded-lg font-medium border transition ${
+                c.isActive !== false
+                  ? "bg-gray-100 dark:bg-slate-800 border-transparent"
+                  : "bg-red-50 text-red-700 border-red-200 line-through"
+              }`}
+            >
               {c.name} ({c.commissionPercent}%)
-            </span>
+            </button>
           ))}
         </div>
       </div>
+
+      {/* Active / Disputed Work Orders Oversight */}
+      {overview?.workOrders?.length > 0 && (
+        <div className="card p-5 space-y-2.5 text-xs">
+          <h3 className="font-bold text-sm">Service Work Orders &amp; Disputes Oversight ({overview.workOrders.length})</h3>
+          {overview.workOrders.slice(0, 12).map((wo: any) => (
+            <div key={wo.id} className="p-2.5 rounded-lg border border-gray-200 dark:border-slate-700 flex items-center justify-between flex-wrap gap-2">
+              <span>
+                <strong>{wo.workOrderNumber}</strong> · {wo.provider?.businessName} · Status: <strong>{wo.status}</strong>
+                {wo.slaBreached && <span className="ml-2 text-red-600 font-bold">SLA BREACHED</span>}
+              </span>
+              {wo.status === "DISPUTED" && (
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => handleResolveDispute(wo.id, "SETTLE")} className="btn-primary text-xs">Settle Provider</button>
+                  <button type="button" onClick={() => handleResolveDispute(wo.id, "REFUND")} className="btn-secondary text-xs text-red-600">Refund Buyer</button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Provider Verifications */}
       <div className="card p-5 space-y-3">

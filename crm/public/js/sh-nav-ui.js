@@ -99,11 +99,13 @@
   // 12 Dec 2026 (owner's three-panel brief): fixed sidebars for Inside Sales, the Support / Service Coordinator and the AMC
   // Coordinator. Each 'key>section' item opens a section through window.tpPanel[key] (three-panel-ui.js). Removed from
   // Inside Sales: Service (moved to the Support / AMC Coordinator panels) and Alerts (Notifications is a section).
-  const IS_MENU = [['isp>dashboard', 'Dashboard', 'home'], ['isp>enquiries', 'Enquiries', 'enquiries'], ['isp>new', 'New Enquiry', 'plus'], ['isp>validation', 'Enquiry Validation', 'check'],
-    ['isp>assignment', 'Assignment & Routing', 'users'], ['isp>followups', 'Follow-up Monitoring', 'clock'], ['isp>exceptions', 'Exception Queues', 'alarm'], ['isp>reports', 'Reports & Analytics', 'reports'],
-    // 13 Dec 2026 (Notifications & Attendance brief): own attendance only - today's check-in / out, then the history and
-    // correction requests on the shared HR page (server limits both to the employee's own records).
-    ['isp>notifications', 'Notifications', 'bell'], ['attendance', 'My Attendance', 'attendance'], ['myhr', 'Attendance History & Corrections', 'calendar']];
+  // 23 Dec 2026 (owner, Inside Sales Batch C): six work items + two utilities. Enquiry Validation, Exception Queues and
+  // Assignment & Routing are inside the Dashboard (Action Queue, other queues, Assignment & Routing); old links to them still
+  // open there. Dealer duplicate checks and dealer messages are the two tabs of the Dealer Desk. Attendance history and
+  // corrections open from My Attendance ("My leave & corrections").
+  const IS_MENU = [['isp>dashboard', 'Dashboard', 'home'], ['isp>enquiries', 'Enquiries', 'enquiries'], ['isp>new', 'New Enquiry', 'plus'],
+    ['isp>followups', 'Follow-ups & SLA', 'clock'], ['dealeradmin>claims', 'Dealer Desk', 'users'], ['isp>reports', 'Reports & Analytics', 'reports'],
+    ['isp>notifications', 'Notifications', 'bell'], ['attendance', 'My Attendance', 'attendance']];
   const SC_MENU = [['scp>dashboard', 'Dashboard', 'home'], ['scp>tickets', 'Service Tickets', 'service'], ['scp>register', 'Register Service Request', 'plus'], ['scp>validation', 'Request Validation', 'check'],
     ['scp>assignment', 'Assignment Monitoring', 'users'], ['scp>visits', 'Visit Coordination', 'calendar'], ['scp>coverage', 'Warranty & AMC Coverage', 'amc'], ['scp>spares', 'Spare Parts Tracking', 'spares'],
     ['scp>svcreports', 'Service Reports', 'folder'], ['scp>feedback', 'Customer Follow-ups & Feedback', 'feedback'], ['scp>exceptions', 'Exception Queues & Escalations', 'alarm'], ['scp>history', 'Service History', 'clock'],
@@ -175,7 +177,7 @@
     // 1 Dec 2026 (owner): the engineer's spare-part requests and their approval status are "Requests".
     service_engineer: ['myportal', 'amc', ['spares', 'Requests', 'spares'], 'expenses', 'attendance', 'alerts'],
   };
-  const FORCE = { marketing_manager: ['mkmpanel', 'marketing', 'myhr'], sub_marketer: ['mkepanel', 'marketing', 'myhr'], inside_sales: ['ispanel', 'enquiries'], purchase_stores: ['purpanel', 'spares'], production: ['prdpanel', 'production'], dealer: ['dealerportal'], dealer_partner: ['dealerportal'], service_manager: ['svcmgr'], support: ['svccoord'], amc_coordinator: ['amccoord'], accounts: ['finance'], hr_admin: ['hrpanel', 'myhr'], super_admin: ['svcmgr', 'svccoord', 'amccoord', 'finance', 'hrpanel', 'dealeradmin'] };
+  const FORCE = { marketing_manager: ['mkmpanel', 'marketing', 'myhr'], sub_marketer: ['mkepanel', 'marketing', 'myhr'], inside_sales: ['ispanel', 'enquiries', 'myhr'], purchase_stores: ['purpanel', 'spares'], production: ['prdpanel', 'production'], dealer: ['dealerportal'], dealer_partner: ['dealerportal'], service_manager: ['svcmgr'], support: ['svccoord'], amc_coordinator: ['amccoord'], accounts: ['finance'], hr_admin: ['hrpanel', 'myhr'], super_admin: ['svcmgr', 'svccoord', 'amccoord', 'finance', 'hrpanel', 'dealeradmin'] };
   // Super Admin (owner, 30 Oct 2026 -> 16 Nov 2026): every module in labelled groups. REPLACED 10 Dec 2026 (owner: "completely
   // replace the confusing Super Admin interface"): the Super Admin sidebar is now the Control Centre's two-level navigation,
   // drawn by sa-console-ui.js (window.saConsoleNav). The screens the old groups opened are reachable from the Control
@@ -187,6 +189,84 @@
   // 3 Dec 2026: the screen open before a refresh (this tab only); the address itself is never changed.
   const INITIAL_LAST = (() => { try { return performance.getEntriesByType('navigation').some((n) => n.type === 'reload') ? (sessionStorage.getItem('tp.shdLast') || '') : ''; } catch (_) { return ''; } })();
   let userNavigated = false;
+  // 24 Dec 2026 (Inside Sales acceptance audit, NEW-IS-04): Inside Sales screens have addresses. /inside-sales#enquiries,
+  // #followups/overdue, #dealer/messages ... open that screen (and tab) after sign-in or a refresh, and the address
+  // follows the screen the person is on (replaceState: no extra Back steps). Older forms (#isp/enquiries, #/isp/enquiries,
+  // #isp>enquiries) are understood; an unknown address opens the Dashboard. Only for the Inside Sales role; every other
+  // panel keeps its behaviour. The screens' own rights are unchanged (the server decides what each screen shows).
+  const IS_LINK = { dashboard: 'isp>dashboard', enquiries: 'isp>enquiries', new: 'isp>new', followups: 'isp>followups', dealer: 'dealeradmin>claims', reports: 'isp>reports', notifications: 'isp>notifications', attendance: 'attendance' };
+  const IS_ALIAS = { home: 'dashboard', 'follow-ups': 'followups', 'follow-ups-sla': 'followups', sla: 'followups', 'dealer-desk': 'dealer', dealeradmin: 'dealer', 'new-enquiry': 'new', 'my-attendance': 'attendance', reports_analytics: 'reports' };
+  const IS_FROM_VIEW = Object.fromEntries(Object.entries(IS_LINK).map(([k, v]) => [v, k]));
+  const INITIAL_HASH = (() => { try { return location.hash || ''; } catch (_) { return ''; } })();
+  let isHashLive = false; // the address is updated only once the incoming address has been opened (or there was none)
+  let isSignInAgain = false; // the sign-in screen was shown in this page (session ended): the address wins after signing in
+  const signedOutNow = () => { const sh = document.getElementById('appShell'); return !!sh && sh.classList.contains('hidden'); };
+  function parseIsHash(h) {
+    let s = ''; try { s = decodeURIComponent(String(h || '')); } catch (_) { s = String(h || ''); }
+    s = s.replace(/^#\/?/, '').trim().toLowerCase().replace(/^(isp|inside-sales|inside_sales)[/>]/, '');
+    if (!s) return null;
+    const [secRaw, tabRaw] = s.split(/[/>?&]/);
+    const sec = IS_ALIAS[secRaw] || secRaw;
+    if (!IS_LINK[sec]) return { sec: 'dashboard', tab: null, unknown: true };
+    const tab = tabRaw && /^[a-z_]{2,40}$/.test(tabRaw) && (sec === 'followups' || sec === 'dealer') ? tabRaw : null;
+    return { sec, tab };
+  }
+  const isUser = () => { const u = me(); return !!u && u.tier === 'inside_sales'; };
+  function isLinkNow() {
+    const b = document.querySelector('#shdNav [data-shd-view].active'); const sec = b ? IS_FROM_VIEW[b.dataset.shdView] : null;
+    if (!sec) return null;
+    let tab = null;
+    if (sec === 'followups') { const t = document.querySelector('#tpIsp .fc-tab.on[data-tab]'); tab = t ? t.dataset.tab : null; }
+    if (sec === 'dealer') { const t = document.querySelector('#view-dealeradmin .prod-tab.on[data-tab]'); tab = t ? t.dataset.tab : null; }
+    // A tab just clicked is redrawn only when its data has arrived: until then the clicked tab is the one to name.
+    if (tabHint && tabHint.sec === sec && Date.now() - tabHint.at < 5000) { if (tab === tabHint.tab) tabHint = null; else tab = tabHint.tab; }
+    return tab ? `${sec}/${tab}` : sec;
+  }
+  let isHashTimer = null; let tabHint = null;
+  function scheduleIsHash() {
+    if (!isHashLive || !isUser()) return;
+    clearTimeout(isHashTimer);
+    const seen = location.hash;
+    isHashTimer = setTimeout(() => {
+      if (signedOutNow()) return; // the sign-in screen is showing: the address keeps the screen to open after signing in
+      // The address changed meanwhile (typed, a link, Back): that address is opened by the hashchange handler; never overwrite it.
+      if (location.hash !== seen) return;
+      const want = isLinkNow(); if (!want || location.hash === `#${want}`) return;
+      try { history.replaceState(history.state, '', `${location.pathname}${location.search}#${want}`); } catch (_) { /* address unchanged */ }
+    }, 300);
+  }
+  function openIsLink(link) {
+    if (!link) return;
+    if (link.sec === 'followups' && link.tab && window.tpPanel && window.tpPanel.isp) window.tpPanel.isp.open('followups', { tab: link.tab });
+    else if (link.sec === 'dealer' && typeof window.dealerAdminOpen === 'function') window.dealerAdminOpen(link.tab || 'claims');
+    else { const btn = document.querySelector(`#shdNav [data-shd-view="${CSS.escape(IS_LINK[link.sec])}"]`); if (btn) { history.__shdPopping = true; try { btn.click(); } finally { history.__shdPopping = false; } } }
+    sync();
+  }
+  // The incoming address is opened once the first load has finished (the screens then draw at once), unless the person
+  // has already chosen another screen. Then the address starts to follow the screen.
+  function openIncomingIsLink(link) {
+    const t0 = Date.now();
+    const ready = () => { try { return typeof initialLoadComplete !== 'undefined' && initialLoadComplete === true; } catch (_) { return false; } };
+    const go = () => {
+      if (!ready() && Date.now() - t0 < 20000) { setTimeout(go, 150); return; }
+      if (!userNavigated) openIsLink(link);
+      setTimeout(() => { isHashLive = true; scheduleIsHash(); }, 400);
+    };
+    go();
+  }
+  window.addEventListener('hashchange', () => {
+    if (!isUser() || !document.getElementById('shdNav') || signedOutNow()) return;
+    const link = parseIsHash(location.hash); if (!link) return;
+    const now = isLinkNow(); if (now && `#${now}` === location.hash) return;
+    userNavigated = true; openIsLink(link); isHashLive = true; scheduleIsHash();
+  });
+  // A tab change inside Follow-ups or the Dealer Desk does not go through the menu: follow it too.
+  document.addEventListener('click', (ev) => {
+    const t = isHashLive && ev.target && ev.target.closest ? ev.target.closest('#tpIsp .fc-tab[data-tab], #view-dealeradmin .prod-tab[data-tab]') : null;
+    if (!t) return;
+    tabHint = { sec: t.closest('#view-dealeradmin') ? 'dealer' : 'followups', tab: t.dataset.tab, at: Date.now() };
+    scheduleIsHash();
+  }, true);
   // Role audit (25 Oct): a generic menu shows a screen only when the role's live permission matrix grants View on its
   // module (GET /settings/my-permissions, editable by the Super Admin), or, for tier-guarded screens, when the server
   // says the screen will load. Before this the menu offered e.g. Accounts to the IT Administrator, whose matrix has no
@@ -276,7 +356,7 @@
     document.body.classList.toggle('sa-theme', !!u && (u.tier === 'super_admin' || u.role === 'admin'));
     // 10 Dec 2026: the Super Admin's sidebar belongs to the Control Centre (sa-console-ui.js).
     if (u && u.tier === 'super_admin' && typeof window.saConsoleNav === 'function') { window.saConsoleNav(nav); return; }
-    const shown = ([raw]) => { const view = raw.split('>')[0]; if (raw.includes('>') && window.tpPanel && window.tpPanel[view]) return window.tpPanel[view].allowed(); return (view.startsWith('shx:') ? typeof window.shxOpen === 'function' : force.includes(view) ? (view !== 'dealerportal' || typeof window.dealerPortalOpen === 'function') && (!raw.startsWith('hrpanel>') || typeof window.hrPanelOpen === 'function') : view === 'hrpanel' && window._hrPanelAllowed === true ? true : !!entry(view)); };
+    const shown = ([raw]) => { const view = raw.split('>')[0]; if (view === 'dealeradmin') return typeof window.dealerAdminOpen === 'function'; if (raw.includes('>') && window.tpPanel && window.tpPanel[view]) return window.tpPanel[view].allowed(); return (view.startsWith('shx:') ? typeof window.shxOpen === 'function' : force.includes(view) ? (view !== 'dealerportal' || typeof window.dealerPortalOpen === 'function') && (!raw.startsWith('hrpanel>') || typeof window.hrPanelOpen === 'function') : view === 'hrpanel' && window._hrPanelAllowed === true ? true : !!entry(view)); };
     const btn = ([view, label, ic], cls) => `<button type="button" class="${cls}" data-shd-view="${view}" title="${label}">${svg(ic)}<span>${label}</span></button>`;
     const more = moreFor(u || {}).filter(shown);
     const groups = u && GROUPS[u.tier];
@@ -303,6 +383,34 @@
     } else nav.innerHTML = menuFor(u || {}).filter(shown).map((x) => btn(x, 'shd-nav-item')).join('')
       + (more.length ? `<button type="button" class="shd-nav-item shd-nav-more" id="shdNavMore" aria-expanded="false" aria-controls="shdNavMoreList">${svg('more')}<span>More</span></button>`
         + `<div class="shd-nav-morelist" id="shdNavMoreList" hidden>${more.map((x) => btn(x, 'shd-nav-item shd-nav-sub')).join('')}</div>` : '');
+    // 23 Dec 2026 (Inside Sales Batch D, Batch C follow-up): on a phone the Inside Sales bottom bar shows the first five
+    // items and a "More" button; the other items open in a small sheet above the bar. The desktop sidebar is unchanged.
+    if (u && u.tier === 'inside_sales') {
+      const items = [...nav.querySelectorAll(':scope > .shd-nav-item[data-shd-view]')];
+      const extra = items.slice(5);
+      if (extra.length) {
+        extra.forEach((b) => b.classList.add('shd-mob-extra'));
+        nav.insertAdjacentHTML('beforeend', `<button type="button" class="shd-nav-item shd-mob-more" id="shdMobMore" aria-expanded="false" aria-controls="shdMobSheet">${svg('more')}<span>More</span></button>`
+          + `<div class="shd-mob-sheet" id="shdMobSheet" role="menu" hidden>${extra.map((b) => `<button type="button" class="shd-nav-item shd-mob-sheet-item" role="menuitem" data-shd-mob-view="${b.dataset.shdView}" title="${b.title}">${b.innerHTML}</button>`).join('')}</div>`);
+        const mb = nav.querySelector('#shdMobMore'); const sheet = nav.querySelector('#shdMobSheet');
+        const close = () => { sheet.hidden = true; mb.setAttribute('aria-expanded', 'false'); };
+        mb.addEventListener('click', (ev) => { ev.stopPropagation(); sheet.hidden = !sheet.hidden; mb.setAttribute('aria-expanded', String(!sheet.hidden)); });
+        // The sheet holds copies with their own key (data-shd-mob-view), so the menu has one item per screen; a copy
+        // clicks its original item.
+        sheet.addEventListener('click', (ev) => {
+          const it = ev.target.closest('[data-shd-mob-view]'); if (!it) return;
+          close();
+          const orig = [...nav.querySelectorAll(':scope > .shd-nav-item[data-shd-view]')].find((x) => x.dataset.shdView === it.dataset.shdMobView);
+          if (orig) orig.click();
+        });
+        if (!window.__shdMobBound) { // once per page: the menu is redrawn on every sign-in / resize
+          window.__shdMobBound = true;
+          const shut = () => { const sh = document.getElementById('shdMobSheet'); const b = document.getElementById('shdMobMore'); if (sh && !sh.hidden) { sh.hidden = true; if (b) b.setAttribute('aria-expanded', 'false'); } };
+          document.addEventListener('click', (ev) => { if (!ev.target.closest('#shdMobSheet') && !ev.target.closest('#shdMobMore')) shut(); });
+          document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') shut(); });
+        }
+      }
+    }
     // Other roles can collapse the labelled sidebar to an icon rail (more room for wide tables); remembered per browser.
     if (u && !STATE_TIERS.includes(u.tier)) {
       const collapsed = document.body.classList.contains('shd-collapsed');
@@ -316,9 +424,18 @@
     }
     const moreBtn = nav.querySelector('#shdNavMore');
     if (moreBtn) moreBtn.addEventListener('click', () => { const list = nav.querySelector('#shdNavMoreList'); list.hidden = !list.hidden; moreBtn.setAttribute('aria-expanded', String(!list.hidden)); });
-    nav.querySelectorAll('[data-shd-view]').forEach((b) => b.addEventListener('click', () => {
+    nav.querySelectorAll('[data-shd-view]').forEach((b) => b.addEventListener('click', (ev) => {
       const v = b.dataset.shdView;
+      // 17 Dec 2026 (Inside Sales end-to-end check): the New Enquiry form stayed on top when another sidebar item was
+      // clicked, hiding the chosen screen. Leaving it now closes the form; typed customer details are not lost silently.
+      const enq = document.getElementById('modalEnquiry');
+      if (enq && enq.classList.contains('active') && v !== 'isp>new') {
+        const typed = ['f_name', 'f_phone', 'f_email', 'f_company'].some((id) => { const e = document.getElementById(id); return e && String(e.value || '').trim(); });
+        if (typed && !window.confirm('Leave New Enquiry? The customer details you typed are not saved. Choose Cancel and use "Save as Draft" to keep them.')) { ev.preventDefault(); return; }
+        if (typeof window.closeModal === 'function') window.closeModal('modalEnquiry'); else enq.classList.remove('active');
+      }
       if (v.startsWith('shx:')) window.shxOpen(v.slice(4));
+      else if (v.split('>')[0] === 'dealeradmin' && typeof window.dealerAdminOpen === 'function') window.dealerAdminOpen(v.split('>')[1] || 'claims');
       else if (v.split('>')[0] === 'dealerportal' && typeof window.dealerPortalOpen === 'function') window.dealerPortalOpen(v.split('>')[1] || undefined);
       else if (window.tpPanel && window.tpPanel[v.split('>')[0]]) window.tpPanel[v.split('>')[0]].open(v.split('>')[1] || 'dashboard');
       else if (v.split('>')[0] === 'hrpanel' && typeof window.hrPanelOpen === 'function') window.hrPanelOpen(v.split('>')[1] || 'dashboard');
@@ -349,8 +466,19 @@
   }
   // Only after a refresh, once, and never after the user has already moved to another screen.
   function restoreFromHash() {
-    const u = me(); if (!u || !HISTORY_TIERS.includes(u.tier) || restoreFromHash.done) return;
+    const u = me(); if (!u || !HISTORY_TIERS.includes(u.tier)) return;
+    // NEW-IS-04: signed in again in the same page (the session had ended): open the screen the address names.
+    if (restoreFromHash.done) {
+      if (u.tier === 'inside_sales' && isSignInAgain) { isSignInAgain = false; const link = parseIsHash(location.hash); if (link) { userNavigated = false; openIncomingIsLink(link); } else isHashLive = true; }
+      return;
+    }
     restoreFromHash.done = true;
+    // 24 Dec 2026 (NEW-IS-04): an Inside Sales address (#enquiries, #followups/overdue ...) wins over the remembered screen.
+    if (u.tier === 'inside_sales') {
+      const link = parseIsHash(INITIAL_HASH) || parseIsHash(location.hash);
+      if (link) { try { history.replaceState({ shd: IS_LINK[link.sec] }, ''); } catch (_) { /* ignore */ } openIncomingIsLink(link); return; }
+      setTimeout(() => { isHashLive = true; scheduleIsHash(); }, 1600); // no address given: start following after the usual restore
+    }
     let want = ''; try { want = INITIAL_LAST; } catch (_) { want = ''; }
     if (!want) { const first = document.querySelector('#shdNav [data-shd-view]'); if (first) { try { history.replaceState({ shd: first.dataset.shdView }, ''); } catch (_) { /* ignore */ } } return; }
     try { history.replaceState({ shd: want }, ''); } catch (_) { /* ignore */ }
@@ -370,11 +498,13 @@
     if (btn) { history.__shdPopping = true; btn.click(); history.__shdPopping = false; }
   });
   function sync() {
+    scheduleIsHash(); // NEW-IS-04: the Inside Sales address follows the open screen (debounced; no-op for other roles)
     const active = document.querySelector('.view.active');
     let id = active ? active.id.replace(/^view-/, '') : '';
     if (id === 'shx' && typeof window.shxCurrent === 'function') id = `shx:${window.shxCurrent()}`;
     id = PARENT[id] || id;
     if (id === 'dealerportal' && typeof window.dealerPortalCurrent === 'function') id = `dealerportal>${window.dealerPortalCurrent()}`;
+    if (id === 'dealeradmin' && document.querySelector('#shdNav [data-shd-view="dealeradmin>claims"]')) id = 'dealeradmin>claims';
     if (window.tpPanel) Object.keys(window.tpPanel).forEach((k) => { const p = window.tpPanel[k]; if (p.active() && document.querySelector(`#shdNav [data-shd-view^="${k}>"]`)) id = `${k}>${p.current()}`; });
     if (id === 'hrpanel' && typeof window.hrPanelCurrent === 'function' && document.querySelector('#shdNav [data-shd-view^="hrpanel>"]')) id = `hrpanel>${window.hrPanelCurrent()}`;
     // A "screen>part" item is highlighted when its screen is open and, for Setup, its section is the one shown.
@@ -383,6 +513,11 @@
       const panel = id === 'admin' ? ([...document.querySelectorAll('.setup-panel')].find((p) => p.offsetParent !== null) || {}).id : '';
       const hit = all.find((b) => b.dataset.shdView === `${id}>${panel}`) || all.find((b) => b.dataset.shdView.startsWith(`${id}>`));
       if (hit) id = hit.dataset.shdView;
+    }
+    const mobMore = document.getElementById('shdMobMore');
+    if (mobMore) {
+      mobMore.classList.toggle('active', all.some((b) => b.classList.contains('shd-mob-extra') && b.dataset.shdView === id));
+      document.querySelectorAll('#shdMobSheet [data-shd-mob-view]').forEach((b) => b.classList.toggle('active', b.dataset.shdMobView === id));
     }
     all.forEach((b) => {
       const on = b.dataset.shdView === id;
@@ -394,7 +529,7 @@
     });
   }
   function teardown() {
-    document.body.classList.remove('shd-nav', 'shd-wide', 'shd-ref', 'shd-collapsed', 'sa-theme');
+    document.body.classList.remove('shd-nav', 'shd-wide', 'shd-ref', 'shd-collapsed', 'sa-theme', 'shd-is');
     document.getElementById('shdNav')?.remove();
     if (observer) { observer.disconnect(); observer = null; }
   }
@@ -408,6 +543,9 @@
     // shd-ref marks the approved reference panels; premium.css leaves their look exactly as approved.
     document.body.classList.toggle('shd-wide', !STATE_TIERS.includes(u.tier));
     document.body.classList.toggle('shd-ref', STATE_TIERS.includes(u.tier));
+    // 23 Dec 2026 (Inside Sales Batch C, DEF-IS-31): the Inside Sales menu has its own New Enquiry item, so the
+    // header copy of the button is hidden for this role (sh-nav.css) - one New Enquiry button, no wrapping on phones.
+    document.body.classList.toggle('shd-is', u.tier === 'inside_sales');
     let collapsed = false; try { collapsed = localStorage.getItem('tp.navCollapsed') === '1'; } catch (_) { /* storage unavailable */ }
     document.body.classList.toggle('shd-collapsed', collapsed && !STATE_TIERS.includes(u.tier));
     build();
@@ -444,6 +582,12 @@
   const originalShowApp = window.showApp;
   if (typeof originalShowApp === 'function') {
     window.showApp = function () { const r = originalShowApp.apply(this, arguments); try { apply(); } catch (_) {} return r; };
+  }
+  // NEW-IS-04: the sign-in screen shown inside an open page (session ended): the address stops following and, after
+  // signing in again, the screen it names is opened (restoreFromHash).
+  const originalShowLogin = window.showLogin;
+  if (typeof originalShowLogin === 'function') {
+    window.showLogin = function () { if (restoreFromHash.done) { isSignInAgain = true; isHashLive = false; } return originalShowLogin.apply(this, arguments); };
   }
   // The enquiry pop-up opens on "Log Call Outcome"; managers in these panels do not call, so it opens on Activity
   // History for them (the call tab is hidden by sh-panel-polish.css).

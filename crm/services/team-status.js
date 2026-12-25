@@ -179,4 +179,4 @@ function callingReport(user, q = {}) {
   return { scope_label: label, period: { from, to }, columns, rows: out };
 }
 
-module.exports = { buildTeamStatus, callingReport, NOT_REACHED };
+module.exports = { buildTeamStatus, callingReport, people, NOT_REACHED };

@@ -8,7 +8,7 @@ export default function IndustryCategoryRow({ industry }: { industry: Category }
   return (
     <section className="max-w-7xl mx-auto px-4 py-8">
       <div className="flex items-center justify-between mb-5">
-        <h2 className="font-bold text-lg text-white">{industry.name}</h2>
+        <h2 className="font-display font-bold text-lg text-white">{industry.name}</h2>
         <Link to={`/category/${industry.slug}`} className="text-xs font-semibold text-white/80 hover:text-white hover:underline shrink-0">
           View all
         </Link>

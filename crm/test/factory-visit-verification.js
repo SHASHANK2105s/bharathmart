@@ -32,6 +32,8 @@ async function run() {
   const other = db.prepare("INSERT INTO users (name, email, password_hash, role, tier, access_scope, state, branch, is_active, must_change_password, created_at) VALUES ('Other SE','other@fv.test','x','staff','sales_engineer','self_leads_only','Karnataka','Karnataka',1,0,?)").run(now).lastInsertRowid;
   const L = db.prepare("INSERT INTO leads (id,name,company,phone,state,city,branch,source,product,status,owner_id,created_at) VALUES (?,?,?,?,'Karnataka','Bengaluru','Karnataka','Website','Packing Machine','assigned',?,?)");
   L.run('ENQ-FV-1', 'Ravi', 'FV Foods', '9876573001', se, now); L.run('ENQ-FV-2', 'Sunil', 'FV Two', '9876573002', se, now);
+  // A visit needs the customer's requirement first (rule of Dec 2026), so the test customers have one.
+  for (const l of db.prepare("SELECT id FROM leads WHERE id LIKE 'ENQ-FV-%'").all()) db.prepare("INSERT INTO technical_data (lead_id, product_sample_details, filling_range, status, created_at) VALUES (?, 'Rice powder', '500 g per pack', 'draft', ?)").run(l.id, Date.now());
   server = await tb.startTestServer({ env: { SMTP_HOST: '', WA_ACCESS_TOKEN: '' } });
 
   const past = await json('POST', '/leads/ENQ-FV-1/factory-visit', { visit_date: iso(-1) }, se);

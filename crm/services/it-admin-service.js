@@ -112,9 +112,13 @@ function getOverviewMetrics() {
   const integrations = getIntegrationStatuses();
   const integrationStats = {
     total: integrations.length,
-    live_or_active: integrations.filter(i => i.status === 'live' || i.status === 'connected').length,
-    unconfigured: integrations.filter(i => i.status === 'unconfigured').length,
-    simulation_or_default: integrations.filter(i => i.status === 'simulation' || i.status === 'default_secret').length
+    // 23 Dec 2026 (DEF-IS-26): counts of the six shared statuses (services/integration-health.js).
+    verified: integrations.filter(i => i.status === 'verified').length,
+    unverified: integrations.filter(i => i.status === 'configured_unverified').length,
+    not_configured: integrations.filter(i => i.status === 'not_configured').length,
+    not_implemented: integrations.filter(i => i.status === 'not_implemented').length,
+    disabled: integrations.filter(i => i.status === 'disabled').length,
+    failed: integrations.filter(i => i.status === 'failed').length
   };
 
   // 4. Latest Backup Metadata
@@ -179,191 +183,36 @@ function getOverviewMetrics() {
  * Central Integration Status Provider
  * Audits each external service, masking all secrets ("set" | "not set") and reporting true status.
  */
+// 23 Dec 2026 (Inside Sales Batch D, DEF-IS-26): the IT list is the shared one (services/integration-health.js): Google
+// Ads, Meta, Website, Chatbot, Bharat Mart, IndiaMART, JustDial, WhatsApp, e-mail in / out, Telephony, Alibaba and
+// LinkedIn with the six statuses. The old list called a connection "Live" / "Connected" as soon as a key was present.
+// Only the NAMES of missing settings are returned, never a value.
 function getIntegrationStatuses() {
-  let storedCredentials = {};
-  try {
-    const settingRow = db.prepare("SELECT value FROM app_settings WHERE key = 'integration_credentials'").get();
-    if (settingRow && settingRow.value) {
-      storedCredentials = JSON.parse(settingRow.value);
-    }
-  } catch (_) {}
-
-  // 1. Website Lead Webhook (Inbound)
-  const webhookSecret = process.env.LEAD_WEBHOOK_SECRET;
-  const webhookConfigured = Boolean(webhookSecret && webhookSecret !== 'default-webhook-secret-change-in-production');
-
-  // 2. WhatsApp Cloud API
-  const waToken = process.env.WA_ACCESS_TOKEN;
-  const waPhoneId = process.env.WA_PHONE_NUMBER_ID;
-  const waConfigured = Boolean(waToken && waPhoneId);
-  const waSig = getSignatureCheckStatus();
-
-  // 3. SMTP Gateway
-  const smtpHost = process.env.SMTP_HOST;
-  const smtpPort = process.env.SMTP_PORT || '587';
-  const smtpUser = process.env.SMTP_USER;
-  const smtpConfigured = Boolean(smtpHost && smtpUser);
-
-  // 4. Cloud Telephony (CTI)
-  const isTelephonyConfigured = telephonyConfig.isConfigured();
-  const telephonyProvider = telephonyConfig.provider || 'simulation';
-
-  // 5. IndiaMART Poller
-  const imKey = storedCredentials.indiamart_api_key || process.env.INDIAMART_API_KEY;
-  const imConfigured = Boolean(imKey);
-
-  // 6. Justdial Webhook
-  const jdSecret = storedCredentials.justdial_webhook_secret || process.env.JUSTDIAL_WEBHOOK_SECRET;
-  const jdConfigured = Boolean(jdSecret);
-
-  // 7. Alibaba RFQ Sync
-  const alibabaCreds = storedCredentials.alibaba_credentials || process.env.ALIBABA_CREDENTIALS;
-  const alibabaConfigured = Boolean(alibabaCreds);
-
-  // 8. LinkedIn Lead Gen
-  const liToken = storedCredentials.linkedin_lead_gen_token || process.env.LINKEDIN_LEAD_GEN_TOKEN;
-  const liConfigured = Boolean(liToken);
-
-  // Worker last run times for integration pollers
-  const workers = getWorkerStatuses();
-  const imWorker = workers.find(w => w.key === 'indiamart_poller');
-  const emailWorker = workers.find(w => w.key === 'email_poller');
-
-  return [
-    {
-      id: 'website_webhook',
-      name: 'Website Enquiry Webhook (Inbound)',
-      category: 'website',
-      provider: 'Technopac Web Platform / Custom Form',
-      status: webhookConfigured ? 'live' : 'default_secret',
-      status_label: webhookConfigured ? 'Live (Protected with Secret)' : 'Using Default Secret (Attention Required)',
-      is_configured: webhookConfigured,
-      completeness: webhookConfigured ? '100%' : '50%',
-      secrets_masked: {
-        signing_secret: webhookSecret ? 'configured (masked)' : 'not configured'
-      },
-      health_indicator: webhookConfigured ? 'green' : 'amber',
-      notes: 'Receives customer machine inquiries and sample requests from technopac.in.'
-    },
-    {
-      id: 'whatsapp_cloud_api',
-      name: 'WhatsApp Cloud API',
-      category: 'messaging',
-      provider: 'Meta Business / WhatsApp Cloud API',
-      status: waConfigured ? 'connected' : 'simulation',
-      status_label: waConfigured ? 'Connected (Live API)' : 'Simulation / Console Mode',
-      is_configured: waConfigured,
-      completeness: waConfigured ? '100%' : '0%',
-      secrets_masked: {
-        access_token: waToken ? 'configured (masked)' : 'not configured',
-        phone_number_id: waPhoneId ? 'configured (masked)' : 'not configured',
-        signature_verification: waSig.signature_check ? 'active (ON)' : 'disabled'
-      },
-      health_indicator: waConfigured ? 'green' : 'amber',
-      notes: 'Sends quotation PDFs, order notifications, and service engineer dispatch alerts.'
-    },
-    {
-      id: 'smtp_email',
-      name: 'SMTP Email Service',
-      category: 'email',
-      provider: smtpHost || 'Internal SMTP Dispatcher',
-      status: smtpConfigured ? 'connected' : 'simulation',
-      status_label: smtpConfigured ? `Connected (${smtpHost}:${smtpPort})` : 'Simulation / Console Mode',
-      is_configured: smtpConfigured,
-      completeness: smtpConfigured ? '100%' : '0%',
-      secrets_masked: {
-        host: smtpHost || 'not configured',
-        username: smtpUser ? 'configured (masked)' : 'not configured',
-        password: process.env.SMTP_PASS ? 'configured (masked)' : 'not configured'
-      },
-      health_indicator: smtpConfigured ? 'green' : 'amber',
-      notes: 'Transactional quotation mailings, payslips, and customer notifications.'
-    },
-    {
-      id: 'cloud_telephony',
-      name: 'Cloud Telephony & Click-to-Call (CTI)',
-      category: 'telephony',
-      provider: telephonyProvider === 'myoperator' ? 'MyOperator' : (telephonyProvider === 'exotel' ? 'Exotel' : 'Simulation Engine'),
-      status: isTelephonyConfigured ? 'connected' : 'simulation',
-      status_label: isTelephonyConfigured ? `Live (${telephonyProvider})` : 'Simulation Mode (Self-Hosted)',
-      is_configured: isTelephonyConfigured,
-      completeness: isTelephonyConfigured ? '100%' : '20%',
-      secrets_masked: {
-        api_key: isTelephonyConfigured ? 'configured (masked)' : 'not configured',
-        api_token: isTelephonyConfigured ? 'configured (masked)' : 'not configured'
-      },
-      health_indicator: isTelephonyConfigured ? 'green' : 'blue',
-      notes: 'Outbound sales engineer click-to-dial, call recording, and disposition logging.'
-    },
-    {
-      id: 'indiamart',
-      name: 'IndiaMART Lead Poller',
-      category: 'b2b_leads',
-      provider: 'IndiaMART B2B Portal',
-      status: imConfigured ? 'connected' : 'unconfigured',
-      status_label: imConfigured ? 'Configured & Polling' : 'Awaiting Configuration (Credentials Required)',
-      is_configured: imConfigured,
-      completeness: imConfigured ? '100%' : '0%',
-      secrets_masked: {
-        api_key: imKey ? 'configured (masked)' : 'not configured'
-      },
-      last_sync: imWorker?.last_run ? formatIstDate(imWorker.last_run) : null,
-      health_indicator: imConfigured ? 'green' : 'slate',
-      notes: 'Automatically captures incoming packaging machinery leads from IndiaMART portal.'
-    },
-    {
-      id: 'justdial',
-      name: 'Justdial Lead Webhook',
-      category: 'b2b_leads',
-      provider: 'Justdial B2B Ingestion',
-      status: jdConfigured ? 'connected' : 'unconfigured',
-      status_label: jdConfigured ? 'Configured & Listening' : 'Awaiting Configuration (Credentials Required)',
-      is_configured: jdConfigured,
-      completeness: jdConfigured ? '100%' : '0%',
-      secrets_masked: {
-        webhook_secret: jdSecret ? 'configured (masked)' : 'not configured'
-      },
-      health_indicator: jdConfigured ? 'green' : 'slate',
-      notes: 'Direct webhook ingest for buyer queries on Justdial packaging equipment listings.'
-    },
-    {
-      id: 'alibaba',
-      name: 'Alibaba RFQ Synchronizer',
-      category: 'b2b_leads',
-      provider: 'Alibaba International Trade',
-      status: alibabaConfigured ? 'connected' : 'unconfigured',
-      status_label: alibabaConfigured ? 'Configured (Live)' : 'Awaiting Configuration (Credentials Required)',
-      is_configured: alibabaConfigured,
-      completeness: alibabaConfigured ? '100%' : '0%',
-      secrets_masked: {
-        credentials: alibabaCreds ? 'configured (masked)' : 'not configured'
-      },
-      health_indicator: alibabaConfigured ? 'green' : 'slate',
-      notes: 'Export inquiry sync from Technopac Gold Supplier storefront on Alibaba.'
-    },
-    {
-      id: 'linkedin',
-      name: 'LinkedIn Lead Gen Forms',
-      category: 'b2b_leads',
-      provider: 'LinkedIn Marketing Solutions',
-      status: liConfigured ? 'connected' : 'unconfigured',
-      status_label: liConfigured ? 'Configured (Live)' : 'Awaiting Configuration (Credentials Required)',
-      is_configured: liConfigured,
-      completeness: liConfigured ? '100%' : '0%',
-      secrets_masked: {
-        access_token: liToken ? 'configured (masked)' : 'not configured'
-      },
-      health_indicator: liConfigured ? 'green' : 'slate',
-      notes: 'B2B sponsored content lead form sync into CRM lead queue.'
-    }
-  ];
+  const waSig = (() => { try { return getSignatureCheckStatus(); } catch (_) { return {}; } })();
+  return require('./integration-health').list().map((i) => ({
+    id: i.key, key: i.key, name: i.label, kind: i.kind, status: i.status, status_label: i.status_label, detail: i.detail,
+    is_configured: i.configured, implemented: i.implemented, missing_settings: i.missing,
+    last_success_at: i.last_success_at, last_failure_at: i.last_failure_at, last_failure_reason: i.last_failure_reason,
+    open_failures: i.open_failures, switched_off_by_super_admin: i.switched_off, how_to_verify: i.how_to_verify,
+    ...(i.key === 'whatsapp' ? { signature_check: waSig.signature_check ? 'on' : 'off' } : {}),
+  }));
 }
 
 /**
  * Filter and Sanitize Technical & Security Logs
  * Strictly strips confidential pricing, profit margins, bank details, passwords, and tokens.
  */
-function getTechnicalLogs({ limit = 50, offset = 0, action = null, search = null, date_from = null, date_to = null } = {}) {
+// 23 Dec 2026 (Inside Sales Batch D, DEF-IS-25): panel-scoped technical log for Inside Sales (2.7). Connection, capture,
+// location-data, automation, backup and Inside Sales settings events only; customer-detail corrections and other
+// business records are not included.
+const PANEL_LOG_ACTIONS = {
+  '2-7': { actions: ['integration_switch_changed', 'imap_settings_updated', 'integration_credentials_updated', 'enquiry_capture_failed', 'enquiry_capture_retried_technical',
+    'external_lead_replay_ignored', 'location_master_import_staged', 'location_master_row_approved', 'location_master_row_rejected', 'lead_first_contact_sla_config_changed',
+    'inside_sales_escalation_config_changed', 'inside_sales_intake_policy_changed', 'inside_sales_daily_summary_config_changed', 'sales_engineer_coverage_changed', 'dropdown_list_changed', 'dropdown_list_restored'],
+  settings: ['assignment_rules', 'enquiry_sources', 'sla_hours', 'default_lead_response_sla_hours', 'integration_credentials', 'inside_sales_intake_policy', 'inside_sales_exception_escalation', 'notification_settings'],
+  jobs_panel: 'inside_sales' },
+};
+function getTechnicalLogs({ limit = 50, offset = 0, action = null, search = null, date_from = null, date_to = null, panel = null } = {}) {
   const safeLimit = Math.min(200, Math.max(1, parseInt(limit, 10) || 50));
   const safeOffset = Math.max(0, parseInt(offset, 10) || 0);
 
@@ -371,13 +220,15 @@ function getTechnicalLogs({ limit = 50, offset = 0, action = null, search = null
   const TECHNICAL_ACTIONS = [
     'login', 'logout', 'account_locked',
     'created', 'updated', 'deactivated', 'reactivated', 'suspended', 'password_reset', 'role_changed',
-    'rbac_permission_matrix_updated', 'setting_updated',
+    // 23 Dec 2026 (Inside Sales audit DEF-IS-24): settings are audited as 'settings_changed' (routes/settings.js setSetting);
+    // 'setting_updated' is kept for older rows.
+    'rbac_permission_matrix_updated', 'settings_changed', 'setting_updated',
     'integration_credentials_updated', 'audit_log_exported', 'system_event'
   ];
 
   const cleanAction = action && typeof action === 'string' ? action.trim() : null;
   // Strict authorization: non-technical/commercial actions cannot be queried via technical logs
-  if (cleanAction && !TECHNICAL_ACTIONS.includes(cleanAction)) {
+  if (cleanAction && !TECHNICAL_ACTIONS.includes(cleanAction) && !(panel && PANEL_LOG_ACTIONS[String(panel)])) {
     return {
       total: 0,
       limit: safeLimit,
@@ -389,7 +240,13 @@ function getTechnicalLogs({ limit = 50, offset = 0, action = null, search = null
   let whereClauses = ['1=1'];
   const params = [];
 
-  if (cleanAction) {
+  const scope = panel && PANEL_LOG_ACTIONS[String(panel)];
+  if (scope) {
+    let jobKeys = []; try { jobKeys = db.prepare('SELECT key FROM automation_jobs WHERE panel = ?').all(scope.jobs_panel).map((r) => r.key); } catch (_) { jobKeys = []; }
+    whereClauses.push(`(a.action IN (${scope.actions.map(() => '?').join(', ')}) OR (a.action IN ('settings_changed','setting_updated') AND a.entity_id IN (${scope.settings.map(() => '?').join(', ')}))${jobKeys.length
+      ? ` OR (a.action = 'automation_job_run_manual' AND a.entity_id IN (${jobKeys.map(() => '?').join(', ')}))` : ''})`);
+    params.push(...scope.actions, ...scope.settings, ...jobKeys);
+  } else if (cleanAction) {
     whereClauses.push('a.action = ?');
     params.push(cleanAction);
   } else {
@@ -556,7 +413,12 @@ function getBackupHistory() {
 function getDuplicateCandidates(user) {
   leadDuplicates.ensureSchema();
   // Filter for open review candidates
-  const flags = leadDuplicates.listFlags(user, () => true, { status: 'open' });
+  const all = leadDuplicates.listFlags(user, () => true, { status: 'open' });
+  // 19 Dec 2026 (X2): the IT Administrator sees the flag, the two record ids and why they matched - no customer names,
+  // phones or companies (Inside Sales and managers review the records themselves).
+  const flags = user && user.tier === 'crm_admin'
+    ? all.map((f) => ({ id: f.id, incoming_lead_id: f.lead_id, existing_lead_id: f.matched_lead_id, reason: f.match_on || f.reason || null, status: f.status, created_at: f.created_at }))
+    : all;
   return {
     count: flags.length,
     candidates: flags,
@@ -564,7 +426,28 @@ function getDuplicateCandidates(user) {
   };
 }
 
+/**
+ * 19 Dec 2026 (X2, minimum diagnostics): what IT may see about one record when a user reports a problem - ids, stages,
+ * assignment, timestamps and flags. Never names, phone numbers, addresses, amounts or conversations.
+ */
+function recordCheck(id) {
+  const key = String(id || '').trim().slice(0, 40); if (!key) return { status: 400, body: { error: 'Give a record id (ENQ-, QT-, ORD-)' } };
+  const pick = (row, cols) => (row ? Object.fromEntries(cols.filter((c) => c in row).map((c) => [c, row[c]])) : null);
+  let type = null; let rec = null;
+  if (/^ENQ-/i.test(key)) { type = 'enquiry'; rec = pick(db.prepare('SELECT * FROM leads WHERE id = ?').get(key), ['id', 'status', 'request_type', 'source', 'state', 'branch', 'owner_id', 'dealer_id', 'created_at', 'assigned_at', 'updated_at', 'duplicate_hold', 'duplicate_of', 'assignment_failure_reason']); }
+  else if (/^QT-/i.test(key)) { type = 'quotation'; rec = pick(db.prepare('SELECT * FROM quotations WHERE id = ?').get(key), ['id', 'lead_id', 'status', 'approval_status', 'version_number', 'created_by', 'created_at', 'sent_at']); }
+  else if (/^ORD-/i.test(key)) { type = 'order'; rec = pick(db.prepare('SELECT * FROM orders WHERE id = ?').get(key), ['id', 'lead_id', 'stage', 'confirmation_status', 'production_status', 'dispatch_status', 'order_date', 'confirmed_at']); }
+  else return { status: 400, body: { error: 'Record ids start with ENQ-, QT- or ORD-' } };
+  if (!rec) return { status: 404, body: { error: 'Record not found' } };
+  let history = [];
+  // 23 Dec 2026 (DEF-IS-24): audit_logs has actor_id (no user_id column), so the old query failed and returned nothing.
+  // Actions and who did them only - no details (they can carry customer or commercial data).
+  try { history = db.prepare("SELECT a.action, a.created_at, a.actor_id, u.name AS actor_name FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_id WHERE a.entity_id = ? ORDER BY a.created_at DESC, a.id DESC LIMIT 20").all(key); } catch (_) { history = []; }
+  return { status: 200, body: { type, record: rec, recent_actions: history } };
+}
+
 module.exports = {
+  recordCheck,
   ensureSchema,
   getOverviewMetrics,
   getIntegrationStatuses,

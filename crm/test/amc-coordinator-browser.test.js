@@ -2,12 +2,12 @@
 
 /**
  * AMC Coordinator panel, spec 2.11 (isolated DB / server), headless Chrome.
- * Lands on the panel (12 cards, 9 tabs, first in the menu, AMC Desk kept); a card opens its contracts; contract detail:
- * coordination details, renewal follow-up, proposal request; the Service Manager prepares the proposal from the Service
- * Manager panel (AMC tab); after approval the coordinator records the customer's acceptance and forwards it; the
- * maintenance calendar confirms a visit date and hands the visit to the Service Manager, who takes it; every tab loads;
- * no export link without the right; XSS-safe; no console errors; fits 390 px; the AMC Desk's "Renewal proposal" opens the
- * contract; the Super Admin opens it from More modules.
+ * Rewritten 20 Dec 2026 for the current panel (14 sidebar sections of three-panel-ui.js with the contract screens of acd-ui.js
+ * inside) and the final renewal rule: the coordinator prepares the renewal on the present terms, another price goes to the
+ * Service Manager, someone with the Approve right approves, the customer's acceptance is recorded and the renewed contract
+ * starts by itself. Also: coordination details, follow-up, maintenance date confirmation and hand-over to the Service Manager
+ * (who takes it), every section, no export link without the right, XSS-safe, no console errors, 390 px, AMC Desk link, Super
+ * Admin access.
  */
 const path = require('node:path');
 const fs = require('node:fs');
@@ -57,13 +57,6 @@ async function openAs(userId) {
   await cdp('Page.navigate', { url: `${server.baseUrl}/` });
   await waitFor(() => evaluate('typeof initialLoadComplete !== "undefined" && initialLoadComplete === true'), 'CRM loaded', 30000);
 }
-async function shot(name) {
-  const dir = process.env.QA_SHOT_DIR || path.join(process.env.TEST_TEMP_ROOT, 'screenshots');
-  fs.mkdirSync(dir, { recursive: true });
-  const { data } = await cdp('Page.captureScreenshot', { format: 'png' });
-  fs.writeFileSync(path.join(dir, name), Buffer.from(data, 'base64'));
-}
-const notes = (uid, like) => db.prepare('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND title LIKE ?').get(uid, like).n;
 
 async function run() {
   const now = Date.now(); const DAY = 86400000; const SA = users.admin;
@@ -79,6 +72,7 @@ async function run() {
   const A = db.prepare("INSERT INTO amc (id, order_id, lead_id, item, start_date, expiry_date, visits_per_year, status, amc_value, coverage) VALUES (?,?,?,'VFFS 300',?,?,4,'active',?,'non_comprehensive')");
   L.run('ENQ-B1', 'Kiran', 'Hebbal Dairy', '9833300011', now - 500 * DAY); O.run('ORD-B1', 'ENQ-B1', now - 450 * DAY, now - 430 * DAY); A.run('AMC-B1', 'ORD-B1', 'ENQ-B1', now - 345 * DAY, now + 20 * DAY, 40000);
   L.run('ENQ-B2', 'Asha', '<img src=x onerror="window.__xss=1">', '9833300012', now - 500 * DAY); O.run('ORD-B2', 'ENQ-B2', now - 450 * DAY, now - 430 * DAY); A.run('AMC-B2', 'ORD-B2', 'ENQ-B2', now - 200 * DAY, now + 165 * DAY, 30000);
+  L.run('ENQ-B3', 'Ravi', 'Kolar Spices', '9833300013', now - 500 * DAY); O.run('ORD-B3', 'ENQ-B3', now - 450 * DAY, now - 430 * DAY); A.run('AMC-B3', 'ORD-B3', 'ENQ-B3', now - 340 * DAY, now + 25 * DAY, 38000);
   db.prepare("INSERT INTO service_visits (id, amc_id, lead_id, item, scheduled_date, owner_id, status, history, created_at, updated_at) VALUES ('SV-B1','AMC-B1','ENQ-B1','VFFS 300',?,?,'upcoming','[]',?,?)").run(dayShift(6), E1, now, now);
   server = await tb.startTestServer({ env: { SMTP_HOST: '', WA_ACCESS_TOKEN: '' } });
 
@@ -97,112 +91,123 @@ async function run() {
   };
   await cdp('Page.enable'); await cdp('Runtime.enable'); await cdp('Network.enable');
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1366, height: 900, deviceScaleFactor: 1, mobile: false });
-  const pane = () => evaluate(`document.getElementById('acdPane').textContent`);
-  const ren = () => db.prepare("SELECT * FROM amc_renewals WHERE amc_id = 'AMC-B1' ORDER BY created_at DESC LIMIT 1").get() || {};
+  const pane = () => evaluate(`(document.getElementById('acdRoot') && !document.getElementById('acdRoot').hidden ? document.getElementById('acdPane') : document.getElementById('tpAcp')).textContent`);
+  const renOf = (amc) => db.prepare('SELECT * FROM amc_renewals WHERE amc_id = ? ORDER BY created_at DESC LIMIT 1').get(amc) || {};
+  const go = (section) => evaluate(`(() => { const b = document.querySelector('#shdNav [data-shd-view="acp>${section}"]'); if (b) b.click(); return !!b; })()`);
+  const submit = (form, values) => evaluate(`(() => { const f = document.querySelector(${JSON.stringify(form)}); Object.entries(${JSON.stringify(values)}).forEach(([k, v]) => { f.querySelector('[name="' + k + '"]').value = v; }); f.requestSubmit(); return true; })()`);
+  const has = (sel, label, ms = 10000) => waitFor(() => evaluate(`!!document.querySelector(${JSON.stringify(sel)})`), label, ms);
+  const openContract = async (id) => { await go('contracts'); await waitFor(async () => /\d+ contract\(s\)/.test(await pane()) && pane().then((t) => t.includes(id)), 'contracts'); await evaluate(`document.querySelector('#acdPane [data-open="${id}"]').click(); true`); };
+  const landed = () => waitFor(() => evaluate(`document.getElementById('view-amccoord')?.classList.contains('active') && document.querySelectorAll('#tpAcp .tp-card[data-card]').length >= 8`), 'AMC Coordinator dashboard', 30000);
 
   await openAs(AC);
-  await waitFor(() => evaluate(`document.getElementById('view-amccoord')?.classList.contains('active') && document.querySelectorAll('#acdKpis .prod-kpi:not(.prod-skel)').length === 12 && document.querySelectorAll('#acdTabs .prod-tab').length === 9`), 'amc coordinator panel', 25000);
-  await evaluate(`window.confirm = () => true; window.prompt = () => 'done'; true`);
-  const info = await evaluate(`(() => { const nav = [...document.querySelectorAll('#shdNav [data-shd-view]')].map((b) => b.dataset.shdView); return { nav, title: document.getElementById('acdTitle').textContent, doc: document.documentElement.scrollWidth, vw: window.innerWidth }; })()`);
-  check('screen: the AMC Coordinator lands on the panel (12 cards, 9 tabs), first in the menu; the AMC Desk stays', info.nav[0] === 'amccoord' && info.nav.includes('amc') && /Screen AMC Coordinator/.test(info.title) && info.doc <= info.vw + 1, JSON.stringify(info));
-  await shot('amc-coordinator-1366.png');
+  await landed();
+  const info = await evaluate(`(() => ({ nav: [...document.querySelectorAll('#shdNav [data-shd-view]')].map((b) => b.dataset.shdView), doc: document.documentElement.scrollWidth, vw: window.innerWidth, text: document.getElementById('tpAcp').textContent }))()`);
+  check('screen: the AMC Coordinator lands on the dashboard with the 14 panel sections and Attendance in the menu', info.nav[0] === 'acp>dashboard' && info.nav.filter((v) => v.startsWith('acp>')).length === 14 && info.nav.includes('attendance') && /Screen AMC Coordinator/.test(info.text) && info.doc <= info.vw + 1, JSON.stringify({ nav: info.nav, doc: info.doc, vw: info.vw }));
 
-  await evaluate(`document.querySelector('#acdKpis [data-card="exp30"]').click(); true`);
-  await waitFor(async () => { const t = await pane(); return /AMC-B1/.test(t) && !/AMC-B2/.test(t); }, 'exp30 list', 10000);
-  check('screen: a card opens its filtered contracts', true);
+  await go('expiry');
+  await waitFor(async () => /AMC-B1/.test(await pane()), 'expiry list');
+  check('screen: the expiring contract is found by itself', true);
 
-  await evaluate(`document.querySelector('#acdPane [data-open="AMC-B1"]').click(); true`);
-  await waitFor(() => evaluate(`!!document.getElementById('acdCoord') && !!document.getElementById('acdFu')`), 'contract detail', 10000);
-  await evaluate(`(() => { const f = document.getElementById('acdCoord'); f.querySelector('[name="contact_name"]').value = 'Plant head'; f.requestSubmit(); return true; })()`);
-  await waitFor(() => (db.prepare("SELECT contact_name FROM amc_coordination WHERE amc_id = 'AMC-B1'").get() || {}).contact_name === 'Plant head', 'coordination saved', 10000);
-  check('screen: coordination details saved (price stays read only)', db.prepare("SELECT amc_value FROM amc WHERE id = 'AMC-B1'").get().amc_value === 40000);
-  await waitFor(() => evaluate(`!!document.getElementById('acdFu')`), 'follow-up form', 10000);
-  await evaluate(`(() => { const f = document.getElementById('acdFu'); f.querySelector('[name="interest"]').value = 'interested'; f.querySelector('[name="summary"]').value = 'Customer wants to renew'; f.querySelector('[name="next_followup_date"]').value = '${dayShift(2)}'; f.requestSubmit(); return true; })()`);
-  await waitFor(() => ren().interest === 'interested', 'follow-up saved', 10000);
-  await waitFor(() => evaluate(`!!document.getElementById('acdAsk')`), 'ask form', 10000);
-  await evaluate(`(() => { const f = document.getElementById('acdAsk'); f.querySelector('[name="note"]').value = 'Six visits a year please'; f.requestSubmit(); return true; })()`);
-  await waitFor(() => ren().status === 'proposal_requested', 'proposal requested', 10000);
-  check('screen: renewal follow-up saved and a proposal requested', true);
+  // Contract 1: renewal on the present terms, prepared by the coordinator
+  await openContract('AMC-B1');
+  await has('#acdCoord', 'contract detail'); await has('#acdFu', 'follow-up form');
+  await submit('#acdCoord', { contact_name: 'Plant head' });
+  await waitFor(() => (db.prepare("SELECT contact_name FROM amc_coordination WHERE amc_id = 'AMC-B1'").get() || {}).contact_name === 'Plant head', 'coordination saved');
+  check('screen: coordination details saved (price stays read only)', db.prepare("SELECT amc_value FROM amc WHERE id = 'AMC-B1'").get().amc_value === 40000 && !(await evaluate(`!!document.querySelector('#acdPane [name="value"]')`)));
+  await has('#acdFu', 'follow-up form');
+  await submit('#acdFu', { interest: 'interested', summary: 'Customer wants to renew', next_followup_date: dayShift(3) });
+  await waitFor(() => renOf('AMC-B1').interest === 'interested', 'follow-up saved');
+  await has('#acdPrep button:not([disabled])', 'prepare form');
+  check('screen: the renewal form shows the present terms', /40,000/.test(await evaluate(`document.getElementById('acdPrep').textContent`)));
+  await submit('#acdPrep', { note: 'Same terms' });
+  await waitFor(() => renOf('AMC-B1').status === 'proposal_submitted', 'sent for approval');
+  check('screen: the coordinator prepares the renewal on the present terms; nothing is renewed yet', renOf('AMC-B1').proposed_value === 40000 && !db.prepare("SELECT id FROM amc WHERE renewed_from_id = 'AMC-B1'").get() && db.prepare("SELECT status FROM amc WHERE id = 'AMC-B1'").get().status === 'active');
+  const self = await json('POST', `/api/amc-coordinator/proposals/${renOf('AMC-B1').id}/decision`, { decision: 'approve' }, AC);
+  check('direct API: the coordinator cannot approve the renewal', self.status === 403, `${self.status}`);
 
-  // Service Manager prepares from the Service Manager panel
+  // Contract 2: the customer wants other terms -> Service Manager
+  await openContract('AMC-B3');
+  await has('#acdFu', 'follow-up form');
+  await submit('#acdFu', { interest: 'interested', summary: 'Wants more visits', next_followup_date: dayShift(3) });
+  await waitFor(() => renOf('AMC-B3').interest === 'interested', 'follow-up saved');
+  await has('#acdAsk', 'ask form');
+  await submit('#acdAsk', { note: 'Six visits a year please' });
+  await waitFor(() => renOf('AMC-B3').status === 'proposal_requested', 'proposal requested');
+  check('screen: another price or other terms go to the Service Manager as a request', true);
+
   await openAs(SM);
   await waitFor(() => evaluate(`document.querySelectorAll('#svmTabs .prod-tab').length >= 12`), 'service manager panel', 25000);
   await evaluate(`document.querySelector('#svmTabs [data-tab="amc"]').click(); true`);
-  await waitFor(() => evaluate(`!!document.querySelector('#svmPane [data-prep]')`), 'proposal form', 15000);
-  await evaluate(`(() => { const f = document.querySelector('#svmPane [data-prep]'); f.querySelector('[name="value"]').value = '46000'; f.querySelector('[name="coverage"]').value = 'comprehensive'; f.querySelector('[name="visits_per_year"]').value = '6'; f.requestSubmit(); return true; })()`);
-  await waitFor(() => ren().status === 'proposal_submitted', 'proposal prepared', 10000);
-  check('screen: the Service Manager prepares the proposal in the Service Manager panel', ren().proposed_value === 46000 && ren().proposed_visits_per_year === 6);
-  const ap = await json('POST', `/api/amc-coordinator/proposals/${ren().id}/decision`, { decision: 'approve', note: 'ok' }, SA);
-  if (ap.status !== 200) throw new Error(`approve ${ap.status}`);
+  await has('#svmPane [data-prep]', 'proposal form', 15000);
+  await submit(`#svmPane [data-prep="${renOf('AMC-B3').id}"]`, { value: '46000', coverage: 'comprehensive', visits_per_year: '6', note: 'Customer asked for six visits with parts' });
+  await waitFor(() => renOf('AMC-B3').status === 'proposal_submitted', 'proposal prepared');
+  check('screen: the Service Manager prepares the changed terms', renOf('AMC-B3').proposed_value === 46000 && renOf('AMC-B3').proposed_visits_per_year === 6);
 
-  // Coordinator: customer accepts, forward
-  await openAs(AC);
-  await waitFor(() => evaluate(`document.querySelectorAll('#acdKpis .prod-kpi:not(.prod-skel)').length === 12`), 'panel again', 25000);
-  await evaluate(`window.confirm = () => true; document.querySelector('#acdTabs [data-tab="renewals"]').click(); true`);
-  await waitFor(() => evaluate(`!!document.querySelector('#acdPane [data-open="AMC-B1"]') && /Proposal approved/.test(document.getElementById('acdPane').textContent)`), 'renewals list', 10000);
+  // The Super Admin approves contract 1 on the Service Manager screen's list
+  const ap = await json('POST', `/api/amc-coordinator/proposals/${renOf('AMC-B1').id}/decision`, { decision: 'approve', note: 'ok' }, SA);
+  if (ap.status !== 200) throw new Error(`approve ${ap.status} ${JSON.stringify(ap.body)}`);
+
+  await openAs(AC); await landed();
+  await go('renewals');
+  await waitFor(async () => /Proposal approved/.test(await pane()), 'renewals list');
   await evaluate(`document.querySelector('#acdPane [data-open="AMC-B1"]').click(); true`);
-  await waitFor(() => evaluate(`!!document.getElementById('acdCust')`), 'customer decision form', 10000);
-  await evaluate(`(() => { const f = document.getElementById('acdCust'); f.querySelector('[name="note"]').value = 'PO to follow'; f.requestSubmit(); return true; })()`);
-  await waitFor(() => ren().status === 'customer_accepted', 'accepted', 10000);
-  await waitFor(() => evaluate(`!!document.getElementById('acdFwd')`), 'forward button', 10000);
-  await evaluate(`document.getElementById('acdFwd').click(); true`);
-  await waitFor(() => ren().status === 'forwarded', 'forwarded', 10000);
-  check('screen: the customer\'s acceptance is recorded and forwarded to create the contract', true);
+  await has('#acdCust', 'customer decision form');
+  await submit('#acdCust', { decision: 'accepted', accepted_how: 'signed_copy', accepted_ref: 'AMC/2026/118 signed', note: 'PO to follow' });
+  const renewed = await waitFor(() => db.prepare("SELECT * FROM amc WHERE renewed_from_id = 'AMC-B1'").get(), 'renewed contract');
+  const old = db.prepare("SELECT * FROM amc WHERE id = 'AMC-B1'").get();
+  check('screen: recording the acceptance starts the renewed contract by itself, back to back, with the same price, its visits and its bills', renewed.status === 'active' && renewed.start_date >= old.expiry_date && renewed.amc_value === 40000 && old.status === 'renewed' && old.amc_value === 40000
+    && db.prepare('SELECT COUNT(*) AS n FROM service_visits WHERE amc_id = ?').get(renewed.id).n === 4 && db.prepare('SELECT COUNT(*) AS n FROM amc_payments WHERE amc_id = ?').get(renewed.id).n > 0, JSON.stringify({ s: renewed.status, v: renewed.amc_value, o: old.status }));
 
   // Maintenance calendar: confirm + handover
-  await evaluate(`document.getElementById('acdBack').click(); document.querySelector('#acdTabs [data-tab="pm"]').click(); true`);
-  await waitFor(() => evaluate(`!!document.querySelector('#acdPane [data-vc="SV-B1"]')`), 'pm calendar', 10000);
-  await evaluate(`document.querySelector('#acdPane [data-vc="SV-B1"]').click(); (() => { const f = document.getElementById('acdVcForm'); f.querySelector('[name="status"]').value = 'confirmed'; f.querySelector('[name="confirmed_date"]').value = '${dayShift(6)}'; f.requestSubmit(); return true; })()`);
-  await waitFor(() => (db.prepare("SELECT status FROM service_visit_confirmations WHERE visit_id = 'SV-B1' ORDER BY id DESC LIMIT 1").get() || {}).status === 'confirmed', 'visit confirmed', 10000);
-  await waitFor(() => evaluate(`!!document.querySelector('#acdPane [data-ho="SV-B1"]')`), 'handover link', 10000);
-  await evaluate(`document.querySelector('#acdPane [data-ho="SV-B1"]').click(); (() => { const f = document.getElementById('acdHoForm'); f.querySelector('[name="instructions"]').value = 'Gate pass needed'; f.requestSubmit(); return true; })()`);
-  await waitFor(() => !!db.prepare("SELECT id FROM amc_pm_handovers WHERE visit_id = 'SV-B1'").get(), 'handover', 10000);
+  await go('pm');
+  await has('#acdPane [data-vc="SV-B1"]', 'pm calendar');
+  await evaluate(`document.querySelector('#acdPane [data-vc="SV-B1"]').click(); true`);
+  await submit('#acdVcForm', { status: 'confirmed', confirmed_date: dayShift(6) });
+  await waitFor(() => (db.prepare("SELECT status FROM service_visit_confirmations WHERE visit_id = 'SV-B1' ORDER BY id DESC LIMIT 1").get() || {}).status === 'confirmed', 'visit confirmed');
+  await has('#acdPane [data-ho="SV-B1"]', 'handover link');
+  await evaluate(`document.querySelector('#acdPane [data-ho="SV-B1"]').click(); true`);
+  await submit('#acdHoForm', { instructions: 'Gate pass needed' });
+  await waitFor(() => !!db.prepare("SELECT id FROM amc_pm_handovers WHERE visit_id = 'SV-B1'").get(), 'handover');
   check('screen: the maintenance calendar confirms the date and hands the visit to the Service Manager', true);
 
-  for (const [tab, re] of [['dashboard', 'Follow-up queues'], ['expiry', 'Expired'], ['handover', 'Gate pass needed'], ['tracking', 'SV-B1'], ['followups', 'Renewal follow-ups'], ['reports', 'Export needs the Export right'], ['contracts', 'AMC-B2']]) {
-    await evaluate(`document.querySelector('#acdTabs [data-tab="${tab}"]').click(); true`);
-    try { await waitFor(async () => new RegExp(re).test(await pane()), `${tab} tab`, 10000); }
+  const sections = [['dashboard', 'Contracts by status'], ['enquiries', 'AMC'], ['register', 'Customer|customer'], ['validation', 'request|Request'], ['expiry', 'Expir'], ['quotations', 'To prepare'], ['visits', 'SV-B1'], ['exceptions', 'Limits are set'], ['history', 'at least 3 characters'], ['reports', 'Report'], ['notifications', '.'], ['contracts', 'AMC-B2']];
+  for (const [section, re] of sections) {
+    if (!(await go(section))) throw new Error(`menu item ${section} missing`);
+    try { await waitFor(async () => new RegExp(re).test(await pane()), `${section} section`, 12000); }
     catch (e) { throw new Error(`${e.message}: ${(await pane()).slice(0, 300)} | ${problems.join(' | ')}`); }
   }
-  check('screen: every tab loads (dashboard, expiry, handover, tracking, follow-ups, reports, contracts)', true);
-  check('screen: no export link without the Export right', !(await evaluate(`!!document.querySelector('#acdPane a[href*="/reports/export"]')`)));
+  check('screen: every section loads', true);
+  check('screen: no export link without the Export right', !(await evaluate(`!!document.querySelector('#view-amccoord a[href*="/reports/export"]')`)));
   check('screen: customer text is shown as text (no script runs)', await evaluate(`typeof window.__xss === 'undefined'`));
   check('screen: no console errors or failed requests', problems.length === 0, problems.join(' | '));
 
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-  await new Promise((r) => setTimeout(r, 1200));
-  const w = await evaluate(`({ vw: window.innerWidth, doc: document.documentElement.scrollWidth, right: Math.round(document.getElementById('acdRoot').getBoundingClientRect().right) })`);
-  check('screen: at 390 px the panel fits the screen (tables scroll inside)', w.doc <= w.vw + 1 && w.right <= w.vw + 1, JSON.stringify(w));
-  await shot('amc-coordinator-390.png');
+  const wide = [];
+  for (const section of ['dashboard', 'contracts', 'quotations', 'pm']) {
+    await evaluate(`window.tpPanel.acp.open('${section}'); true`); await new Promise((r) => setTimeout(r, 900));
+    const w = await evaluate(`({ vw: window.innerWidth, doc: document.documentElement.scrollWidth })`);
+    if (w.doc > w.vw + 1) wide.push(`${section} ${w.doc}/${w.vw}`);
+  }
+  check('screen: at 390 px the panel fits the screen (tables scroll inside)', wide.length === 0, wide.join('; '));
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1366, height: 900, deviceScaleFactor: 1, mobile: false });
 
   // Service Manager takes the handover
   await openAs(SM);
   await waitFor(() => evaluate(`document.querySelectorAll('#svmTabs .prod-tab').length >= 12`), 'service manager panel', 25000);
   await evaluate(`document.querySelector('#svmTabs [data-tab="amc"]').click(); true`);
-  await waitFor(() => evaluate(`!!document.querySelector('#svmPane form[data-ho]')`), 'handover in SM panel', 15000);
+  await has('#svmPane form[data-ho]', 'handover in SM panel', 15000);
   await evaluate(`document.querySelector('#svmPane form[data-ho]').requestSubmit(); true`);
-  await waitFor(() => !!(db.prepare("SELECT reviewed_at FROM amc_pm_handovers WHERE visit_id = 'SV-B1'").get() || {}).reviewed_at, 'handover taken', 10000);
+  await waitFor(() => !!(db.prepare("SELECT reviewed_at FROM amc_pm_handovers WHERE visit_id = 'SV-B1'").get() || {}).reviewed_at, 'handover taken');
   check('screen: the Service Manager takes the handover in the Service Manager panel', true);
   const smNav = await evaluate(`[...document.querySelectorAll('#shdNav [data-shd-view]')].map((b) => b.dataset.shdView)`);
-  check('screen: the Service Manager does not get the AMC Coordinator panel', !smNav.includes('amccoord'), JSON.stringify(smNav));
+  check('screen: the Service Manager does not get the AMC Coordinator panel', !smNav.some((v) => v === 'amccoord' || v.startsWith('acp>')), JSON.stringify(smNav));
 
-  // AMC Desk "Renewal proposal" opens the contract
-  await openAs(AC);
-  await waitFor(() => evaluate(`document.querySelectorAll('#acdKpis .prod-kpi:not(.prod-skel)').length === 12`), 'panel', 25000);
-  await evaluate(`document.querySelector('#shdNav [data-shd-view="amc"]').click(); true`);
-  await waitFor(() => evaluate(`!!document.querySelector('#amcMain [data-amccoord="AMC-B1"]') && !document.querySelector('#amcMain [data-renew]')`), 'amc desk renewal button', 20000);
-  await evaluate(`document.querySelector('#amcMain [data-amccoord="AMC-B1"]').click(); true`);
-  await waitFor(() => evaluate(`document.getElementById('view-amccoord').classList.contains('active') && /AMC-B1 · Hebbal Dairy/.test(document.getElementById('acdPane').textContent)`), 'contract opened from desk', 15000);
-  check('screen: on the AMC Desk the coordinator gets "Renewal proposal" (no direct Renew) and it opens the contract', true);
-
+  // Super Admin: Control Centre > Panel Control > 2.11 > Overview > "Open the AMC Coordinator panel"
   await openAs(SA);
-  // 10 Dec 2026 (owner's Control Centre brief): the Super Admin opens a panel's own screen from Panel Control >
-  // that panel > "Open the panel's own screen" (the old per-panel menu items are gone).
-  await evaluate(`saConsoleGo('panels', { panel: '2-11', ps: 'status' }); true`);
-  await waitFor(() => evaluate(`(() => { const b = document.querySelector('#sacRoot [data-open-view="amccoord"]'); if (b) b.click(); return !!b; })()`), 'AMC Coordinator panel status page', 20000);
-  await waitFor(() => evaluate(`document.querySelectorAll('#acdKpis .prod-kpi:not(.prod-skel)').length === 12`), 'super admin opens amc coordinator panel', 20000);
-  check('screen: the Super Admin opens the AMC Coordinator panel from More modules', true);
+  await evaluate(`saConsoleGo('panels', { panel: '2-11', ps: 'overview' }); true`);
+  await waitFor(() => evaluate(`(() => { const b = document.querySelector('#sacRoot [data-tp-open="dashboard"]'); if (b) b.click(); return !!b; })()`), 'AMC Coordinator page of the Control Centre', 20000);
+  await landed();
+  check('screen: the Super Admin opens the AMC Coordinator panel from the Control Centre', true);
 }
 
 run().catch((err) => check('harness execution', false, err.stack || err.message)).finally(async () => {

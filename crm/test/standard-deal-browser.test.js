@@ -84,9 +84,10 @@ async function run() {
     if (m.id && pending.has(m.id)) { const r = pending.get(m.id); pending.delete(m.id); r(m); return; }
     if (m.method === 'Runtime.consoleAPICalled' && (m.params.type === 'error' || m.params.type === 'warning')) problems.push(`${m.params.type}: ${(m.params.args || []).map((a) => a.value || a.description || '').join(' ')}`);
     else if (m.method === 'Runtime.exceptionThrown') problems.push(`uncaught: ${m.params.exceptionDetails?.exception?.description || m.params.exceptionDetails?.text}`);
-    else if (m.method === 'Network.responseReceived' && m.params.response.status >= 400 && m.params.response.url.startsWith(server.baseUrl)) problems.push(`${m.params.response.status} ${m.params.response.url.replace(server.baseUrl, '')}`);
+    else if (m.method === 'Network.responseReceived' && m.params.response.status >= 400 && m.params.response.status !== 428 /* reason asked and given (decision F) */ && m.params.response.url.startsWith(server.baseUrl)) problems.push(`${m.params.response.status} ${m.params.response.url.replace(server.baseUrl, '')}`);
   };
   await cdp('Page.enable'); await cdp('Runtime.enable'); await cdp('Network.enable');
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: tb.changeReasonAnswerScript() }); // answers the real reason window (owner decision F, 21 Dec 2026)
 
   // ---- 1. No templates yet: the Sales Engineer's quote form says so.
   await signInAs(se);
@@ -128,6 +129,8 @@ async function run() {
   // D-B (P17): the hand-typed quote stays hand-typed on purpose (it is the "not standard" example); a hand-typed
   // price now needs approval, so the Karnataka Branch Head approves it through the real endpoint.
   await fetch(`${server.baseUrl}/api/quotations/${q2.id}/discount-decision`, { method: 'POST', headers: { 'content-type': 'application/json', Cookie: `tp_token=${tokenFor(users.bhKA)}` }, body: JSON.stringify({ action: 'approved', reason: 'Typed price checked' }) });
+  // Read again: the first read in this process may miss columns that the server process added when it started.
+  Object.assign(q1, db.prepare('SELECT * FROM quotations WHERE id = ?').get(q1.id));
   const line1 = db.prepare('SELECT price_list_item_id FROM quotation_items WHERE quotation_id = ?').all(q1.id);
   check('the form links the price-list pick to the Price Master and stores the declaration and the terms',
     line1.length === 1 && line1[0].price_list_item_id === plId && q1.declared_standard_spec === 1 && q1.payment_terms_template_id === stored[0].id && q2.declared_standard_spec !== 1,

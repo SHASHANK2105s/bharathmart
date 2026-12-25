@@ -145,6 +145,7 @@ publicRouter.post('/public/:token', (req, res) => {
     WHERE id = ? AND status = 'pending'
   `).run(rating, comment, submittedAt, feedback.id);
   if (!result.changes) return res.status(409).json({ error: 'Feedback has already been submitted' });
+  require('../services/service-support').onFeedback(feedback, rating, comment); // low service rating -> Service Manager
 
   if (rating >= 4) {
     let pointOwner = null;
@@ -221,7 +222,7 @@ router.get('/', (req, res) => {
     ORDER BY f.requested_at DESC
   `).all();
   if (req.user.role !== 'admin') {
-    const visibleLeadIds = new Set(visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user).map((l) => l.id));
+    const visibleLeadIds = new Set(require('./leads').readVisibleLeads(req.user, 'rowid').map((l) => l.id));
     rows = rows.filter((r) => {
       if (r.lead_id && visibleLeadIds.has(r.lead_id)) return true;
       if (r.entity_type !== 'service_complaint') return false;
@@ -273,6 +274,7 @@ router.post('/:id/submit', (req, res) => {
 
   db.prepare("UPDATE feedback_requests SET rating = ?, comment = ?, status = 'submitted', submitted_at = ? WHERE id = ?")
     .run(rating, req.body.comment || '', Date.now(), f.id);
+  require('../services/service-support').onFeedback(f, rating, req.body.comment || '');
 
   if (rating >= 4) {
     let pointOwner = null;

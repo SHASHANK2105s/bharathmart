@@ -127,7 +127,7 @@ async function run() {
   check('IS-10 overdue first contact on the overdue tab (contacted enquiry not there); an overdue follow-up shows as overdue next action', (od.body.rows || []).some((r) => r.lead_id === 'ENQ-S2') && !(od.body.rows || []).some((r) => r.lead_id === 'ENQ-S3') && !!s3 && s3.next_action && s3.next_action.overdue === true, JSON.stringify([(od.body.rows || []).map((r) => r.lead_id), s3 && s3.next_action]));
   // Inside Sales must start work before changing anything (existing work lock, 11 Dec 2026).
   const lock = await call('POST', '/enquiry-desk/panel/followups/ENQ-S2/remind', IS, { note: 'Please call the customer today' });
-  await call('POST', '/attendance/status', IS, { status: 'Active' });
+  await call('POST', '/attendance/check-in', IS, { lat: 12.97, lng: 77.59 }); // 23 Dec 2026 (DEF-IS-08): the day starts with check-in
   check('IS-10b before starting work Inside Sales actions are refused by the existing work lock', lock.status === 423, String(lock.status));
   const r1 = await call('POST', '/enquiry-desk/panel/followups/ENQ-S2/remind', IS, { note: 'Please call the customer today' });
   const r2 = await call('POST', '/enquiry-desk/panel/followups/ENQ-S2/remind', IS, { note: 'Please call the customer today' });
@@ -154,6 +154,8 @@ async function run() {
   void scList;
 
   /* ================= SUPPORT COORDINATOR ================= */
+  // 20 Dec 2026: deadlines run in working hours; here every hour is a working hour, so the age of a ticket counts in full.
+  db.prepare("INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES ('support_panel_rules', ?, ?)").run(JSON.stringify({ weekly_off: 'none', work_start: '00:00', work_end: '23:59' }), Date.now());
   const sd = await call('GET', '/service-coordinator/v2/dashboard?period=month', SC);
   const sdIs = await call('GET', '/service-coordinator/v2/dashboard', IS); const sdAc = await call('GET', '/service-coordinator/v2/dashboard', AC); const sdSa = await call('GET', '/service-coordinator/v2/dashboard', SA);
   check('SC-01 Support Coordinator and Super Admin open the panel; Inside Sales and AMC Coordinator refused', sd.status === 200 && sdSa.status === 200 && sdIs.status === 403 && sdAc.status === 403, `${sd.status}/${sdSa.status}/${sdIs.status}/${sdAc.status}`);
@@ -169,11 +171,13 @@ async function run() {
   check('SC-07 a card opens its filtered list (same number)', la.body.total === cv('awaiting_assignment'), `${la.body.total}`);
   const lTn = await call('GET', '/service-coordinator/v2/list?card=new', SCTN);
   check('SC-08 state scope: the Tamil Nadu coordinator sees only the Tamil Nadu ticket', lTn.body.total === 1 && lTn.body.rows[0].id === 'SC-TN', JSON.stringify((lTn.body.rows || []).map((r) => r.id)));
-  const val = await call('GET', '/service-coordinator/v2/validation', SC);
+  // 20 Dec 2026: the queue also holds verified tickets whose warranty / AMC is still unknown; kind=verify is the old list.
+  const val = await call('GET', '/service-coordinator/v2/validation?kind=verify', SC);
+  const valCov = await call('GET', '/service-coordinator/v2/validation?kind=coverage', SC);
   const vT1 = (val.body.rows || []).find((r) => r.id === 'SC-T1');
-  check('SC-09 validation queue: unverified tickets with what is missing', !!vT1 && Array.isArray(vT1.missing) && !(val.body.rows || []).some((r) => r.id === 'SC-T2'), JSON.stringify((val.body.rows || []).map((r) => [r.id, r.missing])));
+  check('SC-09 validation queue: unverified tickets with what is missing', !!vT1 && Array.isArray(vT1.missing) && !(val.body.rows || []).some((r) => r.id === 'SC-T2') && (valCov.body.rows || []).some((r) => r.id === 'SC-T2'), JSON.stringify((val.body.rows || []).map((r) => [r.id, r.missing])));
   const ver = await call('POST', '/service-coordinator/tickets/SC-T1/verify', SC, { note: 'Customer and serial checked' });
-  const val2 = await call('GET', '/service-coordinator/v2/validation', SC);
+  const val2 = await call('GET', '/service-coordinator/v2/validation?kind=verify', SC);
   check('SC-10 verifying removes it from the queue (audited)', ver.status === 200 && !(val2.body.rows || []).some((r) => r.id === 'SC-T1') && audits('service_ticket_verified', 'SC-T1') === 1, String(ver.status));
   const asg = await call('GET', '/service-coordinator/v2/assignment', SC);
   const w1 = ((asg.body.waiting || {}).rows || []).find((r) => r.id === 'SC-T1');

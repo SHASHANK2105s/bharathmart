@@ -118,7 +118,7 @@ function applyLeadFilters(leads, req) {
 // GET /api/reports/executive — Cross-functional high-level business intelligence
 router.get('/executive', requireTier(...MANAGEMENT_TIERS), (req, res) => {
   const now = Date.now();
-  const leads = applyLeadFilters(visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user), req);
+  const leads = applyLeadFilters(require('./leads').readVisibleLeads(req.user, 'rowid'), req);
   const visibleLeadIds = new Set(leads.map((l) => l.id));
 
   // 1. Lead Funnel
@@ -358,7 +358,7 @@ router.get('/executive', requireTier(...MANAGEMENT_TIERS), (req, res) => {
 // ============================================================================
 // GET /api/reports/sales — Sales, Quotation, and Revenue Performance
 router.get('/sales', requireTier(...ACCOUNTS_AND_MGMT), (req, res) => {
-  const leads = applyLeadFilters(visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user), req);
+  const leads = applyLeadFilters(require('./leads').readVisibleLeads(req.user, 'rowid'), req);
   const visibleLeadIds = new Set(leads.map((l) => l.id));
   const quotations = db.prepare('SELECT * FROM quotations').all().filter((q) => visibleLeadIds.has(q.lead_id));
   const orders = applyDateRange(
@@ -418,7 +418,7 @@ router.get('/sales', requireTier(...ACCOUNTS_AND_MGMT), (req, res) => {
 // GET /api/reports/accounts — Financial, Collections & Aging Breakdown
 router.get('/accounts', requireTier(...ACCOUNTS_AND_MGMT), (req, res) => {
   const now = Date.now();
-  const leads = applyLeadFilters(visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user), req);
+  const leads = applyLeadFilters(require('./leads').readVisibleLeads(req.user, 'rowid'), req);
   const visibleLeadIds = new Set(leads.map((l) => l.id));
   const orders = db.prepare('SELECT * FROM orders').all().filter((o) => visibleLeadIds.has(o.lead_id));
 
@@ -669,7 +669,7 @@ router.get('/amc', requireTier(...SERVICE_AND_MGMT), (req, res) => {
     byState[st].value += parseAmount(a.order_amount);
   });
 
-  res.json({
+  const out = {
     total_contracts: amcs.length,
     active: activeAmcs.length,
     expiring_soon: expiringSoon.length,
@@ -684,7 +684,10 @@ router.get('/amc', requireTier(...SERVICE_AND_MGMT), (req, res) => {
     total_visits_overdue: overdueVisits,
     visit_completion_rate: visits.length ? +((completedVisits / visits.length) * 100).toFixed(1) : 0,
     by_state: Object.values(byState).sort((a, b) => b.contracts - a.contracts),
-  });
+  };
+  // 19 Dec 2026 (X3): these "contract values" are summed from the machine order amounts - not for roles without order money.
+  if (require('../services/money-visibility').hidesOrderMoney(req.user)) { out.total_contract_value = null; out.avg_contract_value = null; out.by_state = out.by_state.map(({ value, ...x }) => x); out.money_hidden = true; }
+  res.json(out);
 });
 
 // ============================================================================
@@ -849,7 +852,7 @@ router.get('/dealers', requireTier(...MANAGEMENT_TIERS), (req, res) => {
 // ============================================================================
 // GET /api/reports/branch-performance — Breakdown by operating branch
 router.get('/branch-performance', (req, res) => {
-  const leads = visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user);
+  const leads = require('./leads').readVisibleLeads(req.user, 'rowid');
   const visibleLeadIds = new Set(leads.map((l) => l.id));
   const orders = db.prepare('SELECT * FROM orders').all().filter((o) => visibleLeadIds.has(o.lead_id));
 
@@ -885,7 +888,7 @@ router.get('/branch-performance', (req, res) => {
 
 // GET /api/reports/summary — CRM-wide pipeline/quotation/order/AMC/service snapshot
 router.get('/summary', requireTier('super_admin', 'state_head', 'branch_head', 'sales_manager'), (req, res) => {
-  const leads = applyLeadFilters(visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user), req);
+  const leads = applyLeadFilters(require('./leads').readVisibleLeads(req.user, 'rowid'), req);
   const visibleLeadIds = new Set(leads.map((l) => l.id));
   const bySource = {};
   const byState = {};
@@ -980,10 +983,8 @@ router.get('/alerts', (req, res) => {
   const isAdmin = req.user.role === 'admin';
   const salesAlerts = isAdmin || SALES_ALERT_TIERS.includes(req.user.tier);
   const serviceAlerts = isAdmin || SERVICE_ALERT_TIERS.includes(req.user.tier);
-  const leads = !salesAlerts && !serviceAlerts ? [] : visibleLeadsFilter(
-    db.prepare('SELECT l.*, u.name as owner_name FROM leads l LEFT JOIN users u ON u.id = l.owner_id').all(),
-    req.user,
-  );
+  // 22 Dec 2026 (performance): only the enquiries in the user's area are read; visibleLeadsFilter still decides each row.
+  const leads = !salesAlerts && !serviceAlerts ? [] : require('./leads').readVisibleLeads(req.user, 'rowid', { ownerName: true });
   const visibleLeadIds = new Set(leads.map((l) => l.id));
 
   // 1. Uncontacted leads with SLA breached or urgent
@@ -1076,7 +1077,7 @@ router.get('/alerts', (req, res) => {
 
 // GET /api/reports/lead-sources
 router.get('/lead-sources', (req, res) => {
-  const leads = visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user);
+  const leads = require('./leads').readVisibleLeads(req.user, 'rowid');
   const sources = [...new Set(leads.map((l) => l.source).filter(Boolean))];
   const rows = sources.map((source) => {
     const sLeads = leads.filter((l) => l.source === source);
@@ -1093,7 +1094,7 @@ router.get('/lead-sources', (req, res) => {
 
 // GET /api/reports/state-performance
 router.get('/state-performance', (req, res) => {
-  const leads = visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user);
+  const leads = require('./leads').readVisibleLeads(req.user, 'rowid');
   const visibleLeadIds = new Set(leads.map((l) => l.id));
   const orders = db.prepare('SELECT o.*, l.state, l.status as lead_status FROM orders o LEFT JOIN leads l ON l.id = o.lead_id')
     .all().filter((o) => visibleLeadIds.has(o.lead_id));
@@ -1156,7 +1157,7 @@ router.get('/employee-performance', (req, res) => {
 
 // GET /api/reports/conversion-rate
 router.get('/conversion-rate', (req, res) => {
-  const leads = visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user);
+  const leads = require('./leads').readVisibleLeads(req.user, 'rowid');
   const won = leads.filter((l) => l.status === 'won').length;
   const lost = leads.filter((l) => l.status === 'lost').length;
   const closed = won + lost;
@@ -1185,14 +1186,14 @@ router.get('/conversion-rate', (req, res) => {
 
 // GET /api/reports/pipeline
 router.get('/pipeline', (req, res) => {
-  const leads = visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user);
+  const leads = require('./leads').readVisibleLeads(req.user, 'rowid');
   const stages = ['new', 'assigned', 'contacted', 'quoted', 'won', 'lost'];
   res.json(stages.map((stage) => ({ stage, count: leads.filter((l) => l.status === stage).length })));
 });
 
 // GET /api/reports/product-performance
 router.get('/product-performance', (req, res) => {
-  const leads = visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user);
+  const leads = require('./leads').readVisibleLeads(req.user, 'rowid');
   const visibleLeadIds = new Set(leads.map((l) => l.id));
   const orders = db.prepare('SELECT * FROM orders').all().filter((o) => visibleLeadIds.has(o.lead_id));
   const leadById = new Map(leads.map((l) => [l.id, l]));
@@ -1210,7 +1211,7 @@ router.get('/product-performance', (req, res) => {
 const FORECAST_STAGE_WEIGHTS = { new: 0.05, assigned: 0.1, contacted: 0.25, quoted: 0.5 };
 
 router.get('/forecast-pipeline', requireTier(...MANAGEMENT_TIERS), (req, res) => {
-  const leads = applyLeadFilters(visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user), req);
+  const leads = applyLeadFilters(require('./leads').readVisibleLeads(req.user, 'rowid'), req);
   const visibleLeadIds = new Set(leads.map((l) => l.id));
   const openQuotes = db.prepare(`
     SELECT q.*, l.status as lead_status FROM quotations q
@@ -1336,7 +1337,7 @@ router.get('/queue-health', requireTier('super_admin', 'state_head', 'branch_hea
 // `currency_note` field states that explicitly so nobody reads a rupee figure as dollars.
 router.get('/export-sales', requireTier(...MANAGEMENT_TIERS), (req, res) => {
   const exportOwner = getExportOwner();
-  const all = visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user);
+  const all = require('./leads').readVisibleLeads(req.user, 'rowid');
   const leads = applyLeadFilters(all.filter((l) => Number(l.is_export) === 1), req);
   const ids = new Set(leads.map((l) => l.id));
 
@@ -1421,7 +1422,7 @@ router.get('/export-sales', requireTier(...MANAGEMENT_TIERS), (req, res) => {
 // unanswered, and counting it as 0 would quietly flatter the average. Those are counted
 // separately as `never_contacted` so the omission is visible rather than silent.
 router.get('/response-time', requireTier(...MANAGEMENT_TIERS), (req, res) => {
-  const all = visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user);
+  const all = require('./leads').readVisibleLeads(req.user, 'rowid');
   const leads = applyLeadFilters(all, req);
 
   const hourMs = 3600000;
@@ -1577,7 +1578,7 @@ router.get('/spare-sales', (req, res) => {
 // 22. DISCOUNT APPROVALS & ESCALATION ANALYTICS (Requirement Section 3 & 4)
 // ============================================================================
 router.get('/discount-approvals', (req, res) => {
-  const leads = visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user);
+  const leads = require('./leads').readVisibleLeads(req.user, 'rowid');
   const visibleLeadIds = new Set(leads.map((l) => l.id));
   const quotes = db.prepare(`
     SELECT q.*, l.name AS lead_name, l.state AS lead_state, l.branch AS lead_branch,
@@ -1655,7 +1656,7 @@ function buildDailySalesTrackerReport(user, query = {}) {
   }
 
   const staffIds = new Set(staffList.map((s) => Number(s.id)));
-  const visibleLeads = visibleLeadsFilter(db.prepare('SELECT * FROM leads ORDER BY created_at DESC').all(), user);
+  const visibleLeads = require('./leads').readVisibleLeads(user, 'created_at DESC');
   const visibleLeadIds = new Set(visibleLeads.map((l) => l.id));
   // Next call due per open enquiry (call-back or follow-up task, earliest), shared with the dashboard and Sales report.
   let callDue = new Map(); try { callDue = require('../services/admin-today').nextCallDue(); } catch (_) { /* none */ }
@@ -1760,13 +1761,23 @@ function buildDailySalesTrackerReport(user, query = {}) {
     `).all(dateFrom, dateTo).filter((e) => staffIds.has(Number(e.user_id)));
   } catch (_) {}
   try {
-    const legacyExp = db.prepare(`
-      SELECT id, user_id, expense_date, category, amount, status, notes as description
+    // 18 Dec 2026 (Batch 1, B11): the Expenses screen stores its claims here by visit_date; the old query asked for a
+    // column that does not exist and hid the error, so every report showed 0. Rejected / cancelled claims do not count.
+    const claims = db.prepare(`
+      SELECT id, user_id, visit_date AS expense_date, category, amount, status, notes as description
       FROM field_expenses
-      WHERE expense_date >= ? AND expense_date <= ?
+      WHERE substr(visit_date, 1, 10) >= ? AND substr(visit_date, 1, 10) <= ? AND lower(COALESCE(status, 'pending')) NOT IN ('rejected', 'cancelled', 'withdrawn')
     `).all(dateFrom, dateTo).filter((e) => staffIds.has(Number(e.user_id)));
-    if (legacyExp.length > 0 && allExpenses.length === 0) allExpenses = legacyExp;
-  } catch (_) {}
+    allExpenses = allExpenses.concat(claims);
+  } catch (e) { console.error('[daily-sales] expenses could not be read:', e.message); }
+  // 18 Dec 2026 (Batch 1, B12): a day without a punch is a weekly off, holiday, leave or absence - never "Absent" for all.
+  const dayOffCache = new Map();
+  const noPunchStatus = (uid, date) => {
+    const k = `${uid}|${date}`; if (dayOffCache.has(k)) return dayOffCache.get(k);
+    let s = null; try { s = require('../services/working-days').statusOf(uid, date); } catch (_) { s = null; }
+    const v = !s ? 'not_marked' : ['not_yet', 'upcoming', 'not_joined'].includes(s) ? 'not_marked' : s;
+    dayOffCache.set(k, v); return v;
+  };
 
   const toIstDateStr = (ts) => {
     if (!ts) return todayStr;
@@ -1796,6 +1807,13 @@ function buildDailySalesTrackerReport(user, query = {}) {
       ['visit', 'field_visit', 'site_visit', 'demo', 'meeting', 'meeting_done', 'in_person'].includes(at) ||
       ['visit', 'in-person', 'field visit'].includes(ch);
   };
+
+  // 18 Dec 2026 (owner): an unanswered call is an attempt, not a contact. Call attempts = every call the person made;
+  // successful contacts = calls where the customer was reached (not unanswered, not a wrong number); unique customers
+  // contacted = different enquiries among those; pending call-backs = open call / follow-up tasks.
+  const contactStatus = require('../services/contact-status');
+  const isReachedCall = (a) => !contactStatus.isUnanswered(a.disposition) && a.disposition !== 'wrong_number';
+  const isCallbackTask = (t) => { const s = String(t.type || '').toLowerCase(); return !!t.lead_id && !/(visit|meeting|demo|quot|whatsapp)/.test(s); };
 
   // Period-filtered subsets
   const periodActions = allActions.filter((a) => a.created_at >= startTs && a.created_at <= endTs);
@@ -1909,12 +1927,16 @@ function buildDailySalesTrackerReport(user, query = {}) {
       tier: rep.tier,
       branch: rep.branch || rep.state || 'HQ',
       state: rep.state || null,
-      attendance_status: latestAtt ? latestAtt.status : 'absent',
+      attendance_status: latestAtt ? latestAtt.status : noPunchStatus(uid, dateTo < todayStr ? dateTo : todayStr),
       check_in_at: latestAtt ? latestAtt.check_in_at : null,
       check_out_at: latestAtt ? latestAtt.check_out_at : null,
       assigned_leads_total: repLeads.length,
       assigned_leads_period: repLeadsInPeriod.length,
       daily_calls_count: repCalls.length,
+      call_attempts: repCalls.filter((a) => Number(a.user_id) === uid).length,
+      successful_contacts: repCalls.filter((a) => Number(a.user_id) === uid && isReachedCall(a)).length,
+      unique_customers_contacted: new Set(repCalls.filter((a) => Number(a.user_id) === uid && isReachedCall(a)).map((a) => a.lead_id)).size,
+      pending_callbacks: repTasksPending.filter(isCallbackTask).length,
       whatsapp_count: repWhatsApp.length,
       total_interactions: repPeriodActions.length,
       customer_visits_count: totalVisitsCount,
@@ -2021,12 +2043,14 @@ function buildDailySalesTrackerReport(user, query = {}) {
           salesperson: rep.name,
           tier: rep.tier,
           branch: rep.branch || rep.state || 'HQ',
-          attendance_status: att ? att.status : 'absent',
+          attendance_status: att ? att.status : noPunchStatus(uid, dStr),
           check_in: att && att.check_in_at ? new Date(Number(att.check_in_at)).toISOString() : '',
           check_out: att && att.check_out_at ? new Date(Number(att.check_out_at)).toISOString() : '',
           assigned_leads_total: repSum ? repSum.assigned_leads_total : 0,
           new_leads_assigned: dLeads.length,
           daily_calls: dCalls.length,
+          call_attempts: dCalls.filter((a) => Number(a.user_id) === uid).length,
+          successful_contacts: dCalls.filter((a) => Number(a.user_id) === uid && isReachedCall(a)).length,
           whatsapp_messages: dWa.length,
           customer_visits: dVisits,
           followups_due: dTasksDue.length,
@@ -2051,6 +2075,9 @@ function buildDailySalesTrackerReport(user, query = {}) {
     acc.assigned_leads_total += r.assigned_leads_total;
     acc.assigned_leads_period += r.assigned_leads_period;
     acc.daily_calls_count += r.daily_calls_count;
+    acc.call_attempts += r.call_attempts;
+    acc.successful_contacts += r.successful_contacts;
+    acc.pending_callbacks += r.pending_callbacks;
     acc.whatsapp_count += r.whatsapp_count;
     acc.total_interactions += r.total_interactions;
     acc.customer_visits_count += r.customer_visits_count;
@@ -2073,6 +2100,9 @@ function buildDailySalesTrackerReport(user, query = {}) {
     assigned_leads_total: 0,
     assigned_leads_period: 0,
     daily_calls_count: 0,
+    call_attempts: 0,
+    successful_contacts: 0,
+    pending_callbacks: 0,
     whatsapp_count: 0,
     total_interactions: 0,
     customer_visits_count: 0,
@@ -2092,6 +2122,8 @@ function buildDailySalesTrackerReport(user, query = {}) {
     actual_won_deals: 0,
   });
   // Team tracker: open follow-ups by type for the staff in view (call back / WhatsApp / customer visit / quotation).
+  // A customer reached by two people counts once for the team.
+  totals.unique_customers_contacted = new Set(periodActions.filter((a) => isCallAction(a) && staffIds.has(Number(a.user_id)) && isReachedCall(a)).map((a) => a.lead_id)).size;
   totals.followups_due_today = repSummary.reduce((s, r) => s + (r.followups_due_today || 0), 0);
   totals.followups_upcoming_7d = repSummary.reduce((s, r) => s + (r.followups_upcoming_7d || 0), 0);
   const openTask = (t) => !(Number(t.done) === 1 || ['done', 'completed', 'cancelled'].includes(String(t.status || '').toLowerCase()));
@@ -2185,7 +2217,7 @@ router.get('/daily-tracker', (req, res) => {
   if (Array.isArray(report.rep_summary) && report.rep_summary.length) {
     try {
       const now = Date.now();
-      const owners = new Map(visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user).map((l) => [l.id, Number(l.owner_id) || 0]));
+      const owners = new Map(require('./leads').readVisibleLeads(req.user, 'rowid').map((l) => [l.id, Number(l.owner_id) || 0]));
       const due = new Map();
       db.prepare('SELECT * FROM orders').all().forEach((o) => {
         const owner = owners.get(o.lead_id);

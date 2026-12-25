@@ -17,8 +17,10 @@
 const http = require('http');
 const assert = require('assert');
 
-const PORT = 5000;
-const BASE_URL = `http://localhost:${PORT}`;
+// 20 Dec 2026: own throwaway database and server (it used to write to the development server on port 5000).
+const fixture = require('./_service-engineer-fixture')('phase2-service-engineer');
+const ENGINEER_ID = fixture.engineerId;
+let BASE_URL = '';
 
 function request(method, path, body = null, cookie = null) {
   return new Promise((resolve, reject) => {
@@ -53,6 +55,7 @@ async function login(email, password) {
 const SAMPLE_SIGNATURE_DATAURL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAACXBIWXMAAAsTAAALEwEAmpwYAAAAMklEQVR4nO3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOBnAx+8AAEZp4iFAAAAAElFTkSuQmCC';
 
 async function runTests() {
+  BASE_URL = await fixture.start();
   console.log('================================================================');
   console.log('TECHNOPAC CRM — SERVICE ENGINEER PHASE 2 VERIFICATION SUITE');
   console.log('================================================================\n');
@@ -106,7 +109,7 @@ async function runTests() {
     assert.ok(res.body.id.startsWith('SC-'));
     assert.strictEqual(res.body.machine_id, 'MCH-0001');
     assert.strictEqual(res.body.status, 'assigned'); // Auto-assigned to Karnataka service engineer (ID 20)
-    assert.strictEqual(res.body.owner_id, 20);
+    assert.strictEqual(res.body.owner_id, ENGINEER_ID);
     testComplaintId = res.body.id;
   });
 
@@ -153,7 +156,7 @@ async function runTests() {
     const v = res.body[0];
     assert.strictEqual(v.id, testVisitId);
     assert.strictEqual(v.service_complaint_id, testComplaintId);
-    assert.strictEqual(v.owner_id, 20);
+    assert.strictEqual(v.owner_id, ENGINEER_ID);
     assert.strictEqual(v.machine_id, 'MCH-0001');
   });
 
@@ -242,10 +245,14 @@ async function runTests() {
 
   // 8. Reopen Support & Multi-Visit (N visits)
   console.log('\n8. Reopening & Multi-Visit Support (N Visits per Complaint)...');
-  await test('POST /api/service-complaints/:id/reopen moves complaint back to assigned state', async () => {
-    const res = await request('POST', `/api/service-complaints/${testComplaintId}/reopen`, {
-      reason: 'Customer reported minor temperature drift after 2 days of heavy production'
-    }, seCookie);
+  // 20 Dec 2026: an engineer asks for the reopening (202, the ticket stays as it is); management reopens it.
+  await test('POST /api/service-complaints/:id/reopen by the engineer is a request; management reopens to the assigned state', async () => {
+    const reason = 'Customer reported minor temperature drift after 2 days of heavy production';
+    const ask = await request('POST', `/api/service-complaints/${testComplaintId}/reopen`, { reason }, seCookie);
+    assert.strictEqual(ask.status, 202);
+    const still = await request('GET', `/api/service-complaints/${testComplaintId}`, null, seCookie);
+    assert.strictEqual(still.body.status, 'resolved');
+    const res = await request('POST', `/api/service-complaints/${testComplaintId}/reopen`, { reason }, saCookie);
 
     assert.strictEqual(res.status, 200);
     const reopenedStatus = res.body.status || (res.body.complaint && res.body.complaint.status);
@@ -280,9 +287,12 @@ async function runTests() {
     }, seCookie);
     assert.strictEqual(rRes.status, 200);
 
-    // Close
+    // Close: the reopened work needs the customer's confirmation again before the engineer can close it.
+    const early = await request('POST', `/api/service-complaints/${testComplaintId}/close`, {}, seCookie);
+    assert.strictEqual(early.status, 409);
     const cRes = await request('POST', `/api/service-complaints/${testComplaintId}/close`, {
-      resolution_summary: 'Issue permanently resolved with SSR module replacement and signed off.'
+      closure_notes: 'Issue permanently resolved with SSR module replacement and signed off.',
+      customer_confirmation: { name: 'Plant manager', method: 'phone' }
     }, seCookie);
     assert.strictEqual(cRes.status, 200);
     assert.strictEqual(cRes.body.ok, true);
@@ -353,7 +363,7 @@ async function runTests() {
   }
 }
 
-runTests().catch(err => {
+runTests().then(() => process.exit(0)).catch(err => {
   console.error('Test suite runner error:', err);
   process.exit(1);
 });

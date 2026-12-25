@@ -158,9 +158,10 @@ async function run() {
   await new Promise((r) => setTimeout(r, 1700));
   check('browser: the Duplicates queue button is hidden for a Sales Engineer', await evaluate(`document.getElementById('btnDuplicateQueue')?.style.display === 'none'`));
   await evaluate(`openLeadActions('ENQ-DUP-1')`);
-  await waitFor(() => evaluate(`document.getElementById('la_lead_id')?.value === 'ENQ-DUP-1'`), 'lead modal');
-  await evaluate(`showLaTab('history')`);
-  const seView = await waitFor(() => evaluate(`(() => { const t = document.getElementById('la_history_related'); return t ? JSON.stringify({ text: t.innerText, gst: document.getElementById('la_gst_input').value, flags: document.getElementById('la_history_flags').innerText }) : ''; })()`), 'customer history');
+  // 18 Dec 2026 (Batch 2, D1): a Sales Engineer has one customer window; the same facts are on its Customer tab.
+  await waitFor(() => evaluate(`!!document.querySelector('[data-ws-tab="cust"]')`), 'customer window');
+  await evaluate(`document.querySelector('[data-ws-tab="cust"]').click()`);
+  const seView = await waitFor(() => evaluate(`(() => { const t = document.getElementById('qqWsSameBody'); const g = document.querySelector('#qqWsGstF [name=gst]'); return t && g ? JSON.stringify({ text: t.innerText, gst: g.value, flags: t.innerText }) : ''; })()`), 'customer history');
   const sv = JSON.parse(seView);
   check('browser: Customer History shows the other enquiry as another branch, with no customer details and no review buttons',
     sv.text.includes('ENQ-DUP-2') && sv.text.includes('Tamil Nadu') && !sv.text.includes('Chennai') && !sv.text.includes('98765') && sv.gst === '29ABCDE1234F1Z5' && !sv.flags.includes('Same customer'),

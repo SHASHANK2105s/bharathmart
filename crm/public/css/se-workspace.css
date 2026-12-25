@@ -445,7 +445,7 @@ body.se-workspace .se-kpi-cards-grid { grid-template-columns: repeat(auto-fit, m
 .col-modal .col-after { grid-column: span 2; align-self: end; font-size: 13px; color: #334155; background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 8px; padding: 8px 10px; }
 .col-modal .col-after.ok { color: #047857; background: #ecfdf5; border-color: #a7f3d0; font-weight: 600; }
 .col-modal .col-after.bad { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
-.col-modal .col-form label[hidden] { display: none; }
+.col-modal .col-form label[hidden], .col-modal .col-form .wide[hidden] { display: none; }
 /* full-width fields stack label over input, left-aligned (were centred side by side) */
 .col-modal .col-form label.wide { flex-direction: column; align-items: stretch; gap: 4px; }
 .col-modal .col-form .col-submit { justify-content: flex-start; flex-wrap: wrap; }

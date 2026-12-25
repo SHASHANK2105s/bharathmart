@@ -88,6 +88,8 @@ const addSchema = z.object({
   quantity: z.number().int().positive().default(1),
   variantId: z.string().optional(),
   offerId: z.string().optional(),
+  giftWrap: z.boolean().optional(),
+  giftMessage: z.string().trim().max(300).optional().nullable(),
 });
 
 const RESERVATION_MINUTES = 15;
@@ -120,7 +122,7 @@ async function getReservedByOthers(
 // same product+variant is already an active cart line).
 router.post("/items", async (req: AuthedRequest, res, next) => {
   try {
-    const { productId, quantity, variantId, offerId } = addSchema.parse(req.body);
+    const { productId, quantity, variantId, offerId, giftWrap, giftMessage } = addSchema.parse(req.body);
 
     const validated = await validateLine(productId, variantId);
     if ("error" in validated) return res.status(400).json({ error: validated.error });
@@ -173,11 +175,26 @@ router.post("/items", async (req: AuthedRequest, res, next) => {
     if (existing) {
       await prisma.cartItem.update({
         where: { id: existing.id },
-        data: { quantity: existing.savedForLater ? quantity : existing.quantity + quantity, savedForLater: false, reservedUntil },
+        data: {
+          quantity: existing.savedForLater ? quantity : existing.quantity + quantity,
+          savedForLater: false,
+          reservedUntil,
+          ...(giftWrap !== undefined ? { giftWrap } : {}),
+          ...(giftMessage !== undefined ? { giftMessage } : {}),
+        },
       });
     } else {
       await prisma.cartItem.create({
-        data: { cartId: cart.id, productId, variantId: variantId ?? null, offerId: offerId ?? null, quantity, reservedUntil },
+        data: {
+          cartId: cart.id,
+          productId,
+          variantId: variantId ?? null,
+          offerId: offerId ?? null,
+          quantity,
+          reservedUntil,
+          giftWrap: Boolean(giftWrap),
+          giftMessage: giftMessage ?? null,
+        },
       });
     }
     res.status(201).json(await loadCartResponse(req.user!.id));
@@ -191,11 +208,13 @@ const updateSchema = z.object({
   offerId: z.string().optional(),
   quantity: z.number().int().positive().optional(),
   savedForLater: z.boolean().optional(),
+  giftWrap: z.boolean().optional(),
+  giftMessage: z.string().trim().max(300).optional().nullable(),
 });
 
 router.patch("/items/:productId", async (req: AuthedRequest, res, next) => {
   try {
-    const { variantId, offerId, quantity, savedForLater } = updateSchema.parse(req.body);
+    const { variantId, offerId, quantity, savedForLater, giftWrap, giftMessage } = updateSchema.parse(req.body);
 
     const cart = await getOrCreateCart(req.user!.id);
     const existing = await findLine(cart.id, req.params.productId, variantId ?? null, offerId ?? null);
@@ -224,6 +243,8 @@ router.patch("/items/:productId", async (req: AuthedRequest, res, next) => {
       data: {
         ...(quantity != null ? { quantity: Math.max(1, quantity) } : {}),
         ...(savedForLater != null ? { savedForLater } : {}),
+        ...(giftWrap !== undefined ? { giftWrap } : {}),
+        ...(giftMessage !== undefined ? { giftMessage } : {}),
         reservedUntil: savedForLater ? null : nextReservationExpiry(),
       },
     });

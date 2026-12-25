@@ -42,6 +42,13 @@ router.get('/dashboard', (req, res) => send(res, () => svc.dashboard(req.user, r
 // existing order-release / accounts-panel routes (POST /api/orders/:id/financial-clearance, /dispatch-clearance,
 // /api/accounts-panel/orders/:id/credit-hold).
 const v2 = require('../services/finance-v2');
+// 20 Dec 2026: payment of accepted service estimates, confirmed by Accounts (services/service-support.js).
+router.get('/service-payments', (req, res) => send(res, () => require('../services/service-support').clearances(req.user, req.query), 'load the service payments'));
+router.post('/service-payments/:id/decision', (req, res) => send(res, () => require('../services/service-support').decideClearance(req.user, req.params.id, b(req)), 'save the decision'));
+// 21 Dec 2026 (2.11): AMC instalments confirmed by Accounts (services/amc-payments.js).
+router.get('/amc-payments', (req, res) => send(res, () => require('../services/amc-payments').list(req.user, req.query), 'load the AMC payments'));
+router.post('/amc-payments/:id/invoice', (req, res) => send(res, () => svc.generateAmcInvoice(req.user, req.params.id, b(req)), 'generate the AMC invoice', 201));
+router.post('/amc-payments/:id/decision', (req, res) => send(res, () => require('../services/amc-payments').decide(req.user, req.params.id, b(req)), 'save the decision'));
 router.get('/v2/dashboard', (req, res) => send(res, () => v2.dashboard(req.user, req.query), 'load the dashboard'));
 router.get('/v2/clearances', (req, res) => send(res, () => v2.clearances(req.user, req.query), 'load the clearance queue'));
 router.post('/v2/clearances/:orderId/clarify', (req, res) => send(res, () => v2.clarify(req.user, req.params.orderId, b(req)), 'send the clarification request'));

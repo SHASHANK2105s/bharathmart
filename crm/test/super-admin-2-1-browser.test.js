@@ -102,7 +102,10 @@ async function run() {
   await waitFor(() => JSON.parse((db.prepare("SELECT value FROM app_settings WHERE key = 'master_super_admin_user_id'").get() || {}).value || 'null') === Number(sa2), 'designation saved', 15000).catch(() => false);
   const saved = JSON.parse((db.prepare("SELECT value FROM app_settings WHERE key = 'master_super_admin_user_id'").get() || {}).value || 'null');
   check('2.1: Setup > Users designates the master account from the list of active Super Admins', saved === Number(sa2), `${saved}`);
-  check('2.1: the designation is audited with the reason given in the Control Centre', auditHasReason('Second Super Admin takes over the master account'));
+  // 24 Dec 2026 (acceptance audit, NEW-TEST-04): the setting and its audit row are two separate commits, 1-19 ms apart
+  // (measured). Reading the audit table the instant the setting appears could land between them, so wait for the row.
+  check('2.1: the designation is audited with the reason given in the Control Centre',
+    await waitFor(() => auditHasReason('Second Super Admin takes over the master account'), 'designation audit row', 5000).catch(() => false));
   await waitFor(() => evaluate(`document.getElementById('masterAccountSave').disabled === false && /Saved/.test(document.getElementById('masterAccountStatus').textContent)`), 'save finished', 15000);
   await evaluate(`(() => { const s = document.getElementById('masterAccountSelect'); s.value = '${SA}'; document.getElementById('masterAccountSave').click(); return true; })()`);
   await giveReason('Restore the original master account');

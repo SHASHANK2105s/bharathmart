@@ -35,10 +35,23 @@
     h.textContent = text || ''; h.dataset.kind = kind || '';
     const f = $(id); if (f) f.setAttribute('aria-invalid', kind === 'error' ? 'true' : 'false');
   }
+  // 18 Dec 2026 (Batch 1, B16): every missing box is marked at once, not only the first one.
+  function markMissing() {
+    const v = (id) => (($(id) || {}).value || '').trim(); const miss = [];
+    const need = (id, text, bad) => { if (bad) { setHint(id, text, 'error'); miss.push(id); } else if (($(`${id}_se_hint`) || {}).dataset && $(`${id}_se_hint`).dataset.kind === 'error') setHint(id, '', ''); };
+    need('f_name', 'Enter the customer name.', !v('f_name'));
+    need('f_phone', 'Enter the phone number, or an e-mail address.', !v('f_phone') && !v('f_email'));
+    need('f_source', 'Choose how the customer reached you.', !v('f_source'));
+    // A blank product is allowed: the server saves it as "Not Sure / Need Guidance" (unchanged by Batch 1).
+    if (v('f_source') !== 'Phone Call') { need('f_state', 'Choose the state.', !v('f_state')); need('f_city', 'Pick the city from the list.', !v('f_city')); }
+    return miss;
+  }
   function clearHints() { ['f_state', 'f_city', 'f_pincode', 'f_product', 'f_source', 'f_phone'].forEach((id) => setHint(id, '', '')); }
 
   function decorate() {
-    const mark = (id, text) => { const l = labelFor(id); if (!l || l.querySelector('.se-enq-req')) return; l.insertAdjacentHTML('beforeend', ` <span class="se-enq-req">${text}</span>`); };
+    const mark = (id, text) => { const l = labelFor(id); if (!l || l.querySelector('.se-enq-req')) return;
+      if (l.querySelector('.enq-req')) text = text.replace(/<span aria-hidden="true">\*<\/span>/, ''); // 18 Dec 2026 (B19): one star only
+      l.insertAdjacentHTML('beforeend', ` <span class="se-enq-req">${text}</span>`); };
     const st = labelFor('f_state'); if (st) { const s = st.querySelector('.sub'); if (s) s.hidden = true; }
     mark('f_state', '<span aria-hidden="true">*</span><span class="sr-only">(required)</span>');
     mark('f_city', '<span aria-hidden="true">*</span><span class="sr-only">(required)</span> <span class="sub">pick from the verified list</span>');
@@ -142,7 +155,13 @@
     if (!btn || !isSE()) return;
     if (window.seEnquirySendToDesk === true) return; // the Send to Enquiry Desk button: the server routes it centrally
     const src = ($('f_source') || {}).value || '';
-    if (!src) { e.stopPropagation(); e.preventDefault(); setHint('f_source', 'Choose how the customer reached you.', 'error'); $('f_source').focus(); return; }
+    const miss = markMissing();
+    if (miss.length) {
+      e.stopPropagation(); e.preventDefault(); $(miss[0]).focus();
+      const names = { f_name: 'customer name', f_phone: 'phone or e-mail', f_source: 'enquiry source', f_state: 'state', f_city: 'city' };
+      if (typeof showEnquirySaveMessage === 'function') (origShow || showEnquirySaveMessage)(`Fill the marked boxes: ${miss.map((id) => names[id]).join(', ')}.`);
+      return;
+    }
     if (!pending && check && check.applies && !check.eligible) {
       e.stopPropagation(); e.preventDefault();
       const id = { state: 'f_state', city: 'f_city', pincode: 'f_pincode', product: 'f_product' }[check.field] || 'f_city';
@@ -169,6 +188,7 @@
   function wire() {
     const modal = $('modalEnquiry'); if (!modal) { setTimeout(wire, 500); return; }
     new MutationObserver(() => { if (modal.classList.contains('active')) onOpen(); }).observe(modal, { attributes: true, attributeFilter: ['class'] });
+    ['f_name', 'f_phone', 'f_email', 'f_product', 'f_state', 'f_city'].forEach((id) => { const el = $(id); if (el) el.addEventListener('input', () => { if (!isSE()) return; const t = id === 'f_email' ? 'f_phone' : id; const h = $(`${t}_se_hint`); if (h && h.dataset.kind === 'error' && String(el.value).trim()) setHint(t, '', ''); }); });
     ['f_state', 'f_product', 'f_source', 'f_request_type'].forEach((id) => { const el = $(id); if (el) el.addEventListener('change', () => { if (!isSE()) return; if (id === 'f_state') fillCities(); if (id === 'f_source') setHint('f_source', '', ''); schedule(); }); });
     ['f_city', 'f_pincode'].forEach((id) => { const el = $(id); if (el) { el.addEventListener('change', () => isSE() && schedule()); el.addEventListener('input', () => { if (!isSE()) return; if (id === 'f_pincode' && String(el.value).replace(/\D/g, '').length === 6) setTimeout(() => { fillCities(); schedule(); }, 600); else if (id === 'f_city') schedule(); }); } });
   }

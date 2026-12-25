@@ -230,9 +230,10 @@ function create({ quotationId, body, user }) {
         clean(b.buyer_order_no, 60) || null, clean(b.buyer_order_date, 20) || null, clean(b.mode_of_payment || s.mode_of_payment, 60),
         clean(b.dispatched_through || s.dispatched_through, 120), clean(b.destination || s.destination, 120), JSON.stringify(items),
         t.basic, Number(s.packing_pct) || 0, t.packing, t.gst_pct, t.gst, t.grand, user.id, now, now, clean(b.other_references, 120) || null);
-    db.prepare(`INSERT INTO app_settings (key, value, updated_by, updated_at) VALUES (?,?,?,?)
-      ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_by=excluded.updated_by, updated_at=excluded.updated_at`)
-      .run(SETTINGS_KEY, JSON.stringify({ ...cur, next_number: n + 1 }), user.id, now);
+    // The running number moves on by itself: not a settings change, so the salesperson is not asked for a reason.
+    require('../db/config-change-guard').asSystem(() => db.prepare(`INSERT INTO app_settings (key, value, updated_by, updated_at) VALUES (?,?,NULL,?)
+      ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`)
+      .run(SETTINGS_KEY, JSON.stringify({ ...cur, next_number: n + 1 }), now));
     try { db.prepare('INSERT INTO lead_actions (lead_id, user_id, type, notes, created_at) VALUES (?, ?, ?, ?, ?)').run(q.lead_id, user.id, 'proforma', `Proforma invoice ${number} issued for quotation ${q.id}`, now); } catch (_) { /* timeline is best effort */ }
     return id;
   }).immediate();

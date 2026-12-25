@@ -490,8 +490,9 @@ function cleanupTempFiles() {
       },
     });
     check(
-      'Role Access: amc_coordinator lists and creates AMC contracts (200/201)',
-      amcListRes.status === 200 && (amcCreateRes.status === 201 || amcCreateRes.status === 200),
+      // 21 Dec 2026 (owner decision D8): the coordinator prepares the contract; it activates only after approval + customer acceptance.
+      'Role Access: amc_coordinator lists AMC contracts (200) and prepares a new one for approval (202, not active yet)',
+      amcListRes.status === 200 && amcCreateRes.status === 202 && amcCreateRes.data && amcCreateRes.data.stage === 'prepared',
       `list=${amcListRes.status} create=${amcCreateRes.status}`
     );
 

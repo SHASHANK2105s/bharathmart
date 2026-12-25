@@ -174,6 +174,11 @@ async function run() {
   await openCard(L1);
   await waitFor(() => evaluate(`/Approved - ready to send|Ready to send/.test(document.getElementById('qqQuotes')?.textContent || '')`), 'approved state', 15000);
   await evaluate(`document.querySelector('#qqQuotes [data-q="${q1.id}"] [data-share="whatsapp"]').click(); true`);
+  // 18 Dec 2026: opening WhatsApp is only "Sharing initiated"; the engineer then confirms "Yes, I sent it".
+  await waitFor(() => db.prepare("SELECT COUNT(*) n FROM quotation_sends WHERE quotation_id = ? AND delivery_status = 'sharing_initiated'").get(q1.id).n === 1, 'opening recorded', 15000);
+  await waitFor(() => evaluate(`!!document.querySelector('#qqShareAsk [data-sa="yes"]')`), 'did-you-send question', 15000);
+  check('share: opening WhatsApp alone does not mark the quotation sent', db.prepare('SELECT status FROM quotations WHERE id = ?').get(q1.id).status !== 'sent');
+  await evaluate(`document.querySelector('#qqShareAsk [data-sa="yes"]').click(); true`);
   await waitFor(() => db.prepare("SELECT COUNT(*) n FROM quotation_sends WHERE quotation_id = ? AND delivery_status = 'shared_manually'").get(q1.id).n === 1, 'send recorded', 15000);
   // The server writes the send row, then the call-back task: wait for both before checking (no race under load).
   await waitFor(() => db.prepare("SELECT COUNT(*) n FROM tasks WHERE lead_id = ? AND status IN ('open','scheduled')").get(L1).n >= 1, 'call-back task', 15000).catch(() => {});
@@ -222,6 +227,7 @@ async function run() {
   poForm.append('file', new Blob(['%PDF-1.4\n% working-day test PO\n'], { type: 'application/pdf' }), 'PO-WD-1.pdf');
   const win = await call('POST', `/api/quotations/${q1.id}/customer-po`, poForm, SE);
   const orderId = win.body && win.body.order_id;
+  if (orderId) tb.givePaymentPlan(orderId); // D1 (13 Dec 2026): confirmation needs a payment plan
   const conf = orderId ? await call('POST', `/api/orders/${orderId}/confirm`, {}, SA) : { status: 0 };
   check('order: the engineer marks it won, the Super Admin confirms the order', /^ORD-/.test(orderId || '') && conf.status === 200, `${err(win)} confirm=${conf.status}`);
   const pi = await call('POST', '/api/proforma-invoices', { quotation_id: q1.id, consignee: 'Day One Foods\nPlot 4, Peenya, Bengaluru 560058\nPh 9811100001', buyer: 'Day One Foods\nPlot 4, Peenya, Bengaluru 560058\nPh 9811100001' }, SE);
@@ -245,7 +251,10 @@ async function run() {
     JSON.stringify({ calls: me.calls, sent: me.quotations_sent, orders: me.orders, collected: t.body.orders.collected_in_period, waiting: t.body.approvals.items.map((i) => i.ref) }));
   const myDay = await evaluate(`(() => { document.getElementById('seNavTasks').click(); return true; })()`); await sleep(900);
   const rows = await evaluate(`[...document.querySelectorAll('#tasksBody tr')].map((r) => r.innerText.replace(/\\s+/g, ' '))`);
-  check('evening: My Day lists tomorrow\'s call-backs for the quotation and the RNR customer', myDay && rows.some((r) => /Anil Rao/.test(r) && /Tomorrow/.test(r)) && rows.some((r) => /Bina Shetty/.test(r) && /Tomorrow · 10:00/.test(r)), JSON.stringify(rows.slice(0, 4)));
+  // The automatic quotation call skips Sunday: on a Saturday it is on Monday, shown with its date.
+  const ist = new Date(Date.now() + 5.5 * 3600e3); const monday = new Date(ist.getTime() + 2 * 864e5);
+  const quoteDay = ist.getUTCDay() === 6 ? new RegExp(`${monday.getUTCDate()} ${monday.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })}`) : /Tomorrow/;
+  check('evening: My Day lists tomorrow\'s call-backs for the quotation and the RNR customer', myDay && rows.some((r) => /Anil Rao/.test(r) && quoteDay.test(r)) && rows.some((r) => /Bina Shetty/.test(r) && /Tomorrow · 10:00/.test(r)), JSON.stringify(rows.slice(0, 4)));
 
   // ---------------- isolation and confidentiality
   const other = [

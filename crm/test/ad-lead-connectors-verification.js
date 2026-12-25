@@ -29,6 +29,12 @@ const graphLeads = {
   '1111111111': { id: '1111111111', created_time: '2026-12-15T05:00:00+0000', platform: 'fb', form_id: '9001', ad_id: '7001', ad_name: 'VFFS winter ad', campaign_id: '5001', campaign_name: 'VFFS Karnataka Dec',
     field_data: [{ name: 'full_name', values: ['Meta Demo Buyer'] }, { name: 'phone_number', values: ['+919811200001'] }, { name: 'email', values: ['meta.buyer@example.test'] },
       { name: 'city', values: ['Bengaluru'] }, { name: 'state', values: ['Karnataka'] }, { name: 'which_machine_do_you_need?', values: ['Pouch Packing Machine'] }, { name: 'monthly_volume', values: ['20000 pouches'] }] },
+  // 18 Dec 2026: what Meta's Lead Ads Testing Tool sends - every answer is "<test lead: dummy data for ...>".
+  '5555555555': { id: '5555555555', platform: 'fb', form_id: '9001', campaign_name: 'VFFS Karnataka Dec',
+    field_data: [{ name: 'full_name', values: ['<test lead: dummy data for full_name>'] }, { name: 'phone_number', values: ['<test lead: dummy data for phone_number>'] }, { name: 'city', values: ['<test lead: dummy data for city>'] }] },
+  // A genuine person whose name and e-mail look like a test: must become a normal enquiry.
+  '6666666666': { id: '6666666666', platform: 'fb', form_id: '9001', campaign_name: 'VFFS Karnataka Dec',
+    field_data: [{ name: 'full_name', values: ['Test Kumar'] }, { name: 'email', values: ['test@company.example'] }, { name: 'phone_number', values: ['+919811200066'] }, { name: 'city', values: ['Bengaluru'] }, { name: 'state', values: ['Karnataka'] }] },
   '3333333333': { id: '3333333333', platform: 'ig', form_id: '9002', campaign_name: 'Insta reels',
     field_data: [{ name: 'full_name', values: ['Insta Demo Buyer'] }, { name: 'phone_number', values: ['+919811200003'] }, { name: 'city', values: ['Bengaluru'] }, { name: 'state', values: ['Karnataka'] }] },
 };
@@ -92,7 +98,9 @@ async function run() {
   check('Google: the same lead delivered again creates no second enquiry', g2.status === 200 && g2.body.duplicate === true && leadCount('GA-TEST-1') === 1, JSON.stringify(g2.body));
   const gt = await post('/api/leads/webhook/google-ads', googleBody({ lead_id: 'GA-TEST-SENDTEST', is_test: true, user_column_data: googleBody().user_column_data.map((c) => (c.column_id === 'PHONE_NUMBER' ? { ...c, string_value: '+91 98112 00199' } : c)) }));
   const glt = lead('GA-TEST-SENDTEST');
-  check('Google: "Send test data" lead is captured and marked as a test', gt.status === 200 && gt.body.test === true && glt && /Google Ads test lead/.test(`${glt.notes || ''} ${glt.requirement || ''} ${glt.details || ''}`));
+  // 18 Dec 2026 (owner-approved automation): a test lead never becomes an enquiry; it is kept as a dismissed record.
+  const gtRow = db.prepare("SELECT status,resolution_note FROM enquiry_capture_failures WHERE external_lead_id = 'GA-TEST-SENDTEST'").get();
+  check('Google: "Send test data" lead is NOT made an enquiry; it is kept as dismissed with the reason', gt.status === 200 && gt.body.test === true && gt.body.dismissed === true && !glt && gtRow && gtRow.status === 'dismissed' && /Google Ads test lead/.test(gtRow.resolution_note || ''), JSON.stringify({ body: gt.body, lead: !!glt, gtRow }));
   check('Google: a body without user_column_data is rejected', (await post('/api/leads/webhook/google-ads', { google_key: LEAD_SECRET, lead_id: 'X' })).status === 400);
   const gNo = await post('/api/leads/webhook/google-ads', googleBody({ lead_id: 'GA-TEST-NOCONTACT', user_column_data: [{ column_id: 'FULL_NAME', string_value: 'No Contact Buyer' }] }));
   const gf = failureFor('GA-TEST-NOCONTACT');
@@ -127,6 +135,13 @@ async function run() {
   await post('/api/leads/webhook/meta', raw3, { 'X-Hub-Signature-256': sign(raw3) });
   const il = lead('3333333333');
   check('Meta: Instagram lead is captured and named Instagram', il && /Instagram Lead Ad/.test(String(il.source_detail || '')), il && il.source_detail);
+  const raw5 = metaBody('5555555555');
+  const m5 = await post('/api/leads/webhook/meta', raw5, { 'X-Hub-Signature-256': sign(raw5) });
+  const m5Row = failureFor('5555555555');
+  check('Meta: a Testing Tool lead (dummy data) is NOT made an enquiry; kept as dismissed with the reason', m5.status === 200 && leadCount('5555555555') === 0 && m5Row && m5Row.status === 'dismissed' && /Meta Lead Ads Testing Tool/.test(m5Row.resolution_note || '') && m5.body.leads[0].dismissed === true, JSON.stringify({ body: m5.body, m5Row }));
+  const raw6 = metaBody('6666666666');
+  const m6 = await post('/api/leads/webhook/meta', raw6, { 'X-Hub-Signature-256': sign(raw6) });
+  check('Meta: a genuine customer named "Test Kumar" becomes a normal enquiry, never dismissed', m6.status === 200 && m6.body.leads[0].captured === true && leadCount('6666666666') === 1 && !failureFor('6666666666'), JSON.stringify(m6.body));
   check('Meta: no response ever contains the Page token', ![m1, m2].some((r) => r.text.includes(PAGE_TOKEN)));
 
   const raw2 = metaBody('2222222222');

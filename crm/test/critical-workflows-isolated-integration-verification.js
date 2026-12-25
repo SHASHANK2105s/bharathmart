@@ -12,6 +12,7 @@ process.env.JWT_SECRET = 'technopac-isolated-route-integration-key';
 process.env.UPLOAD_DIR = path.join(require('os').tmpdir(), 'technopac-isolated-route-test-uploads');
 
 const db = new Database(':memory:');
+require('../db/statement-cache').install(db); // the real db module adds statement reuse and db.memo
 db.pragma('foreign_keys = ON');
 db.exec(fs.readFileSync(path.join(__dirname, '..', 'db', 'schema.sql'), 'utf8'));
 
@@ -38,6 +39,9 @@ function ensureColumn(table, column, definition) {
 [
   ['external_lead_id', 'TEXT'],
   ['dealer_id', 'TEXT'],
+  ['pincode', 'TEXT'],
+  ['area', 'TEXT'],
+  ['preferred_language', 'TEXT'],
 ].forEach(([column, definition]) => ensureColumn('leads', column, definition));
 
 db.nextSequentialId = (table, prefix) => {

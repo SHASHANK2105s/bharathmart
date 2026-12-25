@@ -436,7 +436,8 @@ async function run() {
   const popAlertBannerDisplay = await evalJs(`document.getElementById('sePriorityAlertBanner').style.display`);
   const popAlertBannerText = await evalJs(`document.getElementById('seOverdueCountText').textContent`);
   assert(popAlertBannerDisplay === 'flex', `Priority Alert Banner is displayed (got: "${popAlertBannerDisplay}")`);
-  assert(popAlertBannerText.includes('1 overdue follow-up'), `Priority Alert Banner headline shows "1 overdue follow-up" (got: "${popAlertBannerText}")`);
+  // 13 Dec 2026 (D2): overdue = an earlier day OR a missed first contact, so Sunil (callback yesterday) and Pooja (never called, past her time) count.
+  assert(popAlertBannerText.includes('2 overdue follow-ups'), `Priority Alert Banner headline shows "2 overdue follow-ups" (got: "${popAlertBannerText}")`);
 
   // Verify Priorities Table contains the real customer name
   const prioritiesHtml = await evalJs(`document.getElementById('sePrioritiesTableBody').innerHTML`);

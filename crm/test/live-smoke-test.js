@@ -11,6 +11,11 @@
  * 8. Backup file download verification (GET /api/export/backups/:file/download)
  */
 
+// 20 Dec 2026: throwaway database, backups and uploads (it used to sign in to the development database and write a backup there).
+const tb = require('./_bootstrap');
+tb.setup({ name: 'live-smoke', isolate: true });
+const { db } = tb.initIsolatedDb();
+db.prepare("UPDATE users SET password_hash = ? WHERE email = 'admin@technopac.com'").run(require('bcryptjs').hashSync('admin123', 8));
 const http = require('http');
 const express = require('express');
 const cookieParser = require('cookie-parser');
@@ -39,7 +44,7 @@ async function runLiveSmokeTest() {
     res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
   });
 
-  const TEST_PORT = 4099;
+  const TEST_PORT = await tb.findFreePort();
   const server = http.createServer(app);
 
   await new Promise((resolve) => server.listen(TEST_PORT, resolve));
@@ -93,7 +98,8 @@ async function runLiveSmokeTest() {
     });
     if (emailRes.status !== 200) throw new Error(`test-email returned status ${emailRes.status}`);
     const emailBody = await emailRes.json();
-    if (!emailBody.success || !emailBody.mode) throw new Error('Email test failed or malformed response');
+    // No mail server is set in this throwaway copy: the diagnostic must say honestly that nothing was sent.
+    if (emailBody.success !== false || emailBody.mode !== 'log' || !/not configured/i.test(emailBody.message)) throw new Error(`Email test gave a wrong answer: ${JSON.stringify(emailBody)}`);
     console.log(`PASS: 4. SMTP test passed (${emailBody.mode} mode: "${emailBody.message}")`);
 
     // 5. WhatsApp Self-Test Diagnostic Endpoint
@@ -105,7 +111,7 @@ async function runLiveSmokeTest() {
     });
     if (waRes.status !== 200) throw new Error(`test-whatsapp returned status ${waRes.status}`);
     const waBody = await waRes.json();
-    if (!waBody.success || !waBody.mode) throw new Error('WhatsApp test failed or malformed response');
+    if (waBody.success !== false || waBody.mode !== 'log' || !/not configured/i.test(waBody.message)) throw new Error(`WhatsApp test gave a wrong answer: ${JSON.stringify(waBody)}`);
     console.log(`PASS: 5. WhatsApp test passed (${waBody.mode} mode: "${waBody.message}")`);
 
     // 6. On-Demand Hot Backup Generation
@@ -150,7 +156,7 @@ async function runLiveSmokeTest() {
   }
 }
 
-runLiveSmokeTest().catch((err) => {
+runLiveSmokeTest().then(() => process.exit(0)).catch((err) => {
   console.error('[Smoke] TEST SUITE FAILED:', err);
   process.exit(1);
 });

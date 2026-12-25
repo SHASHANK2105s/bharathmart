@@ -2,7 +2,7 @@
 
 /**
  * Sales Manager panel, spec 2.5 (isolated DB / server), headless Chrome.
- * The Sales Manager lands on the panel (14 cards, 9 tabs, State Head dashboard not shown); a card opens its records;
+ * The Sales Manager lands on the panel (14 cards, 10 tabs with "Sales Engineers" since 19 Dec, State Head dashboard not shown); a card opens its records;
  * assigns an enquiry with a method (preview, then assign); a reassignment needs a reason; escalates an enquiry; approves a
  * discount within authority; pipeline board with the configured stages; every other tab loads; no export link without
  * the right; XSS-safe; no console errors; fits 1366 and 390 px. A State Head keeps the State Head dashboard. The Super
@@ -115,16 +115,18 @@ async function run() {
     if (m.id && pending.has(m.id)) { const rr = pending.get(m.id); pending.delete(m.id); rr(m); return; }
     if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') problems.push(`console: ${(m.params.args || []).map((a) => a.value || a.description || '').join(' ').slice(0, 160)}`);
     else if (m.method === 'Runtime.exceptionThrown') problems.push(`uncaught: ${(m.params.exceptionDetails?.exception?.description || m.params.exceptionDetails?.text || '').slice(0, 160)}`);
-    else if (m.method === 'Network.responseReceived' && m.params.response.status >= 400 && m.params.response.url.startsWith(server.baseUrl)) problems.push(`${m.params.response.status} ${m.params.response.url.replace(server.baseUrl, '').split('?')[0]}`);
+    else if (m.method === 'Network.responseReceived' && m.params.response.status >= 400 && m.params.response.status !== 428 /* reason asked and given (decision F) */ && m.params.response.url.startsWith(server.baseUrl)) problems.push(`${m.params.response.status} ${m.params.response.url.replace(server.baseUrl, '').split('?')[0]}`);
   };
   await cdp('Page.enable'); await cdp('Runtime.enable'); await cdp('Network.enable');
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: tb.changeReasonAnswerScript() }); // answers the real reason window (owner decision F, 21 Dec 2026)
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1366, height: 900, deviceScaleFactor: 1, mobile: false });
 
   await openAs(SM);
   await evaluate(`document.querySelector('.nav-item[data-view="statepanel"]')?.click(); true`);
-  await waitFor(() => evaluate(`document.querySelectorAll('#smKpis .prod-kpi:not(.prod-skel)').length === 14 && document.querySelectorAll('#smTabs .prod-tab').length === 9`), 'sales manager panel', 25000);
+  await waitFor(() => evaluate(`document.querySelectorAll('#smKpis .prod-kpi:not(.prod-skel)').length === 14 && document.querySelectorAll('#smTabs .prod-tab').length === 10`), 'sales manager panel', 25000)
+    .catch(async (e) => { throw new Error(`${e.message}: ${await evaluate(`JSON.stringify({ view: document.querySelector('.view.active')?.id, kpis: document.querySelectorAll('#smKpis .prod-kpi:not(.prod-skel)').length, tabs: [...document.querySelectorAll('#smTabs .prod-tab')].map((t) => t.textContent.trim()) })`).catch(() => '')}`); });
   const info = await evaluate(`(() => { const tops = new Set([...document.querySelectorAll('#smKpis .prod-kpi')].map((x) => Math.round(x.getBoundingClientRect().top))); return { rows: tops.size, sh: !!document.getElementById('shDashRoot'), on: document.getElementById('view-statepanel').classList.contains('sm-on'), title: document.getElementById('smTitle').textContent, doc: document.documentElement.scrollWidth, vw: window.innerWidth }; })()`);
-  check('screen: the Sales Manager gets the panel (14 cards in 2 rows at 1366, 9 tabs); the State Head dashboard is not shown; nothing overflows', info.rows === 2 && !info.sh && info.on && /Screen Sales Manager/.test(info.title) && info.doc <= info.vw + 1, JSON.stringify(info));
+  check('screen: the Sales Manager gets the panel (14 cards in 2 rows at 1366, 10 tabs); the State Head dashboard is not shown; nothing overflows', info.rows === 2 && !info.sh && info.on && /Screen Sales Manager/.test(info.title) && info.doc <= info.vw + 1, JSON.stringify(info));
   await shot('sales-manager-1366.png');
   await evaluate(`document.querySelector('#smKpis [data-card="overdue"]').click(); true`);
   await waitFor(() => evaluate(`/Overdue follow-ups/.test(document.getElementById('smPane').textContent) && /ENQ-B3/.test(document.getElementById('smPane').textContent)`), 'overdue card list', 10000);

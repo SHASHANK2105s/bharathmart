@@ -58,7 +58,8 @@ const openTasks = (leadId) => db.prepare("SELECT * FROM tasks WHERE lead_id = ? 
     check('A1 a log-only attempt (not delivered) schedules no call-back', r.status === 201 && r.body.delivery_status === 'not_sent' && openTasks('ENQ-FP-A').length === 0, `status=${r.status} tasks=${openTasks('ENQ-FP-A').length}`);
     r = await call('POST', '/api/quotations/Q-FP-A/send', { channel: 'WhatsApp', delivery: 'manual', note: 'shared from my phone' }, SE);
     let t = openTasks('ENQ-FP-A');
-    const tomorrow11 = Date.parse(`${dayPlus(1)}T11:00:00+05:30`);
+    const nextDay = new Date(`${dayPlus(1)}T12:00:00Z`).getUTCDay() === 0 ? dayPlus(2) : dayPlus(1); // automatic dates skip Sunday
+    const tomorrow11 = Date.parse(`${nextDay}T11:00:00+05:30`);
     check('A2 a shared quotation puts one call-back on the owner\'s My Day at 11:00 tomorrow', r.status === 201 && t.length === 1 && Number(t[0].owner_id) === Number(SE) && t[0].due_at === tomorrow11 && /Quotation Q-FP-A sent/.test(t[0].notes) && r.body.follow_up_at === tomorrow11,
       `status=${r.status} n=${t.length} due=${t[0] && new Date(t[0].due_at).toISOString()} body=${r.body && r.body.follow_up_at}`);
     const lA = db.prepare('SELECT status, callback_at FROM leads WHERE id = ?').get('ENQ-FP-A');

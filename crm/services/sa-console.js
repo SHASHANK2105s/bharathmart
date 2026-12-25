@@ -56,7 +56,7 @@ const PANEL_WORKSPACES = {
     status_label: 'Essential administration built',
     employee_view: 'enquiries',
     sections: [
-      ['team', 'Employees & Coverage'], ['calling', 'Calling & Availability'], ['sources', 'Enquiry Sources'], ['commercial', 'Discounts & Approvals'],
+      ['team', 'Employees & Coverage'], ['today', 'Today & rules'], ['calling', 'Calling & Availability'], ['sources', 'Enquiry Sources'], ['commercial', 'Discounts & Approvals'],
       ['design', 'Design Requests'], ['payments', 'Payment Terms & Hand-over'],
       ['exceptions', 'Exceptions'], ['settings', 'Call rules & lead scoring'], ['access', 'Feature access (existing)'], ['activity', 'Activity & Audit'],
     ].map(([id, label]) => ({ id, label })),
@@ -94,7 +94,7 @@ const PANEL_WORKSPACES = {
     status_label: 'Essential administration built',
     employee_view: 'svccoord',
     sections: [
-      ['overview', 'Overview'], ['workflow', 'Complaint Workflow'], ['rules', 'Response & Overdue Limits'],
+      ['overview', 'Overview'], ['workflow', 'Complaint Workflow'], ['rules', 'Deadlines, Calls & Closure'],
       ['access', 'Feature access (existing)'], ['activity', 'Activity & Audit'],
     ].map(([id, label]) => ({ id, label })),
   },
@@ -227,7 +227,8 @@ function overview(now = Date.now()) {
   return {
     generated_at: now, employees, panels: { total: require('./admin-control-centre').PANEL_CATALOG.length, administration_built: Object.values(PANEL_WORKSPACES).filter((w) => w.status === 'implemented').length },
     approvals, alerts,
-    integrations: { total: integrations.length, attention: integrations.filter((i) => i.health === 'attention').length, not_configured: integrations.filter((i) => i.configuration === 'not_configured').length, items: integrations },
+    integrations: { total: integrations.length, attention: integrations.filter((i) => i.health === 'attention').length, not_configured: integrations.filter((i) => i.configuration === 'not_configured').length,
+      verified: integrations.filter((i) => i.status === 'verified').length, items: integrations },
     recent_activity: recent,
   };
 }
@@ -260,34 +261,21 @@ function approvalMatrix() {
 
 /* ------------------------------------------------------------------ integrations (shared by Overview, Integrations, IS Sources) */
 
+// 23 Dec 2026 (Inside Sales Batch D, DEF-IS-26): one list for every screen (services/integration-health.js). The old list
+// left out Google Ads, Meta, Chatbot, Bharat Mart and Telephony and could not tell "set up" from "working".
 function integrationStatus() {
-  const env = (k) => !!String(process.env[k] || '').trim();
-  let cfg = {}; try { cfg = require('../routes/settings').getIntegrationConfig(); } catch (_) { cfg = {}; }
-  let imap = {}; try { imap = require('./email-poller').getImapConfig() || {}; } catch (_) { imap = {}; }
-  const failures = has('enquiry_capture_failures') ? db.prepare("SELECT source,status,failure_reason,attempts,created_at,updated_at FROM enquiry_capture_failures ORDER BY created_at DESC").all() : [];
-  const lastFail = (re) => failures.find((f) => re.test(String(f.source || ''))) || null;
-  const openFails = (re) => failures.filter((f) => re.test(String(f.source || '')) && ['pending', 'failed', 'retrying'].includes(f.status)).length;
-  const item = (key, name, configured, detail, re) => {
-    const lf = re ? lastFail(re) : null; const open = re ? openFails(re) : 0;
-    return { key, name, configuration: configured ? 'configured' : 'not_configured', detail,
-      verified_delivery: false, last_failure_at: lf ? lf.created_at : null, last_failure_reason: lf ? lf.failure_reason : null, open_failures: open,
-      health: open ? 'attention' : configured ? 'unverified' : 'off' };
-  };
-  return [
-    item('email_smtp', 'Outgoing e-mail (SMTP)', env('SMTP_HOST'), env('SMTP_HOST') ? 'Mail server address is set. Delivery is not verified from here.' : 'No mail server is set, so e-mails are recorded but not sent.', null),
-    item('whatsapp', 'WhatsApp Business', env('WA_ACCESS_TOKEN') && env('WA_PHONE_NUMBER_ID'), env('WA_ACCESS_TOKEN') && env('WA_PHONE_NUMBER_ID') ? 'Access token and phone number id are set. Delivery is not verified from here.' : 'Not connected: no WhatsApp access token / phone number id.', /whatsapp/i),
-    item('email_inbox', 'Enquiry mailbox (IMAP)', !!(imap.enabled && imap.host), imap.enabled && imap.host ? `Mailbox polling is on. Last check: ${imap.last_status || 'not yet run'}.` : 'Mailbox polling is off or has no server.', /^email$/i),
-    item('website', 'Website / lead webhook', env('LEAD_WEBHOOK_SECRET'), env('LEAD_WEBHOOK_SECRET') ? 'Webhook secret is set.' : 'No webhook secret set (only allowed outside production).', /website|webhook|chatbot|form/i),
-    item('indiamart', 'IndiaMART', !!cfg.indiamart_api_key, cfg.indiamart_api_key ? 'API key is set.' : 'No IndiaMART API key.', /indiamart/i),
-    item('justdial', 'JustDial', !!cfg.justdial_webhook_secret, cfg.justdial_webhook_secret ? 'Webhook secret is set.' : 'No JustDial webhook secret.', /justdial/i),
-    item('alibaba', 'Alibaba', !!cfg.alibaba_credentials, cfg.alibaba_credentials ? 'Credentials are set.' : 'No Alibaba credentials.', /alibaba/i),
-    item('linkedin', 'LinkedIn lead forms', !!cfg.linkedin_lead_gen_token, cfg.linkedin_lead_gen_token ? 'Token is set.' : 'No LinkedIn token.', /linkedin/i),
-  ];
+  return require('./integration-health').list().map((i) => ({ ...i, name: i.label,
+    configuration: i.configured ? 'configured' : i.implemented ? 'not_configured' : 'not_implemented',
+    health: i.status === 'failed' ? 'attention' : i.status === 'verified' ? 'ok' : i.status === 'configured_unverified' ? 'unverified' : 'off' }));
 }
 
 /* ------------------------------------------------------------------ Inside Sales: dashboard */
 
+// 24 Dec 2026 (NEW-IS-03): the analytics and the desk build share one read of the person's visible enquiries.
 function isDashboard(user, q = {}) {
+  return require('../routes/leads').withVisibleLeadsCache(() => isDashboardNow(user, q));
+}
+function isDashboardNow(user, q = {}) {
   const analytics = require('./inside-sales-analytics').build(user, q);
   let desk = null; let deskNote = null;
   try { desk = require('./enquiry-desk').buildDesk(user, { from: analytics.filters.from, to: analytics.filters.to, source: q.source, state: q.state, city: q.city, owner_id: q.owner_id, status: q.status, category: q.category, per_page: 10 }); }
@@ -358,7 +346,8 @@ function isWorkflow() {
       { id: 'first_contact', label: 'First-contact monitoring', rule: 'The first-contact timer starts at assignment. Reminders and overdue escalation follow the First Contact SLA settings.' },
     ],
     required_fields: { always: ['Name', 'Phone or e-mail'], before_assignment: intake.missingFields({}).map((f) => f[0].toUpperCase() + f.slice(1)) },
-    details_missing: intake.getConfig(),
+    // 23 Dec 2026 (Inside Sales Batch C, DEF-IS-19): the hold is retired; the count shows older records still waiting.
+    details_missing: { ...intake.getConfig(), retired: true, waiting: cols('leads').includes('details_missing') ? count("SELECT COUNT(*) n FROM leads WHERE details_missing = 1 AND status NOT IN ('won','lost')") : 0 },
     duplicate_rules: [{ match: 'Phone (last 10 digits)', action: 'Open enquiry, same machine: held for review. Otherwise flagged only.' }, { match: 'E-mail (normalised)', action: 'Same as phone' }, { match: 'GST number', action: 'Same as phone' },
       { match: 'Same submission delivered again', action: 'Recognised as a replay; nothing new is recorded' }],
     intake_policy: require('./intake-workflow').getPolicy(),
@@ -435,7 +424,10 @@ function isAssignment() {
   void leadsRules;
   const byState = {};
   engineers.forEach((u) => (u.coverage_states.length ? u.coverage_states : [u.state || 'No state']).forEach((st) => { const r = byState[st] || (byState[st] = { state: st, engineers: 0, receiving: 0 }); r.engineers += 1; if (u.can_receive_now) r.receiving += 1; }));
-  return { rules: { ...rules, assign_by: 'least_busy', state_level_fallback: rules.state_level_fallback === true },
+  // 23 Dec 2026 (Inside Sales Batch D): the unanswered-call rules had no editor in the Control Centre.
+  const calls = { no_answer_handover_enabled: rules.no_answer_handover_enabled === true, no_answer_handover_after: rules.no_answer_handover_after, no_answer_close_after: rules.no_answer_close_after,
+    no_answer_close_mode: rules.no_answer_close_mode || 'propose', no_answer_retry_hours: require('./contact-status').retryHours(), retry_ladder: require('./contact-status').ladderRules() };
+  return { calls, rules: { ...rules, assign_by: 'least_busy', state_level_fallback: rules.state_level_fallback === true },
     order: ['Department from the request type (sales only)', 'State coverage', 'City coverage when the city is known (never bypassed)', 'City not provided: state-level fallback when switched on, otherwise All Cities engineers only',
       'Product coverage when the machine is known', 'Not Sure / Others: engineers who accept general enquiries', 'Active account', 'Checked in today (India time) and Active: required, no exceptions', "Dealer's own representative first (same checks)", 'Lowest open-enquiry workload', 'Pending calls (secondary)', 'Least recently assigned (fair rotation)'],
     held_preview: policy.heldPreview(),
@@ -472,51 +464,50 @@ function isSla(user, q = {}) {
   const cycles = db.prepare(`SELECT c.id,c.lead_id,c.status,c.assigned_at,c.deadline_at,c.first_contact_at,c.breached_at,u.name AS owner
     FROM lead_first_contact_sla_cycles c LEFT JOIN users u ON u.id=c.owner_id ORDER BY c.assigned_at DESC, c.id DESC LIMIT 60`).all();
   let defaults = null; try { const s = require('../routes/settings'); defaults = { default_hours: s.getDefaultLeadResponseSlaHours ? s.getDefaultLeadResponseSlaHours() : null }; } catch (_) { defaults = null; }
-  return { config, calendar: 'Elapsed time (24 x 7). Working-hours calendars are not connected.', defaults, report, reminder_history: events.filter((e) => e.event_type !== 'overdue'),
+  // 23 Dec 2026 (DEF-IS-32): the working-hours calendar IS connected (lead-first-contact-sla addWorking); say which applies.
+  const wh = config.escalation && config.escalation.working_hours;
+  const DAYN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const calendar = wh && wh.enabled ? `Working hours ${wh.start}-${wh.end} (${wh.days.map((x) => DAYN[x]).join(', ')}); holidays (HR calendar + extra dates) are skipped.`
+    : 'Elapsed time (24 x 7): working hours are switched off in the first-contact rules.';
+  return { config, calendar, defaults, report, reminder_history: events.filter((e) => e.event_type !== 'overdue'),
     escalation_history: events.filter((e) => e.event_type === 'overdue'), cycles };
 }
 
 /* ------------------------------------------------------------------ Inside Sales: sources */
 
-const SOURCE_GROUPS = [
-  ['website', 'Website', /website|chatbot|form/i, 'website'], ['google_ads', 'Google Ads', /google/i, null], ['meta_ads', 'Meta Ads', /meta|facebook|instagram|social/i, null],
-  ['indiamart', 'IndiaMART', /indiamart/i, 'indiamart'], ['justdial', 'JustDial', /justdial/i, 'justdial'], ['whatsapp', 'WhatsApp', /whatsapp/i, 'whatsapp'],
-  ['email', 'Email', /^e-?mail$/i, 'email_inbox'], ['dealer', 'Dealer referrals', /dealer|distributor/i, null], ['phone', 'Phone', /phone|call/i, null],
-  ['walkin', 'Walk-ins', /walk/i, null], ['exhibition', 'Exhibitions', /exhibition|trade show/i, null], ['manual', 'Manual enquiries', /manual|referral|existing customer/i, null],
+// 23 Dec 2026 (Inside Sales Batch D, DEF-IS-26): connected sources take their status from services/integration-health.js
+// (six statuses, evidence = real deliveries through the adapter). Enquiry counts are history only.
+const BUILT_IN_SOURCES = [
+  ['dealer', 'Dealer referrals', /dealer|distributor/i, 'Built in: dealer portal referrals'], ['phone', 'Phone', /^(phone|call|missed call|inbound call)/i, 'Built in: entered by staff'],
+  ['walkin', 'Walk-ins', /walk/i, 'Built in: entered by staff'], ['exhibition', 'Exhibitions', /exhibition|trade show/i, 'Built in: entered by staff'],
+  ['manual', 'Manual enquiries', /manual|referral|existing customer/i, 'Built in: entered by staff'],
 ];
-const BUILT_IN = { dealer: 'Built in: dealer portal referrals', phone: 'Built in: entered by staff', walkin: 'Built in: entered by staff', exhibition: 'Built in: entered by staff', manual: 'Built in: entered by staff' };
-const NO_DIRECT = { google_ads: 'No direct Google Ads connection. Leads can arrive through the website webhook with field mapping.', meta_ads: 'Mapped Meta lead payloads are accepted by the webhook adapter. Direct Meta lookup needs app credentials and is not configured.' };
+const FIELD_MAPPING = { website: 'Website / webhook adapter (name, phone, e-mail, company, city, state, product, external id)', google_ads: 'Google Ads lead-form adapter (user column data)',
+  meta_ads: 'Meta lead adapter (Graph API field data)', indiamart: 'IndiaMART pull adapter', justdial: 'JustDial push adapter', whatsapp: 'WhatsApp message adapter', email_inbox: 'Mailbox reader',
+  alibaba: 'Alibaba RFQ adapter', linkedin: 'LinkedIn lead-form adapter', telephony: 'Missed-call / call events (not an enquiry form)', chatbot: '—', bharat_mart: 'BharathMart webhook & poller adapter (seller_id, enquiry_id, HMAC, ISO timestamp)' };
 
 function isSources() {
-  const integrations = new Map(integrationStatus().map((i) => [i.key, i]));
+  const health = require('./integration-health').list().filter((i) => i.kind !== 'messaging' || i.key === 'whatsapp');
   let configured = []; try { configured = require('../routes/settings').getEnquirySources() || []; } catch (_) { configured = []; }
   const bySource = db.prepare('SELECT source, COUNT(*) n, MAX(created_at) last_at FROM leads GROUP BY source').all();
   const failures = has('enquiry_capture_failures') ? db.prepare('SELECT id,source,status,failure_reason,attempts,created_at,updated_at FROM enquiry_capture_failures ORDER BY created_at DESC').all() : [];
+  const re = { google_ads: /google/i, meta_ads: /meta|facebook|instagram|social/i, website: /website|web form|webhook/i, chatbot: /chatbot|docintel/i, bharat_mart: /bharath?\s*mart/i, indiamart: /indiamart/i,
+    justdial: /justdial/i, whatsapp: /whatsapp/i, email_inbox: /^e-?mail$/i, telephony: /^(missed call|inbound call)/i, alibaba: /alibaba/i, linkedin: /linkedin/i };
   const claimed = new Set();
-  const rows = SOURCE_GROUPS.map(([key, label, re, integ]) => {
-    const raw = bySource.filter((s) => re.test(String(s.source || '')) && !claimed.has(s.source));
-    raw.forEach((s) => claimed.add(s.source));
-    const fails = failures.filter((f) => re.test(String(f.source || '')));
-    const lf = fails[0] || null;
-    const i = integ ? integrations.get(integ) : null;
-    const cfgSources = configured.filter((c) => re.test(c.name));
-    return {
-      key, label,
-      configuration: i ? (i.configuration === 'configured' ? 'Configured' : 'Not configured') : BUILT_IN[key] ? 'Built in' : 'Not connected',
-      connection: i ? (i.configuration === 'configured' ? 'Credentials set; delivery not verified' : 'Not connected') : BUILT_IN[key] ? 'No outside connection needed' : 'Not connected',
-      detail: i ? i.detail : BUILT_IN[key] || NO_DIRECT[key] || '',
-      raw_sources: raw.map((s) => s.source), enquiries: raw.reduce((a, s) => a + s.n, 0),
-      last_received_at: raw.reduce((a, s) => Math.max(a, Number(s.last_at) || 0), 0) || null,
-      last_failure_at: lf ? lf.created_at : null, last_failure_reason: lf ? lf.failure_reason : null,
-      open_failures: fails.filter((f) => ['pending', 'failed', 'retrying'].includes(f.status)).length,
-      retrying: fails.filter((f) => f.status === 'retrying').length,
-      recovered: fails.filter((f) => f.status === 'resolved').length,
-      active_in_list: cfgSources.length ? cfgSources.some((c) => c.active) : null,
-      field_mapping: ['website', 'meta_ads', 'google_ads'].includes(key) ? 'Mapped by the website / webhook adapter (name, phone, e-mail, company, city, state, product, external id)'
-        : ['indiamart', 'justdial', 'whatsapp', 'email'].includes(key) ? 'Provider adapter built in' : 'Form fields on the New Enquiry screen',
-    };
-  });
-  return { sources: rows, configured_sources: configured, note: 'No source is shown as live: delivery from a provider is only proven by an end-to-end test with that provider.' };
+  const counts = (rx) => { const raw = bySource.filter((x) => rx.test(String(x.source || '')) && !claimed.has(x.source)); raw.forEach((x) => claimed.add(x.source));
+    return { raw_sources: raw.map((x) => x.source), enquiries: raw.reduce((a, x) => a + x.n, 0), last_received_at: raw.reduce((a, x) => Math.max(a, Number(x.last_at) || 0), 0) || null }; };
+  const failOf = (rx) => { const f = failures.filter((x) => rx.test(String(x.source || ''))); return { last_failure_at: f[0] ? f[0].created_at : null, last_failure_reason: f[0] ? require('./integration-health').clean(f[0].failure_reason) : null,
+    open_failures: f.filter((x) => ['pending', 'failed', 'retrying'].includes(x.status)).length, retrying: f.filter((x) => x.status === 'retrying').length, recovered: f.filter((x) => x.status === 'resolved').length }; };
+  const rows = health.map((h) => {
+    const rx = re[h.key] || /^$/; const c = counts(rx); const f = failOf(rx); const list = configured.filter((x) => rx.test(x.name));
+    return { key: h.key, label: h.label, status: h.status, status_label: h.status_label, configuration: h.status_label, connection: h.status_label, detail: h.detail,
+      can_switch: h.can_switch, switched_off: h.switched_off, last_success_at: h.last_success_at, how_to_verify: h.how_to_verify, ...c, ...f,
+      last_failure_at: h.last_failure_at || f.last_failure_at, last_failure_reason: h.last_failure_reason || f.last_failure_reason,
+      active_in_list: list.length ? list.some((x) => x.active) : null, field_mapping: FIELD_MAPPING[h.key] || '' };
+  }).concat(BUILT_IN_SOURCES.map(([key, label, rx, note]) => ({ key, label, status: 'built_in', status_label: 'Built in', configuration: 'Built in', connection: 'No outside connection needed', detail: note,
+    can_switch: false, switched_off: false, last_success_at: null, ...counts(rx), ...failOf(rx), active_in_list: null, field_mapping: 'Form fields on the New Enquiry screen' })));
+  return { sources: rows, configured_sources: configured, statuses: require('./integration-health').STATUS_LABELS,
+    note: '"Verified working" needs a real delivery through the connection in the last 30 days with the current settings. Enquiry counts are history only: an enquiry typed in with a source name proves nothing about the connection.' };
 }
 
 /* ------------------------------------------------------------------ Inside Sales: service & AMC routing */
@@ -547,8 +538,8 @@ function isRouting() {
     inside_sales_rights: { service_tickets: m.service_tickets || [], amc_management: m.amc_management || [], service_assignment: m.service_assignment || [] },
     separation: [
       { category: 'Sales enquiry', handled_by: 'Sales Engineer (assignment rules on this page)', inside_sales: 'Monitors and assigns' },
-      { category: 'Service complaint', handled_by: 'Service Coordinator / Service Manager, then a Service Engineer', inside_sales: 'Can register and monitor; cannot diagnose, close or assign engineers' },
-      { category: 'AMC request', handled_by: 'AMC Coordinator', inside_sales: 'Can monitor; cannot approve or create contracts' },
+      { category: 'Service complaint', handled_by: 'Service Coordinator / Service Manager, then a Service Engineer', inside_sales: 'No access (since 12 Dec); hands an unclear enquiry over through Request Type Verification' },
+      { category: 'AMC request', handled_by: 'AMC Coordinator', inside_sales: 'No access (since 12 Dec); hands an unclear enquiry over through Request Type Verification' },
     ],
   };
 }
@@ -558,7 +549,7 @@ function isRouting() {
 function isExceptions(user) {
   const desk = require('./enquiry-desk').buildDesk(user, { per_page: 10 });
   const QUEUE_INFO = {
-    details: ['Missing Details', 'Inside Sales completes product / city; escalates after the configured working hours'],
+    details: ['Older records: missing details', 'Retired 23 Dec 2026: new enquiries are no longer held. Older held records stay here until Inside Sales completes them'],
     location: ['Location Verification', 'Inside Sales verifies the city/state with a reason'],
     duplicates: ['Possible Duplicates', 'Inside Sales reviews; never merged automatically'],
     failed: ['Failed Captures', 'Inside Sales retries or dismisses with a reason'],
@@ -580,8 +571,10 @@ function isExceptions(user) {
 /* ------------------------------------------------------------------ Inside Sales: notifications */
 
 const IS_NOTIFICATION_TYPES = ['new_enquiry', 'lead_assignment_waiting', 'lead_not_responded', 'lead_sla_breached_owner', 'lead_sla_breached_manager', 'lead_sla_exhausted',
-  'lead_escalation', 'lead_first_contact_sla_reminder', 'lead_first_contact_sla_overdue', 'lead_first_contact_escalated', 'lead_details_overdue', 'enquiry_capture_failed', 'language_reassignment_pending',
-  'language_handover', 'language_no_speaker', 'lead_customer_responded', 'duplicate_review_needed', 'request_type_review', 'exception_reminder', 'exception_escalated', 'is_exception_alert', 'is_escalation_unresolved', 'lead_first_contact_escalated'];
+  'lead_escalation', 'lead_first_contact_sla_reminder', 'lead_first_contact_sla_overdue', 'lead_first_contact_escalated', 'enquiry_capture_failed', 'language_reassignment_pending',
+  'language_handover', 'language_no_speaker', 'lead_customer_responded', 'duplicate_review_needed', 'request_type_review', 'exception_reminder', 'exception_escalated', 'is_exception_alert', 'is_escalation_unresolved'];
+// 23 Dec 2026 (Inside Sales Batch D, DEF-IS-32): 'lead_first_contact_escalated' was listed twice, and the retired
+// missing-details notice ('lead_details_overdue', Batch C) was still offered as a switch.
 
 function isNotifications() {
   const sla = require('./lead-first-contact-sla');
@@ -599,7 +592,9 @@ const IS_AUDIT_ACTIONS = ['sales_engineer_coverage_changed', 'lead_first_contact
   'lead_duplicate_reviewed', 'lead_assignment_exception_resolved', 'location_master_import_staged', 'location_master_row_approved', 'location_master_row_rejected',
   'lead_assigned_bulk', 'imap_settings_updated', 'enquiry_capture_failed', 'lead_details_completed',
   'lead_duplicate_held', 'lead_duplicate_resolved', 'request_routed_service', 'request_routed_amc', 'request_type_classified', 'exception_escalated', 'exception_escalated_manual',
-  'inside_sales_intake_policy_changed', 'inside_sales_escalation_config_changed', 'external_lead_replay_ignored'];
+  'inside_sales_intake_policy_changed', 'inside_sales_escalation_config_changed', 'external_lead_replay_ignored', 'integration_switch_changed'];
+// Business dropdown lists used by Inside Sales (services/dropdown-lists.js): every change and every audited restore.
+const IS_DROPDOWN_LISTS = ['enquiry_sources', 'product_categories', 'lost_reasons', 'call_outcomes', 'languages', 'invalid_reasons', 'correction_sources'];
 // Downloads are audited per module (requireExportAccess); only enquiry downloads belong to Inside Sales (10 Dec 2026:
 // all report_downloaded rows were listed, so Accounts' Tally checks showed up here).
 const IS_EXPORT_MODULES = ['enquiries_leads'];
@@ -613,8 +608,10 @@ const CATEGORY = (r) => {
   if (/location/.test(r.action)) return 'Location correction';
   if (/invalid/.test(r.action)) return 'Invalid enquiry action';
   if (r.action === 'manual_reassignment') return 'Manual reassignment';
-  if (r.action === 'imap_settings_updated' || (r.action === 'settings_changed' && /integration|enquiry_sources/.test(r.entity_id))) return 'Integration / source change';
+  if (r.action === 'integration_switch_changed' || r.action === 'imap_settings_updated' || (r.action === 'settings_changed' && /integration|enquiry_sources/.test(r.entity_id))) return 'Integration / source change';
   if (r.action === 'report_downloaded') return 'Export';
+  if (r.action === 'dropdown_list_changed') return 'Dropdown list change';
+  if (r.action === 'dropdown_list_restored') return 'Dropdown list restored';
   if (r.action === 'inside_sales_daily_summary_config_changed' || (r.action === 'settings_changed' && r.entity_id === 'notification_settings')) return 'Notification change';
   // 10 Dec 2026: sign-ins / sign-outs of Inside Sales employees were listed as "Employee access change".
   if (r.entity_type === 'user' && /^(login|logout|login_failed|sign_?in|sign_?out|session_|mfa_|password_reset|impersonat)/.test(String(r.action))) return 'Sign-in and session';
@@ -628,13 +625,14 @@ function isActivity(q = {}) {
   const where = [`a.action IN (${IS_AUDIT_ACTIONS.map(() => '?').join(',')})`, `(a.action='settings_changed' AND a.entity_id IN (${IS_SETTING_KEYS.map(() => '?').join(',')}))`];
   const args = [...IS_AUDIT_ACTIONS, ...IS_SETTING_KEYS];
   where.push(`(a.action='report_downloaded' AND a.entity_id IN (${IS_EXPORT_MODULES.map(() => '?').join(',')}))`); args.push(...IS_EXPORT_MODULES);
+  where.push(`(a.action IN ('dropdown_list_changed','dropdown_list_restored') AND a.entity_id IN (${IS_DROPDOWN_LISTS.map(() => '?').join(',')}))`); args.push(...IS_DROPDOWN_LISTS);
   if (isIds.length) { where.push(`(a.entity_type='user' AND a.entity_id IN (${isIds.map(() => '?').join(',')}))`); args.push(...isIds); }
   const audit = db.prepare(`SELECT a.id,a.action,a.entity_type,a.entity_id,a.details,a.created_at,u.name AS actor_name FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_id
     WHERE ${where.join(' OR ')} ORDER BY a.created_at DESC, a.id DESC LIMIT ?`).all(...args, limit);
   // Manual reassignments live in assignment_history (their reason is required by the API).
   const manual = db.prepare(`SELECT h.id,h.lead_id,h.detail,h.created_at,p.name AS previous_owner,n.name AS new_owner,a.name AS actor_name FROM assignment_history h
     LEFT JOIN users p ON p.id=h.previous_owner_id LEFT JOIN users n ON n.id=h.new_owner_id LEFT JOIN users a ON a.id=h.actor_id
-    WHERE h.method='manual' ORDER BY h.created_at DESC LIMIT ?`).all(limit).map((h) => ({
+    WHERE h.method='manual' ORDER BY h.created_at DESC, h.id ASC LIMIT ?`).all(limit).map((h) => ({
     id: `assign-${h.id}`, action: 'manual_reassignment', entity_type: 'lead', entity_id: h.lead_id, created_at: h.created_at, actor_name: h.actor_name,
     details: { previous_value: h.previous_owner || 'Unassigned', new_value: h.new_owner, reason: h.detail, change_source: 'Assignment history' } }));
   const rows = audit.map((r) => ({ ...r, details: parse(r.details) })).concat(manual)

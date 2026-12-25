@@ -7,6 +7,12 @@ const express = require('express');
 const core = require('../services/service-ops-core');
 
 const router = express.Router();
+// 23 Dec 2026 (DEF-IS-17): Inside Sales uses only the hand-back queue here ("this is not a service request",
+// /corrections); communication, follow-ups, escalations and visit confirmations on service / AMC records are refused.
+{
+  const block = require('../middleware/inside-sales-separation').blockInsideSales('service');
+  router.use((req, res, next) => (req.path === '/corrections' || req.path.startsWith('/corrections/') ? next() : block(req, res, next)));
+}
 const send = (res, fn, what) => {
   try { res.json(fn()); } catch (e) {
     if (e.status) return res.status(e.status).json({ error: e.message, ...(e.extra || {}) });
@@ -23,6 +29,9 @@ router.get('/escalations', (req, res) => send(res, () => core.escalations(req.us
 router.post('/escalations', (req, res) => send(res, () => core.raiseEscalation(req.user, req.body || {}), 'raise the escalation'));
 router.post('/escalations/:id/respond', (req, res) => send(res, () => core.respondEscalation(req.user, req.params.id, req.body || {}), 'answer the escalation'));
 router.post('/visit-confirmations', (req, res) => send(res, () => core.recordVisitConfirmation(req.user, req.body || {}), 'record the confirmation'));
+// 20 Dec 2026: "this is not a service request" answered by the AMC desk / Inside Sales (services/service-support.js).
+router.get('/corrections', (req, res) => send(res, () => ({ rows: require('../services/service-support').corrections(req.user, req.query) }), 'load the requests'));
+router.post('/corrections/:id/decision', (req, res) => send(res, () => require('../services/service-support').decideCorrection(req.user, req.params.id, req.body || {}), 'save the answer'));
 router.get('/tickets/:id/report', (req, res) => send(res, () => core.reportDetail(req.user, req.params.id), 'load the report'));
 router.get('/rules', (req, res) => send(res, () => {
   if (!(core.isSA(req.user) || ['service_manager', 'support', 'amc_coordinator'].includes(req.user.tier))) { const e = new Error('The service rules are for the service teams and the Super Admin'); e.status = 403; throw e; }

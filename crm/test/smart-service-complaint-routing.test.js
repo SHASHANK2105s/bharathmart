@@ -92,6 +92,9 @@ async function runVerification() {
 
   try {
     const admin = createAdminUser();
+    // 20 Dec 2026 (owner decision): the Service Manager assigns engineers by default. This suite keeps testing the matching
+    // engine through the Super Admin option "assign automatically" (auto_assign_engineer), which is off in a new CRM.
+    db.prepare("INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES ('service_ops_rules', ?, ?)").run(JSON.stringify({ auto_assign_engineer: true }), Date.now());
     // The suite runs on an empty isolated DB; add the known-customer fixture explicitly.
     db.prepare(`INSERT INTO leads (id,name,phone,email,company,state,city,branch,product,status,owner_id,created_at)
       VALUES ('ENQ-TEST-ALPHA','Alpha Spices','+919876543210','contact@alphaspices.in','Alpha Spices Pvt Ltd','Karnataka','Bangalore','Karnataka','Auto Pouch Packing Machine','new',?,?)`)
@@ -400,11 +403,14 @@ async function runVerification() {
     // 12. Public Customer Chatbot Self-Service API
     console.log('\n--- Scenario 12: Customer Chatbot Self-Service API ---');
     const cbotLookup = await apiRequest('/api/chatbot/customer-lookup?phone=+919876543210', 'GET');
+    // 20 Dec 2026, rule conflict: this used to expect the name of a known customer from a public address with no login.
+    // Owner's P0 2 (no unauthenticated customer information) forbids that; full evidence: test/public-privacy-verification.js.
+    const cbotUnknown = await apiRequest('/api/chatbot/customer-lookup?phone=+919000000001', 'GET');
     record(
-      'Customer phone lookup returns known customer profile',
-      'Alpha Spices',
-      cbotLookup.data.customer?.name,
-      cbotLookup.data.found === true && cbotLookup.data.customer?.name === 'Alpha Spices'
+      'Public phone lookup gives nothing away: same answer for a known and an unknown number',
+      'identical, no customer',
+      JSON.stringify(cbotLookup.data),
+      cbotLookup.status === 200 && !cbotLookup.data.customer && !/Alpha/.test(JSON.stringify(cbotLookup.data)) && JSON.stringify(cbotLookup.data) === JSON.stringify(cbotUnknown.data)
     );
 
     const cbotTicketRes = await apiRequest('/api/chatbot/service-ticket', 'POST', {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Building2, Search, Sparkles } from "lucide-react";
+import { Building2, Search, Sparkles, Scale, X } from "lucide-react";
 import { api } from "../api/client";
 import { SellerProfile } from "../types";
 import { DEFAULT_TOP_CITIES } from "../components/TopCitiesGrid";
@@ -17,6 +17,17 @@ export default function Suppliers() {
   const [searchText, setSearchText] = useState(urlQuery);
   const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [showAiMatcher, setShowAiMatcher] = useState(false);
+  const [compareSupplierIds, setCompareSupplierIds] = useState<string[]>([]);
+
+  function toggleCompareSupplier(id: string) {
+    setCompareSupplierIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : prev.length < 4 ? [...prev, id] : prev
+    );
+  }
+  const comparedSuppliers = useMemo(
+    () => sellers.filter((s) => compareSupplierIds.includes(s.id)),
+    [sellers, compareSupplierIds]
+  );
 
   useSeo({
     title: city ? `Verified Manufacturers & Suppliers in ${city} — BharathMart` : "Verified Indian Manufacturers & Wholesale Suppliers — BharathMart",
@@ -128,21 +139,80 @@ export default function Suppliers() {
         </div>
       </SurfaceCard>
 
+      {comparedSuppliers.length >= 2 && (
+        <SurfaceCard className="p-4 mb-6">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-bold flex items-center gap-1.5">
+              <Scale size={15} className="text-brand-blue" /> Side-by-Side Supplier Comparison ({comparedSuppliers.length}/4)
+            </h3>
+            <button
+              type="button"
+              onClick={() => setCompareSupplierIds([])}
+              className="text-xs text-slate-500 hover:text-slate-800 inline-flex items-center gap-1"
+            >
+              <X size={13} /> Clear Compare
+            </button>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-700 text-slate-500">
+                  <th className="py-2 pr-3">Attribute</th>
+                  {comparedSuppliers.map((sup) => (
+                    <th key={sup.id} className="py-2 px-3 font-bold text-slate-900 dark:text-white">{sup.companyName}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                <tr>
+                  <td className="py-2 pr-3 text-slate-500">Verification</td>
+                  {comparedSuppliers.map((sup) => <td key={sup.id} className="py-2 px-3 font-semibold">{sup.verificationStatus}</td>)}
+                </tr>
+                <tr>
+                  <td className="py-2 pr-3 text-slate-500">Location</td>
+                  {comparedSuppliers.map((sup) => <td key={sup.id} className="py-2 px-3">{[sup.city, sup.state].filter(Boolean).join(", ") || "India"}</td>)}
+                </tr>
+                <tr>
+                  <td className="py-2 pr-3 text-slate-500">Model / Segment</td>
+                  {comparedSuppliers.map((sup) => <td key={sup.id} className="py-2 px-3">{sup.accountType}</td>)}
+                </tr>
+                <tr>
+                  <td className="py-2 pr-3 text-slate-500">Rating</td>
+                  {comparedSuppliers.map((sup) => <td key={sup.id} className="py-2 px-3">{sup.rating > 0 ? `${sup.rating.toFixed(1)} ★` : "New"}</td>)}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </SurfaceCard>
+      )}
+
       {loading ? (
         <CardGridSkeleton count={6} colsClass="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3" />
       ) : filteredSellers.length > 0 ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredSellers.map((s) => (
-            <SupplierCard
-              key={s.id}
-              id={s.id}
-              companyName={s.companyName}
-              city={s.city}
-              state={s.state}
-              verified={s.verificationStatus === "VERIFIED"}
-              rating={s.rating > 0 ? s.rating : undefined}
-              categoryLabel={`${s.accountType || "B2B Wholesale"} Storefront`}
-            />
+            <div key={s.id} className="space-y-1.5">
+              <SupplierCard
+                id={s.id}
+                companyName={s.companyName}
+                city={s.city}
+                state={s.state}
+                verified={s.verificationStatus === "VERIFIED"}
+                rating={s.rating > 0 ? s.rating : undefined}
+                categoryLabel={`${s.accountType || "B2B Wholesale"} Storefront`}
+              />
+              <button
+                type="button"
+                onClick={() => toggleCompareSupplier(s.id)}
+                className={`w-full py-1.5 rounded-lg text-[11px] font-semibold border transition ${
+                  compareSupplierIds.includes(s.id)
+                    ? "bg-brand-blue/10 border-brand-blue text-brand-blue"
+                    : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-brand-blue"
+                }`}
+              >
+                {compareSupplierIds.includes(s.id) ? "✓ Selected for Compare" : "+ Compare Supplier"}
+              </button>
+            </div>
           ))}
         </div>
       ) : (

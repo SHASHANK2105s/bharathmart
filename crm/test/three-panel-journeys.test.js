@@ -54,7 +54,7 @@ async function run() {
   const TN_AC = db.prepare("INSERT INTO users (name, email, password_hash, role, tier, access_scope, state, branch, is_active, must_change_password, created_at, availability_status) VALUES ('TN AMC Coordinator','actn@t.test','x','staff','amc_coordinator','state_wise','Tamil Nadu','Tamil Nadu',1,0,?, 'Active')").run(now).lastInsertRowid;
 
   /* ============================================================ A. SALES */
-  await call('POST', '/attendance/status', IS, { status: 'Active' });
+  await call('POST', '/attendance/check-in', IS, { lat: 12.97, lng: 77.59 }); // 23 Dec 2026 (DEF-IS-08): the day starts with check-in
   const c = await call('POST', '/leads', IS, { name: 'Journey Buyer', company: 'Journey Foods', phone: '9877700001', source: 'Website', product: 'Pouch Packing Machine', state: 'Karnataka', city: 'Bengaluru', notes: 'Wants a 200 g pouch machine' });
   const jl = lead(c.body.id || (c.body.lead && c.body.lead.id));
   check('A1 Inside Sales registers a sales enquiry', ok2(c) && !!jl.id, `${c.status} ${c.body.error || ''}`);
@@ -118,13 +118,12 @@ async function run() {
   check('C2 proposal prepared by the Service Manager; not approvable by the preparer or the coordinator; approved by the Super Admin', ok2(prep) && selfAp.status === 403 && acAp.status === 403 && ok2(ap), [prep.status, selfAp.status, acAp.status, ap.status].join('/'));
   const qa = await call('GET', '/amc-coordinator/v2/quotations?tab=approved', AC);
   check('C3 the coordinator sees the approved proposal', (qa.body.rows || []).some((r) => r.id === rid), String((qa.body.rows || []).length));
-  const acc = await call('POST', `/amc-coordinator/proposals/${rid}/customer`, AC, { decision: 'accepted', note: 'PO to follow' });
-  const fw = await call('POST', `/amc-coordinator/proposals/${rid}/forward`, AC, { note: 'Start from expiry' });
-  check('C4 customer acceptance recorded and forwarded', ok2(acc) && ok2(fw), `${acc.status}/${fw.status}`);
+  const acc = await call('POST', `/amc-coordinator/proposals/${rid}/customer`, AC, { decision: 'accepted', note: 'PO to follow', accepted_how: 'purchase_order', accepted_ref: 'PO-3P-1' });
+  check('C4 customer acceptance recorded; the approved renewal starts by itself (owner decision 21 Dec 2026)', ok2(acc) && acc.body.status === 'renewed', `${acc.status} ${JSON.stringify(acc.body)}`);
   const oldA = db.prepare('SELECT * FROM amc WHERE id = ?').get(X1);
   const rn = await call('POST', `/amc/${X1}/renew`, AC, {});
-  const newA = db.prepare('SELECT * FROM amc WHERE id = ?').get(rn.body.id) || {};
-  check('C5 renewed contract on exactly the approved terms; new expiry about 12 months after', rn.status === 201 && newA.amc_value === 42000 && newA.renewed_from_id === X1 && newA.expiry_date > oldA.expiry_date && Math.round((newA.expiry_date - newA.start_date) / (30.44 * DAY)) === 12, `${rn.status} ${rn.body.error || ''} ${newA.amc_value}`);
+  const newA = db.prepare('SELECT * FROM amc WHERE id = ?').get(acc.body.new_amc_id || '') || {};
+  check('C5 renewed contract on exactly the approved terms; new expiry about 12 months after', rn.status === 409 /* never twice */ && newA.amc_value === 42000 && newA.renewed_from_id === X1 && newA.expiry_date > oldA.expiry_date && Math.round((newA.expiry_date - newA.start_date) / (30.44 * DAY)) === 12, `${rn.status} ${rn.body.error || ''} ${newA.amc_value}`);
   const nv = db.prepare('SELECT COUNT(*) n FROM service_visits WHERE amc_id = ?').get(newA.id || '').n;
   const ad = await call('GET', '/amc-coordinator/v2/dashboard?period=month', AC);
   const renRow = db.prepare('SELECT status, new_amc_id FROM amc_renewals WHERE id = ?').get(rid) || {};

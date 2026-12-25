@@ -143,6 +143,8 @@ async function clean() {
     const adminUser = createUser('Admin Tester', `admin-${runId}@technopac.test`, 'admin', 'super_admin', 'all_india', 'Karnataka', null, 1, '9845011111');
     const repNoTelephony = createUser('Rep No Tel', `rep1-${runId}@technopac.test`, 'staff', 'sales_engineer', 'state_wise', 'Karnataka', null, 0, null);
     const repWithTelephony = createUser('Rep Tel Enabled', `rep2-${runId}@technopac.test`, 'staff', 'sales_engineer', 'state_wise', 'Karnataka', null, 1, '9845022222');
+    // 18 Dec 2026: since 11 Dec a Sales Engineer must be checked in before calls are logged (423 otherwise) - test setup only.
+    tb.checkInToday(db, db.prepare("SELECT id FROM users WHERE tier = 'sales_engineer' AND is_active = 1").all().map((u) => u.id));
 
     // -------------------------------------------------------------
     // Test 1: Verify Schema — telephony_calls table exists with required columns

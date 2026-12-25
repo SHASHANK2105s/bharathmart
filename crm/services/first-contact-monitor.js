@@ -78,13 +78,16 @@ function build(user, now = Date.now()) {
       kind = 'follow_up'; due = cand[0];
     }
     const firstOverdue = kind === 'first_contact' && isOverdue(l);
-    const overdueMs = due && due < now && (kind === 'follow_up' ? istDay(due) < today : true) ? now - due : 0;
+    // D4: the clock waits for Inside Sales, but only within the pause limit (lead-first-contact-sla max_number_check_pauses).
+    const paused = kind === 'first_contact' && l.disposition === 'wrong_number' && !(f && f.pause_limit_reached);
+    const overdueMs = !paused && due && due < now && (kind === 'follow_up' ? istDay(due) < today : true) ? now - due : 0;
     const last = lastAct.get(k);
     const level = f && f.level ? f.level : null;
     rows.push({
-      lead_id: l.id, customer: l.company || l.name || l.id, contact: l.company ? l.name : null, state: l.state || null, city: l.city || null,
+      lead_id: l.id, received_at: num(l.created_at) || null, enquiry_age_ms: num(l.created_at) ? Math.max(0, now - num(l.created_at)) : null,
+      customer: l.company || l.name || l.id, contact: l.company ? l.name : null, state: l.state || null, city: l.city || null,
       product: l.machine_type_label || l.product || null, engineer_id: Number(l.owner_id), engineer: names.get(Number(l.owner_id)) || `Employee ${l.owner_id}`,
-      kind, kind_label: kind === 'first_contact' ? 'First contact' : 'Follow-up',
+      kind, kind_label: kind === 'first_contact' ? (paused ? 'First contact (paused: number being verified)' : l.disposition === 'wrong_number' ? 'First contact (number being verified; pause limit reached, clock running)' : 'First contact') : 'Follow-up', paused,
       due_at: due || null, due_day: due ? istDay(due) : null, overdue_ms: overdueMs, first_overdue: !!firstOverdue,
       deadline_at: f ? f.deadline_at : (kind === 'first_contact' ? due : null),
       next_escalation_at: f ? f.next_escalation_at : null, next_level_label: f ? f.next_level_label : null,
@@ -99,7 +102,7 @@ function build(user, now = Date.now()) {
 
 function completedContacts(user, q) {
   const { visibleLeadsFilter } = require('../routes/leads');
-  const leads = visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), user).filter(isSales);
+  const leads = require('../routes/leads').readVisibleLeads(user, 'rowid').filter(isSales);
   const byId = new Map(leads.map((l) => [String(l.id), l]));
   const names = new Map(db.prepare('SELECT id, name FROM users').all().map((u) => [Number(u.id), u.name]));
   const from = q.from ? Date.parse(`${q.from}T00:00:00Z`) - IST : 0;

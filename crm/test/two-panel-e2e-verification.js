@@ -33,7 +33,9 @@ const err = (r) => `${r.status} ${r.body && (r.body.error || r.body.message || '
   try {
     await db.stageMigrationsPromise;
     // Only these two people may own work in this run: every other active user is switched off.
-    db.prepare('UPDATE users SET is_active = 0 WHERE id NOT IN (?, ?)').run(SA, SE);
+    // The Accounts reviewer stays: a reported payment needs an active Accounts reviewer (collections rule, 18 Dec 2026); they own no sales work.
+    db.prepare("UPDATE users SET is_active = 0 WHERE id NOT IN (?, ?) AND tier IS NOT 'accounts'").run(SA, SE);
+    tb.checkInToday(db, [SE]); // 18 Dec 2026: calls need a check-in since 11 Dec (test setup only)
     server = await tb.startTestServer();
     const now = Date.now();
 
@@ -41,7 +43,8 @@ const err = (r) => `${r.status} ${r.body && (r.body.error || r.body.message || '
     let r = await call('POST', '/api/leads', { name: 'Rakesh Gowda', company: 'Two Panel Spices Pvt Ltd', phone: '9876012345', email: 'buy@twopanel.test', source: 'IndiaMART', product: 'Auto Pouch Packing Machine', state: 'Karnataka', city: 'Bengaluru', notes: '250 g spice pouches' }, SA);
     const leadId = r.body && r.body.id;
     check('1 Super Admin records a new enquiry (201)', r.status === 201 && /^ENQ-/.test(leadId || ''), err(r));
-    r = await call('POST', `/api/leads/${leadId}/assign`, { owner_id: SE }, SA);
+    // 18 Dec 2026: a manual assignment needs a written reason (owner rule) - test setup only.
+    r = await call('POST', `/api/leads/${leadId}/assign`, { owner_id: SE, reason: 'Customer asked for this engineer' }, SA);
     let lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(leadId);
     check('2 Super Admin assigns it to the Sales Engineer', r.status === 200 && Number(lead.owner_id) === Number(SE), `${err(r)} owner=${lead.owner_id}`);
     r = await call('GET', '/api/admin/today', null, SA);
@@ -75,6 +78,12 @@ const err = (r) => `${r.status} ${r.body && (r.body.error || r.body.message || '
     const orderId = r.body && r.body.order_id;
     check('12 Sales Engineer marks it won: the order is created', r.status === 200 && /^ORD-/.test(orderId || ''), err(r));
     require('./_bootstrap').givePaymentPlan(orderId); // D1 (13 Dec 2026): confirmation needs a payment plan
+    // 18 Dec 2026: an order is confirmed only with a complete customer PO (date, document, value), and Accounts matches
+    // payments against an active company bank account - fictional fixtures, test setup only.
+    if (!db.prepare('PRAGMA table_info(orders)').all().some((c) => c.name === 'customer_po_amount')) db.exec('ALTER TABLE orders ADD COLUMN customer_po_amount REAL'); // as routes/quotations.js adds it
+    db.prepare("UPDATE orders SET customer_po_date = ?, customer_po_file = 'two-panel-po.pdf', customer_po_amount = CAST(REPLACE(COALESCE(NULLIF(amount, ''), '0'), ',', '') AS REAL) WHERE id = ?").run(Date.now(), orderId);
+    require('../services/finance-panel').ensure();
+    db.prepare("INSERT INTO fin_bank_accounts (label, bank_name, account_no, ifsc, status, created_by, created_at) VALUES ('Two-panel test', 'Test Bank', '998877665544', 'TEST0001234', 'active', ?, ?)").run(SA, Date.now());
     r = await call('POST', `/api/orders/${orderId}/confirm`, {}, SA);
     check('13 Super Admin confirms the order', r.status === 200 && db.prepare('SELECT confirmation_status FROM orders WHERE id = ?').get(orderId).confirmation_status === 'confirmed', err(r));
     const stages = ['technical_questionnaire', 'layout_approval', 'drawing_approval', 'machine_approval', 'utility_confirmation', 'customer_signoff', 'engineering_freeze'];

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { CheckCircle2, ArrowRight, Cog, Cpu, ShieldCheck, Wrench, Factory, FileText, PhoneCall, Layers, Sparkles } from "lucide-react";
-import { TURNKEY_SOLUTIONS_LIST, TECHNOPAC_COMPANY } from "../data/technopacData";
+import { TURNKEY_SOLUTIONS_LIST, TECHNOPAC_COMPANY } from "../data/technopacCompany";
 import TurnkeyLineEstimator from "../components/TurnkeyLineEstimator";
 import { ManufacturingBackground } from "../components/backgrounds/MarketplaceBackgrounds";
 

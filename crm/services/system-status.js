@@ -81,17 +81,7 @@ const workerRegistry = {
     items_processed: 0,
     error: null,
   },
-  lead_details_missing: {
-    key: 'lead_details_missing',
-    name: 'Missing Enquiry Details Escalation Sweep',
-    category: 'Enquiries',
-    interval_ms: 5 * 60 * 1000,
-    interval_label: '5 min',
-    last_run: null,
-    status: 'idle',
-    items_processed: 0,
-    error: null,
-  },
+  // lead_details_missing retired 23 Dec 2026 (Inside Sales Batch C, DEF-IS-19).
   approval_sla: {
     key: 'approval_sla',
     name: 'Discount Approval Reminder & Escalation Sweep',
@@ -105,7 +95,7 @@ const workerRegistry = {
   },
   visit_overdue: {
     key: 'visit_overdue',
-    name: 'Overdue Service Visit Handoff',
+    name: 'Overdue AMC Visit Reminders, Escalation and Engineer Callbacks',
     category: 'Field Service',
     interval_ms: 15 * 60 * 1000,
     interval_label: '15 min',
@@ -169,6 +159,50 @@ const workerRegistry = {
     items_processed: 0,
     error: null,
   },
+  auto_assign: {
+    key: 'auto_assign',
+    name: 'Automatic Enquiry Assignment',
+    category: 'Sales Assignment',
+    interval_ms: 5 * 60 * 1000,
+    interval_label: '5 min (and at every check-in)',
+    last_run: null,
+    status: 'idle',
+    items_processed: 0,
+    error: null,
+  },
+  capture_auto_retry: {
+    key: 'capture_auto_retry',
+    name: 'Failed Capture Automatic Retry (temporary errors only)',
+    category: 'Lead Capture',
+    interval_ms: 5 * 60 * 1000,
+    interval_label: '5 min',
+    last_run: null,
+    status: 'idle',
+    items_processed: 0,
+    error: null,
+  },
+  inside_sales_automation: {
+    key: 'inside_sales_automation',
+    name: 'Inside Sales Automation (location fixed from PIN code, ad test leads dismissed)',
+    category: 'Lead Capture',
+    interval_ms: 2 * 60 * 1000,
+    interval_label: '2 min',
+    last_run: null,
+    status: 'idle',
+    items_processed: 0,
+    error: null,
+  },
+  se_day_plan: {
+    key: 'se_day_plan',
+    name: 'Sales Engineer Day Summaries (team summary for managers, missed check-outs)',
+    category: 'Sales Assignment',
+    interval_ms: 10 * 60 * 1000,
+    interval_label: '10 min (sent once a day)',
+    last_run: null,
+    status: 'idle',
+    items_processed: 0,
+    error: null,
+  },
   daily_backup: {
     key: 'daily_backup',
     name: 'Automatic Daily Backup (database + uploaded files)',
@@ -213,6 +247,17 @@ const workerRegistry = {
     items_processed: 0,
     error: null,
   },
+  bharatmart_poller: {
+    key: 'bharatmart_poller',
+    name: 'Bharat Mart Enquiry Poller',
+    category: 'Lead Ingestion',
+    interval_ms: 15 * 60 * 1000,
+    interval_label: '15 min',
+    last_run: null,
+    status: 'idle',
+    items_processed: 0,
+    error: null,
+  },
 };
 
 /**
@@ -221,6 +266,8 @@ const workerRegistry = {
  * @param {object} [result] Optional sweep stats
  */
 function recordSweep(key, result = {}) {
+  // 17 Dec 2026: watched sources (auto-assign, backup, e-mail inbox) alert IT, then Super Admin
+  try { const a = require('./system-failure-alerts'); if (result.error) a.noteFailure(key, result.error); else a.noteSuccess(key); } catch (_) { /* never break the sweep */ }
   const worker = workerRegistry[key];
   if (!worker) return;
   worker.last_run = Date.now();
@@ -273,7 +320,25 @@ function runTrackedSweep(key, sweep) {
  */
 function getWorkerStatuses() {
   const now = Date.now();
-  return Object.values(workerRegistry).map((w) => {
+  // 21 Dec 2026: the in-memory view is empty after a restart; the shared engine keeps every run in the database, so the
+  // last run and error come from there until the job runs again, and jobs not listed above are shown too.
+  let saved = {};
+  try {
+    const d = require('../db');
+    d.prepare('SELECT key, label, panel, interval_ms, last_finished_at, last_error, consecutive_failures FROM automation_jobs').all().forEach((r) => { saved[r.key] = r; });
+  } catch (_) { saved = {}; }
+  const rows = Object.values(workerRegistry).map((w) => {
+    const s = saved[w.key];
+    if (!w.last_run && s && s.last_finished_at) return { ...w, last_run: Number(s.last_finished_at), status: s.consecutive_failures ? 'error' : 'healthy', error: s.consecutive_failures ? s.last_error : null };
+    return w;
+  });
+  Object.values(saved).forEach((s) => {
+    if (workerRegistry[s.key]) return;
+    const mins = Math.round(Number(s.interval_ms) / 60000);
+    rows.push({ key: s.key, name: s.label, category: s.panel, interval_ms: Number(s.interval_ms), interval_label: mins >= 60 ? `${Math.round(mins / 60)} hour` : `${mins} min`,
+      last_run: s.last_finished_at ? Number(s.last_finished_at) : null, status: s.consecutive_failures ? 'error' : (s.last_finished_at ? 'healthy' : 'idle'), items_processed: 0, error: s.consecutive_failures ? s.last_error : null });
+  });
+  return rows.map((w) => {
     let healthLabel = 'Healthy';
     let healthColor = '#16a34a';
 

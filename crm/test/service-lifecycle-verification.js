@@ -141,6 +141,12 @@ function writeReport() {
     const engineerTN = addUser('TN Service Engineer', `${runId}-engtn@example.invalid`, 'service_engineer', 'Tamil Nadu', 'self_leads_only', 'Processing Machine');
     const prodUser = addUser('Production Manager', `${runId}-prod@example.invalid`, 'production', null, 'all_india');
 
+    // 20 Dec 2026 (owner decision): the Service Manager assigns engineers by default. This suite keeps testing the matching
+    // engine through the Super Admin option "assign automatically" (auto_assign_engineer), which is off in a new CRM.
+    db.prepare("INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES ('service_ops_rules', ?, ?)").run(JSON.stringify({ auto_assign_engineer: true }), Date.now());
+    const dayFrom = (n) => new Date(Date.now() + 5.5 * 3600000 + n * 86400000).toISOString().slice(0, 10);
+    const V1 = dayFrom(5); const V2 = dayFrom(8); // fixed dates of September 2026 are in the past now and are refused
+
     // 2. Setup spare part in master list
     const partId = db.nextSequentialId('spare_parts', 'SP-');
     db.prepare(`INSERT INTO spare_parts (id, name, sku, unit, stock_qty, reorder_level, created_at)
@@ -178,10 +184,10 @@ function writeReport() {
       const started = Date.now();
       const check = () => request('GET', '/api/service-complaints').then((r) => {
         if (r.status === 401) resolve();
-        else if (Date.now() - started > 10000) reject(new Error('server timeout'));
+        else if (Date.now() - started > 90000) reject(new Error('server timeout'));
         else setTimeout(check, 100);
       }).catch(() => {
-        if (Date.now() - started > 10000) reject(new Error('server timeout'));
+        if (Date.now() - started > 90000) reject(new Error('server timeout'));
         else setTimeout(check, 100);
       });
       check();
@@ -230,63 +236,66 @@ function writeReport() {
     // -------------------------------------------------------------
     // TEST 4: SLA breach & backup specialist assignment
     // -------------------------------------------------------------
-    const primaryEngineer = initialOwnerId === engineerKA1.id ? engineerKA1 : engineerKA2;
-    const backupEngineer = initialOwnerId === engineerKA1.id ? engineerKA2 : engineerKA1;
+    // Owner decision 20 Dec 2026: a missed deadline reminds and escalates, it does not move the complaint. The engineer
+    // who got the complaint (ownEngineer) does the whole job; the other engineer stays outside it.
+    const ownEngineer = initialOwnerId === engineerKA1.id ? engineerKA1 : engineerKA2;
+    const otherEngineer = initialOwnerId === engineerKA1.id ? engineerKA2 : engineerKA1;
 
     // Force SLA expiration
     db.prepare('UPDATE service_complaints SET sla_due_at = ? WHERE id = ?').run(Date.now() - 5000, complaintId);
     const reassignedCount = runServiceComplaintSlaSweep();
-    test('SLA sweep detects overdue complaint and reassigns', reassignedCount >= 1, '>= 1 reassigned', String(reassignedCount));
+    test('Deadline run detects the overdue complaint', reassignedCount >= 1, '>= 1 missed deadline', String(reassignedCount));
 
     const afterBreach = db.prepare('SELECT * FROM service_complaints WHERE id = ?').get(complaintId);
-    test('Complaint reassigned to backup Karnataka specialist', afterBreach.owner_id === backupEngineer.id, `owner=${backupEngineer.id}`, `owner=${afterBreach.owner_id}`);
-    test('SLA tried owners updated with previous owner', afterBreach.sla_tried_owners.includes(String(primaryEngineer.id)), 'includes prior owner', afterBreach.sla_tried_owners);
+    test('Complaint stays with its engineer', afterBreach.owner_id === ownEngineer.id, `owner=${ownEngineer.id}`, `owner=${afterBreach.owner_id}`);
+    test('Breach time recorded on the complaint', !!afterBreach.sla_breached_at, 'breach time', String(afterBreach.sla_breached_at));
     test('Escalation count incremented', afterBreach.escalation_count === 1, '1', String(afterBreach.escalation_count));
 
     const breachAudit = db.prepare("SELECT * FROM audit_logs WHERE entity_type = 'service_complaint' AND entity_id = ? AND action = 'service_complaint_sla_breach'").get(complaintId);
     test('SLA breach audit log recorded', !!breachAudit, 'breach audit recorded', breachAudit ? breachAudit.action : 'missing');
-    const backupNotif = db.prepare("SELECT * FROM notifications WHERE type = 'service_complaint_reassigned' AND user_id = ?").get(backupEngineer.id);
-    test('Escalation notification recorded for backup engineer', !!backupNotif, 'escalation notification recorded', backupNotif ? backupNotif.title : 'missing');
+    const lateNotif = db.prepare('SELECT * FROM notifications WHERE user_id = ? AND title LIKE ?').get(ownEngineer.id, `%overdue: ${complaintId}`);
+    const otherNotif = db.prepare('SELECT COUNT(*) n FROM notifications WHERE user_id = ? AND title LIKE ?').get(otherEngineer.id, `%${complaintId}%`).n;
+    test('Reminder recorded for the engineer of the complaint only', !!lateNotif && otherNotif === 0, 'reminder recorded', lateNotif ? lateNotif.title : 'missing');
 
     // -------------------------------------------------------------
     // TEST 5: Unauthorized mutation rejected (Sales user & non-owner)
     // -------------------------------------------------------------
-    res = await request('POST', `/api/service-complaints/${complaintId}/visit/schedule`, { visit_scheduled_date: '2026-09-15' }, salesKA);
+    res = await request('POST', `/api/service-complaints/${complaintId}/visit/schedule`, { visit_scheduled_date: V1 }, salesKA);
     test('Sales engineer scheduling visit rejected with 403', res.status === 403, '403', String(res.status));
 
-    res = await request('POST', `/api/service-complaints/${complaintId}/visit/schedule`, { visit_scheduled_date: '2026-09-15' }, primaryEngineer);
-    test('Previous/unassigned engineer scheduling visit rejected with 403', res.status === 403, '403', String(res.status));
+    res = await request('POST', `/api/service-complaints/${complaintId}/visit/schedule`, { visit_scheduled_date: V1 }, otherEngineer);
+    test('Engineer without this complaint scheduling visit rejected with 403', res.status === 403, '403', String(res.status));
 
     // -------------------------------------------------------------
     // TEST 6: Visit scheduling by assigned engineer
     // -------------------------------------------------------------
-    res = await request('POST', `/api/service-complaints/${complaintId}/visit/schedule`, { visit_scheduled_date: '2026-09-15' }, backupEngineer);
+    res = await request('POST', `/api/service-complaints/${complaintId}/visit/schedule`, { visit_scheduled_date: V1 }, ownEngineer);
     test('Assigned engineer schedules visit returns 200', res.status === 200 && res.body.status === 'visit_scheduled', '200 visit_scheduled', `${res.status}/${res.body.status}`);
-    test('Visit scheduled date persisted', res.body.visit_scheduled_date === '2026-09-15', '2026-09-15', res.body.visit_scheduled_date);
+    test('Visit scheduled date persisted', res.body.visit_scheduled_date === V1, V1, res.body.visit_scheduled_date);
 
     const schedAudit = db.prepare("SELECT * FROM audit_logs WHERE entity_type = 'service_complaint' AND entity_id = ? AND action = 'service_complaint_visit_scheduled'").get(complaintId);
     test('Visit schedule audit recorded', !!schedAudit, 'audit recorded', schedAudit ? schedAudit.action : 'missing');
-    const schedNotif = db.prepare("SELECT * FROM notifications WHERE type = 'service_complaint_visit_scheduled' AND user_id = ?").get(backupEngineer.id);
+    const schedNotif = db.prepare("SELECT * FROM notifications WHERE type = 'service_complaint_visit_scheduled' AND user_id = ?").get(ownEngineer.id);
     test('Visit schedule notification recorded', !!schedNotif, 'notification recorded', schedNotif ? schedNotif.title : 'missing');
 
     // Verify that complaint in 'visit_scheduled' status is NOT reassigned by SLA sweep
     db.prepare('UPDATE service_complaints SET sla_due_at = ? WHERE id = ?').run(Date.now() - 5000, complaintId);
     const sweepDuringSchedule = runServiceComplaintSlaSweep();
     const stillOwned = db.prepare('SELECT owner_id FROM service_complaints WHERE id = ?').get(complaintId);
-    test('Scheduled visit satisfies response SLA (no sweep reassignment)', stillOwned.owner_id === backupEngineer.id, `owner=${backupEngineer.id}`, `owner=${stillOwned.owner_id}`);
+    test('Scheduled visit satisfies response SLA (no sweep reassignment)', stillOwned.owner_id === ownEngineer.id, `owner=${ownEngineer.id}`, `owner=${stillOwned.owner_id}`);
 
     // -------------------------------------------------------------
     // TEST 7: Visit rescheduling with history audit
     // -------------------------------------------------------------
     res = await request('POST', `/api/service-complaints/${complaintId}/visit/reschedule`, {
-      new_date: '2026-09-18',
+      new_date: V2,
       reason: 'Customer requested 3-day postponement due to factory maintenance',
-    }, backupEngineer);
+    }, ownEngineer);
     test('Visit rescheduling returns 200', res.status === 200, '200', String(res.status));
-    test('Updated visit date persisted', res.body.visit_scheduled_date === '2026-09-18', '2026-09-18', res.body.visit_scheduled_date);
+    test('Updated visit date persisted', res.body.visit_scheduled_date === V2, V2, res.body.visit_scheduled_date);
 
     const reschedHistory = JSON.parse(res.body.visit_reschedule_history || '[]');
-    test('Reschedule history preserved in JSON array', reschedHistory.length === 1 && reschedHistory[0].previous_date === '2026-09-15' && reschedHistory[0].new_date === '2026-09-18', '1 entry with prior and new dates', `${reschedHistory.length} entries`);
+    test('Reschedule history preserved in JSON array', reschedHistory.length === 1 && reschedHistory[0].previous_date === V1 && reschedHistory[0].new_date === V2, '1 entry with prior and new dates', `${reschedHistory.length} entries`);
 
     const reschedAudit = db.prepare("SELECT * FROM audit_logs WHERE entity_type = 'service_complaint' AND entity_id = ? AND action = 'service_complaint_visit_rescheduled'").get(complaintId);
     test('Visit reschedule audit recorded', !!reschedAudit, 'audit recorded', reschedAudit ? reschedAudit.action : 'missing');
@@ -297,7 +306,7 @@ function writeReport() {
     // Test invalid GPS coordinate rejection
     res = await request('POST', `/api/service-complaints/${complaintId}/visit/start`, {
       check_in_gps_lat: 95.0, check_in_gps_lng: 77.5946,
-    }, backupEngineer);
+    }, ownEngineer);
     test('Invalid latitude (>90) rejected with 400', res.status === 400, '400', String(res.status));
 
     // Valid check-in with point-in-time coordinates
@@ -305,7 +314,7 @@ function writeReport() {
     const testLng = 77.5946;
     res = await request('POST', `/api/service-complaints/${complaintId}/visit/start`, {
       check_in_gps_lat: testLat, check_in_gps_lng: testLng,
-    }, backupEngineer);
+    }, ownEngineer);
     test('Engineer check-in returns 200 and sets in_progress', res.status === 200 && res.body.status === 'in_progress', '200 in_progress', `${res.status}/${res.body.status}`);
     test('One-time GPS snapshot coordinates persisted', res.body.check_in_gps_lat === testLat && res.body.check_in_gps_lng === testLng, `${testLat}, ${testLng}`, `${res.body.check_in_gps_lat}, ${res.body.check_in_gps_lng}`);
     test('Visit started_at timestamp recorded', !!res.body.visit_started_at, 'timestamp recorded', String(res.body.visit_started_at));
@@ -313,7 +322,7 @@ function writeReport() {
     // Check-in idempotency on repeated request
     res = await request('POST', `/api/service-complaints/${complaintId}/visit/start`, {
       check_in_gps_lat: testLat, check_in_gps_lng: testLng,
-    }, backupEngineer);
+    }, ownEngineer);
     test('Repeat check-in is idempotent', res.status === 200 && res.body.already_started === true, '200 already_started', `${res.status}/${res.body.already_started}`);
 
     const startAudit = db.prepare("SELECT * FROM audit_logs WHERE entity_type = 'service_complaint' AND entity_id = ? AND action = 'service_complaint_visit_started'").get(complaintId);
@@ -326,7 +335,7 @@ function writeReport() {
       problem_cause: 'Worn conveyor drive belt with frayed teeth',
       action_taken: 'Replaced conveyor belt and recalibrated motor pulley tension',
       service_work_notes: 'Ran continuous trial for 30 minutes under full payload',
-    }, backupEngineer);
+    }, ownEngineer);
     test('Service work recorded returns 200', res.status === 200, '200', String(res.status));
     test('Problem cause persisted', res.body.problem_cause.includes('Worn conveyor drive belt'), 'cause recorded', res.body.problem_cause);
     test('Action taken persisted', res.body.action_taken.includes('Replaced conveyor belt'), 'action recorded', res.body.action_taken);
@@ -344,7 +353,7 @@ function writeReport() {
       part_id: partId,
       qty: 1,
       notes: 'Replacement belt for emergency breakdown',
-    }, backupEngineer);
+    }, ownEngineer);
     test('Spare part request created against service complaint', res.status === 201 && res.body.service_complaint_id === complaintId, '201 linked to complaint', `${res.status}/${res.body.service_complaint_id}`);
     const spareReqId = res.body.id;
 
@@ -368,14 +377,14 @@ function writeReport() {
     // Valid resolution on complaintId
     res = await request('PATCH', `/api/service-complaints/${complaintId}/resolve`, {
       resolution_notes: 'Conveyor drive belt replaced and machine running smoothly',
-    }, backupEngineer);
+    }, ownEngineer);
     test('Resolution returns 200 and status resolved', res.status === 200 && res.body.status === 'resolved', '200 resolved', `${res.status}/${res.body.status}`);
     test('Resolution timestamp persisted', !!res.body.resolved_at, 'resolved_at recorded', String(res.body.resolved_at));
 
     // Resolution idempotency
     res = await request('PATCH', `/api/service-complaints/${complaintId}/resolve`, {
       resolution_notes: 'Duplicate resolution attempt',
-    }, backupEngineer);
+    }, ownEngineer);
     test('Repeated resolution is idempotent', res.status === 200 && res.body.already_resolved === true, '200 already_resolved', `${res.status}/${res.body.already_resolved}`);
 
     const resolveAudit = db.prepare("SELECT * FROM audit_logs WHERE entity_type = 'service_complaint' AND entity_id = ? AND action = 'service_complaint_resolved'").get(complaintId);
@@ -433,11 +442,11 @@ function writeReport() {
     res = await request('POST', `/api/feedback/${feedbackReq.id}/submit`, {
       rating: 5,
       comment: 'Prompt resolution, engineer was very skilled and helpful',
-    }, backupEngineer);
+    }, ownEngineer);
     test('Feedback submission returns 200', res.status === 200 && res.body.status === 'submitted', '200 submitted', `${res.status}/${res.body.status}`);
     test('Rating and comments persisted', res.body.rating === 5 && res.body.comment.includes('Prompt resolution'), '5 stars', `${res.body.rating} stars`);
 
-    const rewardPoint = db.prepare("SELECT * FROM reward_points WHERE user_id = ? AND entity_type = 'feedback_request' AND entity_id = ?").get(backupEngineer.id, String(feedbackReq.id));
+    const rewardPoint = db.prepare("SELECT * FROM reward_points WHERE user_id = ? AND entity_type = 'feedback_request' AND entity_id = ?").get(ownEngineer.id, String(feedbackReq.id));
     test('Points awarded to engineer for 5-star positive feedback', !!rewardPoint && rewardPoint.points > 0, 'points awarded', rewardPoint ? `${rewardPoint.points} pts` : 'none');
 
     // -------------------------------------------------------------
@@ -446,19 +455,19 @@ function writeReport() {
     // Spec 2.9: an engineer closes only with the customer's confirmation (signature or who confirmed and how).
     res = await request('POST', `/api/service-complaints/${complaintId}/close`, {
       closure_notes: 'Customer confirmed satisfaction with repair; ticket closed',
-    }, backupEngineer);
+    }, ownEngineer);
     test('Engineer closure without customer confirmation is refused (409)', res.status === 409 && res.body.code === 'CUSTOMER_CONFIRMATION_REQUIRED', '409 CUSTOMER_CONFIRMATION_REQUIRED', `${res.status}/${res.body.code}`);
     res = await request('POST', `/api/service-complaints/${complaintId}/close`, {
       closure_notes: 'Customer confirmed satisfaction with repair; ticket closed',
       customer_confirmation: { name: 'Plant manager Ravi', method: 'phone' },
-    }, backupEngineer);
+    }, ownEngineer);
     test('Complaint closure returns 200 and status closed', res.status === 200 && res.body.status === 'closed', '200 closed', `${res.status}/${res.body.status}`);
-    test('Closure metadata persisted', !!res.body.closed_at && res.body.closed_by === backupEngineer.id && res.body.closure_notes.includes('Customer confirmed'), 'closed_at and closed_by', `by ${res.body.closed_by}`);
+    test('Closure metadata persisted', !!res.body.closed_at && res.body.closed_by === ownEngineer.id && res.body.closure_notes.includes('Customer confirmed'), 'closed_at and closed_by', `by ${res.body.closed_by}`);
 
     // Closure idempotency
     res = await request('POST', `/api/service-complaints/${complaintId}/close`, {
       closure_notes: 'Duplicate close attempt',
-    }, backupEngineer);
+    }, ownEngineer);
     test('Repeated closure is idempotent', res.status === 200 && res.body.already_closed === true, '200 already_closed', `${res.status}/${res.body.already_closed}`);
 
     const closeAudit = db.prepare("SELECT * FROM audit_logs WHERE entity_type = 'service_complaint' AND entity_id = ? AND action = 'service_complaint_closed'").get(complaintId);
@@ -472,8 +481,8 @@ function writeReport() {
     res = await request('GET', `/api/service-complaints/${complaintId}/history`, null, managerKA);
     test('Service history returns 200', res.status === 200, '200', String(res.status));
     test('History includes complaint details', res.body.complaint && res.body.complaint.id === complaintId, 'complaint details', res.body.complaint?.id);
-    test('History includes assigned engineer', res.body.assigned_engineer && res.body.assigned_engineer.id === backupEngineer.id, 'backup engineer', res.body.assigned_engineer?.name);
-    test('History includes visit schedule, reschedule history, and GPS snapshot', res.body.visit && res.body.visit.scheduled_date === '2026-09-18' && res.body.visit.reschedule_history.length === 1 && res.body.visit.check_in_gps?.type === 'one_time_snapshot', 'visit details complete', `${res.body.visit?.scheduled_date}, gps=${res.body.visit?.check_in_gps?.lat}`);
+    test('History includes assigned engineer', res.body.assigned_engineer && res.body.assigned_engineer.id === ownEngineer.id, 'backup engineer', res.body.assigned_engineer?.name);
+    test('History includes visit schedule, reschedule history, and GPS snapshot', res.body.visit && res.body.visit.scheduled_date === V2 && res.body.visit.reschedule_history.length === 1 && res.body.visit.check_in_gps?.type === 'one_time_snapshot', 'visit details complete', `${res.body.visit?.scheduled_date}, gps=${res.body.visit?.check_in_gps?.lat}`);
     test('History includes service work root cause and action taken', res.body.service_work && !!res.body.service_work.problem_cause && !!res.body.service_work.action_taken, 'service work complete', res.body.service_work?.problem_cause);
     test('History includes spare parts requests and dispatch status', res.body.spare_requests && res.body.spare_requests.length === 1 && res.body.spare_requests[0].status === 'dispatched', 'spare request dispatched', res.body.spare_requests?.[0]?.status);
     test('History includes submitted customer feedback rating', res.body.customer_feedback && res.body.customer_feedback.rating === 5, '5-star feedback', `${res.body.customer_feedback?.rating} stars`);

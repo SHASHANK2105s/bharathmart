@@ -37,17 +37,9 @@ app.use((req, res, next) => {
 });
 
 // CORS middleware — allow deployed chatbot domain, CRM, HRMS, localhost, or any configured ALLOWED_ORIGINS
-const normalizeAllowedOrigin = (val) => {
-  const t = String(val || '').trim().replace(/\/+$/, '');
-  if (!t) return '';
-  if (t === '*' || /^https?:\/\//i.test(t)) return t;
-  return `https://${t}`;
-};
-const allowedOrigins = (process.env.ALLOWED_ORIGINS || 'https://technopac-chatbot.up.railway.app,https://bharathmart.up.railway.app,https://crm.technopac.in,https://hrms.technopac.in,http://crm.localhost:5000,http://hrms.localhost:5000,http://localhost:3000,http://127.0.0.1:3000,http://localhost:4000,http://127.0.0.1:4000,http://localhost:5000,http://127.0.0.1:5000,http://localhost:5173,http://127.0.0.1:5173,http://localhost:15173,http://127.0.0.1:15173,http://localhost:18080,http://127.0.0.1:18080')
+const allowedOrigins = (process.env.ALLOWED_ORIGINS || 'https://technopac-chatbot.up.railway.app,https://crm.technopac.in,https://hrms.technopac.in,http://crm.localhost:5000,http://hrms.localhost:5000,http://localhost:3000,http://127.0.0.1:3000,http://localhost:4000,http://127.0.0.1:4000,http://localhost:5000,http://127.0.0.1:5000')
   .split(',')
-  .concat(process.env.BHARATHMART_URL ? [process.env.BHARATHMART_URL] : [])
-  .concat(process.env.RENDER_CORS_HOST ? [process.env.RENDER_CORS_HOST] : [])
-  .map(normalizeAllowedOrigin)
+  .map(s => s.trim())
   .filter(Boolean);
 
 app.use((req, res, next) => {
@@ -103,6 +95,9 @@ app.use('/api', (req, res, next) => {
   };
   next();
 });
+// 21 Dec 2026 (owner decision F): every settings change by a person needs a reason and is logged (db/config-change-guard.js).
+// After the gzip wrapper, so its answer for a missing reason wins over the route's own answer.
+app.use(require('./db/config-change-guard').middleware);
 
 // Cross-site request check (3 Nov 2026): a change made with the sign-in cookie must come from the CRM's own pages
 // (or an allowed origin). Another website cannot make a signed-in browser change data. Webhooks and API clients
@@ -212,7 +207,19 @@ app.use(express.static(path.join(__dirname, 'public'), {
   // The page itself is always checked with the server, so a new release shows on the first open.
   setHeaders: (res, filePath) => { if (/\.html$/i.test(filePath)) res.setHeader('Cache-Control', 'no-cache'); },
 }));
-app.use('/docs', express.static(path.join(__dirname, 'docs')));
+// 19 Dec 2026 (dealer audit F9): docs/ holds internal reports, audit evidence and screenshots. It used to be served to
+// anyone who could reach the server. Now: signed in, and only the Super Admin or the IT Administrator. (The two files in
+// public/docs - the website developer specification - are deliberately public and are served by the public folder above.)
+const DOCS_TIERS = ['super_admin', 'crm_admin'];
+// 19 Dec 2026 (owner decision D-5): development documentation is not part of a production deployment. With
+// NODE_ENV=production (Render demo, live) /docs is not served at all unless SERVE_INTERNAL_DOCS=1 is set on purpose;
+// SERVE_INTERNAL_DOCS=0 switches it off anywhere. The demo build also deletes docs/ (render.yaml).
+const INTERNAL_DOCS_ON = process.env.SERVE_INTERNAL_DOCS ? process.env.SERVE_INTERNAL_DOCS === '1' : process.env.NODE_ENV !== 'production';
+if (!INTERNAL_DOCS_ON) app.use('/docs', (req, res) => res.status(404).json({ error: 'Not found', code: 'DOCS_NOT_DEPLOYED' }));
+app.use('/docs', requireAuth, (req, res, next) => (req.user && (req.user.role === 'admin' || DOCS_TIERS.includes(req.user.tier))
+  ? next() : res.status(403).json({ error: 'Internal documentation is available to the Super Admin and IT Administrator only', code: 'DOCS_RESTRICTED' })),
+(req, res, next) => { res.setHeader('Cache-Control', 'private, no-store'); res.setHeader('X-Content-Type-Options', 'nosniff'); next(); },
+express.static(path.join(__dirname, 'docs'), { dotfiles: 'deny', index: false }));
 app.get('/demo', (req, res) => res.redirect('/demo.html'));
 app.get('/deck', (req, res) => res.redirect('/demo.html'));
 
@@ -313,6 +320,8 @@ app.use('/uploads', requireAuth, (req, res) => {
       const orderId = segments[0] === 'orders' ? segments[2] : segments[1];
       const order = dbInstance.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
       if (!order) return res.status(404).json({ error: 'Parent order not found' });
+      // 19 Dec 2026 (X4): the original customer PO and order-approval files carry prices: not for roles without order money.
+      if (segments[1] !== 'dispatch' && require('./services/money-visibility').hidesOrderMoney(req.user)) return res.status(403).json({ error: 'This document contains prices and is not available to your role', code: 'PO_PRICES_RESTRICTED' });
       if (!ordersRouter.visibleOrder(order, req.user)) {
         return res.status(403).json({ error: 'Access denied: order outside your authorized scope' });
       }
@@ -420,6 +429,7 @@ app.use('/api', require('./services/change-context').middleware);
 app.use('/api/auth', require('./routes/auth'));
 // Dealer firewall (spec 2.18, 4 Dec 2026): a dealer login may reach only /api/dealer-portal and its own notifications.
 app.use('/api', require('./middleware/dealer-firewall').apiFirewall);
+app.use('/api', require('./middleware/it-business-guard').itBusinessGuard); // 19 Dec 2026 (X2): IT works on the system, not business records
 // External callers (Google Ads Lead Form, a Zapier/Make zap) can't hold a login cookie, so this
 // one route is mounted BEFORE the blanket requireAuth below and gates itself with a shared
 // secret instead (routes/webhook.js's own checkSecret). It was previously mounted after
@@ -437,15 +447,25 @@ app.use('/api/amc/webhook', webhookRouter);
 app.use('/api/service-complaints/webhook', require('./routes/service-complaints-webhook'));
 // Inbound WhatsApp Cloud API webhook — handles customer self-service, quote acceptance, and status queries
 app.use('/api/webhook/whatsapp', require('./routes/whatsapp-webhook'));
-// Cloud Telephony module (internal APIs are requireAuth-protected, /webhook is public/secret-verified)
-app.use('/api/telephony', require('./routes/telephony'));
+// Cloud Telephony module (internal APIs are requireAuth-protected, /webhook is public/secret-verified).
+// 23 Dec 2026 (Inside Sales audit, Batch A follow-up): the staff call APIs get the same account checks as every other API
+// (deactivated / suspended account, pending password change); only the provider's /webhook and /route (call routing
+// asked by the telephony provider, secret-checked in routes/telephony.js) stay without a login.
+const TELEPHONY_PROVIDER_PATHS = new Set(['/webhook', '/route']);
+app.use('/api/telephony', (req, res, next) => (TELEPHONY_PROVIDER_PATHS.has(req.path.replace(/\/+$/, '') || '/')
+  ? next() : requireAuth(req, res, () => requirePasswordChanged(req, res, next))), require('./routes/telephony'));
 // Customer-facing Chatbot endpoints (service ticket creation & status lookup)
 app.use('/api/chatbot', require('./routes/chatbot'));
 // Client Quotation Portal — tokenized proposal view and online acceptance (public unauthenticated customer access)
 const quotePortalRouter = require('./routes/quote-portal');
 app.use('/q', quotePortalRouter);
+app.use('/r', require('./routes/resources').publicRouter); // Product Resource Library: link a customer opens (19 Dec 2026)
 // Order confirmation (1 Dec 2026): the customer's confirm / dispute page (public, token only) and the staff API.
 app.use('/oc', require('./routes/order-confirmations').portal);
+// 19 Dec 2026 (X3/X4): the order confirmation (values, payments) is not for roles without order money.
+// 23 Dec 2026 (DEF-IS-29): mounted before the app-wide /api guards, so it takes the same guards itself: a forced
+// password change and the Inside Sales work lock apply here too (the public /oc customer page is unaffected).
+app.use('/api/order-confirmations', requireAuth, requirePasswordChanged, require('./middleware/inside-sales-presence').requireInsideSalesActive, require('./services/money-visibility').refuseForRole);
 app.use('/api/order-confirmations', require('./routes/order-confirmations').staff);
 // Unsubscribe link in customer reminder e-mails (7 Nov 2026, routes/unsubscribe.js): public, token only.
 app.use('/u', require('./routes/unsubscribe'));
@@ -453,17 +473,6 @@ app.use('/api/quotations/view', quotePortalRouter);
 // Only the tokenized customer feedback endpoints are public. Staff feedback APIs remain behind
 // the global authenticated /api middleware below.
 app.use('/api/feedback', feedbackRouter.publicRouter);
-// Unauthenticated health probe for Docker healthchecks & BharathMart CRM bridge status monitoring.
-app.get('/api/health', (req, res) => {
-  res.json({
-    ok: true,
-    service: 'technopac-crm',
-    port: PORT,
-    panels: Object.keys(CRM_PANELS).length,
-    uptimeSec: Math.round(process.uptime()),
-    timestamp: new Date().toISOString(),
-  });
-});
 // Every non-auth API call is blocked until a newly provisioned account changes its
 // temporary password. Individual routers retain requireAuth for defence in depth.
 app.use('/api', requireAuth, requirePasswordChanged);
@@ -472,6 +481,10 @@ app.use('/api', requireAuth, requirePasswordChanged);
 app.use('/api', require('./middleware/inside-sales-presence').requireInsideSalesActive);
 // 3 Dec 2026 (owner): the State Head reads enquiries, customers and follow-ups but does not change them (API-enforced).
 app.use(['/api/leads', '/api/tasks'], require('./middleware/state-head-readonly').stateHeadReadOnly);
+// 19 Dec 2026 (owner decision X3/X4, services/money-visibility.js): Production, Stores, the Support and AMC coordinators, the
+// Service Engineer and IT get no customer prices, order values, GST or payments from the business APIs; whole money screens are refused.
+app.use(['/api/collections', '/api/reports/discount-approvals', '/api/proforma-invoices'], require('./services/money-visibility').refuseForRole);
+app.use(['/api/leads', '/api/quotations', '/api/quotation-approvals', '/api/reports', '/api/orders', '/api/tasks'], require('./services/money-visibility').scrubForRole);
 app.use('/api/leads/:leadId/actions', require('./routes/actions'));
 app.use('/api/leads/:leadId/contacts', require('./routes/lead-contacts'));
 app.use('/api/leads/:leadId/expected-close', require('./routes/lead-expected-close'));
@@ -531,6 +544,7 @@ app.use('/api/sa-console', require('./routes/sa-console')); // Super Admin Contr
 app.use('/api/it-admin', require('./routes/it-admin'));
 // Super Admin maintenance (17 Nov 2026): status, backups, data health checks with safe fixes, jobs, sign-out-all.
 app.use('/api/maintenance', require('./routes/maintenance'));
+app.use('/api/resources', require('./routes/resources')); // Product Resource Library: brochures, catalogues, company brochure, sharing (19 Dec 2026)
 app.use('/api/requirements', require('./routes/requirements')); // customer requirement -> machine suggestions (18 Nov 2026)
 app.use('/api/state-panel', require('./routes/state-panel'));
 app.use('/api/accounts', require('./routes/accounts'));
@@ -545,9 +559,12 @@ app.use('/api/team-admin', require('./routes/team-admin')); // State Head / Bran
 app.use('/api/incentive-payouts', require('./routes/incentive-payroll')); // incentives -> manager review -> approval -> HR / Payroll verification (5 Dec 2026)
 app.use('/api/sh-enquiry', require('./routes/sh-enquiry-view')); // manager enquiry view: final quotation, technical details, sites, remarks (4 Dec 2026)
 app.use('/api/supervision', require('./routes/supervision')); // State Head remarks, delay flags, update / corrective-action requests (3 Dec 2026)
+app.use('/api/demos', require('./routes/demos')); // 21 Dec 2026 (owner decision D7): demonstrations
+app.use('/api/close-requests', require('./routes/close-requests')); // 21 Dec 2026 (audit D3): State Head decides Close / Keep open after unanswered calls
 app.use('/api/escalation-requests', require('./routes/escalation-requests')); // Branch Head escalations -> State Head / configured authority (3 Dec 2026)
 app.use('/api/design-requests', require('./routes/design-requests')); // Sales Engineer -> Designer -> approval -> customer (12 Dec 2026)
 app.use('/api/sales-handover', require('./routes/sales-handover')); // Sales Engineer responsibility completion + remaining payment owner (12 Dec 2026)
+app.use('/api/se-control', require('./routes/se-control')); // managers' and IT's controls over the Sales Engineer panel (19 Dec 2026)
 app.use('/api/se-workboard', require('./routes/se-workboard')); // Sales Engineer My Day cards + work queue (12 Dec 2026)
 // What the CRM still needs from the old /api/hrms address: field visits, branch geofences (field attendance) and the
 // /api/hrms/uploads/... file addresses. Everything else there moved to the HRMS application.
@@ -584,6 +601,9 @@ app.use('/api', (err, req, res, next) => {
 
 // Host-based SPA fallback
 app.get('*', (req, res) => {
+  // 23 Dec 2026 (dealer QA): an unknown API address answers JSON 404, not the CRM page with 200 (a typo or a stale client is
+  // then visible at once instead of failing on an HTML body).
+  if (req.path === '/api' || req.path.startsWith('/api/')) return res.status(404).json({ error: 'Unknown API address', code: 'UNKNOWN_API_PATH' });
   if (isHrmsRequest(req)) return sendToHrmsPortal(req, res);
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
@@ -604,272 +624,36 @@ const db = require('./db');
   }
 })();
 
-const { recordSweep, runTrackedSweep } = require('./services/system-status');
-
-// Stage 3 "SLA Based Assignment": every 15 min, sweep for leads sitting past their
-// response-time SLA with no status change and hand them to the next-lowest-workload staff member.
-const SLA_CHECK_INTERVAL_MS = 15 * 60 * 1000;
-setInterval(() => {
-  try {
-    // The first-contact reminders / escalation ladder now run as the tracked automation job "first_contact_sla" (below).
-    leadsRouter.runSlaBreachSweep();
-    recordSweep('lead_sla');
-  } catch (err) {
-    recordSweep('lead_sla', { error: err.message });
-    console.error('[SLA Sweep Error]', err);
-  }
-}, SLA_CHECK_INTERVAL_MS);
-
-// Stage 7 AMC renewal reminders: every 15 min, log a 30-day / 7-day / expired reminder
-// the first time an AMC contract crosses each threshold.
-const AMC_RENEWAL_CHECK_INTERVAL_MS = 15 * 60 * 1000;
-setInterval(() => {
-  try {
-    amcRouter.runRenewalReminderSweep();
-    recordSweep('amc_reminders');
-    amcRouter.runAmcExpirySweep();
-    recordSweep('amc_expiry');
-  } catch (err) {
-    recordSweep('amc_reminders', { error: err.message });
-    console.error('[AMC Sweep Error]', err);
-  }
-}, AMC_RENEWAL_CHECK_INTERVAL_MS);
-
-// Pending discount-approval SLA (RBAC doc 3.5): every 15 min, remind the approver tier a request
-// is waiting on and escalate overdue ones one step up the ladder. No-op until the Super Admin sets
-// approval_reminder_hours / approval_escalation_hours (Setup > discount settings / PUT /api/settings/approval-sla).
-const APPROVAL_SLA_CHECK_INTERVAL_MS = 15 * 60 * 1000;
-setInterval(() => {
-  try {
-    const sla = require('./services/approval-sla').runApprovalSlaSweep();
-    recordSweep('approval_sla', { items_processed: sla.reminded + sla.escalated });
-  } catch (err) {
-    recordSweep('approval_sla', { error: err.message });
-    console.error('[Approval SLA Sweep Error]', err);
-  }
-}, APPROVAL_SLA_CHECK_INTERVAL_MS);
-
-// Collections: instalment reminders (N days before / due day) and overdue escalation (Branch Head,
-// then State Head). Idempotent per instalment and step; hourly is enough for day-level timing.
-setInterval(() => {
-  try {
-    const r = require('./services/collections').runCollectionsSweep();
-    recordSweep('collections', { items_processed: r.reminders + r.due_today + r.escalated_branch + r.escalated_state });
-  } catch (err) {
-    recordSweep('collections', { error: err.message });
-    console.error('[Collections Sweep Error]', err);
-  }
-}, 60 * 60 * 1000);
-
-// Super Admin daily summary (2 Nov 2026): from 09:00 IST, once per Super Admin per day (services/daily-brief.js).
-setInterval(() => {
-  require('./services/daily-brief').run().then((r) => recordSweep('daily_brief', { items_processed: r.sent || 0 }))
-    .catch((err) => { recordSweep('daily_brief', { error: err.message }); console.error('[Daily Brief Error]', err); });
-}, 15 * 60 * 1000);
-
-// Inside Sales scheduled digest (Batch 4, 10 Dec 2026): per-recipient/channel daily de-duplication and delivery history.
-if (process.env.NODE_ENV !== 'test') setInterval(() => {
-  require('./services/inside-sales-daily-summary').run().then((r) => recordSweep('inside_sales_daily_summary', { items_processed:r.sent||0, failed:r.failed||0, skipped:r.skipped||0 }))
-    .catch((err) => { recordSweep('inside_sales_daily_summary', { error:err.message }); console.error('[Inside Sales Daily Summary Error]',err); });
-}, 5 * 60 * 1000);
-
-// Digital Marketing (5 Dec 2026): generate due owner-scoped PDF/Excel/CSV reports every 15 minutes; email delivery
-// occurs only when that account enables it and the existing SMTP provider is configured.
-setInterval(() => {
-  require('./services/marketing-report-scheduler').runDue().then((r) => recordSweep('marketing_reports', { items_processed:r.due }))
-    .catch((err) => { recordSweep('marketing_reports', { error:err.message }); console.error('[Marketing Reports Error]',err); });
-}, 15 * 60 * 1000);
-
-// Marketing task reminders and overdue bells (5 Dec 2026, services/marketing-team.js): hourly, idempotent per task per day.
-if (process.env.NODE_ENV !== 'test') setInterval(() => {
-  try { const r = require('./services/marketing-team').runReminderSweep(); recordSweep('marketing_task_reminders', { items_processed: r.sent }); }
-  catch (err) { recordSweep('marketing_task_reminders', { error: err.message }); console.error('[Marketing Reminders Error]', err); }
-}, 60 * 60 * 1000);
-
-// Digital Marketing automation (13 Dec 2026, services/marketing-hub.js runSweep): publishing / approval / revision reminders,
-// overdue work, campaign start-end, budget thresholds, low leads, sync and capture failures, optimisation reviews and
-// recurring tasks. Hourly; each notice is keyed per item and period, and recurring tasks claim their period first.
-if (process.env.NODE_ENV !== 'test') setInterval(() => {
-  try { const r = require('./services/marketing-hub').runSweep(); recordSweep('marketing_hub_automation', { items_processed: Object.values(r).reduce((s, v) => s + v, 0) }); }
-  catch (err) { recordSweep('marketing_hub_automation', { error: err.message }); console.error('[Marketing Hub Automation Error]', err); }
-}, 60 * 60 * 1000);
-
-// Incentives -> payroll (5 Dec 2026, owner decision 3): last month's incentive schemes get a calculated line for the
-// manager's review (hourly check, one line per person per month; nothing is approved or paid automatically).
-if (process.env.NODE_ENV !== 'test') setInterval(() => {
-  try { const r = require('./services/incentive-payroll').autoCalculate(); recordSweep('incentive_auto_calculate', { items_processed: r.created }); }
-  catch (err) { recordSweep('incentive_auto_calculate', { error: err.message }); console.error('[Incentive Calculate Error]', err); }
-}, 60 * 60 * 1000);
-
-// Payment-due calls (29 Oct 2026): a "Payment follow-up call" on My Day on each instalment's due date; it closes
-// itself when the instalment is paid. Idempotent per instalment; every 15 minutes so a 10:00 call appears on time.
-setInterval(() => {
-  try {
-    const r = require('./services/payment-calls').runPaymentCallSweep();
-    recordSweep('payment_calls', { items_processed: r.scheduled + r.closed });
-  } catch (err) {
-    recordSweep('payment_calls', { error: err.message });
-    console.error('[Payment Call Sweep Error]', err);
-  }
-}, 15 * 60 * 1000);
-
-// D1: enquiries held for missing product/city that inside sales did not complete within
-// lead_details_completion_hours working hours are escalated to the State Head (every 5 min).
-const LEAD_DETAILS_CHECK_INTERVAL_MS = 5 * 60 * 1000;
-setInterval(() => {
-  try {
-    const r = require('./services/lead-details-intake').runDetailsMissingSweep();
-    recordSweep('lead_details_missing', { items_processed: r.escalated + r.no_state_head });
-  } catch (err) {
-    recordSweep('lead_details_missing', { error: err.message });
-    console.error('[Lead Details Sweep Error]', err);
-  }
-}, LEAD_DETAILS_CHECK_INTERVAL_MS);
-
-// Backup-engineer handoff: every 15 min, hand an overdue service visit to a different Service
-// Engineer in the same state (one-time per visit) — same cadence as the SLA-breach sweep above,
-// the sales-side equivalent of this same "don't let it silently rot with one person" idea.
-const VISIT_OVERDUE_CHECK_INTERVAL_MS = 15 * 60 * 1000;
-setInterval(() => {
-  try {
-    amcRouter.runVisitOverdueSweep();
-    recordSweep('visit_overdue');
-  } catch (err) {
-    recordSweep('visit_overdue', { error: err.message });
-    console.error('[Visit Overdue Sweep Error]', err);
-  }
-}, VISIT_OVERDUE_CHECK_INTERVAL_MS);
-
-// Service complaint response-SLA: keep the active owner within the same state/product
-// Service Engineer team, escalating only to an untried eligible backup.
-const SERVICE_COMPLAINT_SLA_CHECK_INTERVAL_MS = 15 * 60 * 1000;
-setInterval(() => {
-  try {
-    serviceComplaintsRouter.runServiceComplaintSlaSweep();
-    recordSweep('service_sla');
-  } catch (err) {
-    recordSweep('service_sla', { error: err.message });
-    console.error('[Complaint SLA Sweep Error]', err);
-  }
-}, SERVICE_COMPLAINT_SLA_CHECK_INTERVAL_MS);
-
-// Stage 09 Notifications & Follow-up Reminders: every 5 min, sweep the day-offset reminder
-// types (see REMINDER_SCHEDULE in routes/notifications.js). "New enquiry captured" fires
-// immediately at the point of assignment instead (routes/leads.js), not on this timer.
-const NOTIFICATION_CHECK_INTERVAL_MS = 5 * 60 * 1000;
-setInterval(() => {
-  try {
-    notificationsRouter.runReminderSweep();
-    recordSweep('notifications');
-  } catch (err) {
-    recordSweep('notifications', { error: err.message });
-    console.error('[Reminder Sweep Error]', err);
-  }
-}, NOTIFICATION_CHECK_INTERVAL_MS);
-
-// Purchase / Stores (spec 2.13, 3 Dec 2026): overdue deliveries, once a day per PO, hourly check.
-setInterval(() => {
-  try { require('./services/stores-plan').runStoresSweep(); recordSweep('stores_overdue'); }
-  catch (err) { recordSweep('stores_overdue', { error: err.message }); console.error('[Stores Sweep Error]', err); }
-  // 12 Dec 2026 (Purchase / Stores brief): deliveries due soon, approvals / issues / spare requests / transfers waiting.
-  try { require('./services/purchase-panel-v2').runSweep(); recordSweep('purchase_panel'); }
-  catch (err) { recordSweep('purchase_panel', { error: err.message }); console.error('[Purchase Sweep Error]', err); }
-}, 60 * 60 * 1000);
-
-// Sales Manager (spec 2.5, 3 Dec 2026): new / unassigned enquiries, overdue follow-ups, high value, delayed quotations,
-// discount requests, no recent activity, escalations, target alerts. Each alert once (sm_alerts_sent), hourly check.
-setInterval(() => {
-  try { require('./services/sales-manager').runSalesManagerSweep(); recordSweep('sales_manager'); }
-  catch (err) { recordSweep('sales_manager', { error: err.message }); console.error('[Sales Manager Sweep Error]', err); }
-}, 60 * 60 * 1000);
-
-// Service Manager (spec 2.8, 3 Dec 2026): unassigned / emergency tickets, overdue visits, pending reports and reviews,
-// spares to review or delayed, repeat complaints, AMC maintenance due, tickets waiting to close. Each alert once.
-setInterval(() => {
-  try { require('./services/service-manager-panel').runServiceManagerSweep(); recordSweep('service_manager'); }
-  catch (err) { recordSweep('service_manager', { error: err.message }); console.error('[Service Manager Sweep Error]', err); }
-}, 60 * 60 * 1000);
-
-// Service Coordinator (spec 2.10, 4 Dec 2026): follow-ups due / overdue, visits to confirm, customer confirmation pending. Once each.
-setInterval(() => {
-  try { require('./services/service-coordinator-panel').runCoordinatorSweep(); recordSweep('service_coordinator'); }
-  catch (err) { recordSweep('service_coordinator', { error: err.message }); console.error('[Service Coordinator Sweep Error]', err); }
-}, 60 * 60 * 1000);
-
-// AMC Coordinator (spec 2.11, 4 Dec 2026): expiry reminders once per contract and period, renewal follow-ups, proposals
-// waiting, maintenance due / confirmation / overdue, reports pending, Service Manager handovers not taken.
-setInterval(() => {
-  try { require('./services/amc-coordinator-panel').runAmcCoordinatorSweep(); recordSweep('amc_coordinator'); }
-  catch (err) { recordSweep('amc_coordinator', { error: err.message }); console.error('[AMC Coordinator Sweep Error]', err); }
-}, 60 * 60 * 1000);
-
-// Accounts / Finance (spec 2.14, 4 Dec 2026): invoices due soon / overdue, payments waiting for verification, supplier
-// payments due, unmatched bank lines and approvals waiting too long (once per item and stage).
-setInterval(() => {
-  try { require('./services/finance-panel').runFinanceSweep(); recordSweep('finance'); }
-  catch (err) { recordSweep('finance', { error: err.message }); console.error('[Finance Sweep Error]', err); }
-}, 60 * 60 * 1000);
-
-// HR / Attendance (spec 2.15, 4 Dec 2026): missing punches, repeated lates, leavers deactivated after the last working day.
-setInterval(() => {
-  try { require('./services/hr-panel').runHrSweep(); recordSweep('hr'); }
-  catch (err) { recordSweep('hr', { error: err.message }); console.error('[HR Sweep Error]', err); }
-}, 60 * 60 * 1000);
-
-// Dealer portal (spec 2.18, 4 Dec 2026): tell dealer logins once about status changes on their own records.
-setInterval(() => {
-  try { require('./services/dealer-portal').runDealerSweep(); recordSweep('dealer_portal'); }
-  catch (err) { recordSweep('dealer_portal', { error: err.message }); console.error('[Dealer Sweep Error]', err); }
-}, 15 * 60 * 1000);
-
-// Automatic assignment (4 Dec 2026, owner's testing sheet): every open unassigned enquiry is routed within minutes
-// (services/auto-assign.js). Off in test runs unless AUTO_ASSIGN_SWEEP=1, so suites that check the unassigned flows keep them.
-if (process.env.NODE_ENV !== 'test' || process.env.AUTO_ASSIGN_SWEEP === '1') {
-  const autoAssign = () => {
-    try { const r = require('./services/auto-assign').runAutoAssignSweep(); recordSweep('auto_assign'); if (r.assigned.length) console.log(`[auto-assign] ${r.assigned.length} enquiries assigned`); }
-    catch (err) { recordSweep('auto_assign', { error: err.message }); console.error('[Auto Assign Sweep Error]', err); }
-  };
-  setTimeout(autoAssign, 60 * 1000);
-  setInterval(autoAssign, 5 * 60 * 1000);
-}
 
 // 11 Dec 2026 (owner-approved workflow): the additive request-type / duplicate-hold columns on leads and the escalation
 // tables exist from start-up, so every screen and job can read them (idempotent ALTER / CREATE IF NOT EXISTS).
 try { require('./services/intake-workflow').ensureSchema(); require('./services/exception-escalation').ensureSchema(); } catch (e) { console.error('[intake schema]', e.message); }
+require('./db/indexes').ensureIndexes(db); // 21 Dec 2026: indexes for lookups made once per record in lists
 
-// Exception escalation (11 Dec 2026, owner-approved workflow): reminders and level-by-level escalation of unresolved
-// Inside Sales exceptions (services/exception-escalation.js). Off in test runs unless EXCEPTION_ESCALATION_SWEEP=1.
-// 13 Dec 2026: both Inside Sales jobs are tracked by services/automation-monitor (persistent run history, failures, IT
-// alerts, run-now). Each run is an idempotent sweep, so the start-up run recovers anything that fell due while down.
+/*
+ * Background automation (21 Dec 2026, master automation audit). Every scheduled job of the CRM is registered in ONE shared
+ * engine, services/automation-monitor.js, instead of ~30 bare timers. Each job therefore has:
+ *   - a catch-up run shortly after every start (each job is an idempotent sweep: a notice, task or step is recorded once,
+ *     so anything that fell due while the server was down or asleep is done without sending anything twice);
+ *   - its run history in the database (survives restarts), failure alerts to IT after 3 failures, then the Super Admin;
+ *   - no overlapping runs; Run now for the IT Administrator (IT Admin > Automation, by panel).
+ * Business timings, recipients and on/off switches stay Super Admin settings read by each job; nothing here changes them.
+ * Panels: the Control Centre panel each job belongs to (IT Admin > Automation shows them per panel).
+ * Test runs keep the old behaviour: jobs marked live-only start only when their switch is set, and no catch-up run.
+ */
 {
   const monitor = require('./services/automation-monitor');
+  const live = process.env.NODE_ENV !== 'test';
   const ms = (v, d) => (Number(v) >= 5000 ? Number(v) : d);
-  monitor.register('first_contact_sla', { label: 'First-contact reminders and escalations', panel: 'inside_sales', intervalMs: ms(process.env.FIRST_CONTACT_SWEEP_MS, 5 * 60 * 1000),
-    fn: () => require('./services/lead-first-contact-sla').runSweep() });
-  monitor.register('exception_escalation', { label: 'Exception reminders and escalations', panel: 'inside_sales', intervalMs: ms(process.env.EXCEPTION_ESCALATION_SWEEP_MS, 5 * 60 * 1000),
-    fn: () => { const r = require('./services/exception-escalation').runSweep(); if (r.escalated || r.reminders) console.log(`[exception-escalation] ${r.reminders} reminders, ${r.escalated} escalations, ${r.resolved} resolved`); return r; } });
-  if (process.env.NODE_ENV !== 'test' || process.env.EXCEPTION_ESCALATION_SWEEP === '1' || process.env.FIRST_CONTACT_SWEEP === '1') {
-    monitor.start({ startupDelayMs: ms(process.env.AUTOMATION_STARTUP_DELAY_MS, 60 * 1000) });
-  }
+  const MIN = 60 * 1000; const HOUR = 60 * MIN;
+  const { legacy, switched } = require('./services/automation-jobs').registerAll({ live });
+  // Test runs start only the jobs of the panel they ask for.
+  const panels = [live || process.env.EXCEPTION_ESCALATION_SWEEP === '1' || process.env.FIRST_CONTACT_SWEEP === '1' ? 'inside_sales' : null, live || process.env.SERVICE_AUTOMATION === '1' ? 'support_coordinator' : null].filter(Boolean);
+  if (panels.length) monitor.start({ panels, only: ['first_contact_sla', 'exception_escalation', ...[...monitor.jobs.values()].filter((j) => j.panel === 'support_coordinator').map((j) => j.key)], startupDelayMs: ms(process.env.AUTOMATION_STARTUP_DELAY_MS, MIN) });
+  // Every other job: catch-up run after start (spread 3 s apart) on a live server; interval only in test runs.
+  monitor.start({ only: legacy, startupRun: live, startupDelayMs: ms(process.env.AUTOMATION_STARTUP_DELAY_MS, MIN), staggerMs: 3000 });
+  switched.forEach((s) => monitor.start({ only: [s.key], startupDelayMs: s.first }));
 }
-
-// Inactive Sales Engineer alerts (4 Dec 2026, owner's testing sheet): few calls / long breaks / idle -> State Head and
-// Branch Head bell, once per person per reason per day (services/inactivity-alerts.js). Working hours only; off in tests.
-if (process.env.NODE_ENV !== 'test') {
-  setInterval(() => {
-    try { require('./services/inactivity-alerts').runInactivitySweep(); recordSweep('inactivity_alerts'); }
-    catch (err) { recordSweep('inactivity_alerts', { error: err.message }); console.error('[Inactivity Sweep Error]', err); }
-  }, 30 * 60 * 1000);
-}
-
-// Production delays (spec 2.12, 3 Dec 2026): once a day per late job, hourly check.
-setInterval(() => {
-  try { require('./services/production-plan').runDelaySweep(); recordSweep('production_delays'); }
-  catch (err) { recordSweep('production_delays', { error: err.message }); console.error('[Production Delay Sweep Error]', err); }
-  // 12 Dec 2026 (Production brief §21): job cards overdue, approvals / inspections / tests / clearances waiting, blocking issues.
-  try { require('./services/production-v2').runSweep(); recordSweep('production_panel'); }
-  catch (err) { recordSweep('production_panel', { error: err.message }); console.error('[Production Panel Sweep Error]', err); }
-}, 60 * 60 * 1000);
 
 process.on('uncaughtException', (err) => {
   console.error('[CRITICAL] Uncaught exception:', err);
@@ -877,107 +661,8 @@ process.on('uncaughtException', (err) => {
 process.on('unhandledRejection', (reason) => {
   console.error('[CRITICAL] Unhandled rejection:', reason);
 });
-setInterval(() => {
-  try {
-    quotationsRouter.runQuotationExpirySweep();
-    recordSweep('quotations_expiry');
-  } catch (err) {
-    recordSweep('quotations_expiry', { error: err.message });
-    console.error('[Quotation Sweep Error]', err);
-  }
-}, NOTIFICATION_CHECK_INTERVAL_MS);
 
-const FOLLOWUP_CHECK_INTERVAL_MS = 5 * 60 * 1000;
-setInterval(() => {
-  try {
-    tasksRouter.runFollowupSweep();
-    recordSweep('followups');
-  } catch (err) {
-    recordSweep('followups', { error: err.message });
-    console.error('[Followup Sweep Error]', err);
-  }
-}, FOLLOWUP_CHECK_INTERVAL_MS);
-
-// Stage 8 Feedback System: every 15 min, request feedback for AMC contracts whose term just ended
-// (lead-closed and service-completed feedback requests fire immediately at the point of action instead).
-const FEEDBACK_CHECK_INTERVAL_MS = 15 * 60 * 1000;
-setInterval(() => {
-  try { feedbackRouter.runAmcCompletionSweep(); } catch (err) { console.error('[Feedback Sweep Error]', err); }
-}, FEEDBACK_CHECK_INTERVAL_MS);
-
-// IndiaMART Inbound Leads: every 15 min, if indiamart_api_key is configured in Settings,
-// automatically pull and ingest new enquiries from IndiaMART's CRM API.
-const INDIAMART_POLL_INTERVAL_MS = 15 * 60 * 1000;
-setInterval(() => {
-  runTrackedSweep('indiamart_poller', () => webhookRouter.runIndiaMartPollerSweep())
-    .catch((err) => console.error('[IndiaMART Poller Sweep Error]', err));
-}, INDIAMART_POLL_INTERVAL_MS);
-
-// Client Reminders (Automatic) & Response Tracking Sweep:
-// Evaluates customer reminder ladders (defaults: OFF, dry-run). Honors quiet hours & opt-outs.
-const { runCustomerRemindersSweep } = require('./services/client-reminders');
-const CLIENT_REMINDERS_SWEEP_INTERVAL_MS = 15 * 60 * 1000;
-setInterval(() => {
-  runTrackedSweep('client_reminders', async () => {
-    const result = await runCustomerRemindersSweep();
-    return { success: true, items_processed: result.evaluated_count ?? result.sent_count ?? 0 };
-  }).catch((err) => console.error('[Client Reminders Sweep Error]', err));
-}, CLIENT_REMINDERS_SWEEP_INTERVAL_MS);
-
-// Missed check-outs (4 Nov 2026, services/attendance-day.js): every 15 minutes, a working day that was never checked
-// out is closed after 23:30 IST (an older one at once) at the person's last CRM activity, flagged for review.
-const runMissedCheckoutSweep = () => runTrackedSweep('attendance_missed_checkout', async () => {
-  const closed = require('./services/attendance-day').closeMissedCheckouts();
-  return { success: true, items_processed: closed };
-}).catch((err) => console.error('[Missed Check-out Sweep Error]', err));
-setInterval(runMissedCheckoutSweep, 15 * 60 * 1000);
-if (process.env.NODE_ENV !== 'test') setTimeout(runMissedCheckoutSweep, 30 * 1000);
-
-// Visit reminders (5 Nov 2026, services/visit-reminders.js): every 15 minutes, the day before and on the day of each
-// booked visit, e-mails to the customer, the assigned engineer and a daily summary to the Super Admin (each sent once).
-const runVisitReminderSweep = () => runTrackedSweep('visit_reminders', async () => {
-  const r = await require('./services/visit-reminders').runVisitReminderSweep();
-  return { success: true, items_processed: r.customer + r.engineer + r.super_admin };
-}).catch((err) => console.error('[Visit Reminder Sweep Error]', err));
-setInterval(runVisitReminderSweep, 15 * 60 * 1000);
-if (process.env.NODE_ENV !== 'test') setTimeout(runVisitReminderSweep, 60 * 1000);
-
-// Automatic daily backup (7 Nov 2026, services/auto-backup.js): hourly check; a copy of the database and the uploaded
-// files when the newest one is a day old. AUTO_BACKUP=off turns it off; never under NODE_ENV=test.
-const autoBackup = require('./services/auto-backup');
-if (autoBackup.enabled()) {
-  const runAutoBackupSweep = () => runTrackedSweep('daily_backup', async () => {
-    const r = await autoBackup.runAutoBackup();
-    if (r.ran) console.log(`[Auto Backup] ${r.file} (${Math.round(r.bytes / 1024)} KB, ${r.uploaded_files} uploaded file(s)) in ${r.folder}`);
-    return { success: true, items_processed: r.ran ? 1 : 0 };
-  }).catch((err) => console.error('[Auto Backup Error]', err && err.message ? err.message : err));
-  setInterval(runAutoBackupSweep, 60 * 60 * 1000);
-  setTimeout(runAutoBackupSweep, 2 * 60 * 1000);
-}
-
-// Email Enquiries (IMAP) Poller Sweep:
-// Automatically polls enquiries mailbox (defaults: OFF behind Settings switch, empty = safe no-op).
-const { getImapConfig, runEmailImapPollerSweep } = require('./services/email-poller');
-const { isEmailPollDue } = require('./services/email-poller-sweep');
-const EMAIL_IMAP_SCHEDULER_CHECK_MS = 60 * 1000;
-let lastEmailPollStartedAt = Date.now();
-setInterval(() => {
-  let config;
-  try {
-    config = getImapConfig(false);
-  } catch (err) {
-    recordSweep('email_imap', { error: err.message });
-    console.error('[Email IMAP Poller Configuration Error]', err);
-    return;
-  }
-  const now = Date.now();
-  if (!config.enabled || !config.host || !config.user ||
-      !isEmailPollDue(now, lastEmailPollStartedAt, config.poll_interval_minutes)) {
-    return;
-  }
-  lastEmailPollStartedAt = now;
-  runTrackedSweep('email_imap', () => runEmailImapPollerSweep())
-    .catch((err) => console.error('[Email IMAP Poller Sweep Error]', err));
-}, EMAIL_IMAP_SCHEDULER_CHECK_MS);
+// Email Enquiries (IMAP) poller: 23 Dec 2026 (Inside Sales audit DEF-IS-13) it runs as the automation job 'email_imap'
+// (services/automation-jobs.js -> services/email-poller.js runScheduledEmailPoll), with run history, alerts and Run Now.
 
 // HRMS work reminders and the HRMS reward sweep moved with HRMS to the technopac-hrms application (29 Oct 2026).

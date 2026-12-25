@@ -247,10 +247,12 @@ async function run() {
     source.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
   await evaluate(`document.getElementById('saveEnquiryBtn')?.click()`);
-  await waitFor(() => evaluate(`(document.getElementById('f_save_msg')?.textContent || '').includes('operating branch states')`), 'state validation feedback shown');
+  // 18 Dec 2026 (Batch 1, B16): the form now marks every missing box at once ("Fill the marked boxes: ..., state, ...")
+  // before it reaches the server; the server message about operating branch states is still accepted.
+  const stateMsg = () => evaluate(`(() => { const t = document.getElementById('f_save_msg')?.textContent || ''; return t.includes('operating branch states') || /Fill the marked boxes:.*\\bstate\\b/.test(t); })()`);
+  await waitFor(stateMsg, 'state validation feedback shown');
   check('Missing operating state is rejected with a clear validation message',
-    !db.prepare('SELECT id FROM leads WHERE phone = ?').get(newEnquiryPhone)
-      && (await evaluate(`document.getElementById('f_save_msg')?.textContent || ''`)).includes('operating branch states'));
+    !db.prepare('SELECT id FROM leads WHERE phone = ?').get(newEnquiryPhone) && await stateMsg());
   await evaluate(`(() => {
     const state = document.getElementById('f_state');
     state.value = 'Karnataka';
@@ -261,7 +263,8 @@ async function run() {
   await waitFor(() => evaluate(`/city/i.test(document.getElementById('f_save_msg')?.textContent || '')`), 'missing-city reason shown');
   check('Missing city is refused with the specific reason (no generic message, nothing saved)',
     !db.prepare('SELECT id FROM leads WHERE phone = ?').get(newEnquiryPhone)
-      && /Enter the customer.s city/.test(await evaluate(`document.getElementById('f_save_msg')?.textContent || ''`)),
+      // 18 Dec 2026 (Batch 1, B16): the form names the missing box itself ("Fill the marked boxes: city.").
+      && /Enter the customer.s city|Fill the marked boxes: city\./.test(await evaluate(`document.getElementById('f_save_msg')?.textContent || ''`)),
     await evaluate(`document.getElementById('f_save_msg')?.textContent || ''`));
   await evaluate(`(() => { const c = document.getElementById('f_city'); c.value = 'Bengaluru'; c.dispatchEvent(new Event('input', { bubbles: true })); c.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   await evaluate(`document.getElementById('saveEnquiryBtn')?.click()`);
@@ -412,24 +415,21 @@ async function run() {
   const followUpTask = db.prepare(`SELECT * FROM tasks WHERE lead_id = 'ENQ-SE-CRM-01' AND status = 'scheduled'`).get();
   check('Field visit completion automatically creates follow-up CRM task', !!followUpTask && followUpTask.notes.includes('Share multi-line proposal'));
 
-  // --- 5. Customer 360 & Scheduling from Lead Actions Modal ---
+  // --- 5. Customer 360 & Scheduling ---
+  // 18 Dec 2026 (Batch 2, D1 approved): a Sales Engineer has ONE customer window - the customer workspace. "Customer 360"
+  // opens it; its Sales tab books a visit (including "Me - I will visit"). The visit planner keeps pre-filling the enquiry.
+  const wsOpen = `!document.getElementById('qqOverlay')?.hidden && !!document.getElementById('qqWsTab-hist') && !document.getElementById('modalLeadActions')?.classList.contains('active')`;
+  const closeWs = () => evaluate(`(() => { try { closeQuickCall(); } catch (_) {} return true; })()`);
   await evaluate(`openLeadActions('ENQ-SE-CRM-01')`);
-  await waitFor(() => evaluate(`document.getElementById('modalLeadActions')?.classList.contains('active')`), 'Lead Actions modal opened');
-  check('Customer 360 / Lead Actions console opened for customer', await evaluate(`document.getElementById('modalLeadActions')?.classList.contains('active')`));
-
-  // Switch to Visits tab
-  await evaluate(`document.querySelector('.la-tab-btn[data-tab="visit"]')?.click()`);
-  await waitFor(() => evaluate(`document.getElementById('la_tab_visit')?.style.display !== 'none'`), 'Visits tab active in Lead Actions');
-  check('Lead Actions Visits tab contains Future Field Visit scheduling button', await evaluate(`!!document.getElementById('btnLaScheduleFutureVisit')`));
-
-  // Click schedule future visit from Lead Actions
-  await evaluate(`document.getElementById('btnLaScheduleFutureVisit').click()`);
-  await waitFor(() => evaluate(`document.getElementById('modalSeScheduleVisit')?.classList.contains('active')`), 'Schedule Visit modal opened from 360');
-  check('Scheduling future visit from Lead Actions pre-fills lead ID', await evaluate(`document.getElementById('se_vis_lead_select')?.value === 'ENQ-SE-CRM-01'`));
+  await waitFor(() => evaluate(wsOpen), 'customer workspace opened');
+  check('Customer 360 opens the single customer workspace for the Sales Engineer', await evaluate(wsOpen));
+  await evaluate(`document.getElementById('qqWsTab-sales').click()`);
+  check('Customer workspace Sales tab can book a visit, including "Me - I will visit"', await evaluate(`!!document.getElementById('qqFvOpen') && !!document.querySelector('#qqFvWho option[value="me"]')`));
+  await closeWs();
+  await evaluate(`openSeScheduleVisitModal('ENQ-SE-CRM-01')`);
+  await waitFor(() => evaluate(`document.getElementById('modalSeScheduleVisit')?.classList.contains('active')`), 'Schedule Visit modal opened');
+  check('Scheduling a future visit pre-fills the enquiry', await evaluate(`document.getElementById('se_vis_lead_select')?.value === 'ENQ-SE-CRM-01'`));
   await evaluate(`closeModal('modalSeScheduleVisit')`);
-
-  // Close Lead Actions modal
-  await evaluate(`closeModal('modalLeadActions')`);
 
   // --- 6. Customer 360 Deep Links from Quotations & Orders Tables ---
   await evaluate(`document.getElementById('seNavQuotations')?.click()`);
@@ -443,9 +443,9 @@ async function run() {
 
   // Trigger Customer 360 from Quotations
   await evaluate(`document.querySelector('#quotesBody a[onclick*="openCustomer360"]').click()`);
-  await waitFor(() => evaluate(`document.getElementById('modalLeadActions')?.classList.contains('active')`), 'Customer 360 opened from quotes table');
-  check('Clicking customer link in Quotations table opens Customer 360 console', await evaluate(`document.getElementById('modalLeadActions')?.classList.contains('active')`));
-  await evaluate(`closeModal('modalLeadActions')`);
+  await waitFor(() => evaluate(wsOpen), 'Customer workspace opened from quotes table');
+  check('Clicking customer link in Quotations table opens the customer workspace', await evaluate(wsOpen));
+  await closeWs();
 
   // Switch to Orders view
   await evaluate(`document.getElementById('seNavOrders')?.click()`);
@@ -456,9 +456,9 @@ async function run() {
 
   // Trigger Customer 360 from Orders
   await evaluate(`document.querySelector('#ordersBody a[onclick*="openCustomer360"]').click()`);
-  await waitFor(() => evaluate(`document.getElementById('modalLeadActions')?.classList.contains('active')`), 'Customer 360 opened from orders table');
-  check('Clicking customer link in Orders table opens Customer 360 console', await evaluate(`document.getElementById('modalLeadActions')?.classList.contains('active')`));
-  await evaluate(`closeModal('modalLeadActions')`);
+  await waitFor(() => evaluate(wsOpen), 'Customer workspace opened from orders table');
+  check('Clicking customer link in Orders table opens the customer workspace', await evaluate(wsOpen));
+  await closeWs();
 
   // --- 7. Quotations Multi-Line Item Breakdown & Share Link ---
   await evaluate(`openQuoteDocuments('${quoteId}')`);

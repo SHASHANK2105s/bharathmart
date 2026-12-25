@@ -19,9 +19,9 @@ export interface MarketplaceHeroVideoProps {
 }
 
 const OVERLAY_BY_INTENSITY: Record<"light" | "medium" | "strong", string> = {
-  light: "bg-gradient-to-r from-[#091426]/80 via-[#0F1E3A]/62 to-[#091426]/55",
-  medium: "bg-gradient-to-r from-[#091426]/92 via-[#0F1E3A]/78 to-[#091426]/72",
-  strong: "bg-gradient-to-r from-[#091426]/96 via-[#0F1E3A]/88 to-[#091426]/84",
+  light: "bg-gradient-to-r from-[#081228]/75 via-[#0F1E3A]/50 to-[#081228]/60",
+  medium: "bg-gradient-to-r from-[#081228]/80 via-[#0F1E3A]/55 to-[#081228]/70",
+  strong: "bg-gradient-to-r from-[#081228]/90 via-[#0F1E3A]/75 to-[#081228]/80",
 };
 
 /**
@@ -137,7 +137,7 @@ export const MarketplaceHeroVideo = memo(function MarketplaceHeroVideo({
           loading="eager"
           decoding="async"
           onError={() => setPosterFailed(true)}
-          className="absolute inset-0 w-full h-full object-cover object-center opacity-50"
+          className="absolute inset-0 w-full h-full object-cover object-center opacity-80"
         />
       )}
 
@@ -161,7 +161,7 @@ export const MarketplaceHeroVideo = memo(function MarketplaceHeroVideo({
           }}
           onError={() => setVideoFailed(true)}
           className={`absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-700 ${
-            videoReady ? "opacity-55" : "opacity-0"
+            videoReady ? "opacity-90" : "opacity-0"
           }`}
         >
           {activeMp4 && <source src={activeMp4} type="video/mp4" />}
@@ -171,7 +171,7 @@ export const MarketplaceHeroVideo = memo(function MarketplaceHeroVideo({
 
       {/* Contrast-safe deep navy directional scrims + subtle brand orange edge */}
       <div className={`absolute inset-0 pointer-events-none ${OVERLAY_BY_INTENSITY[overlayIntensity]}`} />
-      <div className="absolute inset-0 bg-gradient-to-b from-[#091426]/65 via-transparent to-[#091426]/92 pointer-events-none" />
+      <div className="absolute inset-0 bg-gradient-to-b from-[#091426]/55 via-transparent to-[#091426]/85 pointer-events-none" />
       <div className="absolute inset-x-0 bottom-0 h-[2px] bg-gradient-to-r from-transparent via-[#F97316]/60 to-transparent pointer-events-none" />
       {children}
     </div>

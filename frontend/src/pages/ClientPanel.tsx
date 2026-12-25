@@ -23,7 +23,7 @@ import {
   Printer
 } from "lucide-react";
 import { useAuthStore } from "../store/authStore";
-import { TECHNOPAC_COMPANY } from "../data/technopacData";
+import { TECHNOPAC_COMPANY } from "../data/technopacCompany";
 
 interface InstalledMachine {
   id: string;
@@ -474,7 +474,18 @@ export default function ClientPanel() {
                     <p className="text-sm font-bold text-emerald-400 font-mono pt-1">{spare.price}</p>
                   </div>
                   <button
-                    onClick={() => setSparesRequested(spare.name)}
+                    onClick={async () => {
+                      setSparesRequested(spare.name);
+                      if (user) {
+                        await api
+                          .post("/support/tickets", {
+                            subject: `Spare Part Requisition: ${spare.name} (${spare.partNo})`,
+                            category: "ORDERS",
+                            message: `Automated plant spare requisition from Client Portal: ${spare.name} [${spare.partNo}], compat: ${spare.compat}.`,
+                          })
+                          .catch(() => undefined);
+                      }
+                    }}
                     className="w-full py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold uppercase tracking-wider transition flex items-center justify-center gap-1.5"
                   >
                     <Package size={13} />

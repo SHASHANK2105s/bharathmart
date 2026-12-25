@@ -96,8 +96,11 @@
     submit('#sevAssign', async () => {
       const id = d.querySelector('#sevOwner').value; if (!id) throw new Error('Choose the Sales Engineer');
       const p = cur.candidates.find((x) => String(x.id) === String(id));
-      if (!confirm(`Reassign ${L.id} to ${p ? p.name : 'this Sales Engineer'}? They are told at once.`)) { d.querySelector('#sevAssign [type=submit]').disabled = false; return; }
-      await api(`/leads/${encodeURIComponent(L.id)}/assign`, { method: 'POST', body: { owner_id: Number(id) } });
+      // 21 Dec 2026: a manual reassignment needs a written reason (owner rule, 18 Dec); without one the server refused it.
+      const reason = prompt(`Reassign ${L.id} to ${p ? p.name : 'this Sales Engineer'}? They are told at once.\nReason (at least 5 characters):`);
+      if (reason === null) { d.querySelector('#sevAssign [type=submit]').disabled = false; return; }
+      if (reason.trim().length < 5) throw new Error('Write a reason of at least 5 characters to reassign.');
+      await api(`/leads/${encodeURIComponent(L.id)}/assign`, { method: 'POST', body: { owner_id: Number(id), reason: reason.trim() } });
       flash = `Reassigned to ${p ? p.name : 'the new Sales Engineer'}.`; await reload(L.id); if (typeof opts.onChange === 'function') opts.onChange();
     });
     submit('#sevSite', async (f) => { const v = Object.fromEntries(new FormData(f).entries()); await api(`/sh-enquiry/${encodeURIComponent(L.id)}/sites`, { method: 'POST', body: v }); flash = 'Site saved.'; await reload(L.id); });

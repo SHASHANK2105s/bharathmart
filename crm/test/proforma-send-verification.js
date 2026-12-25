@@ -57,6 +57,14 @@ const openCallbacks = (leadId) => db.prepare("SELECT * FROM tasks WHERE lead_id 
 
     let r = await call('POST', '/api/proforma-invoices', { quotation_id: 'Q-PS-1', consignee: ship }, SE);
     const pi = r.body && r.body.proforma;
+    // 21 Dec 2026 acceptance: the running number is kept next to the settings; issuing must not ask for a settings reason. An empty
+    // X-Change-Reason header stops the test kit from adding one, as a real screen sends none.
+    lead('ENQ-PS-9', null); quote('Q-PS-9', 'ENQ-PS-9');
+    const plain = async (route, body, id, method = 'POST') => { const res = await fetch(`${server.baseUrl}${route}`, { method, headers: { 'content-type': 'application/json', 'x-change-reason': '', Cookie: `tp_token=${tokenFor(id)}` }, body: JSON.stringify(body) }); return { status: res.status, body: await res.json().catch(() => null) }; };
+    const r9 = await plain('/api/proforma-invoices', { quotation_id: 'Q-PS-9', consignee: ship }, SE);
+    const n1 = pi && pi.pi_number; const n9 = r9.body && r9.body.proforma && r9.body.proforma.pi_number;
+    check('issuing a proforma asks for no settings reason and takes the next number', r9.status === 201 && !!n9 && n9 !== n1, `${r9.status} ${n1} -> ${n9} ${r9.status === 201 ? '' : JSON.stringify(r9.body)}`);
+    check('the running number is not written in the settings change history', db.prepare("SELECT COUNT(*) AS n FROM config_change_log WHERE request LIKE '%/api/proforma-invoices%'").get().n === 0);
     check('setup: PI issued', r.status === 201 && !!pi && !pi.sent_at, `status=${r.status}`);
     r = await call('POST', '/api/proforma-invoices', { quotation_id: 'Q-PS-2', consignee: ship }, SE);
     const pi2 = r.body && r.body.proforma;

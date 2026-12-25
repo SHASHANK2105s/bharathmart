@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   Wrench,
   Search,
@@ -44,6 +44,7 @@ interface ServiceListingItem {
   serviceAreas: string[];
   warrantyDays?: number | null;
   cancellationPolicy?: string | null;
+  availabilityJson?: { slots?: string[]; blockedDates?: string[]; closedDays?: number[] } | null;
   isSponsoredDisplay?: boolean;
   disclosureLabel?: string | null;
   category: { id: string; name: string; slug: string };
@@ -72,6 +73,8 @@ interface ServiceListingItem {
 
 export default function ServiceMarketplace() {
   const { id } = useParams<{ id?: string }>();
+  const [searchParams] = useSearchParams();
+  const initialQuery = searchParams.get("q") || "";
   const navigate = useNavigate();
   const { user } = useAuthStore();
 
@@ -83,7 +86,7 @@ export default function ServiceMarketplace() {
   const [compareItems, setCompareItems] = useState<ServiceListingItem[]>([]);
 
   // Discovery filters
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(initialQuery);
   const [categoryId, setCategoryId] = useState("");
   const [area, setArea] = useState("");
   const [pricingModel, setPricingModel] = useState("");
@@ -136,10 +139,11 @@ export default function ServiceMarketplace() {
         .finally(() => setLoading(false));
     } else {
       setDetail(null);
-      loadCatalog();
+      setQ(initialQuery);
+      loadCatalog({ q: initialQuery });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  }, [id, initialQuery]);
 
   async function runCompare(nextIds: string[]) {
     setCompareIds(nextIds);
@@ -346,10 +350,14 @@ export default function ServiceMarketplace() {
                 <div>
                   <label className="font-semibold block mb-1">Time Slot</label>
                   <select value={timeSlot} onChange={(e) => setTimeSlot(e.target.value)} className="input-glass w-full">
-                    <option>09:00 AM - 12:00 PM</option>
-                    <option>10:00 AM - 01:00 PM</option>
-                    <option>02:00 PM - 05:00 PM</option>
-                    <option>05:00 PM - 08:00 PM</option>
+                    {(detail.availabilityJson?.slots?.length
+                      ? detail.availabilityJson.slots
+                      : ["09:00 AM - 12:00 PM", "10:00 AM - 01:00 PM", "02:00 PM - 05:00 PM", "05:00 PM - 08:00 PM"]
+                    ).map((slot) => (
+                      <option key={slot} value={slot}>
+                        {slot}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>

@@ -70,6 +70,7 @@ let knownCache = { at: 0, set: null };
 function knownMachines() {
   if (knownCache.set && Date.now() - knownCache.at < 30000) return knownCache.set;
   const s = new Set(FORM_PRODUCTS.map(norm));
+  try { require('./dropdown-lists').allValues('product_categories').forEach((v) => s.add(norm(v))); } catch (_) { /* list not readable */ }
   try { db.prepare("SELECT product_name, product_code, category FROM product_price_list WHERE is_active=1").all().forEach((r) => [r.product_name, r.product_code, r.category].forEach((v) => { if (!blank(v)) s.add(norm(v)); })); } catch (_) { /* no price list */ }
   try { db.prepare("SELECT DISTINCT product_family FROM sales_engineer_product_coverage WHERE product_family != '*'").all().forEach((r) => s.add(norm(r.product_family))); } catch (_) { /* coverage not created yet */ }
   knownCache = { at: Date.now(), set: s };

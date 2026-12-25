@@ -145,7 +145,7 @@ async function run() {
     oldHidden: [...document.querySelectorAll('#view-enquiries > :not(#deskRoot)')].every((el) => getComputedStyle(el).display === 'none'),
     call: document.querySelectorAll('#deskMain [data-call], #deskMain [data-log]').length, /* 19 Nov 2026: rows offer Log call (call card dials + records) */ assign: document.querySelectorAll('#deskMain [data-assign]').length
   }))()`);
-  check('screen: Inside Sales opens Enquiries as the Enquiry Desk with all 14 queue tiles (no Service / AMC); the old list is hidden', info.tiles.join('|') === 'Unassigned=2|Overdue first response=1|Details missing=1|Needs attention=2|Possible duplicates=1|Missed calls=2|New today=6|Failed captures=1|Language reassignment=1|Location verification=1|Invalid enquiries=0|Assignment exceptions=0|Request type to confirm=0|Number to verify=0' && info.oldHidden, info.tiles.join('|'));
+  check('screen: Inside Sales opens Enquiries as the Enquiry Desk with all 14 queue tiles (no Service / AMC); the old list is hidden', info.tiles.join('|') === 'Unassigned=2|Overdue first response=1|Older records: missing details=1|Needs attention=2|Possible duplicates=1|Missed calls=2|New today=6|Failed captures=1|Language reassignment=1|Location verification=1|Invalid enquiries=0|Assignment exceptions=0|Request type to confirm=0|Number to verify=0' && info.oldHidden, info.tiles.join('|'));
   // 10 Dec 2026: the Needs attention tile printed "undefined" as its sub-label.
   const kpiText = await evaluate(`document.getElementById('deskKpis').textContent`);
   check('screen: every queue tile has a proper sub-label (no "undefined")', !/undefined/.test(kpiText), kpiText.replace(/\s+/g, ' ').slice(0, 200));

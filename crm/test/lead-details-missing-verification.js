@@ -18,6 +18,7 @@ const { SECRET } = require('../middleware/auth');
 const intake = require('../services/lead-details-intake');
 
 let server;
+const HOOK = 'test-lead-webhook-secret-0123456789';
 const results = [];
 function check(name, ok, detail = '') { results.push(Boolean(ok)); console.log(`${ok ? 'PASS' : 'FAIL'}: ${name}${detail ? ` - ${detail}` : ''}`); }
 const tokenFor = (id) => {
@@ -49,7 +50,7 @@ async function run() {
       ON CONFLICT(user_id, work_date) DO UPDATE SET status = 'checked_in', check_out_at = NULL`).run(uid, today, Date.now(), Date.now());
   }
   if (db.stageMigrationsPromise) await db.stageMigrationsPromise; // harness: avoid the 'database is locked' start race
-  server = await tb.startTestServer({ env: { SMTP_HOST: '', WA_ACCESS_TOKEN: '' } });
+  server = await tb.startTestServer({ env: { SMTP_HOST: '', WA_ACCESS_TOKEN: '', LEAD_WEBHOOK_SECRET: HOOK } });
 
   // ---- Working-hours calendar (IST, default Mon-Sat 09:30-18:30)
   const cfg = intake.getConfig();
@@ -178,6 +179,26 @@ async function run() {
     `se=${seSet.status} bad=${bad.status} badHours=${badHours.status} ok=${ok.status} due=${af.details_due_at ? fmt(af.details_due_at) : 'none'}`);
   const settingAudit = db.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action = 'settings_changed' AND entity_id = 'lead_details_completion_hours'").get().n;
   check('the setting change is audited', settingAudit === 1, `rows=${settingAudit}`);
+
+  // ---- 18 Dec 2026: what the CRM cannot recover by itself always waits for a person - never guessed, never lost.
+  const hook = async (body) => { const r = await fetch(`${server.baseUrl}/api/leads/webhook`, { method: 'POST', headers: { 'content-type': 'application/json', 'X-Webhook-Secret': HOOK }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => null) }; };
+  const byExt = (ext) => db.prepare('SELECT * FROM leads WHERE external_lead_id = ?').get(ext);
+  // No phone and no e-mail: nobody could be contacted -> Failed captures (Inside Sales), not an enquiry.
+  const noContact = await hook({ external_lead_id: 'MD-CONTACT', name: 'No Contact Co', source: 'Website', state: 'Karnataka', city: 'Bengaluru', product: 'Packing Machine' });
+  const failList = await json('GET', '/api/enquiry-desk/failed-captures', null, insideSales);
+  check('no phone and no e-mail: waits in Failed captures for Inside Sales, no enquiry is made', noContact.status === 400 && !byExt('MD-CONTACT') && /MD-CONTACT/.test(JSON.stringify(failList.body)), `${noContact.status} list=${failList.status}`);
+  // No city, state or PIN: the place cannot be known -> Location verification.
+  const noPlace = await hook({ external_lead_id: 'MD-PLACE', name: 'No Place Co', phone: '9876540021', source: 'Website', product: 'Packing Machine' });
+  const pl = byExt('MD-PLACE');
+  const locList = await json('GET', '/api/enquiry-desk/location-verifications', null, insideSales);
+  const locRow = ((locList.body && (locList.body.items || locList.body.rows || locList.body.leads)) || (Array.isArray(locList.body) ? locList.body : [])).find((r) => r.lead_id === (pl && pl.id));
+  check('no city, state or PIN: the enquiry is kept, unassigned, with nothing guessed, and waits in Location verification', noPlace.status === 201 && pl && !pl.owner_id && !pl.city && !pl.state && !!locRow, `${noPlace.status} owner=${pl && pl.owner_id} loc=${JSON.stringify(locRow || locList.body).slice(0, 160)}`);
+  const fixed = await json('POST', `/api/enquiry-desk/location-verifications/${locRow && locRow.id}/verify`, { state: 'Karnataka', city: 'Bengaluru', reason: 'Customer e-mailed the factory address' }, insideSales);
+  check('Inside Sales confirms the place with a reason: the CRM then assigns it', fixed.status === 200 && kaSe.includes(byExt('MD-PLACE').owner_id), `${fixed.status} owner=${byExt('MD-PLACE').owner_id}`);
+  // No machine and no name: the enquiry still reaches an engineer, plainly marked, for the first call to fill in.
+  await hook({ external_lead_id: 'MD-NAME', phone: '9876540022', source: 'Website', state: 'Karnataka', city: 'Bengaluru' });
+  const nm = byExt('MD-NAME');
+  check('no name and no machine: marked "Name not provided" and "Not Sure / Need Guidance", never invented', nm && Number(nm.name_missing) === 1 && nm.name === 'Name not provided' && nm.product === policy.NOT_SURE && (nm.owner_id != null || !!nm.assignment_failure_reason), nm && `${nm.name} | ${nm.product} | owner=${nm.owner_id}`);
 }
 
 run().catch((err) => check('harness execution', false, err.stack || err.message)).finally(async () => {

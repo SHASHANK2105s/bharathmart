@@ -351,6 +351,53 @@ async function waitForHttp(url, timeoutMs = 20000) {
 // and keeps running, so a lost bind used to look like a 25 s "did not become ready". A lost port
 // (EADDRINUSE in the child's output) is now detected and retried on a fresh port.
 const START_ATTEMPTS = 3;
+// 21 Dec 2026 (owner decision F): every administrative settings change needs a written reason, on every panel. The
+// test suites act as an administrator who writes one: a request to the test server that carries no X-Change-Reason
+// header gets 'Automated test: <suite>'. The rule itself (no reason -> 428 REASON_REQUIRED, the log row with old value,
+// new value, employee, time and reason) is proved in test/support-coordinator-2-10-verification.js, which opts out by
+// sending the header empty. Requests to other hosts are untouched.
+const REASON_HOSTS = new Set();
+function giveChangeReasons(baseUrl) {
+  REASON_HOSTS.add(String(baseUrl).replace(/\/$/, ''));
+  const suite = require('path').basename(process.argv[1] || 'test', '.js');
+  const reasonValue = encodeURIComponent(`Automated test: ${suite}`);
+  // Suites that use Node's http module instead of fetch: the same default on requests to the test server.
+  const http = require('http');
+  if (!http.request.tpReasonWrapped) {
+    const plainReq = http.request;
+    const hostOf = (h) => String(h).replace(/^https?:\/\//, '');
+    const reqWithReason = function requestWithReason(...args) {
+      const req = plainReq.apply(this, args);
+      try {
+        const host = req.getHeader('host') || `${req.host}`;
+        if ([...REASON_HOSTS].some((h) => hostOf(h) === String(host))) {
+          const cur = req.getHeader('x-change-reason');
+          if (cur == null) req.setHeader('X-Change-Reason', reasonValue);
+          else if (!cur) req.removeHeader('x-change-reason');
+        }
+      } catch (_) { /* headers already sent: leave the request as it is */ }
+      return req;
+    };
+    reqWithReason.tpReasonWrapped = true;
+    http.request = reqWithReason;
+  }
+  if (globalThis.fetch && globalThis.fetch.tpReasonWrapped) return;
+  const plain = globalThis.fetch;
+  if (typeof plain !== 'function') return;
+  const wrapped = function fetchWithReason(input, init) {
+    const url = typeof input === 'string' ? input : (input && input.url) || String(input);
+    if (![...REASON_HOSTS].some((h) => url.startsWith(h))) return plain(input, init);
+    const opts = { ...(init || {}) };
+    const h = new Headers(opts.headers || (input && typeof input === 'object' && input.headers) || undefined);
+    if (!h.has('x-change-reason')) h.set('x-change-reason', reasonValue);
+    else if (!h.get('x-change-reason')) h.delete('x-change-reason');
+    opts.headers = h;
+    return plain(input, opts);
+  };
+  wrapped.tpReasonWrapped = true;
+  globalThis.fetch = wrapped;
+}
+
 async function startTestServer(opts = {}) {
   // 11 Dec 2026: the server child opens the same isolated DB file and runs the start-up staged migrations too. If this
   // process's own migrations (started by require('db')) are still running, the two collide with 'database is locked'.
@@ -394,24 +441,28 @@ async function startTestServerOnce(opts = {}) {
   let exited = null;
   child.on('exit', (code, signal) => { exited = { code, signal }; });
 
-  const timeoutMs = opts.timeoutMs || 25000;
+  const timeoutMs = opts.timeoutMs || 90000;
   const deadline = Date.now() + timeoutMs;
-  while (exited === null) {
+  for (;;) { // until ready; a server that stopped is handled below (port taken -> retry, otherwise an error)
     try {
       await waitForHttp(`${baseUrl}/`, 1000);
       break;
     } catch (err) {
+      // 24 Dec 2026: the port taken between findFreePort and listen is checked first. server.js now stops at once on
+      // that error (its uncaught-exception handler exits), so the 'exited' check below used to win and the retry on a
+      // new port never ran (Super Admin 2.1 browser suite: "exited before becoming ready", EADDRINUSE in its log).
+      if (exited !== null) await new Promise((r) => setTimeout(r, 300)); // the last output can arrive after 'exit'
+      if (logs.join('').includes('EADDRINUSE')) {
+        if (exited === null) await stopChild(child);
+        const taken = new Error(`Test server port ${port} was taken before it could bind.\n${logs.join('')}`);
+        taken.code = 'TEST_PORT_TAKEN';
+        throw taken;
+      }
       if (exited !== null) {
         throw new Error(
           `Test server exited before becoming ready (code=${exited.code} signal=${exited.signal}).\n` +
           logs.join('')
         );
-      }
-      if (logs.join('').includes('EADDRINUSE')) {
-        await stopChild(child);
-        const taken = new Error(`Test server port ${port} was taken before it could bind.\n${logs.join('')}`);
-        taken.code = 'TEST_PORT_TAKEN';
-        throw taken;
       }
       if (Date.now() > deadline) {
         await stopChild(child);
@@ -427,6 +478,7 @@ async function startTestServerOnce(opts = {}) {
     await stopChild(child);
   };
   onCleanup(stop);
+  giveChangeReasons(baseUrl);
   return { baseUrl, port, child, stop, logs };
 }
 
@@ -536,4 +588,19 @@ module.exports = {
   runCleanups,
   summary,
   checkInToday,
+  giveChangeReasons,
+  // The browser half of giveChangeReasons: for Page.addScriptToEvaluateOnNewDocument. When a screen's settings save is
+  // refused for a missing reason, the real "Why does this setting change?" dialog (public/js/change-reason.js) opens;
+  // this answers it the way an administrator would (types the reason, presses Save), so the real retry path runs.
+  changeReasonAnswerScript: (reason = 'Automated browser test') => `(() => {
+    const answer = () => {
+      document.querySelectorAll('.tp-dialog').forEach((o) => {
+        const h = o.querySelector('h2'); const t = o.querySelector('[data-field="reason"] textarea');
+        if (!h || !t || o.dataset.tpAnswered || !/Why does this setting change/.test(h.textContent)) return;
+        o.dataset.tpAnswered = '1'; t.value = ${JSON.stringify(reason)}; t.dispatchEvent(new Event('input', { bubbles: true }));
+        const b = o.querySelector('[data-confirm]'); if (b) setTimeout(() => b.click(), 50);
+      });
+    };
+    new MutationObserver(answer).observe(document, { childList: true, subtree: true });
+  })();`,
 };

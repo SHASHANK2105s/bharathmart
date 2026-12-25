@@ -43,9 +43,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Garlic Murukku",
       "Pepper Murukku"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788166257803.png",
+    "imageUrl": "https://api.technopac.net/files/1788166257803.png",
     "images": [
-      "http://api.technopac.net/files/1788166257803.png"
+      "https://api.technopac.net/files/1788166257803.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -121,9 +121,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Tapioca Chips",
       "Corn Chips"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788325710221.png",
+    "imageUrl": "https://api.technopac.net/files/1788325710221.png",
     "images": [
-      "http://api.technopac.net/files/1788325710221.png"
+      "https://api.technopac.net/files/1788325710221.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -193,9 +193,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Honey Bottles",
       "Sauce Bottles"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788423338387.png",
+    "imageUrl": "https://api.technopac.net/files/1788423338387.png",
     "images": [
-      "http://api.technopac.net/files/1788423338387.png"
+      "https://api.technopac.net/files/1788423338387.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -363,9 +363,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "HDPE Containers",
       "Plastic Containers"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788423018253.png",
+    "imageUrl": "https://api.technopac.net/files/1788423018253.png",
     "images": [
-      "http://api.technopac.net/files/1788423018253.png"
+      "https://api.technopac.net/files/1788423018253.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -593,11 +593,11 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Mueller-Hinton Agar Plates",
       "Microbiology Culture Plates"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788517561515.jpg",
+    "imageUrl": "https://api.technopac.net/files/1788517561515.jpg",
     "images": [
-      "http://api.technopac.net/files/1788517561515.jpg",
-      "http://api.technopac.net/files/1788517561518.jpg",
-      "http://api.technopac.net/files/1788517561519.jpg"
+      "https://api.technopac.net/files/1788517561515.jpg",
+      "https://api.technopac.net/files/1788517561518.jpg",
+      "https://api.technopac.net/files/1788517561519.jpg"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -720,9 +720,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Tryptic Soy Agar Plates",
       "Microbiology Culture Media"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788241991027.png",
+    "imageUrl": "https://api.technopac.net/files/1788241991027.png",
     "images": [
-      "http://api.technopac.net/files/1788241991027.png"
+      "https://api.technopac.net/files/1788241991027.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -859,9 +859,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Stationery Products",
       "Plastic Pens"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788325431952.png",
+    "imageUrl": "https://api.technopac.net/files/1788325431952.png",
     "images": [
-      "http://api.technopac.net/files/1788325431952.png"
+      "https://api.technopac.net/files/1788325431952.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -990,9 +990,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Semolina",
       "Spice Powders"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788422879173.png",
+    "imageUrl": "https://api.technopac.net/files/1788422879173.png",
     "images": [
-      "http://api.technopac.net/files/1788422879173.png"
+      "https://api.technopac.net/files/1788422879173.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -1126,9 +1126,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Pouches",
       "Sachets"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788422764670.png",
+    "imageUrl": "https://api.technopac.net/files/1788422764670.png",
     "images": [
-      "http://api.technopac.net/files/1788422764670.png"
+      "https://api.technopac.net/files/1788422764670.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -1249,9 +1249,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Catering",
       "FMCG Industries"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788166114098.png",
+    "imageUrl": "https://api.technopac.net/files/1788166114098.png",
     "images": [
-      "http://api.technopac.net/files/1788166114098.png"
+      "https://api.technopac.net/files/1788166114098.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -1318,9 +1318,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Medical",
       "Diagnostic Industries"
     ],
-    "imageUrl": "http://api.technopac.net/files/1786103616741.png",
+    "imageUrl": "https://api.technopac.net/files/1786103616741.png",
     "images": [
-      "http://api.technopac.net/files/1786103616741.png"
+      "https://api.technopac.net/files/1786103616741.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -1448,9 +1448,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "FMCG",
       "Packaging Industries"
     ],
-    "imageUrl": "http://api.technopac.net/files/1786102748488.png",
+    "imageUrl": "https://api.technopac.net/files/1786102748488.png",
     "images": [
-      "http://api.technopac.net/files/1786102748488.png"
+      "https://api.technopac.net/files/1786102748488.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -1583,9 +1583,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Pharmaceutical",
       "Chemical Industries"
     ],
-    "imageUrl": "http://api.technopac.net/files/1786101698937.png",
+    "imageUrl": "https://api.technopac.net/files/1786101698937.png",
     "images": [
-      "http://api.technopac.net/files/1786101698937.png"
+      "https://api.technopac.net/files/1786101698937.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -1757,9 +1757,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Chemical",
       "Construction Industries"
     ],
-    "imageUrl": "http://api.technopac.net/files/1786096346094.png",
+    "imageUrl": "https://api.technopac.net/files/1786096346094.png",
     "images": [
-      "http://api.technopac.net/files/1786096346094.png"
+      "https://api.technopac.net/files/1786096346094.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -1880,9 +1880,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Agriculture",
       "Packaging Industries"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788433268085.png",
+    "imageUrl": "https://api.technopac.net/files/1788433268085.png",
     "images": [
-      "http://api.technopac.net/files/1788433268085.png"
+      "https://api.technopac.net/files/1788433268085.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -2009,9 +2009,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Chemical",
       "FMCG Industries"
     ],
-    "imageUrl": "http://api.technopac.net/files/1786094068582.png",
+    "imageUrl": "https://api.technopac.net/files/1786094068582.png",
     "images": [
-      "http://api.technopac.net/files/1786094068582.png"
+      "https://api.technopac.net/files/1786094068582.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -2165,9 +2165,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "food processing",
       "packaging industries"
     ],
-    "imageUrl": "http://api.technopac.net/files/1786093183717.png",
+    "imageUrl": "https://api.technopac.net/files/1786093183717.png",
     "images": [
-      "http://api.technopac.net/files/1786093183717.png"
+      "https://api.technopac.net/files/1786093183717.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -2289,9 +2289,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Biscuits",
       "Crackers"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788262893010.png",
+    "imageUrl": "https://api.technopac.net/files/1788262893010.png",
     "images": [
-      "http://api.technopac.net/files/1788262893010.png"
+      "https://api.technopac.net/files/1788262893010.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -2410,10 +2410,10 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Sweet Fudge",
       "Sugar Syrup"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788519046555.jpg",
+    "imageUrl": "https://api.technopac.net/files/1788519046555.jpg",
     "images": [
-      "http://api.technopac.net/files/1788519046555.jpg",
-      "http://api.technopac.net/files/1788519046557.jpg"
+      "https://api.technopac.net/files/1788519046555.jpg",
+      "https://api.technopac.net/files/1788519046557.jpg"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -2491,11 +2491,11 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Coconut Oil Bottles",
       "Juice Bottles"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788517345121.jpg",
+    "imageUrl": "https://api.technopac.net/files/1788517345121.jpg",
     "images": [
-      "http://api.technopac.net/files/1788517345121.jpg",
-      "http://api.technopac.net/files/1788517345123.jpg",
-      "http://api.technopac.net/files/1788517345124.jpg"
+      "https://api.technopac.net/files/1788517345121.jpg",
+      "https://api.technopac.net/files/1788517345123.jpg",
+      "https://api.technopac.net/files/1788517345124.jpg"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -2652,9 +2652,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Food",
       "Personal Care Industries"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788241673702.png",
+    "imageUrl": "https://api.technopac.net/files/1788241673702.png",
     "images": [
-      "http://api.technopac.net/files/1788241673702.png"
+      "https://api.technopac.net/files/1788241673702.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -2771,9 +2771,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Lemon Cordial",
       "Lemon Beverage"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788161658229.png",
+    "imageUrl": "https://api.technopac.net/files/1788161658229.png",
     "images": [
-      "http://api.technopac.net/files/1788161658229.png"
+      "https://api.technopac.net/files/1788161658229.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -2851,9 +2851,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Tomatoes",
       "Guava"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788161300653.png",
+    "imageUrl": "https://api.technopac.net/files/1788161300653.png",
     "images": [
-      "http://api.technopac.net/files/1788161300653.png"
+      "https://api.technopac.net/files/1788161300653.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -2931,9 +2931,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Pickle Containers",
       "Jam Jars"
     ],
-    "imageUrl": "http://api.technopac.net/files/1786002057939.png",
+    "imageUrl": "https://api.technopac.net/files/1786002057939.png",
     "images": [
-      "http://api.technopac.net/files/1786002057939.png"
+      "https://api.technopac.net/files/1786002057939.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -3112,9 +3112,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Edible Oil Bottles",
       "Ghee Bottles"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788422571157.png",
+    "imageUrl": "https://api.technopac.net/files/1788422571157.png",
     "images": [
-      "http://api.technopac.net/files/1788422571157.png"
+      "https://api.technopac.net/files/1788422571157.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -3256,9 +3256,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Extruded Snacks",
       "Biscuits"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788241519525.png",
+    "imageUrl": "https://api.technopac.net/files/1788241519525.png",
     "images": [
-      "http://api.technopac.net/files/1788241519525.png"
+      "https://api.technopac.net/files/1788241519525.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -3390,9 +3390,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Tea",
       "Coffee Beans"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788240580796.png",
+    "imageUrl": "https://api.technopac.net/files/1788240580796.png",
     "images": [
-      "http://api.technopac.net/files/1788240580796.png"
+      "https://api.technopac.net/files/1788240580796.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -3530,9 +3530,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Chocolate Syrup",
       "Fruit Syrup"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788262089900.png",
+    "imageUrl": "https://api.technopac.net/files/1788262089900.png",
     "images": [
-      "http://api.technopac.net/files/1788262089900.png"
+      "https://api.technopac.net/files/1788262089900.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -3678,9 +3678,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Flour",
       "Semolina (Rava)"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788422437852.png",
+    "imageUrl": "https://api.technopac.net/files/1788422437852.png",
     "images": [
-      "http://api.technopac.net/files/1788422437852.png"
+      "https://api.technopac.net/files/1788422437852.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -3809,9 +3809,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Rice Vinegar",
       "Sugarcane Vinegar"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788240198517.png",
+    "imageUrl": "https://api.technopac.net/files/1788240198517.png",
     "images": [
-      "http://api.technopac.net/files/1788240198517.png"
+      "https://api.technopac.net/files/1788240198517.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -3955,9 +3955,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Edible Oil Bottles",
       "Ghee Bottles"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788515721513.png",
+    "imageUrl": "https://api.technopac.net/files/1788515721513.png",
     "images": [
-      "http://api.technopac.net/files/1788515721513.png"
+      "https://api.technopac.net/files/1788515721513.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -4124,9 +4124,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Soap Boxes",
       "Detergent Cartons"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788515483054.png",
+    "imageUrl": "https://api.technopac.net/files/1788515483054.png",
     "images": [
-      "http://api.technopac.net/files/1788515483054.png"
+      "https://api.technopac.net/files/1788515483054.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -4276,9 +4276,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
     "applications": [
       "Dairy and Food Processing Industries"
     ],
-    "imageUrl": "http://api.technopac.net/files/1785909971755.png",
+    "imageUrl": "https://api.technopac.net/files/1785909971755.png",
     "images": [
-      "http://api.technopac.net/files/1785909971755.png"
+      "https://api.technopac.net/files/1785909971755.png"
     ],
     "videoUrls": [
       "https://www.youtube.com/shorts/ph4lpeQ8wcg"
@@ -4345,9 +4345,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "FMCG",
       "Beverage Industries"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788239884206.png",
+    "imageUrl": "https://api.technopac.net/files/1788239884206.png",
     "images": [
-      "http://api.technopac.net/files/1788239884206.png"
+      "https://api.technopac.net/files/1788239884206.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -4461,9 +4461,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Stationery",
       "Industrial Packaging"
     ],
-    "imageUrl": "http://api.technopac.net/files/1785840528542.png",
+    "imageUrl": "https://api.technopac.net/files/1785840528542.png",
     "images": [
-      "http://api.technopac.net/files/1785840528542.png"
+      "https://api.technopac.net/files/1785840528542.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -4577,9 +4577,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "FMCG",
       "Packaging Industries"
     ],
-    "imageUrl": "http://api.technopac.net/files/1785839762698.png",
+    "imageUrl": "https://api.technopac.net/files/1785839762698.png",
     "images": [
-      "http://api.technopac.net/files/1785839762698.png"
+      "https://api.technopac.net/files/1785839762698.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -4731,9 +4731,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "FMCG",
       "Chemical Industries"
     ],
-    "imageUrl": "http://api.technopac.net/files/1785838370481.png",
+    "imageUrl": "https://api.technopac.net/files/1785838370481.png",
     "images": [
-      "http://api.technopac.net/files/1785838370481.png"
+      "https://api.technopac.net/files/1785838370481.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -4839,9 +4839,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "FMCG",
       "Chemical Industries"
     ],
-    "imageUrl": "http://api.technopac.net/files/1785836302345.png",
+    "imageUrl": "https://api.technopac.net/files/1785836302345.png",
     "images": [
-      "http://api.technopac.net/files/1785836302345.png"
+      "https://api.technopac.net/files/1785836302345.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -4971,9 +4971,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "FMCG",
       "Chemical Industries"
     ],
-    "imageUrl": "http://api.technopac.net/files/1785834980654.png",
+    "imageUrl": "https://api.technopac.net/files/1785834980654.png",
     "images": [
-      "http://api.technopac.net/files/1785834980654.png"
+      "https://api.technopac.net/files/1785834980654.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -5089,9 +5089,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Dry Fruit Processing",
       "FMCG Industries"
     ],
-    "imageUrl": "http://api.technopac.net/files/1785834232299.png",
+    "imageUrl": "https://api.technopac.net/files/1785834232299.png",
     "images": [
-      "http://api.technopac.net/files/1785834232299.png"
+      "https://api.technopac.net/files/1785834232299.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -5210,9 +5210,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Packaging",
       "Agriculture Industries"
     ],
-    "imageUrl": "http://api.technopac.net/files/1785828740191.png",
+    "imageUrl": "https://api.technopac.net/files/1785828740191.png",
     "images": [
-      "http://api.technopac.net/files/1785828740191.png"
+      "https://api.technopac.net/files/1785828740191.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -5334,10 +5334,10 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Tea",
       "Coffee Beans"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788520463702.jpg",
+    "imageUrl": "https://api.technopac.net/files/1788520463702.jpg",
     "images": [
-      "http://api.technopac.net/files/1788520463702.jpg",
-      "http://api.technopac.net/files/1788520463703.jpg"
+      "https://api.technopac.net/files/1788520463702.jpg",
+      "https://api.technopac.net/files/1788520463703.jpg"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -5482,9 +5482,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Jelly",
       "Fruit Preserves"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788239059668.png",
+    "imageUrl": "https://api.technopac.net/files/1788239059668.png",
     "images": [
-      "http://api.technopac.net/files/1788239059668.png"
+      "https://api.technopac.net/files/1788239059668.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -5636,9 +5636,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Tea",
       "Coffee Beans"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788238903044.png",
+    "imageUrl": "https://api.technopac.net/files/1788238903044.png",
     "images": [
-      "http://api.technopac.net/files/1788238903044.png"
+      "https://api.technopac.net/files/1788238903044.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -5795,9 +5795,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Honey Bottles",
       "Tomato Sauce Bottles"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788238756821.png",
+    "imageUrl": "https://api.technopac.net/files/1788238756821.png",
     "images": [
-      "http://api.technopac.net/files/1788238756821.png"
+      "https://api.technopac.net/files/1788238756821.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -5980,9 +5980,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Green Gram (Moong)",
       "Black Gram (Urad)"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788433160034.png",
+    "imageUrl": "https://api.technopac.net/files/1788433160034.png",
     "images": [
-      "http://api.technopac.net/files/1788433160034.png"
+      "https://api.technopac.net/files/1788433160034.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -6108,9 +6108,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Spice Powders",
       "Seasoning Powder"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788261810729.png",
+    "imageUrl": "https://api.technopac.net/files/1788261810729.png",
     "images": [
-      "http://api.technopac.net/files/1788261810729.png"
+      "https://api.technopac.net/files/1788261810729.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -6270,9 +6270,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "jar",
       "or container. The process then repeats for the next cycle under PLC control."
     ],
-    "imageUrl": "http://api.technopac.net/files/1788261662873.png",
+    "imageUrl": "https://api.technopac.net/files/1788261662873.png",
     "images": [
-      "http://api.technopac.net/files/1788261662873.png"
+      "https://api.technopac.net/files/1788261662873.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -6426,9 +6426,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Gels",
       "Shampoos"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788238630175.png",
+    "imageUrl": "https://api.technopac.net/files/1788238630175.png",
     "images": [
-      "http://api.technopac.net/files/1788238630175.png"
+      "https://api.technopac.net/files/1788238630175.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -6601,9 +6601,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Edible Oil Bottles",
       "Ghee Containers"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788514754650.png",
+    "imageUrl": "https://api.technopac.net/files/1788514754650.png",
     "images": [
-      "http://api.technopac.net/files/1788514754650.png"
+      "https://api.technopac.net/files/1788514754650.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -6778,9 +6778,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "the machine heat-seals the pouch. The chamber is then returned to atmospheric pressure",
       "allowing the tightly sealed package to be removed. The process is automatically controlled through a digital control panel."
     ],
-    "imageUrl": "http://api.technopac.net/files/1788261556630.png",
+    "imageUrl": "https://api.technopac.net/files/1788261556630.png",
     "images": [
-      "http://api.technopac.net/files/1788261556630.png"
+      "https://api.technopac.net/files/1788261556630.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -6949,9 +6949,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Agriculture",
       "Packaging Industries"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788175803699.png",
+    "imageUrl": "https://api.technopac.net/files/1788175803699.png",
     "images": [
-      "http://api.technopac.net/files/1788175803699.png"
+      "https://api.technopac.net/files/1788175803699.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -7094,9 +7094,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Textile",
       "Packaging Industries"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788433060122.png",
+    "imageUrl": "https://api.technopac.net/files/1788433060122.png",
     "images": [
-      "http://api.technopac.net/files/1788433060122.png"
+      "https://api.technopac.net/files/1788433060122.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -7222,9 +7222,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Chemical",
       "Pharmaceutical Industries"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788175680164.png",
+    "imageUrl": "https://api.technopac.net/files/1788175680164.png",
     "images": [
-      "http://api.technopac.net/files/1788175680164.png"
+      "https://api.technopac.net/files/1788175680164.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -7390,9 +7390,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Chemical",
       "Pharmaceutical Industries"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788261437206.png",
+    "imageUrl": "https://api.technopac.net/files/1788261437206.png",
     "images": [
-      "http://api.technopac.net/files/1788261437206.png"
+      "https://api.technopac.net/files/1788261437206.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -7523,9 +7523,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Pharmaceutical",
       "FMCG Industries"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788420892241.png",
+    "imageUrl": "https://api.technopac.net/files/1788420892241.png",
     "images": [
-      "http://api.technopac.net/files/1788420892241.png"
+      "https://api.technopac.net/files/1788420892241.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -7663,9 +7663,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "beverages",
       "pharmaceuticals"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788514010004.png",
+    "imageUrl": "https://api.technopac.net/files/1788514010004.png",
     "images": [
-      "http://api.technopac.net/files/1788514010004.png"
+      "https://api.technopac.net/files/1788514010004.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -7820,9 +7820,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Chemical",
       "FMCG Industries"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788261259167.png",
+    "imageUrl": "https://api.technopac.net/files/1788261259167.png",
     "images": [
-      "http://api.technopac.net/files/1788261259167.png"
+      "https://api.technopac.net/files/1788261259167.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -7975,9 +7975,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "FMCG",
       "Chemical Industries"
     ],
-    "imageUrl": "http://api.technopac.net/files/1789195563134.png",
+    "imageUrl": "https://api.technopac.net/files/1789195563134.png",
     "images": [
-      "http://api.technopac.net/files/1789195563134.png"
+      "https://api.technopac.net/files/1789195563134.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -8134,9 +8134,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "FMCG",
       "Industrial Packaging"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788332660605.png",
+    "imageUrl": "https://api.technopac.net/files/1788332660605.png",
     "images": [
-      "http://api.technopac.net/files/1788332660605.png"
+      "https://api.technopac.net/files/1788332660605.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -8291,9 +8291,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Material Handling",
       "Packaging Lines"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788420081717.png",
+    "imageUrl": "https://api.technopac.net/files/1788420081717.png",
     "images": [
-      "http://api.technopac.net/files/1788420081717.png"
+      "https://api.technopac.net/files/1788420081717.png"
     ],
     "videoUrls": [],
     "specsRecord": {
@@ -8434,9 +8434,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Seed Processing",
       "FMCG Industries"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788260912029.png",
+    "imageUrl": "https://api.technopac.net/files/1788260912029.png",
     "images": [
-      "http://api.technopac.net/files/1788260912029.png"
+      "https://api.technopac.net/files/1788260912029.png"
     ],
     "videoUrls": [
       "https://www.youtube.com/watch?v=FEKR8x4SvMg"
@@ -8568,9 +8568,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Pharmaceutical",
       "Chemical Industries"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788260797854.png",
+    "imageUrl": "https://api.technopac.net/files/1788260797854.png",
     "images": [
-      "http://api.technopac.net/files/1788260797854.png"
+      "https://api.technopac.net/files/1788260797854.png"
     ],
     "videoUrls": [
       "https://www.youtube.com/watch?v=EifWkCkZEf4"
@@ -8694,11 +8694,11 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Butter Oil",
       "Edible Oil"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788260597579.jpg",
+    "imageUrl": "https://api.technopac.net/files/1788260597579.jpg",
     "images": [
-      "http://api.technopac.net/files/1788260597579.jpg",
-      "http://api.technopac.net/files/1788260597581.jpg",
-      "http://api.technopac.net/files/1788260597588.jpg"
+      "https://api.technopac.net/files/1788260597579.jpg",
+      "https://api.technopac.net/files/1788260597581.jpg",
+      "https://api.technopac.net/files/1788260597588.jpg"
     ],
     "videoUrls": [
       "https://www.youtube.com/watch?v=LH61EC-LcMs"
@@ -8832,9 +8832,9 @@ export const TECHNOPAC_PRODUCTS_PART_2: MachineryProduct[] = [
       "Edible Oil",
       "Ghee"
     ],
-    "imageUrl": "http://api.technopac.net/files/1788175441385.png",
+    "imageUrl": "https://api.technopac.net/files/1788175441385.png",
     "images": [
-      "http://api.technopac.net/files/1788175441385.png"
+      "https://api.technopac.net/files/1788175441385.png"
     ],
     "videoUrls": [
       "https://www.youtube.com/watch?v=nV3u7S3K-t8&t=3s"

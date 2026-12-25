@@ -7,9 +7,9 @@ const machineType = require('../services/machine-type');
 const customerRequirement = require('../services/customer-requirement');
 const { RESPONSES, OBJECTION_CATEGORIES } = require('../services/customer-response');
 const { requireAuth, requireTier } = require('../middleware/auth');
-const { rowInScope, getTeamUserIdsRecursive } = require('./branch-scope');
+const { rowInScope, rowInResolvedScope, getTeamUserIdsRecursive, resolveBranchScope } = require('./branch-scope');
 const { requestFeedback } = require('./feedback');
-const { notifyNewEnquiryOwner, notifyDealerLeadAssigned, notifyLeadSlaBreach } = require('./notifications');
+const { notifyNewEnquiryOwner, notifyDealerLeadAssigned } = require('./notifications');
 const { canonicalState, branchForState, getSlaHours, getAssignmentRules, getExportOwner, getAttachmentPolicy } = require('./settings');
 const { safeAttachmentName, evaluateAttachment } = require('../services/attachment-security');
 const { audit } = require('./audit-log');
@@ -93,10 +93,12 @@ function nextId() {
   return db.nextSequentialId('leads', 'ENQ-');
 }
 
+// Names for the lists, read once and kept until the database changes (db/statement-cache.js).
+const nameMap = (table) => db.memo(`names:${table}`, () => new Map(db.prepare(`SELECT id, name${table === 'users' ? ', is_active' : ''} FROM ${table}`).all().map((r) => [String(r.id), r])));
 function withOwnerName(lead) {
-  const owner = lead.owner_id ? db.prepare('SELECT name, is_active FROM users WHERE id = ?').get(lead.owner_id) : null;
-  const prevOwner = lead.previous_owner_id ? db.prepare('SELECT name FROM users WHERE id = ?').get(lead.previous_owner_id) : null;
-  const dealer = lead.dealer_id ? db.prepare('SELECT name FROM dealers WHERE id = ?').get(lead.dealer_id) : null;
+  const owner = lead.owner_id ? nameMap('users').get(String(lead.owner_id)) : null;
+  const prevOwner = lead.previous_owner_id ? nameMap('users').get(String(lead.previous_owner_id)) : null;
+  const dealer = lead.dealer_id ? nameMap('dealers').get(String(lead.dealer_id)) : null;
   let lossReason = lead.loss_reason || null;
   if (!lossReason && lead.status === 'lost') {
     try {
@@ -149,16 +151,94 @@ const EXTENDED_SCOPE_MGMT_TIERS = [
   'marketing_manager',
 ];
 
+// A WHERE clause that reads at least every enquiry the user may see (22 Dec 2026, performance: the list read all
+// enquiries of the company for every person, every 30 seconds). It only narrows the read: visibleLeadsFilter still decides
+// every row, so the rule itself is unchanged. null = no safe narrowing (the full read, as before).
+function leadScopeSql(user) {
+  if (!user) return null;
+  if (user.tier === 'dealer' || user.tier === 'dealer_partner' || (user.dealer_id && user.role !== 'admin' && user.tier !== 'super_admin')) {
+    return { where: '(CAST(dealer_id AS TEXT) = ? OR CAST(owner_id AS INTEGER) = ?)', params: [String(user.dealer_id ?? ''), Number(user.id)] };
+  }
+  const scope = resolveBranchScope(user);
+  if (!scope || scope.kind === 'deny' || scope.unrestricted) return null;
+  const one = (sc) => {
+    if (sc.kind === 'own') return { where: 'CAST(owner_id AS INTEGER) = ?', params: [Number(sc.selfId)] };
+    if (sc.kind === 'state' && sc.states && sc.states.length) return { where: `state IN (${sc.states.map(() => '?').join(',')})`, params: sc.states.slice() };
+    if (sc.kind === 'branch' && sc.branchIds) {
+      const ids = sc.branchIds; const names = (sc.branches || []).map((b) => b.branch_name).filter((n) => n != null);
+      const parts = []; const params = [];
+      if (ids.length) { parts.push(`branch_id IN (${ids.map(() => '?').join(',')})`); params.push(...ids); }
+      if (names.length) { parts.push(`(branch_id IS NULL AND branch IN (${names.map(() => '?').join(',')}))`); params.push(...names); }
+      return parts.length ? { where: `(${parts.join(' OR ')})`, params } : { where: '0', params: [] };
+    }
+    return null; // team and anything else: full read
+  };
+  const base = scope.kind === 'intersection' ? (scope.restrictions || []).map(one).find(Boolean) || null : one(scope);
+  if (!base) return null;
+  if (user.tier === 'inside_sales') return { where: `(${base.where} OR (owner_id IS NULL AND TRIM(COALESCE(state, '')) = ''))`, params: base.params };
+  return base;
+}
+// order: the order the caller had ('created_at DESC', or the table's own order when it gave none).
+// opts.ownerName: each row also carries owner_name (users.name of the owner), as 'SELECT l.*, u.name as owner_name' gave.
+// 24 Dec 2026 (Inside Sales acceptance audit, NEW-IS-03): one Enquiry Desk / dashboard build read the same person's
+// visible enquiries 7-9 times (each helper reads them itself). withVisibleLeadsCache(fn) runs fn - synchronous only - with
+// a read cache for exactly that run: the same person and order are read once, and every caller still gets its own copies
+// of the rows (no shared objects). Any write on the connection during the run (SQLite total_changes) discards the cache,
+// so a helper that saves something is followed by a fresh read, exactly as before. Outside such a run nothing changes.
+let visibleReadScope = null;
+function withVisibleLeadsCache(fn) {
+  if (visibleReadScope) return fn();
+  visibleReadScope = new Map();
+  try { return fn(); } finally { visibleReadScope = null; }
+}
+const changesNow = () => db.prepare('SELECT total_changes() AS n').get().n;
+function readVisibleLeads(user, order = 'created_at DESC', opts = {}) {
+  if (!visibleReadScope || opts.ownerName) return readVisibleLeadsNow(user, order, opts);
+  let key; try { key = `${order}|${JSON.stringify(user || null)}`; } catch (_) { return readVisibleLeadsNow(user, order, opts); }
+  const changes = changesNow(); const hit = visibleReadScope.get(key);
+  if (hit && hit.changes === changes) return hit.rows.map((r) => ({ ...r }));
+  const rows = readVisibleLeadsNow(user, order, opts);
+  visibleReadScope.set(key, { changes, rows: rows.map((r) => ({ ...r })) });
+  return rows;
+}
+function readVisibleLeadsNow(user, order = 'created_at DESC', opts = {}) {
+  const n = leadScopeSql(user); const by = order === 'created_at DESC' ? 'created_at DESC, rowid' : 'rowid'; // ties in storage order, as the full read gave them
+  if (opts.ownerName) {
+    const sel = 'SELECT l.*, u.name as owner_name FROM leads l LEFT JOIN users u ON u.id = l.owner_id';
+    const lby = order === 'created_at DESC' ? 'l.created_at DESC, l.rowid' : 'l.rowid';
+    const rows = n ? db.prepare(`${sel} WHERE l.rowid IN (SELECT rowid FROM leads WHERE ${n.where}) ORDER BY ${lby}`).all(...n.params)
+      : db.prepare(order === 'created_at DESC' ? `${sel} ORDER BY ${lby}` : sel).all(); // unnarrowed: the query exactly as before
+    return visibleLeadsFilter(rows, user);
+  }
+  const rows = n ? db.prepare(`SELECT * FROM leads WHERE ${n.where} ORDER BY ${by}`).all(...n.params) : db.prepare(`SELECT * FROM leads ORDER BY ${by}`).all();
+  return visibleLeadsFilter(rows, user);
+}
 function visibleLeadsFilter(rows, user) {
   if (!user) return [];
   if (user.tier === 'dealer' || user.tier === 'dealer_partner' || (user.dealer_id && user.role !== 'admin' && user.tier !== 'super_admin')) {
     return rows.filter((l) => (user.dealer_id && l.dealer_id != null && String(l.dealer_id) === String(user.dealer_id)) || l.owner_id === user.id);
   }
-  return rows.filter((lead) => rowInScope(user, lead));
+  // 18 Dec 2026: an unassigned enquiry with no state belongs to no state team, so a state-wise Inside Sales person could
+  // not see it anywhere. Like a failed capture without a state (owner decision, 11 Dec), it goes to every Inside Sales
+  // person to verify. Once a state is confirmed the normal scope applies again.
+  const scope = resolveBranchScope(user); // once for the whole list
+  const central = user.tier === 'inside_sales' && scope?.kind !== 'deny';
+  return rows.filter((lead) => (lead && rowInResolvedScope(scope, lead)) || (central && lead && !lead.owner_id && !String(lead.state || '').trim()));
 }
 
+// 18 Dec 2026 (Batch 1, B10): a manager may hand one follow-up to another Sales Engineer. That engineer can open the
+// customer and log the call while the follow-up is open; the enquiry stays in its owner's lists and counts. A follow-up
+// left behind when the enquiry itself moved away (se-workboard staleReason) gives no access.
+function hasHandedFollowUp(lead, user) {
+  if (!lead || !lead.id || !user || user.tier !== 'sales_engineer' || user.dealer_id || Number(lead.owner_id) === Number(user.id)) return false;
+  try {
+    const rows = db.prepare("SELECT * FROM tasks WHERE lead_id = ? AND owner_id = ? AND status IN ('open', 'scheduled', 'overdue')").all(lead.id, user.id);
+    const { staleReason } = require('../services/se-workboard');
+    return rows.some((t) => !staleReason(t, lead));
+  } catch (_) { return false; }
+}
 function isLeadVisible(lead, user) {
-  return visibleLeadsFilter([lead], user).length > 0;
+  return visibleLeadsFilter([lead], user).length > 0 || hasHandedFollowUp(lead, user);
 }
 
 function managementScopeAllows(user, state, branchRow) {
@@ -440,8 +520,10 @@ function stateServiceStaffIds(state, product) {
   return narrowByCoverage(all, product, 'assigned_products').map((u) => u.id);
 }
 
-// Finds leads still 'assigned' (no status change since assignment) past their SLA window
-// and reassigns them to the next-lowest-workload staff member. Called on a timer from server.js.
+// Finds leads still 'assigned' (no status change since assignment) past their SLA window. Called on a timer from server.js.
+// 21 Dec 2026 (owner rule: no automatic reassignment solely because of inactivity; audit D5): the enquiry stays with its
+// engineer, is marked overdue, and the manager + State Head get one notice with the suggested engineer. 23 Dec 2026 (Batch C):
+// the Super Admin switch that could move it automatically was removed; reassignment is manual, with a reason.
 function runSlaBreachSweep() {
   const now = Date.now();
   const firstContactSla = require('../services/lead-first-contact-sla');
@@ -455,7 +537,10 @@ function runSlaBreachSweep() {
       // Do not repeatedly sweep already exhausted leads with no available backup
       if (l.reassignment_type === 'EXHAUSTED') return false;
       // Deadline evaluation: uses stored sla_deadline if present, or assigned_at + sla_hours*3600000
-      const deadline = firstContactSla.deadlineFor(l,slaConfig);
+      // 18 Dec 2026 (D4): never while Inside Sales verifies the number, later by the time it took, and an enquiry that was
+      // already late before the check stays with its engineer afterwards (managers already have the escalation).
+      if (firstContactSla.overdueBeforeNumberCheck(l)) return false;
+      const deadline = firstContactSla.effectiveDeadline(l,slaConfig);
       return now > deadline;
     });
 
@@ -463,7 +548,7 @@ function runSlaBreachSweep() {
     const assignmentService = require('../services/lead-assignment');
     const outcome = assignmentService.withAssignmentLock(() => {
       const fresh = db.prepare("SELECT * FROM leads WHERE id=? AND status='assigned'").get(lead.id);
-      if (!fresh || fresh.first_contacted_at || fresh.reassignment_type === 'EXHAUSTED' || now <= firstContactSla.deadlineFor(fresh, slaConfig)) return { skipped: true };
+      if (!fresh || fresh.first_contacted_at || fresh.reassignment_type === 'EXHAUSTED' || now <= firstContactSla.effectiveDeadline(fresh, slaConfig)) return { skipped: true };
       // 13 Dec 2026 (root cause of the repeated identical Assignment history rows): this sweep used to hand the enquiry back
       // and forth between the same two engineers every time the new deadline passed (A->B->A..., up to 11 times on the
       // dev data). Each engineer now gets it at most once per breach chain; when everyone eligible has had it, it stops
@@ -473,29 +558,15 @@ function runSlaBreachSweep() {
         .forEach((r) => { if (r.p) tried.add(Number(r.p)); if (r.n) tried.add(Number(r.n)); });
       const untried = stateSalesStaffIds(fresh.state, fresh.city, fresh.product).filter((id) => !tried.has(Number(id)));
       const next = untried.length ? assignmentService.choose(fresh, { excludeUserId: fresh.owner_id, candidateIds: untried }) : null;
-      if (!next) {
-        db.prepare(`UPDATE leads SET sla_breached=1,sla_breached_at=COALESCE(sla_breached_at,?),sla_escalated=1,
-          reassignment_reason='SLA Breached: No backup sales engineer available in territory',reassignment_type='EXHAUSTED'
-          WHERE id=? AND owner_id=?`).run(now, fresh.id, fresh.owner_id);
-        return { exhausted: true, lead: fresh, previous_owner_id: fresh.owner_id };
-      }
-      const slaHours = slaConfig.deadline_hours != null ? Number(slaConfig.deadline_hours) : (fresh.sla_hours || 4);
-      const newDeadline = now + slaHours * 3600000;
-      const applied = assignmentService.applyInTransaction(fresh, next, { now, expectedOwnerId: fresh.owner_id,
-        method: 'auto', actorId: null, historyReason: 'sla_breach', detail: 'Automatic SLA breach reassignment',
-        reassignmentType: 'AUTOMATIC_SLA_BREACH', status: 'assigned', slaHours, slaDeadline: newDeadline });
-      if (!applied.assigned) return { skipped: true };
-      db.prepare('UPDATE leads SET sla_breached=1,sla_breached_at=COALESCE(sla_breached_at,?),sla_escalated=1 WHERE id=?').run(now, fresh.id);
-      db.prepare("UPDATE tasks SET owner_id=?,updated_at=? WHERE lead_id=? AND status IN ('open','scheduled','overdue')").run(next.id, now, fresh.id);
-      return { reassigned: true, lead: applied.lead, previous_owner_id: fresh.owner_id, employee: next };
+      // 23 Dec 2026 (owner, Inside Sales Batch C): never moved automatically, whatever an old saved setting says. The
+      // enquiry stays with its engineer, is marked overdue, and the manager + State Head get one notice with a suggestion.
+      const firstTime = !fresh.sla_breached;
+      db.prepare('UPDATE leads SET sla_breached=1,sla_breached_at=COALESCE(sla_breached_at,?),sla_escalated=1 WHERE id=? AND owner_id=?').run(now, fresh.id, fresh.owner_id);
+      if (firstTime) audit(null, 'lead_first_contact_overdue', 'lead', fresh.id, { owner_id: fresh.owner_id, suggested_owner_id: next ? next.id : null, moved: false });
+      return { suggested: true, lead: fresh, employee: next };
     });
     if (outcome.skipped) return;
-    if (outcome.exhausted) {
-      notifyLeadSlaBreach(outcome.lead, outcome.previous_owner_id, null, true);
-      return;
-    }
-    notifyNewEnquiryOwner(outcome.lead, outcome.employee.id);
-    notifyLeadSlaBreach(outcome.lead, outcome.previous_owner_id, outcome.employee.id, false);
+    try { require('./notifications').notifyLeadSlaMoveSuggested(outcome.lead, outcome.lead.owner_id, outcome.employee); } catch (e) { console.warn('[SLA] suggestion notice:', e.message); }
   });
 
   return overdue.length;
@@ -539,17 +610,19 @@ function isValidEmail(email) {
 }
 
 // GET /api/leads?mine=1 — visibility gated by access_scope (all_india/state_wise/branch_wise/self_leads_only)
+// The sales Enquiries list and its counts hold sales enquiries only. 23 Dec 2026 (Inside Sales audit DEF-IS-12): a request
+// routed to Service / AMC, or still waiting for Request Type Verification ('review'), is not a sales enquiry either; it
+// stays on the Inside Sales routing queue and the coordinators' panels.
+const NON_SALES_REQUEST_TYPES = new Set(['service', 'amc', 'review']);
+function isSalesEnquiry(l) {
+  return !!l && l.product !== 'AMC / Service Only' && l.source !== 'Service Complaint' && l.category !== 'AMC_REQUEST'
+    && !(l.notes && l.notes.includes('AMC request (')) && !NON_SALES_REQUEST_TYPES.has(String(l.request_type || '').toLowerCase());
+}
 router.get('/', requireModulePermission('enquiries_leads', 'V', { emptyListOnDeny: true }), (req, res) => {
-  let rows = db.prepare('SELECT * FROM leads ORDER BY created_at DESC').all();
-  rows = visibleLeadsFilter(rows, req.user);
+  let rows = readVisibleLeads(req.user);
   // Strict Pre-Sales Boundary: Enquiries is exclusively for Capital Machinery pipeline.
   // AMC contracts and Service Complaints belong in their own dedicated modules.
-  rows = rows.filter((l) =>
-    l.product !== 'AMC / Service Only' &&
-    l.source !== 'Service Complaint' &&
-    l.category !== 'AMC_REQUEST' &&
-    !(l.notes && l.notes.includes('AMC request ('))
-  );
+  rows = rows.filter(isSalesEnquiry);
   if (req.query.mine === '1') rows = rows.filter((l) => l.owner_id === req.user.id);
   if (req.query.state) rows = rows.filter((l) => l.state && l.state.toLowerCase() === req.query.state.toLowerCase());
   if (req.query.branch) rows = rows.filter((l) => l.branch && l.branch.toLowerCase() === req.query.branch.toLowerCase());
@@ -605,9 +678,12 @@ router.get('/', requireModulePermission('enquiries_leads', 'V', { emptyListOnDen
     const totalPages = Math.max(1, Math.ceil(total / pageSize));
     const page = Math.min(totalPages, Math.max(1, Number.parseInt(req.query.page, 10) || 1));
     const data = rows.slice((page - 1) * pageSize, page * pageSize).map(withOwnerName);
+    try { require('../services/contact-status').decorate(data); } catch (_) { /* the status chip is optional */ }
     return res.json({ data, total, page, page_size: pageSize, total_pages: totalPages });
   }
-  res.json(rows.map(withOwnerName));
+  const list = rows.map(withOwnerName);
+  try { require('../services/contact-status').decorate(list); } catch (_) { /* the status chip is optional */ }
+  res.json(list);
 });
 
 // GET /api/leads/export-queue — the Export Leads view's own summary header.
@@ -641,7 +717,7 @@ router.get('/details-missing', requireModulePermission('enquiries_leads', 'V'), 
 });
 
 router.get('/export-queue', requireModulePermission('enquiries_leads', 'V'), (req, res) => {
-  const all = visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user);
+  const all = readVisibleLeads(req.user, 'rowid');
   const exportLeads = all.filter((l) => Number(l.is_export) === 1);
   const owner = getExportOwner();
 
@@ -679,12 +755,7 @@ router.get('/today-summary', (req, res) => {
   }
   const { start: startTs, end: endTs } = getKolkataDayBounds(new Date());
 
-  const leads = visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user).filter((l) =>
-    l.product !== 'AMC / Service Only' &&
-    l.source !== 'Service Complaint' &&
-    l.category !== 'AMC_REQUEST' &&
-    !(l.notes && l.notes.includes('AMC request ('))
-  );
+  const leads = readVisibleLeads(req.user, 'rowid').filter(isSalesEnquiry);
   const newLeadsToday = leads.filter((l) => l.created_at >= startTs && l.created_at <= endTs).length;
   const canViewFollowups = checkModulePermission(req.user, 'calls_whatsapp_followups', 'V');
   const remindersToday = canViewFollowups
@@ -860,6 +931,10 @@ function getLeadEngagementState(lead) {
 // overdue-first within each bucket. Every bucket is derived from real rows already visible to
 // this user (visibleLeadsFilter, the same scoping every other list endpoint uses) — nothing
 // here is a separate data source, just a different lens on leads/tasks/quotations.
+// Days off of the signed-in employee, for the call dates the CRM sets by itself (B14).
+router.get('/working-days', (req, res) => {
+  res.json({ off: require('../services/working-days').upcomingOff(req.user.id, 45) });
+});
 router.get('/my-work', (req, res) => {
   if (!checkModulePermission(req.user, 'enquiries_leads', 'V')) {
     return res.json({
@@ -872,7 +947,7 @@ router.get('/my-work', (req, res) => {
   const now = Date.now();
   const { date: today, start: todayStartTs } = getKolkataDayBounds(new Date(now));
 
-  const leads = visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user).map(withOwnerName);
+  const leads = readVisibleLeads(req.user, 'rowid').map(withOwnerName);
   const visibleLeadIds = new Set(leads.map((l) => l.id));
   const openLeads = leads.filter((l) => !['won', 'lost'].includes(l.status));
 
@@ -887,7 +962,7 @@ router.get('/my-work', (req, res) => {
     require('../services/lead-first-contact-sla').ensureSchema();
     const byLead = new Map(db.prepare("SELECT lead_id, owner_id, assigned_at, deadline_at, escalation_level FROM lead_first_contact_sla_cycles WHERE status = 'overdue'").all()
       .map((c) => [`${c.lead_id}|${c.owner_id}|${c.assigned_at}`, c]));
-    firstContactOverdue = openLeads.map((l) => {
+    firstContactOverdue = openLeads.filter((l) => l.disposition !== 'wrong_number').map((l) => {
       const c = byLead.get(`${l.id}|${l.owner_id}|${Number(l.assigned_at) || 0}`);
       return c ? { lead_id: l.id, name: l.name, company: l.company, phone: l.phone, owner_id: l.owner_id, owner_name: l.owner_name, deadline_at: c.deadline_at,
         overdue_minutes: Math.max(0, Math.round((now - c.deadline_at) / 60000)), escalation_level: c.escalation_level || null } : null;
@@ -1137,7 +1212,9 @@ router.post('/', requireModulePermission('enquiries_leads', 'C'), (req, res) => 
   // and routing are fixed by the server (never taken from the request) and a duplicate reveals no other customer.
   const isDealerUser = ['dealer', 'dealer_partner'].includes(req.user.tier);
   if (isDealerUser) {
-    req.body = { ...req.body, dealer_id: req.user.dealer_id, source: 'Dealer / Distributor', campaign_id: null, owner_id: undefined, allow_duplicate: false, force_new: false };
+    req.body = { ...req.body, dealer_id: req.user.dealer_id, source: 'Dealer / Distributor', campaign_id: null, owner_id: undefined, allow_duplicate: !!req.dealerRepeat, force_new: false };
+    // 19 Dec 2026 (D-1): `req.dealerRepeat` is set only by routes/dealer-portal.js after its own returning-customer check
+    // (the dealer's OWN earlier enquiry); a body field can never set it.
     delete req.body.owner_id;
     // 25 Nov 2026 (Dealer review): Super Admin rule (Setup → Operations rules) - new registrations only while the dealer
     // agreement is valid and only for the dealership's authorised products (when any are set).
@@ -1214,7 +1291,13 @@ router.post('/', requireModulePermission('enquiries_leads', 'C'), (req, res) => 
   // Desk ticket (existing workflow); AMC -> AMC Coordinator Desk; unclear -> "Request type to confirm"; Sales continues.
   const intake = require('../services/intake-workflow');
   intake.ensureSchema();
-  const intakeKind = isDealerUser ? { type: 'sales', reason: 'Dealer enquiry' }
+  // 23 Dec 2026 (DEF-IS-27): a dealer registers a sales opportunity here (dealer AMC / service requests have their own
+  // Dealer-portal screens), so the dealer's sales intent is kept: a dealer enquiry is never routed away to the Service or
+  // AMC desk. When its own words say service / AMC (e.g. "machine broken, need spare parts") it is not sent to a Sales
+  // Engineer on a guess either: it waits in "Request type to confirm" (the dealer sees "On hold with Technopac").
+  const dealerKind = isDealerUser ? intake.classify({ product, text: notes }) : null;
+  const intakeKind = isDealerUser
+    ? (dealerKind.type === 'sales' ? { type: 'sales', reason: 'Dealer enquiry' } : { type: 'review', reason: `Dealer enquiry to confirm: ${dealerKind.reason}`, confident: false })
     : intake.classify({ request_type: req.body.request_type, category: req.body.category, product, text: notes });
   if (intakeKind.type === 'service') {
     if (!finalState) return res.status(400).json({ error: 'Choose the state so the Service Desk of that state receives this service request.' });
@@ -1369,7 +1452,13 @@ router.post('/', requireModulePermission('enquiries_leads', 'C'), (req, res) => 
       assignmentService.setFailureInTransaction(lead.id, reason);
       return { waiting: true, reason, location: true };
     }
-    chosen = leadOwnerId ? assignmentService.target(lead, leadOwnerId) : assignmentService.choose(lead);
+    // 19 Dec 2026 (D-1): a dealer's returning customer goes back to the earlier Sales Engineer only when that engineer is
+    // still eligible (coverage) and available; otherwise the normal rule picks, and the reason says so.
+    const prevOwner = !leadOwnerId && isDealerUser && req.dealerRepeat && req.dealerRepeat.previous_owner_id;
+    const prevPick = prevOwner ? assignmentService.target(lead, prevOwner) : null;
+    if (prevPick) prevPick.assign_reason = `Returning customer: previous Sales Engineer (eligible and available), earlier enquiry ${req.dealerRepeat.previous_lead_id}`;
+    chosen = leadOwnerId ? assignmentService.target(lead, leadOwnerId) : (prevPick || assignmentService.choose(lead));
+    if (chosen && prevOwner && !prevPick) chosen.assign_reason = `${chosen.assign_reason || 'Normal assignment rule'} (previous Sales Engineer not eligible or not available now)`;
     if (!chosen) {
       // 10 Dec 2026: `expose` so the screen shows this plain reason (it used to say only "The request could not be processed").
       if (leadOwnerId) throw Object.assign(new Error(req.body.owner_id
@@ -1418,12 +1507,16 @@ router.post('/', requireModulePermission('enquiries_leads', 'C'), (req, res) => 
     const noteText = call_notes && call_notes.trim() ? `${config ? config.label : disposition} — ${call_notes.trim()}` : (config ? config.label : disposition);
     const fullNote = `${call_direction || 'Incoming'} Call: ${noteText}${next_action ? ` | Next: ${next_action.trim()}` : ''}`;
 
+    // 18 Dec 2026 (owner): an unanswered call is an attempt, not a contact - the stage stays New and the next try is
+    // set automatically inside office hours when no time was chosen (services/contact-status.js).
+    const unansweredFirst = require('../services/contact-status').isUnanswered(disposition);
+    if (unansweredFirst && !(Number.isFinite(callbackTs) && callbackTs > now)) callbackTs = require('../services/contact-status').nextTryAt(now, leadOwnerId || null);
     db.prepare(`UPDATE leads SET disposition = ?, disposition_updated_at = ?, callback_at = ?,
       first_contacted_at = COALESCE(first_contacted_at, ?),
       status = CASE WHEN status IN ('new','assigned') AND ? = 1 THEN 'contacted' ELSE status END
       WHERE id = ?`).run(
         disposition, now, (Number.isFinite(callbackTs) && callbackTs > now) ? callbackTs : null, now,
-        (config && config.status === 'lost') ? 0 : 1, lead.id
+        (config && config.status === 'lost') || unansweredFirst ? 0 : 1, lead.id
       );
 
     db.prepare('INSERT INTO lead_actions (lead_id, user_id, type, notes, next_followup_at, created_at, disposition) VALUES (?,?,?,?,?,?,?)')
@@ -1461,7 +1554,8 @@ router.post('/', requireModulePermission('enquiries_leads', 'C'), (req, res) => 
       routed_to: assignmentOutcome.routed === 'amc' ? 'amc_desk' : (assignmentOutcome.routed === 'review' ? 'review_queue' : null),
       held_for_duplicate_review: !!assignmentOutcome.duplicateHeld });
   }
-  res.status(201).json({ ...withOwnerName(createdLead),
+  // 23 Dec 2026 (Inside Sales Batch C, DEF-IS-30): how it was assigned, for the "Enquiry created" result.
+  res.status(201).json({ ...withOwnerName(createdLead), assignment_method: createdLead.owner_id ? (leadOwnerId ? 'manual' : 'auto') : null,
     routed_to: assignmentOutcome.routed === 'amc' ? 'amc_desk' : (assignmentOutcome.routed === 'review' ? 'review_queue' : null),
     held_for_duplicate_review: !!assignmentOutcome.duplicateHeld, possible_duplicate_of: assignmentOutcome.duplicateHeld || null });
 });
@@ -1536,7 +1630,9 @@ router.post('/:id/call-log', blockInsideSalesSalesActivity, require('../middlewa
   } else if (req.file || interactionData) { discardFile(); return res.status(400).json({error:'Price objection details can only be saved with the Price Too High outcome.'}); }
 
   const now = Date.now();
-  let callbackTs = null;
+  const contactStatus = require('../services/contact-status');
+  const unanswered = contactStatus.isUnanswered(disposition);
+  let callbackTs = null; let autoNextTry = false;
   if (callback_at) {
     callbackTs = new Date(callback_at).getTime();
     if (!Number.isFinite(callbackTs) || callbackTs <= now) {
@@ -1545,9 +1641,27 @@ router.post('/:id/call-log', blockInsideSalesSalesActivity, require('../middlewa
         return res.status(400).json({ error: 'A valid future callback date/time is required for this disposition' });
       }
     }
-  } else if (config.requires_callback) {
+  } else if (config.requires_callback && !unanswered) {
     discardFile();
     return res.status(400).json({ error: 'A valid future callback date/time is required for this disposition' });
+  }
+  // 18 Dec 2026 (owner): after an unanswered call the next try is set automatically (office hours, the engineer's working
+  // days) when the engineer did not choose a time. A time the engineer chose is never changed.
+  // 21 Dec 2026 (owner decision D9): the automatic time follows the retry ladder (2 working hours, next working day 10:00,
+  // the following working day 17:00, then every 2 working days). A time the customer asked for always wins. When the
+  // automatic tries are used up no new try is booked (the closure review goes to the State Head instead).
+  let ladderExhausted = false;
+  if (unanswered && !(Number.isFinite(callbackTs) && callbackTs > now)) {
+    const attemptNo = (Number(lead.no_connect_count) || 0) + 1;
+    callbackTs = contactStatus.ladderTryAt(now, lead.owner_id || req.user.id, attemptNo);
+    if (callbackTs == null) ladderExhausted = true; else autoNextTry = true;
+  }
+
+  // 18 Dec 2026 (Sales Engineer Batch 4, B9): an answered call about a quotation that is still undecided, saved without a
+  // date: the next call is the next quotation follow-up day. A date the engineer chose always wins.
+  let quoteCall = null;
+  if (!unanswered && !(Number.isFinite(callbackTs) && callbackTs > now) && !config.payment && config.status !== 'lost' && !['wrong_number', 'language_barrier', 'order_confirmed'].includes(disposition) && !['won', 'lost'].includes(lead.status)) {
+    try { const n = require('../services/se-day-plan').nextQuotationCall(lead.id, now, lead.owner_id || req.user.id); if (n && n.at) { quoteCall = n; callbackTs = n.at; } } catch (e) { console.warn('[Call-Log] quotation follow-up:', e.message); }
   }
 
   // Payment outcomes need an order; a payment problem needs to be described (it goes to the managers).
@@ -1574,7 +1688,11 @@ router.post('/:id/call-log', blockInsideSalesSalesActivity, require('../middlewa
     : (customerResponse === 'interested' && !callbackTs ? 'recorded' : 'awaiting_action');
 
   // A won customer stays won: "Not interested" on a later call (e.g. about payment or a new machine) does not undo the order.
-  const targetStatus = lead.status === 'won' ? 'won' : config.status === 'lost' ? 'lost' : (['new', 'assigned'].includes(lead.status) ? 'contacted' : lead.status);
+  // 18 Dec 2026 (D2/D4): a wrong number is not a contact - the stage and the first-contact time stay as they were.
+  const wrongNumber = disposition === 'wrong_number';
+  // 18 Dec 2026 (owner): an unanswered call is not a contact either - a new enquiry stays New until the customer is reached,
+  // and a customer at a later stage never moves back. The attempt is recorded and shown as the contact status.
+  const targetStatus = lead.status === 'won' ? 'won' : config.status === 'lost' ? 'lost' : (['new', 'assigned'].includes(lead.status) && !wrongNumber && !unanswered ? 'contacted' : lead.status);
 
   let callActionId;
   try {
@@ -1583,7 +1701,7 @@ router.post('/:id/call-log', blockInsideSalesSalesActivity, require('../middlewa
       // "number to verify" flag stays until Inside Sales confirms or corrects it. The call itself is recorded as usual.
       db.prepare(`UPDATE leads SET disposition = ?, disposition_updated_at = ?, callback_at = ?,
         first_contacted_at = COALESCE(first_contacted_at, ?), status = ? WHERE id = ?`).run(
-          lead.disposition === 'wrong_number' ? 'wrong_number' : disposition, lead.disposition === 'wrong_number' ? (lead.disposition_updated_at || now) : now, (Number.isFinite(callbackTs) && callbackTs > now) ? callbackTs : null, now, targetStatus, lead.id);
+          lead.disposition === 'wrong_number' ? 'wrong_number' : disposition, lead.disposition === 'wrong_number' ? (lead.disposition_updated_at || now) : now, (Number.isFinite(callbackTs) && callbackTs > now) ? callbackTs : null, wrongNumber ? null : now, targetStatus, lead.id);
        const result=db.prepare(`INSERT INTO lead_actions
          (lead_id,user_id,type,notes,direction,contact_name,communication_at,next_followup_at,interaction_data,attachment_name,photo_path,created_at,disposition,
           customer_response,response_remarks,response_status,response_status_note,response_assignee_id,response_updated_at,response_updated_by,objection_category,objection_status)
@@ -1597,10 +1715,11 @@ router.post('/:id/call-log', blockInsideSalesSalesActivity, require('../middlewa
     callActionId=persistCall();
   } catch (err) { discardFile(); throw err; }
 
-  const isConnected = !NOT_CONNECTED_DISPOSITIONS.includes(disposition) && disposition !== 'followup_not_connected';
+  const isConnected = !NOT_CONNECTED_DISPOSITIONS.includes(disposition) && disposition !== 'followup_not_connected' && !wrongNumber;
+  if (wrongNumber) require('../services/lead-first-contact-sla').pauseForNumberCheck(lead.id, req.user.id, now);
   recordLeadActivity({
     leadId: lead.id,
-    eventType: isConnected ? 'customer_responded' : 'contact_attempted',
+    eventType: isConnected ? 'customer_responded' : wrongNumber ? 'number_marked_wrong' : 'contact_attempted',
     userId: req.user.id,
     channel: 'Call',
     notes: fullNote,
@@ -1630,7 +1749,7 @@ router.post('/:id/call-log', blockInsideSalesSalesActivity, require('../middlewa
     const planned = ['followup_required', 'followup_not_connected'].includes(disposition) && next_action ? String(next_action).trim().replace(/[<>]/g, '').slice(0, 80) : '';
     const responseDefinition = RESPONSES[customerResponse];
     const taskType = responseDefinition && responseDefinition.task || 'Follow-up Call';
-    const taskId = upsertFollowUpTask(lead.id, followUpOwner, callbackTs, customerResponse ? `${responseDefinition.label}: ${responseRemarks || responseNextAction}` : (planned || config.label), taskType,
+    const taskId = upsertFollowUpTask(lead.id, followUpOwner, callbackTs, quoteCall && !customerResponse ? `Quotation ${quoteCall.quotation_id}, day ${quoteCall.day}: ${quoteCall.last ? 'ask if the customer is still interested' : `ask for the customer's decision (last time: ${config.label})`}` : customerResponse ? `${responseDefinition.label}: ${responseRemarks || responseNextAction}` : (planned || config.label), taskType,
       customerResponse ? responseNextAction : planned || null, customerResponse ? callActionId : null);
     if (customerResponse && taskId) {
       const responseTask = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
@@ -1638,6 +1757,9 @@ router.post('/:id/call-log', blockInsideSalesSalesActivity, require('../middlewa
       audit(req.user.id, 'followup_scheduled', 'task', taskId, { lead_id: lead.id, source_action_id: callActionId, response: customerResponse, due_at: callbackTs });
     }
   }
+  // 18 Dec 2026 (Batch 4): the follow-up call that was due has been made (the customer answered), so it is ticked off by
+  // itself - as long as the enquiry has its own next step, so no customer is left without one.
+  if (!noAnswer.closed && !unanswered && !wrongNumber && disposition !== 'language_barrier' && !(Number.isFinite(callbackTs) && callbackTs > now)) completeDueFollowUp(lead.id, req.user, config.label, now);
   if (customerResponse) {
     audit(req.user.id, 'customer_response_recorded', 'lead_action', callActionId, { lead_id: lead.id, response: customerResponse, response_status: responseStatus, assignee_id: lead.owner_id || req.user.id, objection_category: objectionCategory || null });
   }
@@ -1685,17 +1807,56 @@ router.post('/:id/call-log', blockInsideSalesSalesActivity, require('../middlewa
     } catch (e) { console.warn('[Call-Log] payment follow-up:', e.message); }
   }
 
+  if (targetStatus !== lead.status) auditStage(req.user, lead, targetStatus, `Call outcome: ${config.label}${loss_reason ? ` (${String(loss_reason).trim().slice(0, 120)})` : ''}`, 'call');
+  if (targetStatus === 'lost' && lead.status !== 'lost') closeOpenFollowUps(lead.id, req.user.id, `Enquiry closed: ${config.label}`);
   audit(req.user.id, 'call_logged', 'lead', lead.id, { direction, disposition, callbackTs, next_action, call_id, call_action_id:callActionId });
   if (disposition==='cost_high') audit(req.user.id,'price_objection_submitted','lead_action',callActionId,{lead_id:lead.id,quotation_ref:interactionData.price_objection.quotation_ref,has_budget:interactionData.price_objection.customer_budget!=null,has_competitor_price:interactionData.price_objection.competitor_price!=null,has_attachment:!!req.file});
   const updated = db.prepare('SELECT * FROM leads WHERE id = ?').get(lead.id);
   if (noAnswer.handed_to) notifyNewEnquiryOwner(updated, noAnswer.handed_to);
   // Thank-you / missed-call message to the customer (owner, 3 Nov 2026): e-mail automatically, WhatsApp one tap.
   const customerMessage = require('../services/customer-touchpoints').afterCall(updated, disposition, callbackTs, req.user.id);
-  res.status(201).json({ ...withOwnerName(updated), customer_message: customerMessage, no_answer: noAnswer, payment, call_action_id:callActionId });
+  res.status(201).json({ ...withOwnerName(updated), contact_status: contactStatus.statusOf(updated), next_try_at: unanswered && !noAnswer.closed ? callbackTs : null, next_try_automatic: autoNextTry && !noAnswer.closed, auto_tries_used_up: ladderExhausted,
+    quotation_call: quoteCall ? { quotation_id: quoteCall.quotation_id, day: quoteCall.day, at: quoteCall.at, last: quoteCall.last } : null,
+    customer_message: customerMessage, no_answer: noAnswer, payment, call_action_id:callActionId });
 });
 
+/** Completes the enquiry's follow-up call that was due today or earlier, when the next step comes from the enquiry's stage. */
+function completeDueFollowUp(leadId, user, outcome, now = Date.now()) {
+  try {
+    const l = db.prepare('SELECT owner_id FROM leads WHERE id = ?').get(leadId); if (!l || !l.owner_id) return 0;
+    const row = (require('../services/se-workboard').board({ id: l.owner_id }, now, { leadId }).rows || [])[0];
+    if (!row || row.stage === 'followup' || row.stage === 'new') return 0;
+    const due = db.prepare("SELECT * FROM tasks WHERE lead_id = ? AND type = ? AND status IN ('open', 'scheduled', 'overdue') AND due_date <= ?").all(leadId, FOLLOW_UP_TASK_TYPE, getTodayKolkataISO(new Date(now)));
+    for (const t of due) {
+      db.prepare("UPDATE tasks SET status = 'completed', outcome = ?, completed_at = ?, completed_by = ?, updated_at = ? WHERE id = ?").run(outcome, now, user.id, now, t.id);
+      audit(user.id, 'followup_completed', 'task', t.id, { lead_id: leadId, outcome, automatic: 'call_logged' });
+    }
+    return due.length;
+  } catch (e) { console.warn('[Call-Log] follow-up not completed:', e.message); return 0; }
+}
+
 const NO_ANSWER_DISPOSITIONS = ['rnr', 'no_answer', 'busy_callback', 'switched_off', 'not_reachable', 'followup_not_connected'];
+// 21 Dec 2026 (owner rule: do not close enquiries automatically; audit decision D3): after `no_answer_close_after` unanswered
+// calls the CRM prepares a close request for the State Head (Close / Keep open) instead of closing. no_answer_close_mode
+// 'auto' (Super Admin assignment rules) restores the old automatic close.
+let closeColsReady = false;
+function ensureCloseRequestCols() {
+  if (closeColsReady) return;
+  for (const c of ['close_proposed_at INTEGER', 'close_proposed_count INTEGER', 'close_kept_at INTEGER']) { try { db.exec(`ALTER TABLE leads ADD COLUMN ${c}`); } catch (_) { /* exists */ } }
+  closeColsReady = true;
+}
+function closeNotReachable(lead, actorId, count, disposition, now, targetStatus, how = 'automatic') {
+  const tried = String(lead.no_connect_tried_owners || '');
+  db.prepare("UPDATE leads SET status = 'lost', callback_at = NULL, no_connect_count = ?, no_connect_tried_owners = ? WHERE id = ?").run(count, tried, lead.id);
+  db.prepare(`UPDATE tasks SET status = 'cancelled', outcome = COALESCE(outcome, 'Enquiry closed: not reachable'), updated_at = ?
+    WHERE lead_id = ? AND status IN ('open', 'scheduled', 'overdue') AND type != ?`).run(now, lead.id, PAYMENT_CALL_TYPE);
+  db.prepare('INSERT INTO lead_actions (lead_id, user_id, type, notes, created_at, disposition) VALUES (?,?,?,?,?,?)')
+    .run(lead.id, actorId, 'note', `Closed as lost: not reachable after ${count} unanswered calls in a row`, now + 1, disposition);
+  audit(actorId, 'lead_closed_not_reachable', 'lead', lead.id, { unanswered_in_a_row: count, how });
+  auditStage({ id: actorId }, db.prepare('SELECT id, ? AS status FROM leads WHERE id = ?').get(targetStatus || lead.status, lead.id), 'lost', `Not reachable after ${count} unanswered calls in a row`, how);
+}
 function applyNoAnswerRule(lead, disposition, targetStatus, actorId, now) {
+  ensureCloseRequestCols();
   const assignmentService = require('../services/lead-assignment');
   return assignmentService.withAssignmentLock(() => {
   lead = db.prepare('SELECT * FROM leads WHERE id=?').get(lead.id) || lead;
@@ -1712,19 +1873,34 @@ function applyNoAnswerRule(lead, disposition, targetStatus, actorId, now) {
   Object.assign(result, { handover_after: handoverAfter, close_after: closeAfter });
   const count = (Number(lead.no_connect_count) || 0) + 1;
   result.count = count;
+  // 18 Dec 2026 (owner): "for existing customers at later sales stages, an unanswered call must not move their sales stage
+  // backwards". Hand-over (back to Assigned) and closing as not reachable apply only before the first real contact.
+  if (require('../services/contact-status').reached(lead)) {
+    db.prepare('UPDATE leads SET no_connect_count = ? WHERE id = ?').run(count, lead.id);
+    result.later_stage = true; return result;
+  }
   const tried = String(lead.no_connect_tried_owners || '').split(',').filter(Boolean).map(Number);
   if (lead.owner_id && !tried.includes(Number(lead.owner_id))) tried.push(Number(lead.owner_id));
   if (count >= closeAfter) {
-    result.closed = true;
-    db.prepare("UPDATE leads SET status = 'lost', callback_at = NULL, no_connect_count = ?, no_connect_tried_owners = ? WHERE id = ?").run(count, tried.join(','), lead.id);
-    db.prepare(`UPDATE tasks SET status = 'cancelled', outcome = COALESCE(outcome, 'Enquiry closed: not reachable'), updated_at = ?
-      WHERE lead_id = ? AND status IN ('open', 'scheduled', 'overdue') AND type != ?`).run(now, lead.id, PAYMENT_CALL_TYPE);
-    db.prepare('INSERT INTO lead_actions (lead_id, user_id, type, notes, created_at, disposition) VALUES (?,?,?,?,?,?)')
-      .run(lead.id, actorId, 'note', `Closed as lost: not reachable after ${count} unanswered calls in a row`, now + 1, disposition);
-    audit(actorId, 'lead_closed_not_reachable', 'lead', lead.id, { unanswered_in_a_row: count });
+    if (rules.no_answer_close_mode === 'auto') {
+      result.closed = true;
+      closeNotReachable({ ...lead, no_connect_tried_owners: tried.join(',') }, actorId, count, disposition, now, targetStatus, 'automatic');
+      return result;
+    }
+    db.prepare('UPDATE leads SET no_connect_count = ?, no_connect_tried_owners = ? WHERE id = ?').run(count, tried.join(','), lead.id);
+    result.close_proposed = true;
+    if (!lead.close_proposed_at) {
+      db.prepare('UPDATE leads SET close_proposed_at = ?, close_proposed_count = ? WHERE id = ? AND close_proposed_at IS NULL').run(now, count, lead.id);
+      db.prepare('INSERT INTO lead_actions (lead_id, user_id, type, notes, created_at, disposition) VALUES (?,?,?,?,?,?)')
+        .run(lead.id, actorId, 'note', `Not answered ${count} times in a row: close request sent to the State Head (the enquiry stays open until they decide)`, now + 1, disposition);
+      audit(actorId, 'lead_close_proposed', 'lead', lead.id, { unanswered_in_a_row: count });
+      try { require('./notifications').notifyLeadCloseRequest(lead, count); } catch (e) { console.warn('[no-answer] close request notice:', e.message); }
+    }
     return result;
   }
-  if (count % handoverAfter === 0) {
+  // 21 Dec 2026 (owner decision D9: "no automatic closure or reassignment"): the fresh-voice hand-over runs only when the
+  // Super Admin switches it on (assignment rules no_answer_handover_enabled, off by default).
+  if (rules.no_answer_handover_enabled === true && count % handoverAfter === 0) {
     const candidates = stateSalesStaffIds(lead.state, lead.city, lead.product).filter((id) => !tried.includes(Number(id)));
     const next = assignmentService.choose(lead, { candidateIds: candidates });
     if (next) {
@@ -1817,7 +1993,7 @@ function languageSpeakers(language, excludeId) {
     .all().filter((u) => Number(u.id) !== Number(excludeId) && languages.speaks(u, language));
 }
 router.get('/languages', (req, res) => {
-  res.json({ languages: languages.LANGUAGES.map((name) => ({ name, speakers: languageSpeakers(name, req.user.id).length })) });
+  res.json({ languages: languages.activeLanguages().map((name) => ({ name, speakers: languageSpeakers(name, req.user.id).length })) });
 });
 // POST /api/leads/:id/language-handover { language, note }: the customer cannot talk in the salesman's language. The
 // enquiry goes to another active Sales Engineer who speaks it (same state first, then anywhere; lightest load), with a
@@ -2002,6 +2178,24 @@ router.patch('/:id/machine-type', requireModulePermission('enquiries_leads', 'E'
   } catch (e) { res.status(e.status || 500).json({ error: e.status ? e.message : 'Could not save the machine type' }); }
 });
 
+// Guided next step (18 Dec 2026, Sales Engineer Batch 2, services/next-action.js): what happened, what to do now, what the
+// CRM does by itself, who is responsible, when it is due, waiting for which team. Read-only; same access as the enquiry.
+router.get('/:id/next-action', requireModulePermission('enquiries_leads', 'V'), (req, res) => {
+  const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(req.params.id);
+  if (!lead) return res.status(404).json({ error: 'Enquiry not found' });
+  if (!isLeadVisible(lead, req.user)) return res.status(403).json({ error: 'This enquiry is outside your access scope' });
+  const alerts = require('../services/system-failure-alerts');
+  try {
+    const out = require('../services/next-action').forLead(req.user, lead.id);
+    alerts.noteSuccess('se_next_step');
+    res.json(out);
+  } catch (e) {
+    console.error('[next-action]', lead.id, e);
+    alerts.noteFailure('se_next_step', e);
+    res.status(500).json({ error: 'The next step could not be worked out just now. Everything else in this window works.' });
+  }
+});
+
 router.get('/:id', requireModulePermission('enquiries_leads', 'V'), (req, res) => {
   const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(req.params.id);
   if (!lead) return res.status(404).json({ error: 'Lead not found' });
@@ -2012,6 +2206,7 @@ router.get('/:id', requireModulePermission('enquiries_leads', 'V'), (req, res) =
   const showMoney = require('../services/rbac-discount-engine').checkModulePermission(req.user, 'accounts_payments', 'V');
   try { out.pipeline = require('../services/lead-pipeline').leadPipeline(lead, { lossReason: out.loss_reason, showMoney }); } catch (_) { out.pipeline = null; }
   try { const mt = machineType.attach([{ ...lead }])[0]; Object.assign(out, { machine_type: mt.machine_type, machine_type_label: mt.machine_type_label, machine_type_auto: mt.machine_type_auto, machine_type_detected: mt.machine_type_detected }); } catch (_) { /* optional */ }
+  try { out.contact_status = require('../services/contact-status').statusOf(lead); } catch (_) { out.contact_status = null; }
   res.json(out);
 });
 
@@ -2026,38 +2221,68 @@ const LEAD_STATUS_TRANSITIONS = {
   lost: ['new'],
 };
 
-router.patch('/:id', requireModulePermission('enquiries_leads', 'E'), (req, res) => {
-  // 3 Dec 2026 (owner, State Head review): moving an enquiry's stage is the enquiry_stage_change right (the State Head
-  // monitors stages and escalates instead; the Super Admin can grant it). Other edits are unchanged.
-  if (req.body && req.body.status !== undefined) {
-    const cur = db.prepare('SELECT status FROM leads WHERE id = ?').get(req.params.id);
-    // 11 Dec 2026 (owner decision): Inside Sales never moves the sales stage - a move to "contacted" would also stop the
-    // Sales Engineer's first-contact timer. This holds even if the role matrix grants the stage right.
-    if (cur && String(req.body.status) !== String(cur.status) && req.user.tier === 'inside_sales') {
-      return res.status(403).json({ error: 'The sales stage is changed by the Sales Engineer handling the enquiry. Inside Sales can correct details, verify the location or reassign it.', code: 'INSIDE_SALES_ACTIVITY_READ_ONLY' });
-    }
-    if (cur && String(req.body.status) !== String(cur.status) && !require('../services/rbac-discount-engine').checkModulePermission(req.user, 'enquiry_stage_change', 'E')) {
-      return res.status(403).json({ error: 'Changing the stage is done by the Sales Engineer handling the enquiry. Raise an escalation if it needs attention.', module: 'enquiry_stage_change' });
-    }
+/**
+ * 18 Dec 2026 (owner decision D2): the stage follows the recorded work (a call, a sent quotation, an order), never a
+ * button. Every change is kept with the previous stage, the new stage, who, when and why.
+ */
+function auditStage(user, lead, to, reason, how) {
+  audit(user && user.id ? user.id : null, 'lead_status_changed', 'lead', lead.id, { from: lead.status, to, previous_stage: lead.status, new_stage: to, reason: reason || null, how,
+    employee_id: user && user.id ? user.id : null, employee: user && user.name ? user.name : null, changed_at: Date.now() });
+}
+/** A closed enquiry has no more planned calls (payment calls of an existing order stay). */
+function closeOpenFollowUps(leadId, actorId, why) {
+  const now = Date.now();
+  const open = db.prepare("SELECT id FROM tasks WHERE lead_id = ? AND status IN ('open', 'scheduled', 'overdue') AND type != ?").all(leadId, PAYMENT_CALL_TYPE);
+  for (const t of open) {
+    db.prepare("UPDATE tasks SET status = 'cancelled', outcome = COALESCE(outcome, ?), cancelled_at = ?, cancelled_by = ?, updated_at = ? WHERE id = ?").run(why, now, actorId || null, now, t.id);
+    audit(actorId || null, 'followup_cancelled', 'task', t.id, { lead_id: leadId, reason: why });
   }
+  db.prepare('UPDATE leads SET callback_at = NULL WHERE id = ?').run(leadId);
+  return open.length;
+}
+const STAGE_ADMIN = (user) => user.role === 'admin' || user.tier === 'super_admin';
+const STAGE_NAMES = { new: 'New', assigned: 'Assigned', contacted: 'Contacted', quoted: 'Quotation sent', won: 'Order won', lost: 'Lost' };
+router.patch('/:id', requireModulePermission('enquiries_leads', 'E'), (req, res) => {
+  const body = req.body || {};
   const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(req.params.id);
+  const changing = lead && body.status !== undefined && String(body.status) !== String(lead.status);
+  // 11 Dec 2026 (owner decision): Inside Sales never moves the sales stage, whatever the role matrix says.
+  if (changing && req.user.tier === 'inside_sales') {
+    return res.status(403).json({ error: 'The sales stage is changed by the Sales Engineer handling the enquiry. Inside Sales can correct details, verify the location or reassign it.', code: 'INSIDE_SALES_ACTIVITY_READ_ONLY' });
+  }
   if (!lead) return res.status(404).json({ error: 'Lead not found' });
   if (!isLeadVisible(lead, req.user)) return res.status(403).json({ error: 'This lead is outside your access scope' });
-  const { status } = req.body;
+  const { status } = body;
   if (!LEAD_STATUSES.includes(status)) return res.status(400).json({ error: 'Invalid status' });
   if (status === lead.status) return res.json(withOwnerName(lead));
+  // D2 (18 Dec 2026): only a manager holding the stage right may correct a stage. This holds for every other role even if
+  // the role matrix grants the right.
+  if (!STAGE_ADMIN(req.user) && !MANAGEMENT_TIERS.includes(req.user.tier)) {
+    return res.status(403).json({ error: 'The stage moves by itself when you record the work: log the call, send the quotation, or confirm the order. To close an enquiry, log the call as "Not interested" with the reason.', code: 'STAGE_FOLLOWS_ACTIVITY' });
+  }
+  if (!STAGE_ADMIN(req.user) && !require('../services/rbac-discount-engine').checkModulePermission(req.user, 'enquiry_stage_change', 'E')) {
+    return res.status(403).json({ error: 'Changing the stage is done by the Sales Engineer handling the enquiry. Raise an escalation if it needs attention.', module: 'enquiry_stage_change' });
+  }
   if (!(LEAD_STATUS_TRANSITIONS[lead.status] || []).includes(status)) {
     return res.status(409).json({ error: `Lead cannot move from ${lead.status} to ${status}` });
   }
+  // An order comes from an accepted quotation; a hand-set "won" would be a win without an order.
+  if (status === 'won' && !db.prepare('SELECT 1 FROM orders WHERE lead_id = ?').get(lead.id)) {
+    return res.status(409).json({ error: 'Order won is set when the order is confirmed from the accepted quotation.' });
+  }
+  const reason = String(body.reason || '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 500);
+  if (reason.length < 5) return res.status(400).json({ error: status === 'lost' ? 'Write why this enquiry is lost (at least 5 characters).' : 'Write the reason for correcting the stage (at least 5 characters).', code: 'STAGE_REASON_REQUIRED' });
   const now = Date.now();
-  const firstContact = (status !== 'new' && status !== 'assigned') ? now : null;
-  db.prepare('UPDATE leads SET status = ?, first_contacted_at = COALESCE(first_contacted_at, ?) WHERE id = ?')
-    .run(status, firstContact, lead.id);
-  if (['contacted', 'quoted', 'won'].includes(status)) require('../services/lead-first-contact-sla').markValidContact(lead.id, now);
-  audit(req.user.id, 'lead_status_changed', 'lead', lead.id, { from: lead.status, to: status });
-  if (status === 'won' && lead.status !== 'won') requestFeedback('lead_closed', 'lead', lead.id, lead.id);
-  const updatedRow = db.prepare('SELECT * FROM leads WHERE id = ?').get(lead.id);
-  res.json(withOwnerName(updatedRow));
+  // A correction is not a customer contact: the first-contact deadline is not touched.
+  db.transaction(() => {
+    db.prepare('UPDATE leads SET status = ? WHERE id = ?').run(status, lead.id);
+    db.prepare('INSERT INTO lead_actions (lead_id, user_id, type, notes, created_at) VALUES (?,?,?,?,?)')
+      .run(lead.id, req.user.id, 'note', `Stage corrected: ${STAGE_NAMES[lead.status] || lead.status} to ${STAGE_NAMES[status] || status}. Reason: ${reason}`, now);
+    if (status === 'lost') closeOpenFollowUps(lead.id, req.user.id, 'Enquiry closed as lost by a manager');
+  })();
+  recordLeadActivity({ leadId: lead.id, eventType: 'stage_corrected', userId: req.user.id, channel: 'Desk', notes: reason, metadata: { from: lead.status, to: status, reason, ...(status === 'lost' ? { loss_reason: reason } : {}) } });
+  auditStage(req.user, lead, status, reason, 'manager_correction');
+  res.json(withOwnerName(db.prepare('SELECT * FROM leads WHERE id = ?').get(lead.id)));
 });
 
 // -- Call disposition (replaces manual status-picking in the Enquiries table for the calling
@@ -2130,6 +2355,9 @@ router.patch('/:id/disposition', blockInsideSalesSalesActivity, require('../midd
   const { disposition, callback_at, remarks, loss_reason } = req.body;
   const config = DISPOSITIONS[disposition];
   if (!config) return res.status(400).json({ error: 'Invalid disposition' });
+  // 18 Dec 2026 (B4): a customer is never closed as lost without a reason, on any path.
+  if (config.status === 'lost' && !['won', 'lost'].includes(lead.status) && String(loss_reason || '').trim().length < 3) return res.status(400).json({ error: 'Choose a reason before closing this enquiry as lost.', code: 'LOSS_REASON_REQUIRED' });
+  const wrongNumber = disposition === 'wrong_number';
   // 13 Dec 2026 (SE corrections D4): a call outcome needs a call, and the number is with Inside Sales to verify. A reply
   // that came another way (e-mail, the customer calling in) is logged with Log Response / an incoming call.
   if (lead.disposition === 'wrong_number') return res.status(409).json({ error: 'This number is marked wrong and is with Inside Sales to verify. Calling resumes when they confirm or correct it. Log a reply that came by e-mail or an incoming call with Log Response.', code: 'NUMBER_TO_VERIFY' });
@@ -2141,29 +2369,31 @@ router.patch('/:id/disposition', blockInsideSalesSalesActivity, require('../midd
   let newOwnerId = null;
   let triedOwnersStr = lead.no_connect_tried_owners;
 
+  // 18 Dec 2026 (owner): an unanswered call is an attempt, not a contact. The next try is the engineer's chosen time or,
+  // without one, set automatically inside office hours. Rotation to a fresh voice and closing after the configured tries
+  // are first-contact rules only: a customer already reached keeps their stage and their engineer.
+  const laterStage = require('../services/contact-status').reached(lead);
   if (NOT_CONNECTED_DISPOSITIONS.includes(disposition)) {
     noConnectCount += 1;
     const triedIds = (triedOwnersStr || '').split(',').filter(Boolean).map(Number);
     if (lead.owner_id && !triedIds.includes(lead.owner_id)) triedIds.push(lead.owner_id);
+    if (callback_at) {
+      const chosenTs = new Date(callback_at).getTime();
+      if (!Number.isFinite(chosenTs) || chosenTs <= Date.now()) return res.status(400).json({ error: 'Choose a call-back time in the future, or leave it empty and the CRM sets the next try.' });
+      callbackTs = chosenTs;
+    } else callbackTs = require('../services/contact-status').nextTryAt(Date.now(), lead.owner_id);
+    triedOwnersStr = triedIds.join(',');
 
-    if (noConnectCount < rules.no_connect_max_attempts) {
+    if (!laterStage && noConnectCount < rules.no_connect_max_attempts) {
       const candidateIds = stateSalesStaffIds(lead.state, lead.city, lead.product).filter((id) => !triedIds.includes(id));
       const next = pickLeastLoadedStaff(null, candidateIds, { place: { city: lead.city, state: lead.state, pincode: lead.pincode, lat: lead.geo_lat, lng: lead.geo_lng } });
       if (next) {
-        if (AUTO_RETRY_NO_CONNECT.includes(disposition)) {
-          callbackTs = Date.now() + rules.no_connect_retry_days * 24 * 60 * 60 * 1000;
-        } else {
-          callbackTs = callback_at ? new Date(callback_at).getTime() : NaN;
-          if (!Number.isFinite(callbackTs) || callbackTs <= Date.now()) {
-            return res.status(400).json({ error: 'A valid future callback date/time is required for this disposition' });
-          }
-        }
+        if (AUTO_RETRY_NO_CONNECT.includes(disposition)) callbackTs = Date.now() + rules.no_connect_retry_days * 24 * 60 * 60 * 1000;
         newOwnerId = next.id;
         willRotate = true;
         triedOwnersStr = triedIds.join(',');
       }
-      // No fresh Sales Engineer left to try in this state/city — fall through and close it out
-      // below rather than looping the same person against the intent of "a different person".
+      // No fresh Sales Engineer free in this state/city: the same engineer tries again at the next try time.
     }
   } else {
     // Any connect disposition breaks a no-connect streak — the customer engaged again.
@@ -2187,9 +2417,14 @@ router.patch('/:id/disposition', blockInsideSalesSalesActivity, require('../midd
   // pipeline (quotation win, explicit status change) — they only move new/assigned/contacted forward.
   // A no-connect outcome either rotates to a fresh owner (status back to 'assigned', a clean
   // slate for them) or exhausts and closes as 'lost' — it never just sits at 'contacted' forever.
+  const exhausted = NOT_CONNECTED_DISPOSITIONS.includes(disposition) && !laterStage && noConnectCount >= rules.no_connect_max_attempts;
   let nextStatus = ['won', 'lost'].includes(lead.status)
     ? lead.status
-    : NOT_CONNECTED_DISPOSITIONS.includes(disposition) ? (willRotate ? 'assigned' : 'lost') : config.status;
+    : NOT_CONNECTED_DISPOSITIONS.includes(disposition) ? (willRotate ? 'assigned' : exhausted ? 'lost' : lead.status) : wrongNumber ? lead.status : config.status;
+  // "Not connected - follow-up planned" is also an unanswered call: it never moves the stage and never counts as contact.
+  const plannedNoAnswer = !NOT_CONNECTED_DISPOSITIONS.includes(disposition) && require('../services/contact-status').isUnanswered(disposition);
+  if (plannedNoAnswer && !['won', 'lost'].includes(lead.status)) nextStatus = lead.status;
+  if (nextStatus === 'lost') callbackTs = null;
   const slaHours = lead.sla_hours || 4;
   let assignedEmployee = null;
   const assignment = require('../services/lead-assignment');
@@ -2208,23 +2443,29 @@ router.patch('/:id/disposition', blockInsideSalesSalesActivity, require('../midd
         if (applied.assigned) { assignedEmployee = next; newOwnerId = next.id; }
         else return { conflict: true };
       } else {
-        willRotate = false; newOwnerId = null; callbackTs = null; nextStatus = 'lost';
+        // Nobody fresh is free at this moment: the same engineer keeps it and tries again at the next try time.
+        willRotate = false; newOwnerId = null; nextStatus = lead.status;
       }
     }
     const updated = db.prepare(`UPDATE leads SET disposition = ?, disposition_updated_at = ?, callback_at = ?, status = ?,
       no_connect_count = ?, no_connect_tried_owners = ?, first_contacted_at = COALESCE(first_contacted_at, ?)
-      WHERE id = ? AND owner_id IS ?`).run(disposition, now, callbackTs, nextStatus, noConnectCount, triedOwnersStr, now, lead.id, newOwnerId || lead.owner_id || null);
+      WHERE id = ? AND owner_id IS ?`).run(disposition, now, callbackTs, nextStatus, noConnectCount, triedOwnersStr, wrongNumber ? null : now, lead.id, newOwnerId || lead.owner_id || null);
     return updated.changes ? { saved: true } : { conflict: true };
   });
   if (!saved.saved) return res.status(409).json({ error: 'The enquiry assignment changed while saving this call. Refresh and try again.' });
-  if (!NOT_CONNECTED_DISPOSITIONS.includes(disposition) && disposition !== 'wrong_number') require('../services/lead-first-contact-sla').markValidContact(lead.id, now);
+  if (!NOT_CONNECTED_DISPOSITIONS.includes(disposition) && !plannedNoAnswer && !wrongNumber) require('../services/lead-first-contact-sla').markValidContact(lead.id, now);
+  if (wrongNumber) require('../services/lead-first-contact-sla').pauseForNumberCheck(lead.id, req.user.id, now);
+  if (nextStatus !== lead.status) auditStage(req.user, lead, nextStatus, `Call outcome: ${config.label}${loss_reason ? ` (${String(loss_reason).trim().slice(0, 120)})` : ''}`, 'call');
+  if (nextStatus === 'lost' && lead.status !== 'lost') closeOpenFollowUps(lead.id, req.user.id, `Enquiry closed: ${config.label}`);
 
   const invalidTag = disposition === 'wrong_number' ? ' [Invalid Phone Number]' : '';
   let noteText = remarks && remarks.trim() ? `${config.label}${invalidTag} — ${remarks.trim()}` : `${config.label}${invalidTag}`;
   if (NOT_CONNECTED_DISPOSITIONS.includes(disposition)) {
-    noteText += willRotate
-      ? ` (attempt ${noConnectCount} of ${rules.no_connect_max_attempts} — handed to a different Sales Engineer)`
-      : ' (final — closed as lost after ' + noConnectCount + ' attempt' + (noConnectCount === 1 ? '' : 's') + ')';
+    const tryAt = callbackTs ? new Date(callbackTs).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+    noteText += nextStatus === 'lost'
+      ? ' (final — closed as lost after ' + noConnectCount + ' attempt' + (noConnectCount === 1 ? '' : 's') + ')'
+      : willRotate ? ` (attempt ${noConnectCount} of ${rules.no_connect_max_attempts} — handed to a different Sales Engineer, next try ${tryAt})`
+        : ` (attempt ${noConnectCount}${laterStage ? '' : ` of ${rules.no_connect_max_attempts}`} — next try ${tryAt})`;
   }
   db.prepare(`INSERT INTO lead_actions (lead_id, user_id, type, notes, next_followup_at, created_at, disposition)
     VALUES (?,?,?,?,?,?,?)`).run(lead.id, req.user.id, 'call', noteText, callbackTs || (callback_at || null), now, disposition || null);
@@ -2234,10 +2475,13 @@ router.patch('/:id/disposition', blockInsideSalesSalesActivity, require('../midd
   }
 
   if (callbackTs) upsertFollowUpTask(lead.id, newOwnerId || lead.owner_id, callbackTs, config.label);
+  if (NOT_CONNECTED_DISPOSITIONS.includes(disposition) || plannedNoAnswer) {
+    try { recordLeadActivity({ leadId: lead.id, eventType: 'contact_attempted', userId: req.user.id, channel: 'Call', notes: noteText, metadata: { disposition, task_due_at: callbackTs || null } }); } catch (_) { /* the call row is the record */ }
+  }
 
   const updated = db.prepare('SELECT * FROM leads WHERE id = ?').get(lead.id);
   if (newOwnerId) notifyNewEnquiryOwner(updated, newOwnerId);
-  res.json(withOwnerName(updated));
+  res.json({ ...withOwnerName(updated), contact_status: require('../services/contact-status').statusOf(updated), next_try_at: NOT_CONNECTED_DISPOSITIONS.includes(disposition) ? callbackTs || null : null });
 });
 
 // GET /api/leads/:id/eligible-engineers - lists candidate sales engineers for reassignment
@@ -2761,8 +3005,24 @@ router.get('/:id/documents', requireModulePermission('enquiries_leads', 'V'), (r
   const lead_documents = db.prepare('SELECT * FROM lead_documents WHERE lead_id = ? ORDER BY created_at DESC').all(lead.id)
     .map((f) => shape({ ...f, source: 'lead_document', download_url: `${base}/documents/${f.id}/download` }));
 
+  // 19 Dec 2026 (dealer audit E10): files a dealer uploaded in the dealer portal on this enquiry, its orders or its service
+  // tickets. They were visible only to the dealer. Read-only here; same lead scope as every other group.
+  let dealer_uploads = [];
+  try {
+    const orderIds = db.prepare('SELECT id FROM orders WHERE lead_id = ?').all(lead.id).map((r) => String(r.id));
+    let ticketIds = []; try { ticketIds = db.prepare('SELECT id FROM service_complaints WHERE lead_id = ?').all(lead.id).map((r) => String(r.id)); } catch (_) { ticketIds = []; }
+    const inQ = (a) => a.map(() => '?').join(',') || "''";
+    // 23 Dec 2026 (owner decision H): customer-level and spare-request uploads reach the enquiry through dealer_uploads.lead_id
+    // (set when the dealer uploads); a customer's file also shows on the customer's first enquiry (its customer key).
+    let hasLeadCol = false; try { hasLeadCol = db.prepare('PRAGMA table_info(dealer_uploads)').all().some((c) => c.name === 'lead_id'); } catch (_) { hasLeadCol = false; }
+    dealer_uploads = db.prepare(`SELECT * FROM dealer_uploads WHERE (entity_type = 'enquiry' AND entity_id = ?) OR (entity_type = 'order' AND entity_id IN (${inQ(orderIds)})) OR (entity_type = 'service' AND entity_id IN (${inQ(ticketIds)})) OR (entity_type = 'customer' AND entity_id = ?)${hasLeadCol ? ' OR lead_id = ?' : ''} ORDER BY uploaded_at DESC`)
+      .all(lead.id, ...orderIds, ...ticketIds, lead.id, ...(hasLeadCol ? [lead.id] : []))
+      .map((f) => shape({ id: f.id, original_name: `${f.original_name}${f.entity_type !== 'enquiry' ? ` (${f.entity_type} ${f.entity_id})` : ''}${f.category ? ` - ${f.category}` : ''}`, uploaded_by: f.uploaded_by, created_at: f.uploaded_at, file_size: f.size, source: 'dealer_upload', download_url: `${base}/dealer-uploads/${f.id}/download` }));
+  } catch (_) { dealer_uploads = []; /* the dealer portal tables are created on first use */ }
+
   const groups = [
     { key: 'lead_document', label: 'Lead Documents', description: 'Anything you attach to this lead.', editable: true, files: lead_documents },
+    { key: 'dealer_upload', label: 'From the dealer', description: 'Uploaded by the dealer in the dealer portal.', editable: false, files: dealer_uploads },
     { key: 'technical_data', label: 'Technical Data', description: 'Plant layouts and specification sheets (TIDS).', editable: false, files: technical_data },
     { key: 'email_attachment', label: 'Email Attachments', description: 'Files that arrived with an inbound email enquiry.', editable: false, files: email_attachments },
     { key: 'quotation', label: 'Quotation Documents', description: 'Attached to quotations raised for this lead.', editable: false, files: quotation_files },
@@ -2847,12 +3107,45 @@ router.get('/:id/documents/:docId/download', requireModulePermission('enquiries_
   res.sendFile(absolute);
 });
 
+// GET /api/leads/:id/dealer-uploads/:uploadId/download — a dealer's upload on this enquiry, its orders or its service
+// tickets (19 Dec 2026, dealer audit E10). Same lead scope as the list; the path stays inside uploads/dealer-portal.
+router.get('/:id/dealer-uploads/:uploadId/download', requireModulePermission('enquiries_leads', 'V'), (req, res) => {
+  const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(req.params.id);
+  if (!lead || !isLeadVisible(lead, req.user)) return res.status(404).end();
+  let row = null;
+  try { row = db.prepare('SELECT * FROM dealer_uploads WHERE id = ?').get(Number(req.params.uploadId)); } catch (_) { row = null; }
+  if (!row) return res.status(404).end();
+  const onLead = (row.entity_type === 'enquiry' && row.entity_id === lead.id)
+    || (row.entity_type === 'order' && !!db.prepare('SELECT 1 FROM orders WHERE id = ? AND lead_id = ?').get(row.entity_id, lead.id))
+    || (row.entity_type === 'service' && (() => { try { return !!db.prepare('SELECT 1 FROM service_complaints WHERE id = ? AND lead_id = ?').get(row.entity_id, lead.id); } catch (_) { return false; } })())
+    || (row.entity_type === 'customer' && row.entity_id === lead.id) || (!!row.lead_id && row.lead_id === lead.id); // 23 Dec 2026 (decision H): same rule as the list
+  if (!onLead) return res.status(404).end();
+  const safe = (n) => String(n || 'file').replace(/[^a-zA-Z0-9.\-_]/g, '_').slice(-80);
+  const absolute = uploadPaths.readPath('dealer-portal', ...String(row.path || '').split('/').map(safe));
+  if (!absolute || !uploadPaths.isInsideUploads(absolute) || !fs.existsSync(absolute)) return res.status(404).json({ error: 'File is no longer available on the server' });
+  audit(req.user.id, 'dealer_upload_downloaded', 'lead', lead.id, { upload_id: row.id, dealer_id: row.dealer_id });
+  res.setHeader('Content-Disposition', attachmentDisposition(row.original_name));
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.sendFile(absolute);
+});
+
 router.delete('/:id/documents/:docId', requireModulePermission('enquiries_leads', 'E'), (req, res) => {
   const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(req.params.id);
   if (!lead) return res.status(404).json({ error: 'Lead not found' });
   if (!isLeadVisible(lead, req.user)) return res.status(403).json({ error: 'This lead is outside your access scope' });
   const row = db.prepare('SELECT * FROM lead_documents WHERE id = ? AND lead_id = ?').get(req.params.docId, lead.id);
   if (!row) return res.status(404).end();
+  // 23 Dec 2026 (DEF-IS-29): the Edit right on enquiries is not a right to delete other people's evidence. A document is
+  // deleted by the person who uploaded it, the enquiry's Sales Engineer, a sales manager in scope or the Super Admin;
+  // Inside Sales only removes what it uploaded itself.
+  const me = req.user;
+  const mine = Number(row.uploaded_by) === Number(me.id);
+  const superAdmin = me.role === 'admin' || me.tier === 'super_admin';
+  const owner = me.tier !== 'inside_sales' && Number(lead.owner_id) === Number(me.id);
+  const manager = ['state_head', 'branch_head', 'sales_manager', 'sales_head', 'sales_director'].includes(me.tier);
+  if (!(mine || superAdmin || owner || manager)) {
+    return res.status(403).json({ error: 'Only the person who uploaded this document, the enquiry\'s Sales Engineer, a sales manager or the Super Admin can delete it.', code: 'DOCUMENT_DELETE_NOT_ALLOWED' });
+  }
   const absolute = uploadPaths.resolveStoredUploadsPath(row.file_path);
   if (absolute) fs.unlink(absolute, () => {});
   db.prepare('DELETE FROM lead_documents WHERE id = ?').run(row.id);
@@ -3035,6 +3328,8 @@ router.post('/:id/opt-out', blockInsideSalesSalesActivity, requireModulePermissi
 
 module.exports = router;
 module.exports.runSlaBreachSweep = runSlaBreachSweep;
+module.exports.ensureCloseRequestCols = ensureCloseRequestCols;
+module.exports.closeNotReachable = closeNotReachable;
 module.exports.nextId = nextId;
 module.exports.computeSlaHours = computeSlaHours;
 module.exports.pickLeastLoadedStaff = pickLeastLoadedStaff;
@@ -3182,6 +3477,9 @@ router.post('/:id/complete-details', requireModulePermission('enquiries_leads', 
 module.exports.normalizePhone = normalizePhone;
 module.exports.isValidEmail = isValidEmail;
 module.exports.visibleLeadsFilter = visibleLeadsFilter;
+module.exports.readVisibleLeads = readVisibleLeads; // 22 Dec 2026: the narrowed read of the enquiries a user may see
+module.exports.withVisibleLeadsCache = withVisibleLeadsCache; // 24 Dec 2026: one read per person for one desk / dashboard build
+module.exports.leadScopeSql = leadScopeSql;
 module.exports.DISPOSITIONS = DISPOSITIONS;
 module.exports.stateSalesStaffIds = stateSalesStaffIds;
 module.exports.stateServiceStaffIds = stateServiceStaffIds;
@@ -3196,3 +3494,6 @@ module.exports.managementScopeAllows = managementScopeAllows;
 module.exports.getLeadEngagementState = getLeadEngagementState;
 // 10 Dec 2026: read by the Super Admin Control Centre (Inside Sales > Enquiry Workflow) to show the enforced status rules.
 module.exports.LEAD_STATUS_TRANSITIONS = LEAD_STATUS_TRANSITIONS;
+module.exports.auditStage = auditStage;
+module.exports.closeOpenFollowUps = closeOpenFollowUps;
+module.exports.isSalesEnquiry = isSalesEnquiry; // 23 Dec 2026 (DEF-IS-12)

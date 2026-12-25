@@ -487,8 +487,8 @@ async function runTests(baseUrl) {
   console.log('\n--- H. Documents tab aggregation ---');
   const docs = await req(baseUrl, 'GET', `/api/leads/${LEAD_EXPORT}/documents`);
   check('GET /api/leads/:id/documents returns 200', docs.status === 200, `got ${docs.status}`);
-  check('It returns six groups: the five file stores plus lead documents',
-    docs.data.groups.length === 6, JSON.stringify(docs.data.groups.map((g) => g.key)));
+  check('It returns seven groups: the five file stores, lead documents and dealer uploads (19 Dec 2026)',
+    docs.data.groups.map((g) => g.key).sort().join() === 'amc,dealer_upload,email_attachment,lead_document,order_approval,quotation,technical_data', JSON.stringify(docs.data.groups.map((g) => g.key)));
   check('All five required stores are present',
     ['technical_data', 'email_attachment', 'quotation', 'order_approval', 'amc'].every((k) => docs.data.groups.some((g) => g.key === k)),
     JSON.stringify(docs.data.groups.map((g) => g.key)));
@@ -515,7 +515,7 @@ async function runTests(baseUrl) {
 
   const emptyDocs = await req(baseUrl, 'GET', `/api/leads/${LEAD_SCOPED}/documents`);
   check('A lead with no files returns empty groups, not an error', emptyDocs.status === 200 && emptyDocs.data.total_files === 0);
-  check('A lead with no files still has the group structure', emptyDocs.data.groups.length === 6);
+  check('A lead with no files still has the group structure', emptyDocs.data.groups.length === 7);
 
   const docsOutOfScope = await req(baseUrl, 'GET', `/api/leads/${LEAD_SCOPED}/documents`, { as: 'rep' });
   check('Documents respect access scope (403)', docsOutOfScope.status === 403, `got ${docsOutOfScope.status}`);

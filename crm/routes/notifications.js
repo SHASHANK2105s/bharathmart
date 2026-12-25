@@ -29,7 +29,9 @@ const REMINDER_SCHEDULE = {
   quotation_expiry: [1, 3, 7],
   quotation_pre_expiry: [7, 3, 1],
   quotation_unresponded_escalation: [7],
-  amc_renewal: [30, 15, 7, 3, 1],
+  // 19 Dec 2026 (owner decision, AMC option B): the Sales Engineer who owns the customer is told once, 30 days before;
+  // the AMC Coordinator of the customer's state gets the renewal notices (routes/amc.js runRenewalReminderSweep).
+  amc_renewal: [30],
   service_due: [7, 3, 1],
   service_complaint_due: [1],
   pending_payment: [7, 15, 30],
@@ -38,17 +40,21 @@ const REMINDER_SCHEDULE = {
 };
 
 const ENTITY_TYPE = {
+  // 18 Dec 2026: these were sent by the code but not listed here, so every one was silently dropped.
+  lead_coverage_mismatch: 'lead', lead_assignment_exception: 'lead', manager_remark: 'lead', customer_site_added: 'lead', customer_po_revised: 'order',
   next_followup_due: 'lead_action', lead_not_responded: 'lead', lead_escalation: 'lead',
-  lead_sla_breached_owner: 'lead', lead_sla_breached_manager: 'lead', lead_sla_exhausted: 'lead', lead_assignment_waiting: 'lead', lead_number_verified: 'lead',
-  lead_first_contact_sla_reminder: 'lead', lead_first_contact_sla_overdue: 'lead', lead_first_contact_escalated: 'lead', automation_job_failed: 'automation', is_exception_alert: 'exception', is_escalation_unresolved: 'exception',
+  lead_sla_breached_owner: 'lead', lead_sla_breached_manager: 'lead', lead_close_request: 'lead', lead_sla_exhausted: 'lead', lead_assignment_waiting: 'lead', lead_number_verified: 'lead',
+  lead_first_contact_sla_reminder: 'lead', lead_first_contact_sla_overdue: 'lead', lead_first_contact_escalated: 'lead', automation_job_failed: 'automation', it_health_report: 'automation', is_exception_alert: 'exception', is_escalation_unresolved: 'exception',
   // 11 Dec 2026: Inside Sales workflow corrections (duplicate review, request-type review, exception escalation).
   duplicate_review_needed: 'lead', request_type_review: 'lead', exception_reminder: 'exception', exception_escalated: 'exception',
   quotation_expiry: 'quotation', quotation_pre_expiry: 'quotation', quotation_unresponded_escalation: 'quotation',
   quotation_approval_requested: 'quotation',
+  // 21 Dec 2026 (D6, system acceptance): a product resource sent back for correction tells its uploader; it was not listed, so dropped.
+  resource_returned: 'resource', resource_pending_verification: 'resource', resource_pending_approval: 'resource', // the checker and the approver were never told either
   language_handover: 'lead', language_no_speaker: 'lead', language_reassignment_pending: 'lead', enquiry_capture_failed: 'lead', factory_visit_booked: 'lead',
   order_confirmation_confirmed: 'lead', order_confirmation_disputed: 'lead', customer_po_received: 'lead', amc_recorded: 'amc',
   support_request: 'support', support_request_update: 'support', staff_feedback: 'feedback', staff_feedback_reply: 'feedback',
-  supervision_request: 'supervision', team_inactivity: 'user', amc_request_new: 'amc', amc_request_done: 'amc', spare_request_new: 'spare_request', expense_advance: 'expense', service_follow_up_recommended: 'service_complaint', po_issue_raised: 'quotation', po_issue_resolved: 'quotation', expense_approval_needed: 'expense', escalation_request: 'escalation', design_request: 'design_request', missing_city_reminder: 'lead',
+  supervision_request: 'supervision', team_inactivity: 'user', amc_request_new: 'amc', amc_request_done: 'amc', amc_contract_approval: 'amc', demo_request_new: 'lead', demo_request_done: 'lead', demo_reminder: 'lead', amc_contract_approved: 'amc', amc_contract_returned: 'amc', spare_request_new: 'spare_request', expense_advance: 'expense', service_follow_up_recommended: 'service_complaint', po_issue_raised: 'quotation', po_issue_resolved: 'quotation', expense_approval_needed: 'expense', escalation_request: 'escalation', design_request: 'design_request', missing_city_reminder: 'lead',
   // Pending discount-approval SLA (RBAC doc 3.5): reminder to the current approver tier, and the
   // escalation notice to the next tier and the requester.
   quotation_approval_reminder: 'quotation', quotation_approval_escalated: 'quotation',
@@ -81,10 +87,12 @@ const ENTITY_TYPE = {
   marketing_campaign_requested: 'marketing_campaign', marketing_campaign_decision: 'marketing_campaign',
   marketing_campaign_activated: 'marketing_campaign', marketing_campaign_completed: 'marketing_campaign',
   dealer_approved: 'dealer', dealer_suspended: 'dealer', dealer_activated: 'dealer', dealer_rep_assigned: 'dealer', dealer_lead_assigned: 'dealer',
-  followup_scheduled: 'task', followup_due: 'task', followup_overdue: 'task',
+  followup_scheduled: 'task', followup_due: 'task', followup_overdue: 'task', followup_assigned: 'task', // 21 Dec 2026: a follow-up handed to another engineer (B10) - was not listed, so the notice was dropped
   lead_customer_responded: 'lead',
   // Important updates to every Super Admin (services/sa-updates.js, 4 Nov 2026).
   sa_update: 'audit',
+  // 18 Dec 2026 (Sales Engineer Batch 4): the team's day for State Head / Branch Head / Sales Manager (services/se-day-plan.js).
+  se_team_day_summary: 'digest',
   marketing_content_due: 'marketing_content', marketing_review_pending: 'marketing_content',
 };
 
@@ -310,7 +318,7 @@ const REMINDER_FINDERS = {
     `).all(cutoff).map((o) => ({
       entity_id: o.id, lead_id: o.lead_id, user_id: o.lead_owner_id, due_at: o.order_date,
       title: `Order ${o.id} payment pending — ${offsetDays}d since order`,
-      message: `Amount: ${o.amount || 'n/a'}`,
+      message: Number(o.total_amount || o.amount) > 0 ? `Order value: ₹${Number(o.total_amount || o.amount).toLocaleString('en-IN')}` : 'Order value not recorded',
     }));
   },
   payment_escalation(offsetDays) {
@@ -371,7 +379,7 @@ const REMINDER_FINDERS = {
 const MANDATORY_NOTIFICATION_TYPES = new Set([
   'quotation_approval_requested', 'quotation_approval_reminder', 'quotation_approval_escalated', 'order_approval_event',
   'lead_escalation', 'lead_sla_breached_manager', 'lead_sla_exhausted', 'lead_assignment_waiting', 'lead_details_overdue', 'quotation_unresponded_escalation',
-  'lead_first_contact_sla_overdue', 'lead_first_contact_escalated', 'automation_job_failed', 'exception_escalated',
+  'lead_first_contact_sla_overdue', 'lead_first_contact_escalated', 'automation_job_failed', 'it_health_report', 'exception_escalated',
   'payment_plan_needed', 'sales_handover_done',
   'service_complaint_sla_exhausted', 'service_visit_overdue_escalation', 'payment_escalation', 'collection_escalated',
   'payment_report_pending', 'marketing_campaign_requested',
@@ -387,6 +395,7 @@ function disabledNotificationTypes() {
 function isNotificationTypeEnabled(type) { return MANDATORY_NOTIFICATION_TYPES.has(type) || !disabledNotificationTypes().has(type); }
 
 function insertNotification(type, offsetDays, candidate) {
+  if (!ENTITY_TYPE[type]) { console.warn(`[notifications] "${type}" is not in ENTITY_TYPE: the notice was not saved`); return false; }
   if (!isNotificationTypeEnabled(type)) return false;
   const info = db.prepare(`INSERT OR IGNORE INTO notifications
     (type, entity_type, entity_id, day_offset, user_id, lead_id, due_at, title, message, status, sent_at)
@@ -489,7 +498,7 @@ function notifyServiceComplaintReassigned(complaint, ownerId) {
 }
 
 function notifyFollowup(task, type) {
-  const labels = { followup_scheduled: 'Follow-up scheduled', followup_due: 'Follow-up due', followup_overdue: 'Follow-up overdue' };
+  const labels = { followup_scheduled: 'Follow-up scheduled', followup_due: 'Follow-up due', followup_overdue: 'Follow-up overdue', followup_assigned: 'Follow-up handed to you' };
   return insertNotification(type, 0, {
     entity_id: `${task.id}:${type}`, lead_id: task.lead_id, user_id: task.owner_id, due_at: task.due_at || null,
     title: `${labels[type]}: ${task.id}`, message: `${task.type}${task.due_date ? ` — ${task.due_date}` : ''}`,
@@ -955,6 +964,41 @@ router.patch('/:id/:action', (req, res) => {
   res.json(db.prepare('SELECT * FROM notifications WHERE id = ?').get(n.id));
 });
 
+/**
+ * 21 Dec 2026 (owner rule: no automatic reassignment because of inactivity; audit decision D5): the first-contact deadline
+ * passed with no call. The enquiry stays with its engineer; the engineer's manager and the State Head get ONE notice per
+ * assignment with the engineer the CRM suggests (coverage + workload), to move it themselves if they decide to.
+ */
+/** 21 Dec 2026 (audit D3): the State Head of the enquiry's state (Super Admin when none) decides Close / Keep open. */
+function notifyLeadCloseRequest(lead, count) {
+  const recipients = new Set();
+  if (lead.state) { const sh = stateHeadOrAdmin(lead.state); if (sh) recipients.add(sh.id); }
+  if (!recipients.size) db.prepare("SELECT id FROM users WHERE tier = 'super_admin' AND is_active = 1").all().forEach((u) => recipients.add(u.id));
+  recipients.forEach((uid) => insertNotification('lead_close_request', 0, {
+    entity_id: `${lead.id}:close-request:${count}:${uid}`, lead_id: lead.id, user_id: uid, due_at: null,
+    title: `Close ${lead.name || `enquiry ${lead.id}`}? ${count} unanswered calls`,
+    message: `The customer did not answer ${count} calls in a row. The enquiry stays open until you choose Close or Keep open (State Head dashboard, Close requests).`,
+  }));
+  return recipients.size;
+}
+
+function notifyLeadSlaMoveSuggested(lead, ownerId, suggested) {
+  const recipients = new Set();
+  const owner = ownerId ? db.prepare('SELECT name, manager_id FROM users WHERE id = ?').get(ownerId) : null;
+  if (owner && owner.manager_id) recipients.add(owner.manager_id);
+  if (lead.state) { const sh = stateHeadOrAdmin(lead.state); if (sh) recipients.add(sh.id); }
+  if (!recipients.size) db.prepare("SELECT id FROM users WHERE tier = 'super_admin' AND is_active = 1").all().forEach((u) => recipients.add(u.id));
+  let sent = 0;
+  recipients.forEach((uid) => {
+    if (insertNotification('lead_sla_breached_manager', 0, {
+      entity_id: `${lead.id}:suggest:${lead.assigned_at || 0}:${uid}`, lead_id: lead.id, user_id: uid, due_at: null,
+      title: `Overdue first contact: ${lead.name || `enquiry ${lead.id}`}`,
+      message: `${owner ? owner.name : 'The engineer'} has not called yet and the first-contact time has passed. The enquiry stays with them.${suggested ? ` Suggested engineer if you decide to move it: ${suggested.name} (coverage and workload).` : ' No other eligible engineer is free in this territory.'}`,
+    })) sent += 1;
+  });
+  return sent;
+}
+
 function notifyLeadSlaBreach(lead, prevOwnerId, newOwnerId, isExhausted) {
   if (isExhausted) {
     const recipients = new Set();
@@ -1182,6 +1226,8 @@ function notifyServiceComplaintUnassigned(complaint, failureReason, fallbackMana
 
 module.exports = router;
 module.exports.runReminderSweep = runReminderSweep;
+module.exports.notifyLeadSlaMoveSuggested = notifyLeadSlaMoveSuggested;
+module.exports.notifyLeadCloseRequest = notifyLeadCloseRequest;
 module.exports.isNotificationTypeEnabled = isNotificationTypeEnabled;
 module.exports.notifyNewEnquiryOwner = notifyNewEnquiryOwner;
 module.exports.notifyNoEligibleSalesEngineer = notifyNoEligibleSalesEngineer;

@@ -29,8 +29,8 @@ function assert(description, condition, expected, actual) {
 async function run() {
   console.log('--- STARTING MNC SUPER ADMIN WORKSPACE VERIFICATION ---');
 
-  const htmlContent = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
-  const jsContent = fs.readFileSync(path.join(__dirname, '../public/js/app.js'), 'utf8');
+  const htmlContent = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8').replace(/\r\n/g, '\n');
+  const jsContent = fs.readFileSync(path.join(__dirname, '../public/js/app.js'), 'utf8').replace(/\r\n/g, '\n');
 
   // -------------------------------------------------------------------------
   // SECTION 1: CTI Auto-Dialer & Screen-Pop Suppression

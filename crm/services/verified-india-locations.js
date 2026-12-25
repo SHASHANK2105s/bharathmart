@@ -8,7 +8,9 @@ const places = require('./india-places');
 function canonicalState(value) {
   try { return require('../routes/settings').canonicalState(value); } catch (_) { return null; }
 }
+let schemaReady = false;
 function ensureSchema() {
+  if (schemaReady) return; // once per process: this ran for every enquiry of a list
   db.exec(`
     CREATE TABLE IF NOT EXISTS india_location_master (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -61,6 +63,7 @@ function ensureSchema() {
     CREATE INDEX IF NOT EXISTS idx_location_import_pending ON india_location_import_queue(status, imported_at);
   `);
   seedCuratedCities();
+  schemaReady = true;
 }
 
 function seedCuratedCities() {
@@ -100,6 +103,9 @@ function availableStates() {
 }
 function cityCatalog() {
   ensureSchema();
+  return db.memo('locations:catalog', readCityCatalog); // callers only read it
+}
+function readCityCatalog() {
   const result = new Map();
   const rows = db.prepare("SELECT id,state,city FROM india_location_master WHERE verification_status='verified' ORDER BY city").all();
   for (const row of rows) {
@@ -121,13 +127,15 @@ function resolveCity(value, state) {
 }
 function cityCandidates(value) {
   if (!value) return [];
-  const k = places.key(value); const out = new Map();
-  const rows = db.prepare("SELECT state,city FROM india_location_master WHERE verification_status='verified'").all();
-  for (const r of rows) if (places.key(r.city) === k) out.set(`${r.state}|${r.city}`, { state: r.state, city: r.city });
-  const aliases = db.prepare(`SELECT m.state,m.city,a.alias FROM india_location_aliases a JOIN india_location_master m ON m.id=a.location_id
-    WHERE a.verification_status='verified' AND m.verification_status='verified'`).all();
-  for (const r of aliases) if (places.key(r.alias) === k) out.set(`${r.state}|${r.city}`, { state: r.state, city: r.city });
-  return [...out.values()];
+  return [...(db.memo('locations:by-city', readCitiesByKey).get(places.key(value)) || new Map()).values()].map((c) => ({ ...c }));
+}
+function readCitiesByKey() {
+  const byKey = new Map();
+  const add = (name, r) => { const k = places.key(name); if (!byKey.has(k)) byKey.set(k, new Map()); byKey.get(k).set(`${r.state}|${r.city}`, { state: r.state, city: r.city }); };
+  db.prepare("SELECT state,city FROM india_location_master WHERE verification_status='verified'").all().forEach((r) => add(r.city, r));
+  db.prepare(`SELECT m.state,m.city,a.alias FROM india_location_aliases a JOIN india_location_master m ON m.id=a.location_id
+    WHERE a.verification_status='verified' AND m.verification_status='verified'`).all().forEach((r) => add(r.alias, r));
+  return byKey;
 }
 function pinMatch(pin) {
   ensureSchema(); const clean = places.cleanPin(pin); if (!clean) return null;

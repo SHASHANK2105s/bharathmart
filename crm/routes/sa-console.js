@@ -2,7 +2,7 @@
 
 // Super Admin Control Centre API (10 Dec 2026). Super Admin only, read-only: the panel registry, the company
 // overview, the approval-matrix index and the Inside Sales administration pages (services/sa-console.js).
-// Changes are made through the existing guarded endpoints; this router never writes.
+// Changes are made through the existing guarded endpoints; the only write here is the source on/off switch (23 Dec 2026).
 const express = require('express');
 const { requireAuth, requireTier } = require('../middleware/auth');
 const svc = require('../services/sa-console');
@@ -23,6 +23,9 @@ router.get('/registry', send(() => svc.registry()));
 router.get('/overview', send(() => svc.overview()));
 router.get('/approval-matrix', send(() => svc.approvalMatrix()));
 router.get('/integrations', send(() => ({ items: svc.integrationStatus() })));
+// 23 Dec 2026 (Inside Sales Batch D): the one write here. Switches an enquiry source off / on (reason required, audited);
+// the adapter then refuses deliveries with 503 (services/integration-health.js). Credentials stay with IT.
+router.put('/integrations/:key/switch', express.json(), send((req) => require('../services/integration-health').setSwitch(String(req.params.key), (req.body || {}).enabled, (req.body || {}).reason, req.user)));
 
 const IS = `/panels/${svc.INSIDE_SALES_PANEL}`;
 router.get(`${IS}/dashboard`, send((req) => svc.isDashboard(req.user, req.query)));

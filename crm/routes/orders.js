@@ -21,6 +21,22 @@ router.use(requireControlCentreContext({
   dispatch_installation: 'production.dispatch',
   technical_data: 'production.technical',
 }));
+// 19 Dec 2026 (panel audit): "Production never sees prices, order values, payment terms or customer payments" (Production
+// guide 2.12). The Production panel's own API kept to that; this router (order list, order page and the stage / dispatch
+// answers Production gets back) sent the full order row with its money fields. For the Production tier every order in an
+// answer loses them; the advance gate keeps "waiting / satisfied" without the payment rule. Counts and other data stay.
+// 19 Dec 2026 (owner decision X3/X4): the same rule now covers Stores, the Support / Service Coordinator, the AMC
+// Coordinator, the Service Engineer and the IT Administrator (services/money-visibility.js); they get the operational
+// clearance (production release / dispatch: cleared or waiting) instead of amounts.
+const moneyVisibility = require('../services/money-visibility');
+const { withoutOrderMoney } = moneyVisibility;
+router.use((req, res, next) => {
+  if (moneyVisibility.hidesOrderMoney(req.user)) {
+    const json = res.json.bind(res);
+    res.json = (body) => json(withoutOrderMoney(body));
+  }
+  next();
+});
 const uploadPaths = require('../config/uploads');
 const PO_UPLOAD_ROOT = process.env.NODE_ENV === 'test' && process.env.TEST_TEMP_ROOT && !process.env.UPLOAD_DIR
   ? path.join(process.env.TEST_TEMP_ROOT, 'uploads', 'orders', 'po')
@@ -211,7 +227,7 @@ router.get('/', (req, res) => {
     ORDER BY o.order_date DESC
   `).all();
   if (req.user.tier !== 'production' && req.user.role !== 'admin' && req.user.tier !== 'super_admin') {
-    const visibleLeadIds = new Set(visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user).map((l) => l.id));
+    const visibleLeadIds = new Set(require('./leads').readVisibleLeads(req.user, 'rowid').map((l) => l.id));
     rows = rows.filter((o) => visibleLeadIds.has(o.lead_id) || (req.user.tier === 'service_engineer' && o.installation_engineer_id === req.user.id));
   }
   // Payment status from the payments actually recorded, the same calculation as the Payments screen (18 Nov 2026:
@@ -266,7 +282,7 @@ router.get('/production-queue',
   (req, res) => {
   const now = Date.now();
   const isScoped = req.user.tier !== 'production' && req.user.role !== 'admin';
-  const visibleLeadIds = isScoped ? new Set(visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user).map((l) => l.id)) : null;
+  const visibleLeadIds = isScoped ? new Set(require('./leads').readVisibleLeads(req.user, 'rowid').map((l) => l.id)) : null;
 
   let orders = db.prepare(`
     SELECT o.*, l.name as lead_name FROM orders o LEFT JOIN leads l ON l.id = o.lead_id
@@ -387,6 +403,8 @@ router.post('/:id/escalate', requireTier(...MANAGEMENT_TIERS), (req, res) => {
 router.get('/:id/po/download', (req, res) => {
   const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(req.params.id);
   if (!order) return res.status(404).json({ error: 'Order not found' });
+  // X4: the customer's original PO carries prices; roles without order money use the manufacturing sheet / order page.
+  if (moneyVisibility.hidesOrderMoney(req.user)) { try { require('./audit-log').audit(req.user.id, 'po_file_refused', 'order', order.id, { tier: req.user.tier }); } catch (_) { /* never blocks */ } return res.status(403).json({ error: 'The original customer PO contains prices and is not available to your role. Production uses the manufacturing sheet.', code: 'PO_PRICES_RESTRICTED' }); }
   if (!visibleOrder(order, req.user)) return res.status(403).json({ error: 'This order is outside your access scope' });
   if (!order.customer_po_file) return res.status(404).json({ error: 'Order has no attached PO file' });
   const filePath = storedOrderFile(PO_UPLOAD_ROOT, 'po', order.customer_po_file);
@@ -495,6 +513,8 @@ router.patch('/:id/dispatch',
   (req, res, next) => {
   dispatchUpload.any()(req, res, (err) => {
     if (err) return res.status(400).json({ error: err.message || 'Dispatch document upload error' });
+    // 19 Dec 2026: a refused dispatch (not confirmed, production not running, ...) used to leave the uploaded file on disk.
+    res.on('finish', () => { if (res.statusCode >= 400) for (const f of (req.files || [])) { try { fs.unlinkSync(f.path); } catch (_) { /* already gone */ } } });
     next();
   });
 }, (req, res) => {
@@ -559,6 +579,39 @@ router.patch('/:id/dispatch',
   const ownerId = orderOwner(order);
   if (ownerId) notifyOrderEvent(order, 'dispatched', ownerId);
   res.json({ ...db.prepare('SELECT * FROM orders WHERE id = ?').get(order.id), already_dispatched: false });
+});
+
+// 23 Dec 2026 (owner decision G): the OFFICIAL delivery - date + proof of delivery, recorded by authorised Production /
+// Dispatch staff (services/delivery.js). It alone marks the order Delivered for the dealer, Production and AMC eligibility.
+const deliveryUpload = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => { const dir = require('../services/delivery').EVIDENCE_DIR(); fs.mkdirSync(dir, { recursive: true }); cb(null, dir); },
+    filename: (req, file, cb) => cb(null, `${Date.now()}-${Math.random().toString(16).slice(2, 8)}-${require('../services/attachment-security').safeAttachmentName(file.originalname)}`),
+  }),
+  limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+  fileFilter: require('../services/attachment-security').uploadFilter(require('../services/delivery').EVIDENCE_EXTS),
+});
+router.post('/:id/delivery', (req, res) => {
+  deliveryUpload.single('evidence')(req, res, (err) => {
+    if (err) return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'The file is larger than 10 MB' : err.code === 'FILE_TYPE_NOT_ALLOWED' ? err.message : 'Could not read the file', code: 'BAD_FILE' });
+    const drop = () => { if (req.file) { try { fs.unlinkSync(req.file.path); } catch (_) { /* gone */ } } };
+    if (req.file && !require('../services/attachment-security').keepIfGenuine(req.file)) return res.status(400).json({ error: 'The file content does not match its type', code: 'BAD_FILE' });
+    const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(req.params.id);
+    if (!order) { drop(); return res.status(404).json({ error: 'Order not found' }); }
+    if (!visibleOrder(order, req.user)) { drop(); return res.status(403).json({ error: 'This order is outside your access scope' }); }
+    try { res.json({ ok: true, delivery: require('../services/delivery').record(req.user, order, req.body || {}, req.file || null) }); }
+    catch (e) { drop(); res.status(e.status || 500).json({ error: e.status ? e.message : 'Could not record the delivery', code: e.code }); }
+  });
+});
+router.get('/:id/delivery/evidence', (req, res) => {
+  const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(req.params.id);
+  if (!order) return res.status(404).json({ error: 'Order not found' });
+  if (!visibleOrder(order, req.user)) return res.status(403).json({ error: 'This order is outside your access scope' });
+  const p = require('../services/delivery').evidencePath(order);
+  if (!p || !uploadPaths.isInsideUploads(p) || !fs.existsSync(p)) return res.status(404).json({ error: 'No proof of delivery on this order' });
+  res.setHeader('Cache-Control', 'private, no-store');
+  // Download name: letters, digits, dot, dash, underscore only (same rule as the other dealer files).
+  res.download(path.resolve(p), String(order.delivery_evidence_name || path.basename(p)).replace(/[^a-zA-Z0-9.\-_]/g, '_').slice(-80));
 });
 
 router.post('/:id/installation', (req, res) => {

@@ -142,7 +142,9 @@ async function run() {
   // 24 Oct mockup menu (spec 2.3): exactly these items, in this order.
   // 24 Nov 2026: Pipeline added after Home; Service moved to the Service Manager.
   // 1 Dec 2026 (owner): + Customer POs (PO issues are decided here) and + Attendance (every panel).
-  const order = ['Home', 'Pipeline', 'Tracker', 'Enquiries', 'Customers', 'Quotations', 'Orders', 'Customer POs', 'Service & AMC', 'Attendance', 'Dealers', 'Workforce', 'Reports', 'Supervision']; // 3 Dec 2026: + Supervision; 4 Dec 2026 (owner's testing sheet): + Service & AMC (view only)
+  // 13 Dec 2026 (reminders & escalation brief, sh-nav-ui ITEMS): + Overdue first contact after Enquiries. It is required by
+  // first-contact-browser.test.js too; this list missed it and passed only while the button appeared after the menu was built.
+  const order = ['Home', 'Pipeline', 'Tracker', 'Enquiries', 'Overdue first contact', 'Customers', 'Quotations', 'Orders', 'Customer POs', 'Service & AMC', 'Attendance', 'Dealers', 'Workforce', 'Reports', 'Supervision']; // 3 Dec 2026: + Supervision; 4 Dec 2026 (owner's testing sheet): + Service & AMC (view only)
   const inOrder = nav.items.join('|') === order.join('|');
   check('the State Head sidebar is wide with labelled line icons in the mockup order and no second tab row',
     nav.on && nav.railW >= 140 && nav.tabsHidden && inOrder && nav.items.length >= 8 && nav.svgs >= nav.items.length && nav.items[0] === 'Home', JSON.stringify(nav));

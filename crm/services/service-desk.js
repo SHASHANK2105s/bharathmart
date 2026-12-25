@@ -45,22 +45,9 @@ const search = (items, q, fields) => {
   return s ? items.filter((r) => fields.map((f) => r[f]).filter(Boolean).join(' ').toLowerCase().includes(s)) : items;
 };
 
+// 20 Dec 2026 (audit F1): warranty and AMC by the machine's own records, the same decision on every service screen.
 function machineInfo(machineId, serial, leadId) {
-  let m = machineId ? db.prepare('SELECT * FROM machines WHERE id = ?').get(machineId) : null;
-  if (!m && serial) m = db.prepare('SELECT * FROM machines WHERE LOWER(serial_number) = LOWER(?)').get(String(serial));
-  let warranty = null;
-  if (m) {
-    const w = db.prepare('SELECT * FROM warranties WHERE machine_id = ? ORDER BY end_date DESC LIMIT 1').get(m.id);
-    if (w) warranty = { status: require('../routes/machines').computeWarrantyStatus(w), end_date: w.end_date || null };
-  }
-  const lead = leadId || (m && m.customer_lead_id) || null;
-  const now = Date.now();
-  let amc = null;
-  if (lead) {
-    const a = db.prepare("SELECT id, item, expiry_date, status FROM amc WHERE lead_id = ? AND status != 'cancelled' ORDER BY expiry_date DESC LIMIT 1").get(lead);
-    if (a) amc = { id: a.id, item: a.item, expiry_date: a.expiry_date, status: a.expiry_date < now ? 'Expired' : a.expiry_date - now <= 30 * DAY ? 'Expiring' : 'Active' };
-  }
-  return { machine: m ? { id: m.id, model: m.model_name, serial: m.serial_number, status: m.status } : null, warranty, amc };
+  return require('./service-policy').machineCoverage({ machine_id: machineId, machine_serial_number: serial, lead_id: leadId });
 }
 
 /* ------------------------------------------------------------------ Service Desk */
@@ -162,7 +149,8 @@ function ticketDetail(user, id) {
   const full = db.prepare('SELECT problem_cause, action_taken, service_work_notes, resolution_notes, closure_notes, visit_started_at, check_out_at FROM service_complaints WHERE id = ?').get(row.id);
   let engineers = [];
   try { engineers = require('../services/service-assignment').listEligibleServiceEngineers(db.prepare('SELECT * FROM service_complaints WHERE id = ?').get(row.id)) || []; } catch (_) { engineers = []; }
-  const history = row.machine ? db.prepare("SELECT id, complaint, status, created_at, resolved_at FROM service_complaints WHERE (machine_id = ? OR LOWER(COALESCE(machine_serial_number,'')) = LOWER(?)) AND id != ? ORDER BY created_at DESC LIMIT 10").all(row.machine.id, row.machine.serial || '', row.id) : [];
+  const { complaintVisible } = require('../routes/service-complaints');
+  const history = row.machine ? db.prepare("SELECT * FROM service_complaints WHERE (machine_id = ? OR LOWER(COALESCE(machine_serial_number,'')) = LOWER(?)) AND id != ? ORDER BY created_at DESC LIMIT 100").all(row.machine.id, row.machine.serial || '', row.id).filter((h) => complaintVisible(h, user)).slice(0, 10).map((h) => ({ id: h.id, complaint: h.complaint, status: h.status, created_at: h.created_at, resolved_at: h.resolved_at })) : [];
   // open_complaints_count is the field service-assignment returns (the old open_count / workload never existed, so the
   // open count was never shown); available = checked in and not on a break; qualified = covers this city / product.
   return { ticket: { ...row, ...full }, engineers: engineers.map((e) => ({ id: e.id, name: e.name, open: e.open_complaints_count ?? e.open_count ?? e.workload ?? null, available: e.available !== false, qualified: e.is_qualified !== false, state: e.state || null })).sort((a, b) => (b.available - a.available) || (b.qualified - a.qualified) || ((a.open || 0) - (b.open || 0))), machine_history: history, can_close: isManager(user) || !row.disputed, role: isManager(user) ? 'manager' : 'support' };
@@ -221,7 +209,8 @@ function amcVisits(user) {
     .filter((v) => { try { return visitVisible(v, user); } catch (_) { return false; } })
     .map((v) => {
       const overdue = !['completed', 'cancelled'].includes(v.status) && (v.status === 'overdue' || (v.scheduled_date && v.scheduled_date < today));
-      return { id: v.id, amc_id: v.amc_id, customer: v.company || v.lead_name || v.lead_id, city: v.city || null, item: v.item || null, scheduled_date: v.scheduled_date, status: v.status, overdue, engineer: v.owner_id ? (nm.get(v.owner_id) || 'Unknown user') : null, engineer_id: v.owner_id || null, completed_at: v.check_out_at || null, has_signature: !!v.customer_signature_path };
+      return { id: v.id, amc_id: v.amc_id, customer: v.company || v.lead_name || v.lead_id, city: v.city || null, item: v.item || null, scheduled_date: v.scheduled_date, status: v.status, overdue, engineer: v.owner_id ? (nm.get(v.owner_id) || 'Unknown user') : null, engineer_id: v.owner_id || null, completed_at: v.check_out_at || null, has_signature: !!v.customer_signature_path,
+        recommended: !v.owner_id && v.recommended_engineer_id ? { id: v.recommended_engineer_id, name: nm.get(v.recommended_engineer_id) || null } : null }; // 21 Dec 2026: CRM recommendation, manager confirms
     });
 }
 
@@ -243,7 +232,7 @@ function amcEligible(user) {
 function amcRequests(user) {
   const { visibleLeadsFilter } = require('../routes/leads');
   const contracted = new Set(db.prepare('SELECT lead_id FROM amc').all().map((r) => r.lead_id));
-  return visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), user)
+  return require('../routes/leads').readVisibleLeads(user, 'rowid')
     .filter((l) => (l.product === 'AMC / Service Only' || l.category === 'AMC_REQUEST' || (l.notes && l.notes.includes('AMC request'))) && !contracted.has(l.id) && !['won', 'lost'].includes(l.status))
     .map((l) => {
       const m = l.notes ? l.notes.match(/Machine: ([^\n]+)/i) : null; const c = l.notes ? l.notes.match(/Estimated cost: [₹?]?([0-9,]+)/i) : null;
@@ -256,6 +245,7 @@ function amcRequests(user) {
 function salesmanAmcRequests(user) {
   try {
     const has = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'amc_requests'").get(); if (!has) return [];
+    require('../routes/amc').ensureAmcStages();
     const { visibleLeadsFilter } = require('../routes/leads');
     const rows = db.prepare(`SELECT r.*, l.name, l.company, l.phone, l.city, l.state AS lead_state, u.name AS by_name FROM amc_requests r JOIN leads l ON l.id = r.lead_id LEFT JOIN users u ON u.id = r.requested_by
       WHERE r.status = 'pending'`).all();
@@ -264,7 +254,9 @@ function salesmanAmcRequests(user) {
     const visible = new Set(visibleLeadsFilter(rows.map((r) => ({ ...r, id: r.lead_id, state: r.lead_state })), user).map((l) => l.id));
     return rows.filter((r) => visible.has(r.lead_id)).map((r) => ({ id: r.id, kind: 'salesman', lead_id: r.lead_id, order_id: r.order_id, customer: r.company || r.name || r.lead_id, name: r.name, phone: r.phone, city: r.city,
       item: r.machine || 'AMC', source: dealerOf(r) ? `Dealer · ${dealerOf(r)}` : `Sales Engineer · ${r.by_name || ''}`, received_at: r.created_at, estimated_cost: r.amc_value ? Math.round(r.amc_value).toLocaleString('en-IN') : null,
-      owner: r.by_name, coverage: r.coverage, visits_per_year: r.visits_per_year, duration_months: r.duration_months, notes: r.notes }));
+      owner: r.by_name, coverage: r.coverage, visits_per_year: r.visits_per_year, duration_months: r.duration_months, notes: r.notes,
+      // 21 Dec 2026 (D8): where the contract is (prepared → approved → active) and whether this user may approve it.
+      stage: r.stage || null, can_approve: r.stage === 'prepared' && Number(r.prepared_by) !== Number(user.id) && require('../routes/amc').canApproveAmc(user, r.state || r.lead_state) }));
   } catch (_) { return []; }
 }
 

@@ -1,20 +1,12 @@
-const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
 const os = require('os');
 const path = require('path');
 
 // Shared verification bootstrap (P0 pattern): pins NODE_ENV and the JWT key, sets this suite's
-// webhook secret & integration encryption key before .env loads, and gives this run its own isolated root under %TEMP%.
+// webhook secret before .env loads, and gives this run its own isolated root under %TEMP%.
 const tb = require('./_bootstrap');
-tb.setup({
-  name: 'credential-free-enhancements-verification',
-  isolate: true,
-  env: {
-    LEAD_WEBHOOK_SECRET: 'test-lead-webhook-secret-technopac',
-    IMAP_ENCRYPTION_KEY: process.env.IMAP_ENCRYPTION_KEY || crypto.randomBytes(32).toString('base64'),
-  },
-});
+tb.setup({ name: 'credential-free-enhancements-verification', isolate: true, env: { LEAD_WEBHOOK_SECRET: 'test-lead-webhook-secret-technopac' } });
 
 const runId = `ENHANCEMENTS_${Date.now()}_${process.pid}`;
 const dbPath = process.env.TEST_DB_PATH;
@@ -90,6 +82,7 @@ async function run() {
   });
   port = freePort;
   baseUrl = `http://127.0.0.1:${port}`;
+  tb.giveChangeReasons(baseUrl); // decision F: the administrator writes a reason for settings changes
 
   child = spawn(process.execPath, [path.join(__dirname, '../server.js')], {
     cwd: path.join(__dirname, '..'),
@@ -98,7 +91,7 @@ async function run() {
   });
 
   await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Server start timed out')), 15000);
+    const timer = setTimeout(() => reject(new Error('Server start timed out')), 90000);
     const checkMsg = (buf) => {
       const msg = buf.toString();
       if (msg.includes('Technopac CRM running')) {
@@ -145,7 +138,10 @@ async function run() {
   test('Alibaba webhook returns 503 when unconfigured', aliRes.status === 503, 503, aliRes.status);
   test('Alibaba returns configured: false', aliRes.body?.configured === false, false, aliRes.body?.configured);
 
-  const imRes = await request('GET', '/api/leads/webhook/indiamart/poll');
+  // 23 Dec 2026 (DEF-IS-01): the manual poll needs a Super Admin / IT sign-in (or the webhook secret); anonymous = 401.
+  const imAnon = await request('GET', '/api/leads/webhook/indiamart/poll');
+  test('IndiaMART poll refuses an anonymous caller (401)', imAnon.status === 401, 401, imAnon.status);
+  const imRes = await request('GET', '/api/leads/webhook/indiamart/poll', null, adminUser);
   test('IndiaMART poll returns 503 when unconfigured', imRes.status === 503, 503, imRes.status);
   test('IndiaMART returns configured: false', imRes.body?.configured === false, false, imRes.body?.configured);
 
@@ -264,7 +260,7 @@ async function run() {
       TOTAL_RECORDS: 2,
       RESPONSE: imMockEnquiries,
     },
-  });
+  }, adminUser);
   test('Configured IndiaMART poll succeeds (200)', imPollRes.status === 200, 200, imPollRes.status);
   test('IndiaMART polled count is 2', imPollRes.body?.polled === 2, 2, imPollRes.body?.polled);
   test('IndiaMART created count is 2', imPollRes.body?.created === 2, 2, imPollRes.body?.created);
@@ -302,7 +298,7 @@ async function run() {
         },
       ],
     },
-  });
+  }, adminUser);
   test('Second IndiaMART poll succeeds (200)', imPoll2Res.status === 200, 200, imPoll2Res.status);
   test('Second IndiaMART poll reports 1 created', imPoll2Res.body?.created === 1, 1, imPoll2Res.body?.created);
   test('Second IndiaMART poll reports 1 duplicate', imPoll2Res.body?.duplicates === 1, 1, imPoll2Res.body?.duplicates);

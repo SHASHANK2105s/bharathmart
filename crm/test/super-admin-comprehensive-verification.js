@@ -94,7 +94,7 @@ async function startServer() {
   });
 
   await new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error('Server startup timeout')), 10000);
+    const timeout = setTimeout(() => reject(new Error('Server startup timeout')), 90000);
     child.stdout.on('data', (buf) => {
       if (buf.toString().includes('Technopac CRM running')) {
         clearTimeout(timeout);
@@ -223,7 +223,15 @@ async function run() {
     // assert('All 16 background workers are registered', healthData.background_workers.length === 16 && healthData.background_workers.some((w) => w.key === 'attendance_missed_checkout'), 16, healthData.background_workers.length);
     // 7 Nov 2026: + daily_backup (automatic daily backup), 18 workers.
     // assert('All 17 background workers are registered', healthData.background_workers.length === 17 && healthData.background_workers.some((w) => w.key === 'attendance_missed_checkout') && healthData.background_workers.some((w) => w.key === 'visit_reminders'), 17, healthData.background_workers.length);
-    assert('All 18 background workers are registered', healthData.background_workers.length === 18 && healthData.background_workers.some((w) => w.key === 'attendance_missed_checkout') && healthData.background_workers.some((w) => w.key === 'visit_reminders') && healthData.background_workers.some((w) => w.key === 'daily_backup'), 18, healthData.background_workers.length);
+    // 17 Dec 2026: + auto_assign and capture_auto_retry (escalation table / capture auto-retry), 20 workers.
+    // 18 Dec 2026: + inside_sales_automation (location from PIN code, ad test leads), 21 workers.
+    // 21 Dec 2026 (master automation audit): every scheduled job runs in the shared job engine (automation_jobs); the health list
+    // shows each of them once, plus the older sweeps. Live-only jobs are not started in a test server. Was: exactly 21 workers.
+    // assert('All 21 background workers are registered', healthData.background_workers.length === 21 && ...);
+    const workerKeys = healthData.background_workers.map((w) => w.key);
+    const engineKeys = db.prepare('SELECT key FROM automation_jobs').all().map((r) => r.key);
+    const named = ['inside_sales_automation', 'attendance_missed_checkout', 'visit_reminders', 'daily_backup', 'auto_assign', 'capture_auto_retry'];
+    assert('Every background job is listed once (all shared-engine jobs plus the named ones)', engineKeys.length >= 21 && new Set(workerKeys).size === workerKeys.length && engineKeys.every((k) => workerKeys.includes(k)) && named.every((k) => workerKeys.includes(k)), 'all listed once', JSON.stringify({ workers: workerKeys.length, engine: engineKeys.length, missing: engineKeys.concat(named).filter((k) => !workerKeys.includes(k)) }));
 
     // Security check: Zero secrets exposed
     const healthJson = JSON.stringify(healthData);

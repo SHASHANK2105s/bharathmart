@@ -112,6 +112,9 @@ describe("BharathMart Reusable Background Design System", () => {
     expect(container.querySelector('video source[src="/videos/bharathmart-ecosystem-hero.mp4"]')).toBeTruthy();
     expect(container.querySelector('video source[src="/videos/bharathmart-ecosystem-hero.webm"]')).toBeTruthy();
     expect(screen.getByRole("search", { name: /Universal marketplace search/i })).toBeInTheDocument();
+    const modeSelect = screen.getByRole("combobox", { name: /Search marketplace mode/i });
+    const modeValues = Array.from(modeSelect.querySelectorAll("option")).map((o) => o.value);
+    expect(modeValues).toEqual(["products", "spares", "suppliers", "services", "technicians"]);
     expect(screen.getByText(/Products, Machinery & Services/i)).toBeInTheDocument();
     expect(screen.getByText(/Find Suppliers From Top Cities/i)).toBeInTheDocument();
     expect(screen.getByText(/Get a free listing in 3 simple steps/i)).toBeInTheDocument();

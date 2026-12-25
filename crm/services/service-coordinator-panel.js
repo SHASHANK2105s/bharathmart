@@ -15,6 +15,8 @@
  */
 const db = require('../db');
 const core = require('./service-ops-core');
+const policy = require('./service-policy');
+const support = () => require('./service-support'); // loaded late: it uses this file for the closing call
 
 const { num, txt, fail, same, isSA, istDay, today, inList, can, audit, names, DAY } = core;
 
@@ -102,10 +104,10 @@ function dashboard(user, q = {}) {
   const cards = CARDS.map(([key, label, hint]) => ({ key, label, hint, period: PERIOD_CARDS.has(key), value: rows.filter((r) => cardTest(key, r, rg, fu)).length }));
   const uniq = (a) => [...new Set(a.filter(Boolean))].sort();
   return {
-    range: rg, cards, rules: { priority_labels: rules.priority_labels, report_review_required: rules.report_review_required, coordinator_auto_assign: rules.coordinator_auto_assign },
+    range: rg, cards, rules: { priority_labels: rules.priority_labels, report_review_required: rules.report_review_required, coordinator_auto_assign: false },
     options: { states: uniq(rows.map((r) => r.state)), branches: uniq(rows.map((r) => r.branch)), categories: categories(), sources: sources(), engineers: core.engineersInScope(user).map((e) => ({ id: e.id, name: e.name })) },
     who: { name: user.name, state: isSA(user) ? 'All states' : (user.state || '') },
-    can: { create: can(user, 'service_tickets', 'C'), assign: can(user, 'service_assignment', 'E'), export: can(user, 'service_tickets', 'X') || can(user, 'dashboards_reports', 'X'), close: mayClose(user, rules) },
+    can: { create: can(user, 'service_tickets', 'C'), assign: isSA(user), export: can(user, 'service_tickets', 'X') || can(user, 'dashboards_reports', 'X'), close: mayClose(user, rules) },
   };
 }
 // Closing on the customer's confirmation: only with the service tickets Edit right and the rule allowing coordinators
@@ -126,24 +128,41 @@ function tickets(user, q = {}) {
 
 function ticketDetail(user, id) {
   guard(user); ensure();
-  const t = core.ticketFor(user, id);
+  const t = core.ticketFor(user, id, { location: true });
+  if (core.locationOnly(t, user)) return locationDetail(user, t);
   const row = core.ticketRows(user).find((r) => r.id === t.id);
   const nm = names();
   let files = []; try { files = db.prepare('SELECT id, kind, original_name, created_at, uploaded_by FROM service_job_files WHERE complaint_id = ? ORDER BY created_at').all(t.id).map((f) => ({ ...f, url: `/api/service-jobs/files/${f.id}`, uploaded_by_name: nm.get(Number(f.uploaded_by)) || null })); } catch (_) { files = []; }
-  const hist = db.prepare(`SELECT id, status, complaint, created_at FROM service_complaints WHERE id != ? AND ((phone IS NOT NULL AND phone = ?) OR (machine_serial_number IS NOT NULL AND LOWER(machine_serial_number) = LOWER(?))) ORDER BY created_at DESC LIMIT 20`).all(t.id, t.phone || null, t.machine_serial_number || null).map((h) => ({ ...h, complaint: txt(h.complaint, 140) }));
+  // 20 Dec 2026 (audit F14): earlier tickets of this customer / machine, only those the coordinator may see.
+  const { complaintVisible } = require('../routes/service-complaints');
+  const hist = db.prepare(`SELECT * FROM service_complaints WHERE id != ? AND ((phone IS NOT NULL AND phone = ?) OR (machine_serial_number IS NOT NULL AND LOWER(machine_serial_number) = LOWER(?))) ORDER BY created_at DESC LIMIT 100`).all(t.id, t.phone || null, t.machine_serial_number || null).filter((h) => complaintVisible(h, user)).slice(0, 20).map((h) => ({ id: h.id, status: h.status, created_at: h.created_at, engineer: nm.get(Number(h.owner_id)) || null, complaint: txt(h.complaint, 140) }));
   const confs = db.prepare('SELECT * FROM service_visit_confirmations WHERE ticket_id = ? ORDER BY id DESC').all(t.id).map((c) => ({ ...c, recorded_by_name: nm.get(Number(c.recorded_by)) || null }));
   const closure = db.prepare('SELECT * FROM service_closure_confirmations WHERE ticket_id = ? ORDER BY id DESC').all(t.id).map((c) => ({ ...c, status_label: CLOSE_STATUS[c.status] || c.status, recorded_by_name: nm.get(Number(c.recorded_by)) || null }));
-  const rules = core.getRules();
+  const rules = core.getRules(); const sup = support();
+  const other = t.duplicate_of ? db.prepare('SELECT * FROM service_complaints WHERE id = ?').get(t.duplicate_of) : null;
+  const history = sup.callHistory(user, t.id);
   return {
-    ticket: { ...row, complaint_full: t.complaint, address: t.address || null, verified_by_name: nm.get(Number(t.verified_by)) || null },
+    next_step: require('./service-coordinator-ext').nextStep(row), needs_labels: row.needs_check.map((k) => sup.NEEDS[k] || k),
+    duplicate: other ? { id: other.id, kind: t.duplicate_kind, kind_label: sup.DUP_KIND[t.duplicate_kind] || null, decision: t.duplicate_decision || null, visible: complaintVisible(other, user), ...(complaintVisible(other, user) ? { status: other.status, complaint: txt(other.complaint, 300), created_at: other.created_at } : {}) } : null,
+    calls: history.calls, calls_without_outcome: history.without_outcome, call_outcomes: history.outcomes, languages: require('../config/languages').activeLanguages(),
+    charges_block: row.open ? sup.chargesBlock(t.id) : null, charges_accepted: t.charges_accepted_at ? { at: t.charges_accepted_at, by: nm.get(Number(t.charges_accepted_by)) || null, note: t.charges_accepted_note } : null,
+    missed_deadlines: policy.missesOf(t.id), evidence: sup.EVIDENCE, coverage_proposed: !!row.coverage_proposed,
+    location_history: db.prepare('SELECT * FROM service_location_history WHERE ticket_id = ? ORDER BY id DESC').all(t.id).map((h) => ({ ...h, before: JSON.parse(h.before), after: JSON.parse(h.after), changed_by_name: nm.get(Number(h.changed_by)) || null })),
+    reopen_history: sup.reopenHistory(t.id), payment_block: row.open ? sup.paymentBlock(t.id) : null, reopen_rule: { days: policy.getRules().reopen_days, older: sup.olderThanWindow(t) }, visit_history: (() => { try { return JSON.parse(t.visit_reschedule_history || '[]'); } catch (_) { return []; } })(),
+    spares: core.spareRows(user, { tickets: row ? [row] : [] }).filter((s) => s.ticket === t.id),
+    ticket: { ...row, company: t.company || null, complaint_full: t.complaint, address: t.address || null, verified_by_name: nm.get(Number(t.verified_by)) || null },
     files, history: hist, visit_confirmations: confs, closure_confirmations: closure,
     comms: core.commsFor(user, 'ticket', t.id),
     escalations: core.escalations(user, {}).filter((e) => e.entity_type === 'ticket' && e.entity_id === t.id),
     report_status: row ? { has_report: row.has_report, review: row.review } : null,
     can: {
-      verify: !!row && row.open && !row.verified_at && can(user, 'service_tickets', 'E'),
+      verify: !!row && row.open && !row.verified_at && !row.needs_check.length && can(user, 'service_tickets', 'E'),
+      edit: !!row && row.status !== 'closed' && can(user, 'service_tickets', 'E'), call: require('./calling-policy').canPlaceCalls(user),
+      check_coverage: !!row && row.status !== 'closed' && ['unknown', 'chargeable'].includes(row.coverage) && can(user, 'service_tickets', 'E'),
+      reopen: !!row && ['resolved', 'closed'].includes(row.status) && row.duplicate_decision !== 'same' && !row.reopen_request && (isSA(user) || policy.getRules().reopen_mode !== 'off'),
       confirm_visit: !!row && !!row.engineer_id && row.open,
-      closure_confirmation: !!row && row.status === 'resolved',
+      closure_confirmation: !!row && row.awaiting_confirmation,
+      accept_charges: !!row && row.open && !!sup.chargesBlock(t.id) && can(user, 'service_tickets', 'E'),
       close: !!row && row.awaiting_confirmation && mayClose(user, rules),
       upload: !!row && row.status !== 'closed' && (can(user, 'service_tickets', 'C') || can(user, 'service_tickets', 'E')),
     },
@@ -158,14 +177,26 @@ function search(user, q = {}) {
   if (s.length < 3) return { customers: [], machines: [] };
   const like = `%${s.toLowerCase()}%`; const d = digits(s);
   const { visibleLeadsFilter } = require('../routes/leads');
-  let leads = db.prepare(`SELECT id, name, company, phone, email, city, state FROM leads WHERE LOWER(COALESCE(name,'')) LIKE ? OR LOWER(COALESCE(company,'')) LIKE ? OR LOWER(COALESCE(email,'')) LIKE ? ${d.length >= 6 ? "OR REPLACE(REPLACE(phone,' ',''),'+','') LIKE ?" : ''} ORDER BY created_at DESC LIMIT 40`)
-    .all(like, like, like, ...(d.length >= 6 ? [`%${d}%`] : []));
+  // 20 Dec 2026: also by enquiry, order, ticket and AMC number (an exact number finds its customer and machines).
+  const one = (sql) => { try { return db.prepare(sql).get(s.toUpperCase()) || null; } catch (_) { return null; } };
+  const hit = one('SELECT id AS lead_id, NULL AS order_id, NULL AS machine_id FROM leads WHERE id = ?') || one('SELECT lead_id, id AS order_id, NULL AS machine_id FROM orders WHERE id = ?') || one('SELECT lead_id, order_id, NULL AS machine_id FROM amc WHERE id = ?')
+    || one('SELECT lead_id, NULL AS order_id, machine_id FROM service_complaints WHERE id = ?') || one('SELECT customer_lead_id AS lead_id, NULL AS order_id, id AS machine_id FROM machines WHERE id = ?') || {};
+  let leads = db.prepare(`SELECT id, name, company, phone, email, city, state FROM leads WHERE id = ? OR LOWER(COALESCE(name,'')) LIKE ? OR LOWER(COALESCE(company,'')) LIKE ? OR LOWER(COALESCE(email,'')) LIKE ? ${d.length >= 6 ? "OR REPLACE(REPLACE(phone,' ',''),'+','') LIKE ?" : ''} ORDER BY created_at DESC LIMIT 40`)
+    .all(hit.lead_id || '', like, like, like, ...(d.length >= 6 ? [`%${d}%`] : []));
+  leads.sort((a, b) => Number(b.id === hit.lead_id) - Number(a.id === hit.lead_id));
   // Customers of the coordinator's state (the Super Admin sees all); a customer is never created here.
   leads = leads.filter((l) => isSA(user) || user.access_scope === 'all_india' || same(l.state, user.state) || visibleLeadsFilter([l], user).length > 0).slice(0, 15);
+  const { complaintVisible } = require('../routes/service-complaints');
+  const before = (m) => {
+    const list = db.prepare("SELECT * FROM service_complaints WHERE machine_id = ? OR (machine_serial_number IS NOT NULL AND LOWER(machine_serial_number) = LOWER(?)) ORDER BY created_at DESC LIMIT 100").all(m.id, m.serial_number || '').filter((t) => complaintVisible(t, user));
+    const k = (sql) => (list.length ? db.prepare(`${sql} (${inList(list.map((t) => t.id))})`).get(...list.map((t) => t.id)).k : 0);
+    return { tickets: list.length, open_tickets: list.filter((t) => core.OPEN.includes(t.status)).map((t) => t.id), last_tickets: list.slice(0, 3).map((t) => ({ id: t.id, status: t.status, complaint: txt(t.complaint, 80), created_at: t.created_at })),
+      visits: k('SELECT COUNT(*) k FROM service_visits WHERE service_complaint_id IN'), spare_requests: k('SELECT COUNT(*) k FROM spare_part_requests WHERE service_complaint_id IN') };
+  };
   const machines = db.prepare(`SELECT m.id, m.model_name, m.serial_number, m.customer_lead_id, m.order_id, l.company, l.name AS lead_name, l.phone, l.city, l.state FROM machines m LEFT JOIN leads l ON l.id = m.customer_lead_id
-    WHERE LOWER(COALESCE(m.serial_number,'')) LIKE ? OR LOWER(COALESCE(m.model_name,'')) LIKE ? OR m.customer_lead_id IN (${inList(leads.map((l) => l.id))}) LIMIT 30`).all(like, like, ...leads.map((l) => l.id))
-    .filter((m) => isSA(user) || user.access_scope === 'all_india' || !m.state || same(m.state, user.state)).slice(0, 15)
-    .map((m) => { const info = core.machineInfo({ machine_id: m.id, lead_id: m.customer_lead_id }); return { id: m.id, model: m.model_name, serial: m.serial_number, lead_id: m.customer_lead_id, customer: m.company || m.lead_name, phone: m.phone, city: m.city, state: m.state, installed: info.machine ? info.machine.installed : null, warranty: info.warranty, amc: info.amc }; });
+    WHERE LOWER(COALESCE(m.serial_number,'')) LIKE ? OR LOWER(COALESCE(m.model_name,'')) LIKE ? OR m.id = ? OR m.order_id = ? OR m.customer_lead_id IN (${inList(leads.map((l) => l.id))}) LIMIT 400`).all(like, like, hit.machine_id || '', hit.order_id || '', ...leads.map((l) => l.id))
+    .filter((m) => isSA(user) || user.access_scope === 'all_india' || !m.state || same(m.state, user.state)).slice(0, 25)
+    .map((m) => { const info = core.machineInfo({ machine_id: m.id, lead_id: m.customer_lead_id }); return { id: m.id, model: m.model_name, serial: m.serial_number, lead_id: m.customer_lead_id, customer: m.company || m.lead_name, phone: m.phone, city: m.city, state: m.state, order_id: m.order_id || null, installed: info.machine ? info.machine.installed : null, warranty: info.warranty, amc: info.amc, coverage: info.coverage.key, coverage_label: info.coverage.label, coverage_reason: info.coverage.reason, ...before(m) }; });
   return { customers: leads, machines };
 }
 // Open tickets that look like the same complaint: same phone or same machine serial, still open.
@@ -202,10 +233,9 @@ function createTicket(user, body = {}) {
   const dup = duplicates(user, { phone: body.phone, serial: body.machine_serial_number, machine_id: body.machine_id }).matches;
   if (dup.length && !body.confirm_new) fail(409, `There is already an open ticket for this customer or machine (${dup.map((x) => x.id).join(', ')}). Add to it, or confirm this is a different complaint.`, { code: 'POSSIBLE_DUPLICATE', matches: dup });
   if (dup.length && txt(body.duplicate_reason, 300).length < 5) fail(400, 'Write why this is a different complaint from the open ticket');
+  if (body.installation_date && (!policy.isRealDate(String(body.installation_date)) || body.installation_date > today())) fail(400, 'The installation date must be a real date, today or earlier');
   const extra = [
     body.complaint_date && body.complaint_date !== today() ? `Complaint received on ${body.complaint_date}.` : '',
-    body.installation_date ? `Installation date (from the customer): ${String(body.installation_date).slice(0, 10)}.` : '',
-    body.location ? `Location: ${txt(body.location, 300)}.` : '',
     dup.length ? `Not a duplicate of ${dup.map((x) => x.id).join(', ')}: ${txt(body.duplicate_reason, 300)}` : '',
   ].filter(Boolean).join(' ');
   const { createComplaintRecord } = require('../routes/service-complaints');
@@ -215,9 +245,14 @@ function createTicket(user, body = {}) {
     state: body.state || user.state, city: txt(body.city, 80) || null, complaint: `${txt(body.complaint, 4000)}${extra ? `\n\n${extra}` : ''}`,
     priority: body.priority || 'normal', lead_id: body.lead_id || null, idempotency_key: body.idempotency_key || null,
     complaint_category: category, verified: !!body.verified,
+    address: txt(body.location, 500) || null, pincode: body.pincode || null, installation_date: body.installation_date || null, preferred_language: body.preferred_language || null,
   }, user.id, user);
   if (!res.ok) fail(res.status || 400, res.error);
   const row = res.row;
+  // The coordinator compared the open ticket before saving: the question is answered, it is not asked again.
+  if (dup.length) db.prepare("UPDATE service_complaints SET duplicate_decision = 'new_fault' WHERE id = ?").run(row.id);
+  // Speaking with the customer on the phone or in person is the first response.
+  if (['Phone', 'Direct customer contact'].includes(source)) core.markFirstResponse(row.id, user.id, num(row.created_at));
   audit(user.id, 'service_ticket_intake', 'service_complaint', row.id, { source, category, verified: !!body.verified, duplicate_of: dup.map((x) => x.id), requested_priority: body.priority || 'normal' });
   // First communication entry: how the complaint came in.
   try { core.addComm(user, { entity_type: 'ticket', entity_id: row.id, channel: channelOf(source), kind: 'communication', direction: 'in', summary: `Complaint received via ${source}. ${txt(body.complaint, 300)}`, next_followup_date: body.next_followup_date || null }); } catch (_) { /* never block */ }
@@ -225,11 +260,26 @@ function createTicket(user, body = {}) {
 }
 function channelOf(source) { const s = String(source || '').toLowerCase(); return s.includes('whatsapp') ? 'whatsapp' : s.includes('mail') ? 'email' : s.includes('website') ? 'portal' : s.includes('phone') ? 'call' : 'other'; }
 
+/** Owner decision B (21 Dec 2026): what a coordinator of another state sees of a complaint without a state. */
+function locationDetail(user, t) {
+  const row = core.ticketRows(user).find((r) => r.id === t.id);
+  const claim = row.location_claim; const sup = support();
+  return {
+    limited: true, ticket: row, claim, claim_minutes: policy.getRules().location_claim_minutes,
+    next_step: { key: 'location', label: 'Find the location: state, city or PIN code', form: 'location', who: 'You', mine: true },
+    needs_labels: (row.needs_check || []).map((k) => sup.NEEDS[k] || k), call_outcomes: Object.entries(sup.OUTCOMES).map(([key, o]) => ({ key, label: o.label })),
+    languages: require('../config/languages').activeLanguages(),
+    can: { call: require('./calling-policy').canPlaceCalls(user), take: !claim || Number(claim.by) === Number(user.id), mine: !!claim && Number(claim.by) === Number(user.id) },
+  };
+}
+
 function verifyTicket(user, id, body = {}) {
   guard(user); ensure();
   if (!can(user, 'service_tickets', 'E')) fail(403, 'Verifying a ticket needs the service tickets Edit right', { module: 'service_tickets' });
   const t = core.ticketFor(user, id);
   if (t.verified_at) return { ok: true, already: true };
+  const left = support().needsOf(t);
+  if (left.length) fail(409, `Complete the missing details first: ${left.map((k) => support().NEEDS[k] || k).join(', ')}`, { code: 'DETAILS_MISSING', needs: left });
   const note = txt(body.note, 500);
   if (note.length < 3) fail(400, 'Write what was checked (customer, machine, warranty / AMC)');
   db.prepare('UPDATE service_complaints SET verified_by = ?, verified_at = ?, updated_at = ? WHERE id = ?').run(user.id, Date.now(), Date.now(), t.id);
@@ -249,8 +299,8 @@ function visits(user, q = {}) {
       const proposed = confs.find((c) => c.proposed_date); const confirmed = confs.find((c) => c.status === 'confirmed');
       const last = confs[0] || null;
       return { id: r.id, customer: r.customer, phone: r.phone, machine: (r.machine && r.machine.model) || r.product, serial: r.serial, engineer: r.engineer, status: r.status,
-        visit_date: r.visit_date, proposed_date: proposed ? proposed.proposed_date : null, confirmed_date: confirmed ? confirmed.confirmed_date : null,
-        availability: last ? last.availability : null, address: (last && last.address) || [r.city, r.state].filter(Boolean).join(', '), confirmation: last ? last.status : null,
+        visit_date: r.visit_date, proposed_date: proposed ? proposed.proposed_date : null, confirmed_date: confirmed ? confirmed.confirmed_date : null, phone_called: r.last_call ? r.last_call.at : null,
+        availability: last ? last.availability : null, address: (last && last.address) || r.address || [r.city, r.state].filter(Boolean).join(', '), confirmation: r.visit_confirmation ? r.visit_confirmation.status : null,
         remarks: last ? last.remarks : null, by: last ? nm.get(Number(last.recorded_by)) || null : null, visit_done: r.status === 'resolved' || !!r.visit_started_at, overdue: r.visit_overdue };
     }),
     statuses: core.CONFIRM,
@@ -260,6 +310,9 @@ function confirmVisit(user, id, body = {}) {
   guard(user);
   const t = core.ticketFor(user, id);
   if (!t.owner_id) fail(409, 'The Service Manager has not assigned an engineer yet');
+  if (!core.OPEN.includes(t.status)) fail(409, 'This ticket is already finished');
+  // 20 Dec 2026: the date the customer agreed is booked at once when the engineer is free; otherwise the manager decides.
+  if (body.status === 'confirmed') return support().confirmDate(user, t.id, { date: body.confirmed_date || body.proposed_date || t.visit_scheduled_date, remarks: body.remarks, availability: body.availability, address: body.address, channel: body.channel });
   const r = core.recordVisitConfirmation(user, { ...body, ticket_id: t.id, visit_id: null });
   // A conflict or a request for another date is the Service Manager's to act on (the coordinator does not move the
   // engineer's booking); the shared core already notified the manager.
@@ -319,6 +372,7 @@ function recordClosure(user, id, body = {}) {
   audit(user.id, 'service_closure_confirmation', 'service_complaint', t.id, { status, confirmed_on: on, name, method, rating, concerns });
   // Not satisfied / pending concerns: the Service Manager decides (reopen, revisit); nothing is closed here.
   if (['not_satisfied', 'partly'].includes(status)) core.ring(core.managersFor(t.state), `closure-concern:${t.id}:${Date.now()}`, `Customer not satisfied: ${t.id}`, `${t.company || t.name}: ${concerns}`.slice(0, 240), t.lead_id);
+  else if (rating != null) support().unhappy(t.id, { rating, text: concerns || txt(body.remarks, 300), by: user, source: 'rating' });
   return { ok: true, status, may_close: status === 'confirmed' && mayClose(user, rules), close_with: status === 'confirmed' ? { name, method } : null };
 }
 
@@ -361,17 +415,21 @@ function runCoordinatorSweep() {
   ensure();
   const rules = core.getRules();
   const people = db.prepare("SELECT * FROM users WHERE is_active = 1 AND tier = 'support'").all();
-  let sent = 0; const now = Date.now(); const t = today();
+  let sent = 0; const now = Date.now();
   for (const u of people) {
     let rows; try { rows = core.ticketRows(u, { rules }); } catch (_) { continue; }
     const ring = (key, title, msg) => { sent += core.ringOnce([u.id], `sc:${key}`, title, msg); };
+    const spareLate = new Set(); try { core.spareRows(u, { tickets: rows }).forEach((s) => { if (s.ticket && !['issued', 'rejected'].includes(s.status) && now - num(s.requested_at) > policy.getRules().spare_overdue_days * DAY) spareLate.add(s.ticket); }); } catch (_) { /* spares right off */ }
     rows.forEach((r) => {
-      if (r.open && !r.verified_at && Number(r.logged_by) !== Number(u.id)) ring(`new:${r.id}`, `New complaint: ${r.id}`, `${r.customer} via ${r.source || 'CRM'}: ${r.complaint.slice(0, 140)}`);
-      if (r.open && !r.engineer_id && r.forwarded_at && now - num(r.forwarded_at) > 4 * 3600000) ring(`smwait:${r.id}`, `Still waiting for the Service Manager: ${r.id}`, `${r.customer}: no engineer assigned for ${Math.round((now - num(r.forwarded_at)) / 3600000)} h.`);
+      if (r.duplicate_decision === 'same') return;
+      // New complaints ring at once (service-support announce) and are reminded by the first-response deadline.
+      if (r.open && !r.verified_at && now - num(r.created_at) > DAY) ring(`verify:${r.id}`, `Still to verify: ${r.id}`, `${r.customer} via ${r.source || 'CRM'}: ${r.complaint.slice(0, 140)}`);
+      if (r.open && !r.engineer_id && r.forwarded_at && r.late.includes('assignment')) ring(`smwait:${r.id}:${r.reopen_count}`, `Still waiting for the Service Manager: ${r.id}`, `${r.customer}: no engineer assigned for ${Math.round((now - num(r.forwarded_at)) / 3600000)} h.`);
       if (r.status === 'visit_scheduled' && r.visit_date && r.visit_date <= istDay(now + 2 * DAY) && !(r.visit_confirmation && r.visit_confirmation.status === 'confirmed')) ring(`vconf:${r.id}:${r.visit_date}`, `Confirm the visit with the customer: ${r.id}`, `${r.customer}: visit on ${r.visit_date} not yet confirmed.`);
+      if (r.visit_overdue) ring(`vmissed:${r.id}:${r.visit_date}`, `Visit missed: ${r.id}`, `${r.engineer || 'The engineer'} did not start the visit at ${r.customer} on ${r.visit_date}. Agree a new date with the customer.`);
+      if (r.spares_pending && spareLate.has(r.id)) ring(`spare:${r.id}:${r.reopen_count}`, `Spare part still waiting: ${r.id}`, `${r.customer} waits for a spare part. Tell the customer the expected date.`);
       if (r.awaiting_report && now - num(r.visit_started_at || r.assigned_at || r.created_at) > rules.report_due_hours * 3600000) ring(`report:${r.id}`, `Engineer report pending: ${r.id}`, `${r.engineer || 'The engineer'} has not written the report for ${r.customer}.`);
-      if (r.delayed) ring(`delay:${r.id}:${t}`, `Delayed ticket: ${r.id}`, `${r.customer} (${r.priority_label}) is delayed.`);
-      if (r.awaiting_confirmation) ring(`closure:${r.id}`, `Closure confirmation pending: ${r.id}`, `${r.customer}: call the customer to confirm the work is done.`);
+      if (r.awaiting_confirmation) ring(`closure:${r.id}:${r.reopen_count}`, `Closure confirmation pending: ${r.id}`, `${r.customer}: call the customer to confirm the work is done.`);
     });
     core.openFollowups(u, 'ticket').filter((f) => f.overdue).forEach((f) => ring(`fu:${f.id}`, `Follow-up overdue: ${f.entity_id}`, `${f.summary.slice(0, 160)} (due ${f.due})`));
   }

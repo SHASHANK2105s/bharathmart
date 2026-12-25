@@ -2,7 +2,7 @@
 
 /**
  * Service Coordinator panel, spec 2.10 (isolated DB / server), headless Chrome.
- * Lands on the panel (13 cards, 7 tabs, first in the menu, Service Desk kept); intake: search, use the machine (AMC
+ * Lands on the panel (12 cards, 14 sidebar sections); intake: search, use the machine (AMC
  * shown), duplicate warning, create -> forwarded ticket opens; a communication entry is saved; the customer's closure
  * confirmation closes a resolved ticket; a card opens its list; every tab loads; no export link without the right;
  * XSS-safe; no console errors; fits 1366 and 390 px; the Service Manager does not get it; the Super Admin opens it.
@@ -99,17 +99,21 @@ async function run() {
   };
   await cdp('Page.enable'); await cdp('Runtime.enable'); await cdp('Network.enable');
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1366, height: 900, deviceScaleFactor: 1, mobile: false });
-  const pane = () => evaluate(`document.getElementById('scdPane').textContent`);
+  // 12 Dec 2026 (three-panel brief): the sidebar holds the panel's sections; #tpScp draws them and the register form and
+  // the ticket page (#scdRoot) are shown inside.
+  const pane = () => evaluate(`document.getElementById('scdPane')?.textContent || ''`);
+  const section = async (key) => { await evaluate(`document.querySelector('#shdNav [data-shd-view="scp>${key}"]').click(); true`); };
+  const listText = () => evaluate(`document.getElementById('tpScp')?.textContent || ''`);
 
   await openAs(SUP);
-  await waitFor(() => evaluate(`document.getElementById('view-svccoord')?.classList.contains('active') && document.querySelectorAll('#scdKpis .prod-kpi:not(.prod-skel)').length === 13 && document.querySelectorAll('#scdTabs .prod-tab').length === 7`), 'coordinator panel', 25000);
+  await waitFor(() => evaluate(`document.getElementById('view-svccoord')?.classList.contains('active') && document.querySelectorAll('#tpScp .tp-card').length === 12`), 'coordinator panel', 25000);
   await evaluate(`window.confirm = () => true; window.prompt = () => 'done'; true`);
-  const info = await evaluate(`(() => { const nav = [...document.querySelectorAll('#shdNav [data-shd-view]')].map((b) => b.dataset.shdView); return { nav, title: document.getElementById('scdTitle').textContent, doc: document.documentElement.scrollWidth, vw: window.innerWidth }; })()`);
-  check('screen: the coordinator lands on the panel (13 cards, 7 tabs), first in the menu; the Service Desk stays', info.nav[0] === 'svccoord' && info.nav.includes('servicecomplaints') && !info.nav.includes('svcmgr') && /Screen Coordinator/.test(info.title) && info.doc <= info.vw + 1, JSON.stringify(info));
+  const info = await evaluate(`(() => { const nav = [...document.querySelectorAll('#shdNav [data-shd-view]')].map((b) => b.dataset.shdView); return { nav, text: document.getElementById('tpScp').textContent.slice(0, 200), doc: document.documentElement.scrollWidth, vw: window.innerWidth }; })()`);
+  check('screen: the coordinator lands on the Dashboard (12 cards), first of the 14 sections; no Service Manager panel', info.nav[0] === 'scp>dashboard' && info.nav.filter((v) => v.startsWith('scp>')).length === 14 && !info.nav.includes('svcmgr') && info.doc <= info.vw + 1, JSON.stringify(info));
   await shot('service-coordinator-1366.png');
 
   // intake
-  await evaluate(`document.querySelector('#scdTabs [data-tab="intake"]').click(); true`);
+  await section('register');
   await waitFor(() => evaluate(`!!document.getElementById('scdFind')`), 'intake form', 10000);
   await evaluate(`(() => { const f = document.getElementById('scdFind'); f.querySelector('[name="q"]').value = 'SN-B1'; f.requestSubmit(); return true; })()`);
   await waitFor(() => evaluate(`!!document.querySelector('#scdFound [data-mach]')`), 'machine found', 10000);
@@ -134,9 +138,9 @@ async function run() {
   check('screen: a communication entry is saved on the ticket', true);
 
   // closure confirmation on the resolved ticket
-  await evaluate(`document.querySelector('#scdTabs [data-tab="tickets"]').click(); true`);
-  await waitFor(() => evaluate(`!!document.querySelector('#scdPane [data-open="SC-B3"]')`), 'tickets list', 10000);
-  await evaluate(`document.querySelector('#scdPane [data-open="SC-B3"]').click(); true`);
+  await section('tickets');
+  await waitFor(() => evaluate(`!!document.querySelector('#tpScp [data-ticket="SC-B3"]')`), 'tickets list', 15000);
+  await evaluate(`document.querySelector('#tpScp [data-ticket="SC-B3"]').click(); true`);
   await waitFor(() => evaluate(`!!document.getElementById('scdClosure')`), 'closure form', 10000);
   await evaluate(`(() => { const f = document.getElementById('scdClosure'); f.querySelector('[name="customer_name"]').value = 'Mani'; f.requestSubmit(); return true; })()`);
   await waitFor(() => db.prepare("SELECT status FROM service_complaints WHERE id = 'SC-B3'").get().status === 'closed', 'closed', 10000);
@@ -144,37 +148,38 @@ async function run() {
 
   await waitFor(() => evaluate(`!!document.getElementById('scdBack')`), 'detail', 10000);
   await evaluate(`document.getElementById('scdBack').click(); true`);
-  await evaluate(`document.querySelector('#scdKpis [data-card="sm_review"]').click(); true`);
-  await waitFor(async () => { const t = await pane(); return /SC-B1/.test(t) && !/SC-B2/.test(t); }, 'sm_review card list', 10000);
-  check('screen: a card opens its filtered tickets', true);
+  await waitFor(() => evaluate(`!!document.querySelector('#tpScp [data-fs]') && document.getElementById('tpScp').getClientRects().length > 0`), 'back to the list', 10000);
+  await evaluate(`(() => { const f = document.querySelector('#tpScp [data-fs]'); f.elements.queue.value = 'unassigned'; f.requestSubmit(); return true; })()`);
+  await waitFor(() => evaluate(`!!document.querySelector('#tpScp [data-ticket="SC-B1"]') && !document.querySelector('#tpScp [data-ticket="SC-B2"]')`), 'unassigned queue list', 10000);
+  check('screen: the Unassigned queue shows only the tickets without an engineer', true);
 
-  for (const [tab, re] of [['dashboard', 'Follow-up queues'], ['visits', 'SC-B2'], ['followups', 'Complaints to clarify'], ['escalations', 'Raised by me'], ['reports', 'Export needs the Export right']]) {
-    await evaluate(`document.querySelector('#scdTabs [data-tab="${tab}"]').click(); true`);
-    try { await waitFor(async () => new RegExp(re).test(await pane()), `${tab} tab`, 10000); }
-    catch (e) { throw new Error(`${e.message}: ${(await pane()).slice(0, 300)} | ${problems.join(' | ')}`); }
-  }
-  check('screen: every tab loads (dashboard, visits, follow-ups, escalations, reports)', true);
-  check('screen: no export link without the Export right', !(await evaluate(`!!document.querySelector('#scdPane a[href*="/reports/export"]')`)));
+  await section('visits');
+  await waitFor(() => evaluate(`(() => { const b = document.querySelector('#tpScp [data-vtab="to_confirm"]'); if (b) b.click(); return !!b; })()`), 'visit tabs', 15000); // planned for tomorrow, customer not asked yet
+  await waitFor(async () => /SC-B2/.test(await listText()), 'visits section', 15000);
+  check('screen: Visit Coordination lists tomorrow\'s visit under Awaiting confirmation', true);
+  await section('reports');
+  await waitFor(async () => /rows/.test(await listText()), 'reports section', 15000);
+  check('screen: no export link without the Export right', !(await evaluate(`!!document.querySelector('#tpScp a[href*="export"], #tpScp a[href*=".csv"], #tpScp a[download]')`)));
   check('screen: customer text is shown as text (no script runs)', await evaluate(`typeof window.__xss === 'undefined'`));
   check('screen: no console errors or failed requests', problems.length === 0, problems.join(' | '));
 
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-  await evaluate(`document.querySelector('#scdTabs [data-tab="tickets"]').click(); true`);
+  await section('tickets');
   await new Promise((r) => setTimeout(r, 1200));
-  const w = await evaluate(`({ vw: window.innerWidth, doc: document.documentElement.scrollWidth, right: Math.round(document.getElementById('scdRoot').getBoundingClientRect().right) })`);
+  const w = await evaluate(`({ vw: window.innerWidth, doc: document.documentElement.scrollWidth, right: Math.round(document.getElementById('tpScp').getBoundingClientRect().right) })`);
   check('screen: at 390 px the panel fits the screen (tables scroll inside)', w.doc <= w.vw + 1 && w.right <= w.vw + 1, JSON.stringify(w));
   await shot('service-coordinator-390.png');
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1366, height: 900, deviceScaleFactor: 1, mobile: false });
 
   await openAs(SM);
   const smNav = await evaluate(`[...document.querySelectorAll('#shdNav [data-shd-view]')].map((b) => b.dataset.shdView)`);
-  check('screen: the Service Manager does not get the coordinator panel', !smNav.includes('svccoord'), JSON.stringify(smNav));
+  check('screen: the Service Manager does not get the coordinator panel', !smNav.some((v) => v === 'svccoord' || v.startsWith('scp>')), JSON.stringify(smNav));
 
   await openAs(SA);
-  // 10 Dec 2026 (owner's Control Centre brief): the Super Admin opens a panel's own screen from Panel Control >
-  // that panel > "Open the panel's own screen" (the old per-panel menu items are gone).
-  await evaluate(`(async () => { saConsoleGo('panels', { panel: '2-10', ps: 'status' }); for (let i = 0; i < 100; i += 1) { const b = document.querySelector('#sacRoot [data-open-view="svccoord"]'); if (b) { b.click(); return true; } await new Promise((r) => setTimeout(r, 100)); } return false; })()`);
-  await waitFor(() => evaluate(`document.querySelectorAll('#scdKpis .prod-kpi:not(.prod-skel)').length === 13`), 'super admin opens coordinator panel', 20000);
+  // The Super Admin opens the panel from Control Centre > Panel Control > 2.10 > Overview.
+  await evaluate(`saConsoleGo('panels', { panel: '2-10', ps: 'overview' }); true`);
+  await waitFor(() => evaluate(`(() => { const b = document.querySelector('#sacRoot [data-tp-open="dashboard"]'); if (b) b.click(); return !!b; })()`), 'coordinator page of the Control Centre', 20000);
+  await waitFor(() => evaluate(`document.getElementById('view-svccoord')?.classList.contains('active') && document.querySelectorAll('#tpScp .tp-card').length === 12`), 'super admin opens coordinator panel', 20000);
   check('screen: the Super Admin opens the coordinator panel from Panel Control', true);
 }
 

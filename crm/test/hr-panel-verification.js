@@ -208,7 +208,7 @@ const HRLEG = U.run('Sample Legacy HR', 'hr.legacy@sample.test', 'staff', 'Karna
   check('Holiday: the day shows as Holiday for Karnataka staff and not for Tamil Nadu', hRow.status === 'holiday' && tnRow.status !== 'holiday', `${hRow.status} ${tnRow.status}`);
   const hl = await call('POST', '/hr/leave', E2, { leave_code: 'CL', start_date: fd1, end_date: fd2, reason: 'Around the holiday' });
   check('Holiday: leave over a holiday does not count the holiday', hl.status === 201 && hl.body.days_count === 1, `${hl.status} ${hl.body.days_count}`);
-  const myH = (await call('GET', '/hr/holidays', E1)).body.holidays;
+  const myH = (await call('GET', `/hr/holidays?year=${fd2.slice(0, 4)}`, E1)).body.holidays; // the holiday's own year (late December it is next year)
   check('Holiday: an employee sees the holidays that apply to them', myH.length >= 1 && myH.every((h) => !h.state || h.state === 'Karnataka'));
 
   // ---------------- documents

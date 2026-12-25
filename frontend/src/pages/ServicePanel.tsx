@@ -19,7 +19,7 @@ import {
   Send
 } from "lucide-react";
 import { useAuthStore } from "../store/authStore";
-import { TECHNOPAC_COMPANY } from "../data/technopacData";
+import { TECHNOPAC_COMPANY } from "../data/technopacCompany";
 import { resolveCrmPublicBaseUrl } from "../components/crm/UnifiedCrmHub";
 
 interface ServiceTicket {

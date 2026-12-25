@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
-import { BellPlus, Check, History, Flame, Sparkles, SlidersHorizontal, Search } from "lucide-react";
+import { BellPlus, Check, History, Flame, Sparkles, SlidersHorizontal, Search, Wrench, Building2, Users } from "lucide-react";
 import { api } from "../api/client";
 import { Product } from "../types";
 import ProductCard from "../components/ProductCard";
@@ -41,6 +41,17 @@ export default function SearchResults() {
   const [mode, setMode] = useState<"" | "B2B" | "B2C">("");
   const [trendingQueries, setTrendingQueries] = useState<{ query: string; count: number }[]>([]);
   const [searchHistory, setSearchHistory] = useState<{ id: string; query: string }[]>([]);
+  const urlScope = searchParams.get("scope") || "";
+  const [activeEntityTab, setActiveEntityTab] = useState<"products" | "spares" | "suppliers" | "services" | "technicians">(
+    urlScope === "spares" ? "spares" : urlScope === "technicians" ? "technicians" : "products"
+  );
+  const [unifiedData, setUnifiedData] = useState<{
+    commercialIntent?: string;
+    spares?: Product[];
+    services?: any[];
+    suppliers?: any[];
+    technicians?: any[];
+  }>({});
 
   useSeo({
     title: q ? `${q} — Search Results | BharathMart` : "Search Industrial & Retail Products | BharathMart",
@@ -59,15 +70,24 @@ export default function SearchResults() {
   useEffect(() => {
     const urlBrand = searchParams.get("brand");
     const urlCat = searchParams.get("category") || "";
+    const nextScope = searchParams.get("scope") || "";
     setSelectedBrands(urlBrand ? [urlBrand] : []);
     setSelectedCategory(urlCat);
+    if (nextScope === "spares") setActiveEntityTab("spares");
+    else if (nextScope === "technicians") setActiveEntityTab("technicians");
+    else if (nextScope === "services") setActiveEntityTab("services");
+    else if (nextScope === "suppliers") setActiveEntityTab("suppliers");
+    else setActiveEntityTab("products");
   }, [searchParams]);
   const [facets, setFacets] = useState<Facets>(EMPTY_FACETS);
   const [aiIntent, setAiIntent] = useState<SearchIntent | undefined>(undefined);
   const [aiExplanation, setAiExplanation] = useState<string[] | undefined>(undefined);
   const selectedCity = useSelectedCity();
   const { user } = useAuthStore();
-  const bestsellerThresholds = useMemo(() => computeBestsellerThresholds(products), [products]);
+  const bestsellerThresholds = useMemo(
+    () => computeBestsellerThresholds(Array.isArray(products) ? products : []),
+    [products],
+  );
   useEffect(() => {
     api.get<{ queries: { query: string; count: number }[] }>("/search/trending").then((res) => setTrendingQueries(res.data.queries || [])).catch(() => {});
     if (user) {
@@ -145,7 +165,8 @@ export default function SearchResults() {
       try {
         const res = await api.get("/products", { params });
         if (!cancelled) {
-          let rows: Product[] = res.data || [];
+          const rawData = res.data as any;
+          let rows: Product[] = Array.isArray(rawData) ? rawData : Array.isArray(rawData?.items) ? rawData.items : [];
           if (specKey.trim() && specVal.trim()) {
             const kL = specKey.trim().toLowerCase();
             const vL = specVal.trim().toLowerCase();
@@ -190,7 +211,7 @@ export default function SearchResults() {
       })
         .then((result) => {
           if (cancelled) return;
-          setProducts(result.products || []);
+          setProducts(Array.isArray(result.products) ? result.products : []);
           setAiIntent(result.intent);
           setAiExplanation(result.explanation);
           trackAiEvent({ type: "SEARCH", query: q });
@@ -235,6 +256,23 @@ export default function SearchResults() {
       cancelled = true;
     };
   }, [q, minPrice, maxPrice, minRating, mode, selectedCity, selectedBrands, selectedCategory]);
+
+  useEffect(() => {
+    if (!q.trim()) {
+      setUnifiedData({});
+      return;
+    }
+    let active = true;
+    api
+      .get("/commerce/search/unified", { params: { q: q.trim(), area: selectedCity !== "All India" ? selectedCity : undefined } })
+      .then((res) => {
+        if (active && res.data) setUnifiedData(res.data);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [q, selectedCity]);
 
   const hasAnyFilter =
     hasFacetFilter || Boolean(minPrice || maxPrice || minRating || minMoq || maxMoq || inStockOnly || specKey || specVal || mode);
@@ -512,7 +550,125 @@ export default function SearchResults() {
         </aside>
 
         <div className="md:col-span-3">
-          {loading ? (
+          {q.trim() && (
+            <div className="flex items-center gap-2 overflow-x-auto pb-3 mb-4 border-b border-slate-200 dark:border-slate-800 text-xs font-semibold">
+              {[
+                { key: "products", label: `Products (${products.length})`, icon: Search },
+                { key: "spares", label: `Spares (${unifiedData.spares?.length || 0})`, icon: Sparkles },
+                { key: "suppliers", label: `Suppliers (${unifiedData.suppliers?.length || 0})`, icon: Building2 },
+                { key: "services", label: `Services (${unifiedData.services?.length || 0})`, icon: Wrench },
+                { key: "technicians", label: `Technicians (${unifiedData.technicians?.length || 0})`, icon: Users },
+              ].map((tab) => {
+                const Icon = tab.icon;
+                const active = activeEntityTab === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setActiveEntityTab(tab.key as any)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border shrink-0 transition ${
+                      active
+                        ? "bg-brand-blue text-white border-brand-blue shadow-sm"
+                        : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-brand-blue"
+                    }`}
+                  >
+                    <Icon size={12} />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+              {unifiedData.commercialIntent && (
+                <span className="ml-auto text-[11px] font-mono text-emerald-600 dark:text-emerald-400 shrink-0">
+                  Intent: {unifiedData.commercialIntent}
+                </span>
+              )}
+            </div>
+          )}
+
+          {activeEntityTab === "suppliers" ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {(unifiedData.suppliers || []).length > 0 ? (
+                (unifiedData.suppliers || []).map((sup: any) => (
+                  <Link
+                    key={sup.id}
+                    to={`/sellers/${sup.id}`}
+                    className="card p-4 hover:border-brand-blue transition space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <h4 className="font-bold text-sm">{sup.companyName}</h4>
+                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-blue-50 text-brand-blue">{sup.verificationStatus}</span>
+                    </div>
+                    <p className="text-xs text-slate-500">{[sup.city, sup.state].filter(Boolean).join(", ") || "India"} · {sup.accountType}</p>
+                    {sup.aboutUs && <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">{sup.aboutUs}</p>}
+                  </Link>
+                ))
+              ) : (
+                <div className="col-span-2 card p-8 text-center text-xs text-slate-500">
+                  No verified suppliers matched &ldquo;{q}&rdquo;. Try <Link to="/suppliers" className="text-brand-blue font-semibold underline">browsing all suppliers</Link>.
+                </div>
+              )}
+            </div>
+          ) : activeEntityTab === "services" ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {(unifiedData.services || []).length > 0 ? (
+                (unifiedData.services || []).map((svc: any) => (
+                  <Link
+                    key={svc.id}
+                    to={`/services/${svc.id}`}
+                    className="card p-4 hover:border-brand-blue transition space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="font-bold text-sm">{svc.title}</h4>
+                      <span className="text-xs font-bold text-brand-blue">₹{Number(svc.basePrice || 0).toLocaleString("en-IN")}</span>
+                    </div>
+                    <p className="text-xs text-slate-500">{svc.provider?.businessName} · {svc.category?.name}</p>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">{svc.description}</p>
+                  </Link>
+                ))
+              ) : (
+                <div className="col-span-2 card p-8 text-center text-xs text-slate-500">
+                  No service listings matched &ldquo;{q}&rdquo;. Explore <Link to="/services" className="text-brand-blue font-semibold underline">all commercial services</Link>.
+                </div>
+              )}
+            </div>
+          ) : activeEntityTab === "technicians" ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {(unifiedData.technicians || []).length > 0 ? (
+                (unifiedData.technicians || []).map((t: any) => (
+                  <div key={t.id} className="card p-4 space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between">
+                      <h4 className="font-bold text-sm">{t.name}</h4>
+                      <span className="text-emerald-600 font-semibold">{t.completedJobsCount} Jobs Done</span>
+                    </div>
+                    <p className="text-slate-500">Provider: {t.provider?.businessName} ({t.provider?.city || "India"})</p>
+                    {Array.isArray(t.skills) && t.skills.length > 0 && (
+                      <p className="text-slate-600 dark:text-slate-300">Skills: {t.skills.join(", ")}</p>
+                    )}
+                  </div>
+                ))
+              ) : (
+                <div className="col-span-2 card p-8 text-center text-xs text-slate-500">
+                  No available technicians matched &ldquo;{q}&rdquo;.
+                </div>
+              )}
+            </div>
+          ) : activeEntityTab === "spares" ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+              {(unifiedData.spares || []).length > 0 ? (
+                (unifiedData.spares || []).map((p: Product) => (
+                  <ProductCard
+                    key={p.id}
+                    product={p}
+                    bestsellerViewsThreshold={bestsellerThresholds[p.categoryId ?? p.category?.id ?? ""]}
+                  />
+                ))
+              ) : (
+                <div className="col-span-3 card p-8 text-center text-xs text-slate-500">
+                  No dedicated spare parts matched &ldquo;{q}&rdquo;. Switch back to Products tab to view all matches.
+                </div>
+              )}
+            </div>
+          ) : loading ? (
             <CardGridSkeleton count={6} colsClass="grid-cols-2 sm:grid-cols-3" />
           ) : products.length > 0 ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">

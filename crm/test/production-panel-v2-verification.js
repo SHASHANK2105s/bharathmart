@@ -77,6 +77,15 @@ async function run() {
   check('03 the Super Admin can open the Production panel', (await call('GET', `${B}/dashboard`, SA)).status === 200);
   const leakTexts = await Promise.all([`${B}/dashboard`, `${B}/orders`, `${B}/orders/${A}`, `${B}/dispatch`, `${B}/reports?kind=orders`].map((p) => call('GET', p, PROD).then((r) => JSON.stringify(r.body))));
   check('04 no sales price, order value or payment detail in any Production answer', leakTexts.every((t) => !/1234567|617283|unit_price|"amount"|balance_due|payment_terms/.test(t)));
+  // 19 Dec 2026 (panel audit): the general order list and order page (/api/orders) sent Production the full order row.
+  const gen = await Promise.all(['/orders', `/orders/${A}`].map((p) => call('GET', p, PROD)));
+  const genText = gen.map((r) => JSON.stringify(r.body));
+  check('04b the general order list and order page give Production the order without its price, value or payment detail',
+    gen.every((r) => r.status === 200) && (Array.isArray(gen[0].body) ? gen[0].body : []).some((o) => o.id === A) && gen[1].body.id === A
+      && genText.every((t) => !/1234567|617283|unit_price|"amount"|"payment_status"|"payment"|balance|payment_terms/.test(t)),
+    gen.map((r, i) => `${r.status} ${genText[i].slice(0, 160)}`));
+  const accOrder = await call('GET', `/orders/${A}`, SA);
+  check('04c the Super Admin still sees the order value on the same order page', accOrder.status === 200 && String(accOrder.body.amount) === '1234567', accOrder.body.amount);
   const ol = await call('GET', `${B}/orders?tab=waiting`, PROD);
   check('05 orders not yet released are listed as "Waiting for release" and the cancelled order is not listed', ol.body.rows.some((r) => r.id === A) && !ol.body.rows.some((r) => r.id === X), ol.body.rows.map((r) => r.id));
   check('06 dashboard explains that overlapping indicators differ from the one-status-per-order mix', /overlap/i.test(dash.body.notes.overlap) && Object.keys(dash.body.status_mix).length === 5);
@@ -296,6 +305,10 @@ async function run() {
   await call('PUT', `${B}/settings`, SA, { dispatch: { require_dispatch_clearance: true, require_dispatch_approval: true } }, R('Dispatch needs Accounts and approval'));
   const ds1 = (await call('GET', `${B}/orders/${A}`, PROD)).body.dispatch_state;
   check('68 [F] once technically ready, the order waits for Accounts: state Awaiting commercial clearance', pk.status === 200 && ds1.technically_ready && ds1.state === 'awaiting_clearance', `${pk.status} ${dr.status} ${dr.body.error || ''} ${ds1.state} ${JSON.stringify(ds1.checks.filter((c) => !c.ok))}`);
+  // 19 Dec 2026 (owner decision): Accounts is told once when an order is ready for dispatch, with the approved payment terms.
+  require('../services/production-v2').runSweep(); require('../services/production-v2').runSweep();
+  const accReady = db.prepare("SELECT message FROM notifications WHERE user_id = ? AND title LIKE 'Ready for dispatch - clearance needed%'").all(ACC);
+  check('68b [F] Accounts gets one "ready for dispatch" notice naming the approved payment terms (no repeat)', accReady.length === 1 && /payment terms/i.test(accReady[0].message), JSON.stringify(accReady).slice(0, 200));
   const disp1 = await call('PATCH', `/orders/${A}/dispatch`, SA, { dispatch_reference: 'LR-1' });
   check('69 [F] dispatch is blocked until Accounts clears it (DISPATCH_CLEARANCE_PENDING)', disp1.status === 409 && disp1.body.code === 'DISPATCH_CLEARANCE_PENDING', `${disp1.status} ${disp1.body.code}`);
   const prodClr = await call('POST', `/orders/${A}/dispatch-clearance`, PROD, { decision: 'clear' });
@@ -348,7 +361,7 @@ async function run() {
   void n1;
 
   /* ---------------- Super Admin rules ---------------- */
-  const noReason = await call('PUT', `${B}/settings`, SA, { rules: { serial_required_for_completion: true } }, { 'X-Change-Source': 'control-centre' });
+  const noReason = await call('PUT', `${B}/settings`, SA, { rules: { serial_required_for_completion: true } }, { 'X-Change-Source': 'control-centre', 'X-Change-Reason': '' });
   const notSa = await call('PUT', `${B}/settings`, PROD, { rules: { serial_required_for_completion: true } }, R('Trying as production'));
   const okSa = await call('PUT', `${B}/settings`, SA, { rules: { serial_required_for_completion: true }, design: { designer_ids: [PROD3], approver_ids: [PROD2] } }, R('Serials required; named designers'));
   const au = db.prepare("SELECT details FROM audit_logs WHERE action = 'production_rules_updated' ORDER BY id DESC LIMIT 1").get();

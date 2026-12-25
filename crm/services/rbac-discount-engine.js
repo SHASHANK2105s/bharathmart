@@ -310,8 +310,9 @@ const DEFAULT_PERMISSION_MATRIX = {
     order_management: [],
     production_qc: [],
     dispatch_installation: [],
-    service_tickets: ['V', 'C'],
-    amc_management: ['V'],
+    // 23 Dec 2026 (DEF-IS-17): service and AMC work left Inside Sales on 12 Dec; the stale View/Create defaults are removed.
+    service_tickets: [],
+    amc_management: [],
     purchase_inventory: [],
     accounts_payments: [],
     dealer_management: ['V'],
@@ -1068,7 +1069,7 @@ let shAssignMigrated = false;
 function migrateStateHeadAssignment() {
   if (shAssignMigrated) return; shAssignMigrated = true;
   try {
-    if (db.prepare("SELECT 1 FROM app_settings WHERE key = 'sh_assign_default_v1'").get() && db.prepare("SELECT 1 FROM app_settings WHERE key = 'bh_assign_default_v1'").get() && db.prepare("SELECT 1 FROM app_settings WHERE key = 'sh_defaults_v2'").get() && db.prepare("SELECT 1 FROM app_settings WHERE key = 'sm_defaults_v1'").get() && db.prepare("SELECT 1 FROM app_settings WHERE key = 'shbh_reassign_v3'").get() && db.prepare("SELECT 1 FROM app_settings WHERE key = 'sh_sm_swap_v1'").get() && db.prepare("SELECT 1 FROM app_settings WHERE key = 'sh_sm_ops_back_v1'").get() && db.prepare("SELECT 1 FROM app_settings WHERE key = 'accounts_order_split_v1'").get() && db.prepare("SELECT 1 FROM app_settings WHERE key = 'export_rights_v1'").get()) return;
+    if (db.prepare("SELECT 1 FROM app_settings WHERE key = 'sh_assign_default_v1'").get() && db.prepare("SELECT 1 FROM app_settings WHERE key = 'bh_assign_default_v1'").get() && db.prepare("SELECT 1 FROM app_settings WHERE key = 'sh_defaults_v2'").get() && db.prepare("SELECT 1 FROM app_settings WHERE key = 'sm_defaults_v1'").get() && db.prepare("SELECT 1 FROM app_settings WHERE key = 'shbh_reassign_v3'").get() && db.prepare("SELECT 1 FROM app_settings WHERE key = 'sh_sm_swap_v1'").get() && db.prepare("SELECT 1 FROM app_settings WHERE key = 'sh_sm_ops_back_v1'").get() && db.prepare("SELECT 1 FROM app_settings WHERE key = 'accounts_order_split_v1'").get() && db.prepare("SELECT 1 FROM app_settings WHERE key = 'export_rights_v1'").get() && db.prepare("SELECT 1 FROM app_settings WHERE key = 'is_service_amc_v1'").get()) return;
     const row = db.prepare("SELECT value FROM app_settings WHERE key = 'rbac_permission_matrix'").get();
     if (row) {
       const saved = JSON.parse(row.value || '{}');
@@ -1129,6 +1130,14 @@ function migrateStateHeadAssignment() {
           if (Array.isArray(v) && v.includes('V') && !v.includes('X')) { v.push('X'); changed = true; }
         }
       }
+      // 23 Dec 2026 (Inside Sales audit DEF-IS-17 follow-up): service and AMC work left Inside Sales on 12 Dec. A saved
+      // matrix that still holds the OLD Inside Sales defaults (Service tickets View+Create, AMC View) loses them once; any
+      // other value is a deliberate Super Admin choice and is kept.
+      if (!db.prepare("SELECT 1 FROM app_settings WHERE key = 'is_service_amc_v1'").get() && saved.inside_sales) {
+        const same = (v, ref) => Array.isArray(v) && v.length === ref.length && ref.every((x) => v.includes(x));
+        if (same(saved.inside_sales.service_tickets, ['V', 'C'])) { saved.inside_sales.service_tickets = []; changed = true; }
+        if (same(saved.inside_sales.amc_management, ['V'])) { saved.inside_sales.amc_management = []; changed = true; }
+      }
       if (changed) db.prepare("UPDATE app_settings SET value = ?, updated_at = ? WHERE key = 'rbac_permission_matrix'").run(JSON.stringify(saved), Date.now());
     }
     db.prepare("INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES ('sh_assign_default_v1', '1', ?)").run(Date.now());
@@ -1140,6 +1149,7 @@ function migrateStateHeadAssignment() {
     db.prepare("INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES ('sh_sm_ops_back_v1', '1', ?)").run(Date.now());
     db.prepare("INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES ('accounts_order_split_v1', '1', ?)").run(Date.now());
     db.prepare("INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES ('export_rights_v1', '1', ?)").run(Date.now());
+    db.prepare("INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES ('is_service_amc_v1', '1', ?)").run(Date.now());
   } catch (_) { shAssignMigrated = false; }
 }
 function getPermissionMatrix() {
@@ -1160,6 +1170,10 @@ function getPermissionMatrix() {
     return JSON.parse(JSON.stringify(DEFAULT_PERMISSION_MATRIX));
   }
 }
+
+// One parsed matrix for permission checks, kept until the database changes (db/statement-cache.js). Read only: callers that
+// edit a matrix use getPermissionMatrix(), which gives each of them an own copy.
+const sharedPermissionMatrix = () => db.memo('rbac:matrix', getPermissionMatrix);
 
 function setPermissionMatrix(newMatrix, updatedBy, auditContext = {}) {
   const current = getPermissionMatrix();
@@ -1403,7 +1417,7 @@ function checkModulePermission(user, moduleKey, action = 'V') {
   }
 
   if (moduleAllowed === undefined) {
-    const matrix = getPermissionMatrix();
+    const matrix = sharedPermissionMatrix();
     const effectiveTier = matrix[user.tier] ? user.tier : (TIER_PERMISSION_ALIASES[user.tier] || user.tier);
     const tierPerms = matrix[effectiveTier] || {};
     const allowedActions = tierPerms[moduleKey] || [];

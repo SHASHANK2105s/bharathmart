@@ -90,16 +90,24 @@ const ADMIN = users.admin; const KA = users.rajesh;
     check('7 a fix needs { confirm: true } (400); a check without an automatic fix is refused (400)', noConfirm.status === 400 && noFix.status === 400, `${noConfirm.status} ${noFix.status}`);
     r = await call('POST', '/api/maintenance/checks/inactive_owner_enquiries/fix', { confirm: true }, ADMIN);
     const l1 = db.prepare("SELECT owner_id FROM leads WHERE id = 'ENQ-MT-L1'").get();
-    check('8 the leaver\'s 2 open enquiries go to his manager (State Head); audited', r.status === 200 && /2 enquiries handed over/.test(r.body.message) && l1.owner_id === users.shKA
+    // 21 Dec 2026 (historical failure investigated): since the 10 Dec owner rule (coverage + workload; the State Head
+    // supervises and does not own enquiries) a leaver's enquiry goes to an eligible Sales Engineer with verified coverage,
+    // otherwise to the unassigned queue with a "no eligible engineer" notice. Nobody in this fixture has verified
+    // coverage, so both go to the unassigned queue - exactly what services/leaver-handover.js does on purpose.
+    const l2 = db.prepare("SELECT owner_id FROM leads WHERE id = 'ENQ-MT-L2'").get();
+    check('8 the leaver\'s 2 open enquiries are handed over by the current rule (no eligible engineer: unassigned queue, never left with the leaver); audited', r.status === 200 && /2 enquiries handed over/.test(r.body.message) && l1.owner_id === null && l2.owner_id === null
+      && r.body.people[0].moved === 2 && db.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action = 'lead_unassigned_leaver' AND entity_id IN ('ENQ-MT-L1','ENQ-MT-L2')").get().n === 2
       && !!db.prepare("SELECT 1 FROM audit_logs WHERE action = 'maintenance_fix' AND entity_id = 'inactive_owner_enquiries'").get(), JSON.stringify(r.body));
     r = await call('POST', '/api/maintenance/checks/test_accounts/fix', { confirm: true }, ADMIN);
     const states = db.prepare(`SELECT id, is_active, account_status FROM users WHERE id IN (${testIds.join(',')}, ${ADMIN})`).all();
     check('9 the 2 other test logins are switched off; the Super Admin\'s own test login stays on', r.status === 200 && /2 test logins switched off/.test(r.body.message)
       && states.filter((s) => testIds.includes(s.id)).every((s) => s.is_active === 0 && s.account_status === 'deactivated') && states.find((s) => s.id === ADMIN).is_active === 1, JSON.stringify(states));
+    // 18 Dec 2026: count just before this fix - the earlier hand-over fix adds its own notices (test counting only).
+    const beforeFix = db.prepare('SELECT COUNT(*) n FROM notifications').get().n;
     r = await call('POST', '/api/maintenance/checks/old_notifications/fix', { confirm: true }, ADMIN);
     const after = db.prepare('SELECT COUNT(*) n FROM notifications').get().n;
     const unreadKept = db.prepare('SELECT COUNT(*) n FROM notifications WHERE read_at IS NULL AND user_id = ?').get(KA).n;
-    check('10 old read notifications cleared (2); recent read and unread ones kept', r.status === 200 && before - after === 2 && unreadKept >= 1, `before=${before} after=${after} unread=${unreadKept}`);
+    check('10 old read notifications cleared (2); recent read and unread ones kept', r.status === 200 && beforeFix - after === 2 && unreadKept >= 1, `before=${beforeFix} (at start ${before}) after=${after} unread=${unreadKept}`);
 
     // ---------------------------------------------------------------- jobs
     r = await call('GET', '/api/maintenance/jobs', null, ADMIN);

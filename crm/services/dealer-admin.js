@@ -22,14 +22,27 @@ const audit = (u, action, type, id, details) => { try { require('../routes/audit
 const perm = (u, level) => { try { return require('./rbac-discount-engine').checkModulePermission(u, 'dealer_management', level); } catch (_) { return false; } };
 const isSA = (u) => u && u.tier === 'super_admin';
 const isStores = (u) => u && u.tier === 'purchase_stores';
-const canManage = (u) => isSA(u) || perm(u, 'E');
+// 19 Dec 2026 (owner decision D-6): the IT Administrator works on dealer logins (unlock / reset, IT screen), not on dealer
+// business: no messages, duplicate checks, profile changes or dealer performance, whatever the module matrix says.
+const isIT = (u) => u && u.tier === 'crm_admin';
+const canManage = (u) => isSA(u) || (!isIT(u) && perm(u, 'E'));
+// 19 Dec 2026 (owner decision D-2): Sales Engineers, the service desk, AMC coordinators and Stores answer the dealer
+// messages that are theirs (portal.messageResponders); they get the Messages tab only.
+// 23 Dec 2026: Inside Sales answers the dealer messages routed to it (duplicate checks, and sales messages nobody else owns).
+// 23 Dec 2026 (owner decision G): Production and Accounts answer the delivery issues routed to them.
+const ANSWER_TIERS = ['sales_engineer', 'support', 'service_manager', 'amc_coordinator', 'purchase_stores', 'inside_sales', 'production', 'accounts'];
+const canAnswer = (u) => !!u && !isIT(u) && (ANSWER_TIERS.includes(u.tier) || !!db.prepare('SELECT 1 FROM dealers WHERE assigned_sales_rep_id = ? LIMIT 1').get(Number(u.id)));
+function answersMessage(u, m) {
+  const d = db.prepare('SELECT * FROM dealers WHERE id = ?').get(m.dealer_id); if (!d) return false;
+  return portal.messageResponders(d, m).includes(Number(u.id));
+}
 function visibleDealer(u, d) { if (!d) return false; if (isSA(u)) return true; try { return require('../routes/dealers').isDealerVisible(d, u); } catch (_) { return false; } }
 function dealers(u) { return db.prepare('SELECT * FROM dealers ORDER BY name').all().filter((d) => visibleDealer(u, d)); }
 function need(u, what) {
   portal.ensureSchema();
   if (what === 'sa' && !isSA(u)) fail(403, 'Only the Super Admin can do this', 'DEALER_ADMIN_SA_ONLY');
   if (what === 'manage' && !canManage(u)) fail(403, 'You need the Dealer management edit right', 'DEALER_ADMIN_RIGHT');
-  if (what === 'approve' && !(isSA(u) || perm(u, 'A'))) fail(403, 'You need the Dealer management approve right', 'DEALER_ADMIN_RIGHT');
+  if (what === 'approve' && !(isSA(u) || (!isIT(u) && perm(u, 'A')))) fail(403, 'You need the Dealer management approve right', 'DEALER_ADMIN_RIGHT');
   if (what === 'spares' && !(canManage(u) || isStores(u))) fail(403, 'Not allowed', 'DEALER_ADMIN_RIGHT');
 }
 // 12 Dec 2026 (dealer panel completion, brief s19): every configuration change carries a reason, kept in the audit log.
@@ -45,21 +58,23 @@ function performance(d, showValue) {
   const ords = ids.length ? db.prepare(`SELECT total_amount, amount FROM orders WHERE lead_id IN (${ph})`).all(...ids) : [];
   const tickets = db.prepare("SELECT COUNT(*) n FROM service_complaints sc WHERE (sc.lead_id IN (" + ph + ") OR sc.id IN (SELECT service_complaint_id FROM dealer_requests WHERE dealer_id = ?)) AND sc.status NOT IN ('resolved','closed')").get(...ids, d.id).n;
   const qualified = leads.filter((l) => ['contacted', 'quoted', 'won'].includes(l.status)).length;
-  return { enquiries: leads.length, qualified, quotations: quotes, orders: ords.length, conversion_pct: leads.length ? Math.round((ords.length / leads.length) * 1000) / 10 : 0,
+  return { enquiries: leads.length, qualified, quotations: quotes, orders: ords.length, // 23 Dec 2026 (DEF-09, owner 17 Nov): counts only, no conversion %
     sales_value: showValue ? ords.reduce((a, o) => a + (Number(o.total_amount) || Number(o.amount) || 0), 0) : null, open_service: tickets };
 }
 function overview(u) {
-  if (!(canManage(u) || isStores(u) || canAnnounce(u))) fail(403, 'The dealer portal admin is for the Super Admin and dealer managers', 'DEALER_ADMIN_RIGHT');
+  if (!(canManage(u) || isStores(u) || canAnnounce(u) || canAnswer(u) || isIS(u) || isSH(u))) fail(403, 'The dealer portal admin is for the Super Admin and dealer managers', 'DEALER_ADMIN_RIGHT');
   portal.ensureSchema();
   const ds = canManage(u) ? dealers(u) : []; const ids = ds.map((d) => d.id);
   const inIds = (sql, extra = []) => (ids.length ? db.prepare(sql.replace('@IDS', ids.map(() => '?').join(','))).get(...ids, ...extra).n : 0);
   const showValue = isSA(u) || ['sales_head', 'sales_director'].includes(u.tier);
   const nm = names();
-  return { can: { sa: isSA(u), manage: canManage(u), approve: isSA(u) || perm(u, 'A'), spares: canManage(u) || isStores(u), announce: canAnnounce(u) },
+  const mine = !canManage(u) && canAnswer(u) ? messageRows(u, { status: 'open' }).filter((m) => m.from_dealer).length : null;
+  return { can: { sa: isSA(u), manage: canManage(u), approve: isSA(u) || (!isIT(u) && perm(u, 'A')), spares: canManage(u) || isStores(u), announce: canAnnounce(u), answer: canManage(u) || canAnswer(u), claims: canSeeClaims(u) },
     queues: {
-      claims: inIds("SELECT COUNT(*) n FROM dealer_enquiry_claims WHERE dealer_id IN (@IDS) AND status = 'pending'"),
+      claims: (isIS(u) || isSH(u)) ? db.prepare("SELECT * FROM dealer_enquiry_claims WHERE status IN ('pending','disputed')").all().filter((c) => (isIS(u) ? c.status === 'pending' : c.status === 'disputed') && claimRole(u, c)).length
+        : inIds("SELECT COUNT(*) n FROM dealer_enquiry_claims WHERE dealer_id IN (@IDS) AND status IN ('pending','disputed')"),
       profile: inIds("SELECT COUNT(*) n FROM dealer_profile_requests WHERE dealer_id IN (@IDS) AND status = 'pending'"),
-      messages: inIds("SELECT COUNT(*) n FROM dealer_messages WHERE dealer_id IN (@IDS) AND from_dealer = 1 AND status = 'open'"),
+      messages: mine != null ? mine : inIds("SELECT COUNT(*) n FROM dealer_messages WHERE dealer_id IN (@IDS) AND from_dealer = 1 AND status = 'open'"),
       spares: (canManage(u) || isStores(u)) ? db.prepare(`SELECT COUNT(*) n FROM dealer_requests WHERE type = 'spare_parts' AND COALESCE(status,'submitted') NOT IN ('dispatched','rejected','closed')${isStores(u) || isSA(u) ? '' : ` AND dealer_id IN (${ids.length ? ids.map(() => '?').join(',') : "''"})`}`).get(...(isStores(u) || isSA(u) ? [] : ids)).n : 0,
       pending_dealers: ds.filter((d) => d.status === 'pending_approval').length,
     },
@@ -75,7 +90,20 @@ function dealerDetail(u, id) {
   const s = portal.portalSettings();
   return { dealer: d, logins, perms: portal.permsFor(d), perm_overrides: s.per_dealer[d.id] || {}, performance: performance(d, isSA(u) || ['sales_head', 'sales_director'].includes(u.tier)), activity,
     enquiries: (portal.leadIds(d).length ? db.prepare(`SELECT id, company, name, city, status, created_at, dealer_id FROM leads WHERE id IN (${portal.leadIds(d).map(() => '?').join(',')}) ORDER BY created_at DESC LIMIT 200`).all(...portal.leadIds(d)) : []).map((l) => ({ ...l, shared: String(l.dealer_id) !== String(d.id), stage: portal.leadStage(l)[1] })),
-    shares: db.prepare('SELECT s.*, l.company, l.name FROM dealer_shares s LEFT JOIN leads l ON l.id = s.lead_id WHERE s.dealer_id = ?').all(d.id).map((x) => ({ ...x, granted_by_name: nm.get(x.granted_by) })) };
+    shares: db.prepare('SELECT s.*, l.company, l.name FROM dealer_shares s LEFT JOIN leads l ON l.id = s.lead_id WHERE s.dealer_id = ?').all(d.id).map((x) => ({ ...x, granted_by_name: nm.get(x.granted_by) })),
+    // 23 Dec 2026 (owner decision H): every file the dealer uploaded, general ones included (they belong to no enquiry).
+    uploads: db.prepare('SELECT id, entity_type, entity_id, category, original_name, size, uploaded_by, uploaded_at FROM dealer_uploads WHERE dealer_id = ? ORDER BY uploaded_at DESC LIMIT 200').all(d.id)
+      .map((x) => ({ ...x, uploaded_by_name: nm.get(x.uploaded_by) || null, url: `/api/dealer-admin/uploads/${x.id}/download` })) };
+}
+/** A dealer's uploaded file for staff: dealer managers of a visible dealer, or the dealer's Technopac representative. */
+function uploadFile(u, id) {
+  portal.ensureSchema();
+  const row = db.prepare('SELECT * FROM dealer_uploads WHERE id = ?').get(Number(id)); if (!row) fail(404, 'File not found', 'NOT_FOUND');
+  const d = db.prepare('SELECT * FROM dealers WHERE id = ?').get(row.dealer_id);
+  const rep = d && Number(d.assigned_sales_rep_id) === Number(u.id) && !isIT(u);
+  if (!rep) { need(u, 'manage'); dealerFor(u, row.dealer_id); }
+  audit(u, 'dealer_upload_downloaded', 'dealer', row.dealer_id, { upload_id: row.id });
+  return row;
 }
 function setDealerFields(u, id, body = {}) {
   need(u, 'manage'); const d = dealerFor(u, id); const patch = {}; const reason = reasonOf(body);
@@ -114,10 +142,42 @@ function loginAction(u, id, userId, action, body = {}) {
   fail(400, 'Action must be reset, disable or enable');
   return null;
 }
+/**
+ * 19 Dec 2026 (owner decision D-6): the IT Administrator unlocks a dealer login locked after wrong passwords, or resets it
+ * (temporary password, must change at sign-in, open sessions ended). A reason is required; both are audited. IT sees only
+ * technical login fields - no enquiries, messages, money or dealer performance.
+ */
+function itDealerLogins(u, q = {}) {
+  if (!(isIT(u) || isSA(u))) fail(403, 'For the IT Administrator', 'IT_ONLY');
+  const now = Date.now(); const s = txt(q.search, 80).toLowerCase();
+  const rows = db.prepare(`SELECT u.id, u.name, u.email, u.tier, u.dealer_id, d.name AS dealer_name, u.is_active, u.account_status, u.failed_login_attempts, u.lockout_until, u.last_login_at, u.must_change_password
+    FROM users u LEFT JOIN dealers d ON d.id = u.dealer_id WHERE u.tier IN ('dealer','dealer_partner') ORDER BY d.name, u.name`).all()
+    .filter((r) => !s || [r.name, r.email, r.dealer_id, r.dealer_name].some((x) => String(x || '').toLowerCase().includes(s)));
+  return { rows: rows.map((r) => ({ ...r, locked: Number(r.lockout_until) > now, is_active: !!r.is_active, must_change_password: !!r.must_change_password })) };
+}
+function itDealerLoginAction(u, userId, action, body = {}) {
+  if (!(isIT(u) || isSA(u))) fail(403, 'For the IT Administrator', 'IT_ONLY');
+  if (!['unlock', 'reset'].includes(action)) fail(400, 'Action must be unlock or reset');
+  const reason = reasonOf(body);
+  const row = db.prepare("SELECT * FROM users WHERE id = ? AND tier IN ('dealer','dealer_partner')").get(Number(userId)); if (!row) fail(404, 'Dealer login not found', 'NOT_FOUND');
+  if (action === 'unlock') {
+    db.prepare('UPDATE users SET lockout_until = NULL, failed_login_attempts = 0 WHERE id = ?').run(row.id);
+    audit(u, 'dealer_login_unlocked', 'dealer', row.dealer_id || '', { user_id: row.id, reason, by_tier: u.tier, was_locked: Number(row.lockout_until) > Date.now() });
+    return { user_id: row.id, unlocked: true };
+  }
+  if (!row.is_active || row.account_status === 'deactivated') fail(409, 'This login is disabled. The Super Admin enables dealer logins.', 'LOGIN_DISABLED');
+  const pw = tempPassword();
+  db.prepare('UPDATE users SET password_hash = ?, must_change_password = 1, password_changed_at = ?, lockout_until = NULL, failed_login_attempts = 0 WHERE id = ?').run(require('bcryptjs').hashSync(pw, 10), Date.now(), row.id);
+  try { require('./security').endUserSessions(row.id, 'dealer_access_changed'); } catch (_) { /* optional */ }
+  audit(u, 'dealer_login_reset', 'dealer', row.dealer_id || '', { user_id: row.id, reason, by_tier: u.tier });
+  return { user_id: row.id, temporary_password: pw, note: 'Give this temporary password to the dealer once; they must change it at sign-in.' };
+}
 function saveSettings(u, body = {}) {
   need(u, 'sa'); const reason = reasonOf(body); const cur = portal.portalSettings(); const next = { ...cur, per_dealer: { ...cur.per_dealer } };
   const clean = (p) => Object.fromEntries(Object.entries(p || {}).filter(([k]) => k in portal.DEFAULT_PERMS).map(([k, v]) => [k, !!v]));
   if (body.defaults) next.defaults = { ...cur.defaults, ...clean(body.defaults) };
+  // 19 Dec 2026 (D-1, D-4): repeat-entry guard and reminder / escalation timings (bounded by portal.cleanRules).
+  if (body.rules && typeof body.rules === 'object') next.rules = portal.cleanRules({ ...cur.rules, ...body.rules });
   if (body.dealer_id) { dealerFor(u, body.dealer_id); if (body.perms === null) delete next.per_dealer[body.dealer_id]; else next.per_dealer[body.dealer_id] = clean(body.perms); }
   if (body.mfa_required !== undefined) {
     next.mfa_required = !!body.mfa_required;
@@ -139,19 +199,57 @@ function shareLead(u, id, body = {}) {
 }
 
 /* ------------------------------------------------------------------ queues */
+/**
+ * 19 Dec 2026 (owner decision D-3): Inside Sales of the state verifies routine duplicate checks (accept / reject) and
+ * escalates a disputed one; a customer another dealer already registered is disputed automatically. The State Head of
+ * the state decides disputed checks. Managers with the Dealer management edit right keep deciding everything.
+ */
+const low = (v) => String(v == null ? '' : v).trim().toLowerCase();
+const isIS = (u) => u && u.tier === 'inside_sales';
+const isSH = (u) => u && u.tier === 'state_head';
+const claimState = (c) => { let p = {}; try { p = JSON.parse(c.payload || '{}'); } catch (_) { p = {}; } return p.state || (db.prepare('SELECT state FROM dealers WHERE id = ?').get(c.dealer_id) || {}).state || null; };
+const inState = (u, state) => u.access_scope === 'all_india' || !u.state || !state || low(u.state) === low(state);
+function claimRole(u, c) {
+  if (isIS(u)) return inState(u, claimState(c)) ? 'routine' : null;
+  if (isSH(u)) return inState(u, claimState(c)) && (c.status === 'disputed' || c.escalated_at) ? 'dispute' : null;
+  if (canManage(u)) return dealers(u).some((d) => d.id === c.dealer_id) ? 'manage' : null;
+  return null;
+}
+const canSeeClaims = (u) => isIS(u) || isSH(u) || canManage(u);
 function claims(u, q = {}) {
-  need(u, 'manage'); const ids = dealers(u).map((d) => d.id); const nm = names();
-  return { rows: db.prepare('SELECT * FROM dealer_enquiry_claims ORDER BY created_at DESC').all().filter((c) => ids.includes(c.dealer_id) && (!q.status || c.status === q.status)).map((c) => {
+  portal.ensureSchema();
+  if (!canSeeClaims(u)) fail(403, 'You need the Dealer management edit right', 'DEALER_ADMIN_RIGHT');
+  const nm = names();
+  return { role: isIS(u) ? 'inside_sales' : isSH(u) ? 'state_head' : 'manager', rows: db.prepare('SELECT * FROM dealer_enquiry_claims ORDER BY created_at DESC').all().filter((c) => claimRole(u, c) && (!q.status || c.status === q.status)).map((c) => {
     const l = c.matched_lead_id ? db.prepare('SELECT id, company, name, phone, city, status, owner_id, dealer_id FROM leads WHERE id = ?').get(c.matched_lead_id) : null;
-    return { ...c, payload: JSON.parse(c.payload), dealer: (db.prepare('SELECT name FROM dealers WHERE id = ?').get(c.dealer_id) || {}).name, matched: l ? { ...l, owner: nm.get(l.owner_id) || null, other_dealer: l.dealer_id && String(l.dealer_id) !== String(c.dealer_id) ? l.dealer_id : null } : null, decided_by_name: nm.get(c.decided_by) || null };
+    const role = claimRole(u, c); const other = l && l.dealer_id && String(l.dealer_id) !== String(c.dealer_id) ? l.dealer_id : null;
+    const can = c.status === 'pending' ? (role === 'routine' ? (other ? ['escalate'] : ['accept', 'reject', 'escalate']) : role === 'manage' ? ['accept', 'reject', 'escalate'] : [])
+      : c.status === 'disputed' && ['dispute', 'manage'].includes(role) ? ['accept', 'reject'] : [];
+    return { ...c, payload: JSON.parse(c.payload), dealer: (db.prepare('SELECT name FROM dealers WHERE id = ?').get(c.dealer_id) || {}).name, matched: l ? { ...l, owner: nm.get(l.owner_id) || null, other_dealer: other, other_dealer_name: other ? (db.prepare('SELECT name FROM dealers WHERE id = ?').get(other) || {}).name || null : null } : null, decided_by_name: nm.get(c.decided_by) || null, escalated_by_name: nm.get(c.escalated_by) || null, can };
   }) };
 }
 function decideClaim(u, id, body = {}) {
-  need(u, 'manage');
+  portal.ensureSchema();
+  if (!canSeeClaims(u)) fail(403, 'You need the Dealer management edit right', 'DEALER_ADMIN_RIGHT');
   const c = db.prepare('SELECT * FROM dealer_enquiry_claims WHERE id = ?').get(String(id)); if (!c) fail(404, 'Not found');
-  const d = dealerFor(u, c.dealer_id); if (c.status !== 'pending') fail(409, `Already ${c.status}`);
+  const role = claimRole(u, c); if (!role) fail(404, 'Not found');
+  const d = db.prepare('SELECT * FROM dealers WHERE id = ?').get(c.dealer_id); if (!d) fail(404, 'Dealer not found', 'NOT_FOUND');
   const note = txt(body.note, 500); const decision = body.decision;
-  if (!['accept', 'reject'].includes(decision)) fail(400, 'Decision must be accept or reject');
+  if (!['accept', 'reject', 'escalate'].includes(decision)) fail(400, 'Decision must be accept, reject or escalate');
+  if (!['pending', 'disputed'].includes(c.status)) fail(409, `Already ${c.status}`);
+  const ml = c.matched_lead_id ? db.prepare('SELECT dealer_id FROM leads WHERE id = ?').get(c.matched_lead_id) : null;
+  const otherDealer = !!(ml && ml.dealer_id && String(ml.dealer_id) !== String(c.dealer_id));
+  if (decision === 'escalate') {
+    if (c.status !== 'pending' || !['routine', 'manage'].includes(role)) fail(409, 'Only a duplicate check waiting for verification can be escalated');
+    if (note.length < 5) fail(400, 'Say why the dealer ownership is disputed (at least 5 characters)', 'REASON_REQUIRED');
+    db.prepare("UPDATE dealer_enquiry_claims SET status = 'disputed', dispute_reason = ?, escalated_at = ?, escalated_by = ? WHERE id = ?").run(note, Date.now(), u.id, c.id);
+    audit(u, 'dealer_claim_escalated', 'dealer', d.id, { claim_id: c.id, matched_lead_id: c.matched_lead_id, reason: note });
+    portal.ring(portal.stateHeads(claimState(c)), `dlclaim:${c.id}:sh`, `Dealer ownership dispute: ${d.name}`, `Duplicate check ${c.id} was escalated by ${u.name || 'Inside Sales'}: ${note.slice(0, 160)}. Decide in Dealer admin › Duplicate checks.`, c.matched_lead_id);
+    return claims(u, {});
+  }
+  if (c.status === 'pending' && role === 'routine' && otherDealer) fail(409, 'Another dealer already registered this customer. Escalate it: the State Head decides dealer ownership.', 'DISPUTE_STATE_HEAD');
+  if (c.status === 'disputed' && !['dispute', 'manage'].includes(role)) fail(403, 'The State Head decides disputed dealer ownership', 'DISPUTE_STATE_HEAD');
+  if (c.status === 'pending' && role === 'dispute') fail(409, 'Inside Sales verifies this duplicate check first');
   if (note.length < 3) fail(400, 'Write a note for the dealer');
   if (decision === 'accept') {
     const l = db.prepare('SELECT * FROM leads WHERE id = ?').get(c.matched_lead_id); if (!l) fail(409, 'The matched enquiry no longer exists');
@@ -159,7 +257,7 @@ function decideClaim(u, id, body = {}) {
     else db.prepare('INSERT OR REPLACE INTO dealer_shares (dealer_id, lead_id, granted_by, reason, created_at) VALUES (?,?,?,?,?)').run(d.id, l.id, u.id, `Duplicate check ${c.id}: ${note}`, Date.now());
   }
   db.prepare('UPDATE dealer_enquiry_claims SET status = ?, decided_by = ?, decided_at = ?, decision_note = ? WHERE id = ?').run(decision === 'accept' ? 'accepted' : 'rejected', u.id, Date.now(), note, c.id);
-  audit(u, `dealer_claim_${decision}ed`, 'dealer', d.id, { claim_id: c.id, matched_lead_id: c.matched_lead_id, note });
+  audit(u, `dealer_claim_${decision}ed`, 'dealer', d.id, { claim_id: c.id, matched_lead_id: c.matched_lead_id, note, decided_as: role, was: c.status });
   portal.ring(portal.dealerUsers(d), `dlclaimd:${c.id}`, decision === 'accept' ? `Enquiry linked: ${c.matched_lead_id}` : `Duplicate check closed: ${c.id}`, note, null);
   return claims(u, {});
 }
@@ -182,25 +280,109 @@ function decideProfile(u, id, body = {}) {
   portal.ring(portal.dealerUsers(d), `dlprofd:${r.id}`, `Profile change ${decision === 'approve' ? 'approved' : 'rejected'}`, `${Object.keys(changes).join(', ')}${note ? `: ${note}` : ''}`, null);
   return profileRequests(u, {});
 }
+// 23 Dec 2026 (Antigravity R3-DEF-01): what a responder (not a manager) may read. A dealer message only when it is theirs to
+// answer (messageResponders); a Technopac message only when it answers one of those (its parent) or they wrote it. One
+// order can carry a confidential sales question and an invoice issue: Accounts sees the invoice issue and its replies, never
+// the sales question or the engineer's answer. Messages with no parent (manager information requests, old notes) stay
+// with managers.
+function responderVisible(u, list) {
+  const known = new Map(list.map((m) => [Number(m.id), m])); const memo = new Map();
+  const theirs = (m) => { const k = Number(m.id); if (!memo.has(k)) memo.set(k, answersMessage(u, m)); return memo.get(k); };
+  const parentOf = (id) => known.get(Number(id)) || db.prepare('SELECT * FROM dealer_messages WHERE id = ?').get(Number(id));
+  return list.filter((m) => {
+    if (m.from_dealer) return theirs(m);
+    if (m.author_id != null && Number(m.author_id) === Number(u.id)) return true;
+    const p = m.parent_id ? parentOf(m.parent_id) : null;
+    return !!(p && p.from_dealer && theirs(p));
+  });
+}
+// Managers: every message of the dealers in their scope. Responders (D-2): see responderVisible.
+function messageRows(u, q = {}) {
+  const all = db.prepare('SELECT * FROM dealer_messages ORDER BY created_at DESC LIMIT 1000').all().filter((m) => (!q.status || m.status === q.status) && (!q.dealer_id || m.dealer_id === q.dealer_id));
+  if (canManage(u)) { const ids = dealers(u).map((d) => d.id); return all.filter((m) => ids.includes(m.dealer_id)); }
+  if (isIT(u) || !canAnswer(u)) return [];
+  return responderVisible(u, all);
+}
 function messages(u, q = {}) {
-  need(u, 'manage'); const ids = dealers(u).map((d) => d.id); const nm = names();
-  const rows = db.prepare('SELECT * FROM dealer_messages ORDER BY created_at DESC LIMIT 1000').all().filter((m) => ids.includes(m.dealer_id) && (!q.status || m.status === q.status) && (!q.dealer_id || m.dealer_id === q.dealer_id));
-  return { rows: rows.map((m) => ({ ...m, kind_label: portal.MSG_KINDS[m.kind] || m.kind, author: nm.get(m.author_id), dealer: (db.prepare('SELECT name FROM dealers WHERE id = ?').get(m.dealer_id) || {}).name, answered_by_name: nm.get(m.answered_by) || null })) };
+  portal.ensureSchema();
+  if (!canManage(u) && !canAnswer(u)) fail(403, 'You need the Dealer management edit right', 'DEALER_ADMIN_RIGHT');
+  const nm = names();
+  return { can_ask: canManage(u), rows: messageRows(u, q).map((m) => ({ ...m, kind_label: portal.MSG_KINDS[m.kind] || m.kind, topic_label: portal.MSG_TOPICS[m.topic || portal.topicFor(m.entity_type, m.kind)] || null, author: nm.get(m.author_id), dealer: (db.prepare('SELECT name FROM dealers WHERE id = ?').get(m.dealer_id) || {}).name, answered_by_name: nm.get(m.answered_by) || null })) };
 }
 function reply(u, body = {}) {
-  need(u, 'manage');
+  portal.ensureSchema();
   const parent = body.parent_id ? db.prepare('SELECT * FROM dealer_messages WHERE id = ?').get(Number(body.parent_id)) : null;
-  const dealerId = parent ? parent.dealer_id : txt(body.dealer_id, 40); const d = dealerFor(u, dealerId);
+  let d;
+  if (canManage(u)) d = dealerFor(u, parent ? parent.dealer_id : txt(body.dealer_id, 40));
+  else {
+    // D-2: a responder answers a dealer's message that is theirs; asking a dealer for information stays with managers.
+    if (!canAnswer(u)) fail(403, 'You need the Dealer management edit right', 'DEALER_ADMIN_RIGHT');
+    if (!parent || !parent.from_dealer) fail(403, 'Reply to a dealer message from the Messages list', 'DEALER_ADMIN_RIGHT');
+    if (!answersMessage(u, parent)) { audit(u, 'dealer_message_reply_refused', 'dealer', parent.dealer_id, { message_id: parent.id }); fail(403, 'This dealer message is answered by another team', 'DEALER_MESSAGE_NOT_YOURS'); }
+    if (parent.status !== 'open') fail(409, 'This message has already been answered', 'ALREADY_ANSWERED');
+    d = db.prepare('SELECT * FROM dealers WHERE id = ?').get(parent.dealer_id);
+  }
   const type = parent ? parent.entity_type : txt(body.entity_type, 20); const entityId = parent ? parent.entity_id : txt(body.entity_id, 40) || null;
   if (!['enquiry', 'customer', 'quotation', 'order', 'service', 'spare', 'profile', 'general'].includes(type)) fail(400, 'Choose the record');
   if (!parent && entityId && type === 'enquiry' && !portal.leadIds(d).includes(entityId) && !String(entityId).startsWith('DCL-')) fail(404, 'That enquiry is not linked to this dealer');
   const text = txt(body.body, 2000); if (text.length < 2) fail(400, 'Write the reply');
-  const kind = body.kind === 'info_request' ? 'info_request' : 'reply';
-  const mid = db.prepare('INSERT INTO dealer_messages (dealer_id, entity_type, entity_id, kind, body, from_dealer, author_id, status, parent_id, created_at) VALUES (?,?,?,?,?,0,?,?,?,?)').run(d.id, type, entityId, kind, text, u.id, kind === 'info_request' ? 'open' : 'sent', parent ? parent.id : null, Date.now()).lastInsertRowid;
+  const kind = body.kind === 'info_request' && canManage(u) ? 'info_request' : 'reply';
+  const mid = db.prepare('INSERT INTO dealer_messages (dealer_id, entity_type, entity_id, kind, body, from_dealer, author_id, status, parent_id, created_at, topic) VALUES (?,?,?,?,?,0,?,?,?,?,?)').run(d.id, type, entityId, kind, text, u.id, kind === 'info_request' ? 'open' : 'sent', parent ? parent.id : null, Date.now(), parent ? parent.topic || null : null).lastInsertRowid;
   if (parent) db.prepare("UPDATE dealer_messages SET status = 'answered', answered_by = ?, answered_at = ? WHERE id = ?").run(u.id, Date.now(), parent.id);
   audit(u, kind === 'info_request' ? 'dealer_info_requested' : 'dealer_message_replied', 'dealer', d.id, { message_id: mid, entity_type: type, entity_id: entityId });
   portal.ring(portal.dealerUsers(d), `dlrep:${mid}`, kind === 'info_request' ? `Technopac needs more information: ${entityId || type}` : `Reply from Technopac: ${entityId || type}`, text.slice(0, 200), null);
   return messages(u, {});
+}
+// 23 Dec 2026 (dealer brief F): the dealer side of one enquiry, for the Sales Engineer's customer workspace (and anyone
+// who may see the enquiry): what a dealer is waiting for (open messages, open quotation requests) and the conversation.
+// Who may answer is the same rule as the Messages list (messageResponders); nothing here bypasses it.
+function leadDealerView(u, leadId) {
+  portal.ensureSchema();
+  // 23 Dec 2026 (Antigravity NEW-DEF-01): seeing the enquiry is not enough. Only people who handle dealers see the dealer
+  // side: managers with the Dealer management right and the enquiry owner see it all; the teams that answer dealer
+  // messages (Inside Sales, service, Stores, Production, Accounts...) see only the threads routed to them. IT never.
+  if (isIT(u) || (!canManage(u) && !canAnswer(u))) fail(403, 'Dealer conversations are for the teams that handle dealers', 'DEALER_ADMIN_RIGHT');
+  const l = db.prepare('SELECT * FROM leads WHERE id = ?').get(String(leadId || ''));
+  if (!l || !require('../routes/leads').visibleLeadsFilter([l], u).length) fail(404, 'Enquiry not found', 'NOT_FOUND');
+  let shared = []; try { shared = db.prepare('SELECT dealer_id FROM dealer_shares WHERE lead_id = ?').all(l.id).map((r) => r.dealer_id); } catch (_) { shared = []; }
+  const dl = [...new Set([l.dealer_id, ...shared].filter(Boolean).map(String))].map((id) => db.prepare('SELECT * FROM dealers WHERE id = ?').get(id)).filter(Boolean);
+  if (!dl.length) return { linked: false, dealers: [], pending: [], quote_requests: [], history: [] };
+  const q = new Set(db.prepare('SELECT id FROM quotations WHERE lead_id = ?').all(l.id).map((r) => String(r.id)));
+  const o = new Set(db.prepare('SELECT id FROM orders WHERE lead_id = ?').all(l.id).map((r) => String(r.id)));
+  const about = (m) => (m.entity_type === 'enquiry' && String(m.entity_id) === l.id) || (m.entity_type === 'quotation' && q.has(String(m.entity_id))) || (m.entity_type === 'order' && o.has(String(m.entity_id)));
+  const nm = names(); const dname = new Map(dl.map((d) => [d.id, d.name]));
+  let msgs = db.prepare(`SELECT * FROM dealer_messages WHERE dealer_id IN (${dl.map(() => '?').join(',')}) ORDER BY created_at ASC, id ASC`).all(...dl.map((d) => d.id)).filter(about);
+  const full = Number(l.owner_id) === Number(u.id) || (canManage(u) && dl.some((d) => visibleDealer(u, d)));
+  if (!full) msgs = responderVisible(u, msgs); // R3-DEF-01: same rule as the Messages list
+  const row = (m) => ({ id: m.id, dealer_id: m.dealer_id, dealer: dname.get(m.dealer_id), entity_type: m.entity_type, entity_id: m.entity_id, kind: m.kind, kind_label: portal.MSG_KINDS[m.kind] || m.kind,
+    body: m.body, from_dealer: !!m.from_dealer, author: m.from_dealer ? dname.get(m.dealer_id) : (nm.get(m.author_id) || 'Technopac'), status: m.status, created_at: m.created_at });
+  const mayReply = (m) => (canManage(u) && visibleDealer(u, dl.find((d) => d.id === m.dealer_id))) || (canAnswer(u) && answersMessage(u, m));
+  const pending = msgs.filter((m) => m.from_dealer && m.status === 'open').map((m) => ({ ...row(m), can_reply: !!mayReply(m) }));
+  const quoteRequests = !full ? [] : dl.flatMap((d) => portal.quoteRequestsFor(d, l.id).map((r) => ({ ...r, dealer_id: d.id, dealer: d.name, open: ['requested', 'preparing'].includes(r.key) })));
+  return { linked: true, dealers: dl.map((d) => ({ id: d.id, name: d.name })), pending, quote_requests: quoteRequests, history: msgs.map(row) };
+}
+// 23 Dec 2026 (dealer brief F): dealers waiting for this person (My Day): open dealer messages they answer, and open
+// quotation requests on enquiries they own.
+function myDealerWaiting(u) {
+  portal.ensureSchema();
+  // 23 Dec 2026 (Antigravity NEW-DEF-05): only the teams that handle dealers (same rule as the Messages list).
+  if (isIT(u) || (!canManage(u) && !canAnswer(u))) fail(403, 'Dealer requests are for the teams that handle dealers', 'DEALER_ADMIN_RIGHT');
+  const items = [];
+  const dn = new Map(db.prepare('SELECT id, name FROM dealers').all().map((d) => [d.id, d.name]));
+  if (canAnswer(u) || canManage(u)) {
+    for (const m of db.prepare("SELECT * FROM dealer_messages WHERE from_dealer = 1 AND status = 'open' ORDER BY created_at ASC").all()) {
+      if (!answersMessage(u, m)) continue;
+      const ctxLead = m.entity_type === 'enquiry' ? m.entity_id : m.entity_type === 'quotation' ? (db.prepare('SELECT lead_id FROM quotations WHERE id = ?').get(String(m.entity_id)) || {}).lead_id
+        : m.entity_type === 'order' ? (db.prepare('SELECT lead_id FROM orders WHERE id = ?').get(String(m.entity_id)) || {}).lead_id : null;
+      items.push({ type: 'message', id: m.id, dealer: dn.get(m.dealer_id), lead_id: ctxLead && !String(ctxLead).startsWith('DCL-') ? ctxLead : null, label: portal.MSG_KINDS[m.kind] || 'Message', text: String(m.body || '').slice(0, 160), since: m.created_at });
+    }
+  }
+  for (const r of db.prepare("SELECT r.* FROM dealer_requests r JOIN leads l ON l.id = r.lead_id WHERE r.type = 'quotation' AND CAST(l.owner_id AS INTEGER) = ? AND l.status NOT IN ('won','lost')").all(Number(u.id))) {
+    const d = db.prepare('SELECT * FROM dealers WHERE id = ?').get(r.dealer_id); if (!d) continue;
+    const t = portal.quoteRequestsFor(d, r.lead_id).find((x) => x.id === r.id);
+    if (t && t.key === 'requested') items.push({ type: 'quote_request', id: r.id, dealer: d.name, lead_id: r.lead_id, label: 'Quotation request', text: String(r.details || '').slice(0, 160), since: r.requested_at });
+  }
+  return { items: items.sort((a, b) => Number(a.since) - Number(b.since)) };
 }
 function spareRows(u, q = {}) {
   need(u, 'spares'); const ids = isSA(u) || isStores(u) ? null : dealers(u).map((d) => d.id);
@@ -222,7 +404,7 @@ function setSpare(u, id, body = {}) {
 }
 
 /* ------------------------------------------------------------------ announcements */
-const canAnnounce = (u) => isSA(u) || u.tier === 'marketing_manager' || perm(u, 'E');
+const canAnnounce = (u) => isSA(u) || u.tier === 'marketing_manager' || (!isIT(u) && perm(u, 'E'));
 function announcements(u) {
   if (!canAnnounce(u)) fail(403, 'Not allowed', 'DEALER_ADMIN_RIGHT'); portal.ensureSchema(); const nm = names();
   return { rows: db.prepare('SELECT * FROM dealer_announcements ORDER BY id DESC').all().map((a) => ({ ...a, target: JSON.parse(a.target || '{}'), created_by_name: nm.get(a.created_by), audience: db.prepare("SELECT * FROM dealers WHERE status = 'active'").all().filter((d) => portal.targets(a, d)).length })) };
@@ -255,4 +437,6 @@ function saveAnnouncement(u, id, body = {}, file) {
   return announcements(u);
 }
 
-module.exports = { overview, dealerDetail, setDealerFields, createLogin, loginAction, saveSettings, shareLead, claims, decideClaim, profileRequests, decideProfile, messages, reply, spareRows, setSpare, announcements, saveAnnouncement, canManage };
+module.exports = {
+  uploadFile,
+  leadDealerView, myDealerWaiting, itDealerLogins, itDealerLoginAction, overview, dealerDetail, setDealerFields, createLogin, loginAction, saveSettings, shareLead, claims, decideClaim, profileRequests, decideProfile, messages, reply, spareRows, setSpare, announcements, saveAnnouncement, canManage };

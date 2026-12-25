@@ -28,6 +28,7 @@ import { writeOutboxEvent } from "../services/outbox.service";
 import { validateMoq, resolveEffectiveUnitPrice } from "../utils/b2bPricing";
 import { executeOrderRefund } from "../utils/refundHelper";
 import { evaluateCouponEligibility } from "../utils/couponEngine";
+import { createLinkedInstallationsForOrders } from "../services/serviceScheduling";
 
 function isOrderPaymentCaptured(order: { paymentMethod: string; paymentStatus: string }): boolean {
   if (order.paymentMethod === "COD") return false;
@@ -127,6 +128,8 @@ const checkoutSchema = z.object({
         // Multi-Seller Buy Box: when buying from an alternative seller offer
         // rather than the primary catalog creator listing.
         offerId: z.string().optional(),
+        giftWrap: z.boolean().optional(),
+        giftMessage: z.string().trim().max(300).optional(),
       })
     )
     .min(1),
@@ -212,6 +215,8 @@ interface ResolvedItem {
   productId: string;
   quantity: number;
   unitPrice: number;
+  giftWrap?: boolean;
+  giftMessage?: string;
   product: CheckoutProduct;
   variant?: CheckoutVariant;
     offer?: {
@@ -489,10 +494,31 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
         productId: item.productId,
         quantity: item.quantity,
         unitPrice: unitPrice > 0 ? unitPrice : priceOf(product, variant ?? undefined, offer),
+        giftWrap: item.giftWrap,
+        giftMessage: item.giftMessage,
         product,
         variant: variant ?? undefined,
         offer: offer as any,
       });
+    }
+
+    // Bundle/Kit stock check: if a product has BUNDLE_COMPONENT relations, verify component inventory
+    const bundleComponentMap = new Map<string, Array<{ relatedProductId: string; bundleQuantity: number; componentName: string }>>();
+    const bundleRels = await prisma.productRelation.findMany({
+      where: {
+        sourceProductId: { in: Array.from(new Set(resolvedItems.map((l) => l.productId))) },
+        relationType: "BUNDLE_COMPONENT",
+      },
+      include: { relatedProduct: { select: { id: true, name: true, stock: true } } },
+    });
+    for (const rel of bundleRels) {
+      const needed = (rel.bundleQuantity || 1) * resolvedItems.filter((l) => l.productId === rel.sourceProductId).reduce((s, l) => s + l.quantity, 0);
+      if (rel.relatedProduct.stock != null && rel.relatedProduct.stock < needed) {
+        return res.status(400).json({ error: `Bundle component "${rel.relatedProduct.name}" only has ${rel.relatedProduct.stock} units in stock.` });
+      }
+      const list = bundleComponentMap.get(rel.sourceProductId) || [];
+      list.push({ relatedProductId: rel.relatedProductId, bundleQuantity: rel.bundleQuantity || 1, componentName: rel.relatedProduct.name });
+      bundleComponentMap.set(rel.sourceProductId, list);
     }
 
     for (const line of resolvedItems) {
@@ -903,6 +929,8 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
                   variantId: line.variant?.id,
                   variantLabel: line.variant ? formatVariantLabel(line.variant.attributes) : null,
                   offerId: line.offer?.id ?? null,
+                  giftWrap: Boolean(line.giftWrap),
+                  giftMessage: line.giftWrap ? (line.giftMessage || null) : null,
                 })),
               },
             },
@@ -978,6 +1006,17 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
           if (result.count === 0) {
             throw new OutOfStockError(`Only a few of "${line.product.name}" were left and someone else just bought them. Please review your cart.`);
           }
+          const components = bundleComponentMap.get(line.productId) || [];
+          for (const comp of components) {
+            const compQty = line.quantity * comp.bundleQuantity;
+            const compDec = await tx.product.updateMany({
+              where: { id: comp.relatedProductId, OR: [{ stock: null }, { stock: { gte: compQty } }] },
+              data: { stock: { decrement: compQty } },
+            });
+            if (compDec.count === 0) {
+              throw new OutOfStockError(`Bundle component "${comp.componentName}" went out of stock during checkout.`);
+            }
+          }
           if (lineOrder) {
             await recordCheckoutReservationInTx(tx, {
               userId: req.user!.id,
@@ -1046,6 +1085,10 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
     for (const productId of new Set(resolvedItems.map((line) => line.productId))) {
       checkLowStock(productId).catch(() => undefined);
     }
+
+    const linkedServiceBookings = requestInstallation && orders.length > 0
+      ? await createLinkedInstallationsForOrders({ buyerId: req.user!.id, orders }).catch(() => [])
+      : [];
 
     // Affiliate / Associate commission attribution (blocks self-referral; supports promo code attribution)
     const effectiveAff = affiliateCode?.trim() || effectiveAffiliateFromCoupon;
@@ -1181,6 +1224,7 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
       for (const order of orders) sendOrderConfirmedNotifications(order as any, order.totalAmount);
       return res.status(201).json({
         orders,
+        linkedServiceBookings,
         checkoutGroupId,
         payment: {
           provider: paymentMethod === "COD" ? "cod" : "mock",
@@ -1200,6 +1244,7 @@ router.post("/checkout", requireAuth, requireRole("BUYER"), requireVerifiedBuyer
     // fallback if the buyer closes the tab mid-payment).
     res.status(201).json({
       orders,
+      linkedServiceBookings,
       checkoutGroupId,
       payment: {
         provider: "razorpay",

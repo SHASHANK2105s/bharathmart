@@ -65,6 +65,10 @@ import WishlistScreen from '../screens/WishlistScreen';
 import CompareScreen from '../screens/CompareScreen';
 import SuppliersScreen from '../screens/SuppliersScreen';
 import SellerStorefrontScreen from '../screens/SellerStorefrontScreen';
+import TechnicianWorkOrderScreen from '../screens/TechnicianWorkOrderScreen';
+import ReturnsWarrantyScreen from '../screens/ReturnsWarrantyScreen';
+import EnterpriseProcurementScreen from '../screens/EnterpriseProcurementScreen';
+import NotificationsInboxScreen from '../screens/NotificationsInboxScreen';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -77,6 +81,7 @@ function MainTabs() {
   const insets = useSafeAreaInsets();
   const cartCount = (items || []).reduce((sum, i) => sum + i.qty, 0);
   const isSeller = user?.role === 'SELLER';
+  const isTechnician = user?.role === 'TECHNICIAN' || user?.role === 'ENGINEER';
   const bottomPad = Math.max(8, insets.bottom);
 
   return (
@@ -116,6 +121,18 @@ function MainTabs() {
             tabBarLabel: 'My Store',
             tabBarIcon: ({ color, focused }) => (
               <BuildingIcon color={focused ? '#10B981' : color} focused={focused} size={22} />
+            ),
+          }}
+        />
+      ) : isTechnician ? (
+        <Tab.Screen
+          name="TechnicianTab"
+          component={TechnicianWorkOrderScreen}
+          options={{
+            title: 'Field Work Orders',
+            tabBarLabel: 'Jobs',
+            tabBarIcon: ({ color, focused }) => (
+              <OrdersIcon color={focused ? '#F97316' : color} focused={focused} size={22} />
             ),
           }}
         />
@@ -284,6 +301,10 @@ export default function AppNavigator() {
             <Stack.Screen name="Compare" component={CompareScreen} options={{ title: 'Compare Products' }} />
             <Stack.Screen name="Suppliers" component={SuppliersScreen} options={{ title: 'Verified Suppliers' }} />
             <Stack.Screen name="SellerStorefront" component={SellerStorefrontScreen} options={{ title: 'Supplier Storefront' }} />
+            <Stack.Screen name="TechnicianWorkOrder" component={TechnicianWorkOrderScreen} options={{ title: 'Technician Work Order' }} />
+            <Stack.Screen name="ReturnsWarranty" component={ReturnsWarrantyScreen} options={{ title: 'Returns, RMA & Warranty' }} />
+            <Stack.Screen name="EnterpriseProcurement" component={EnterpriseProcurementScreen} options={{ title: 'B2B Enterprise Procurement' }} />
+            <Stack.Screen name="NotificationsInbox" component={NotificationsInboxScreen} options={{ title: 'Notifications Inbox' }} />
       </Stack.Navigator>
     </NavigationContainer>
   );

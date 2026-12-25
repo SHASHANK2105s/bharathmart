@@ -830,9 +830,10 @@ function dispatchState(o, job, summary) {
   try { clr = rel.dispatchClearanceStatus(o.id); } catch (_) { clr = { required: false, status: 'not_required' }; }
   const approvalNeeded = rules.require_dispatch_approval;
   const approved = !!(job || {}).dispatch_release_at;
-  const full = db.prepare('SELECT dispatch_status, installation_status, installation_started_at, installation_customer_signoff_at, installation_completed_at FROM orders WHERE id = ?').get(o.id) || {};
+  const full = db.prepare('SELECT dispatch_status FROM orders WHERE id = ?').get(o.id) || {};
   const dispatched = full.dispatch_status === 'dispatched';
-  const delivered = dispatched && !!(full.installation_started_at || full.installation_customer_signoff_at || full.installation_completed_at || ['in_progress', 'completed'].includes(full.installation_status));
+  // 23 Dec 2026 (owner decision G): the official delivery record (or installation physically started) - services/delivery.js.
+  const delivered = dispatched && require('./delivery').isDelivered({ id: o.id });
   const checks = [
     { key: 'completed', label: 'Production completed (approved)', ok: completed },
     { key: 'units', label: `All machines completed (${unitsDone} of ${units.length})`, ok: unitsDone === units.length || (units.length === 1 && completed) },
@@ -856,6 +857,35 @@ function dispatchState(o, job, summary) {
   return { state, label: DSTATE[state], checks, readiness_pct: Math.round((done / checks.length) * 100), technically_ready: technical, stage_ready: (summary && summary.stage_status && summary.stage_status.dispatch_ready) === 'done',
     clearance: clr, approval: { required: approvalNeeded, approved, at: (job || {}).dispatch_release_at || null }, packed, units_done: unitsDone, units_total: units.length, dispatched, delivered };
 }
+/**
+ * 19 Dec 2026 (owner decision: dispatch clearance ON, "automatically notify Accounts when an order is ready for
+ * dispatch; Accounts verifies the approved payment conditions - not every customer pays 100% before dispatch").
+ * Once per order: when it is technically ready and its dispatch clearance is still pending, the Accounts users with the
+ * Financial clearance (Approve) right who can see the order get one notice with the approved payment terms.
+ */
+function notifyAccountsReadyForDispatch(orderId) {
+  try {
+    const rel = require('./order-release');
+    if (!rel.dispatchClearanceRequired()) return 0;
+    const o = db.prepare('SELECT o.*, l.company AS lead_company, l.name AS lead_name FROM orders o LEFT JOIN leads l ON l.id = o.lead_id WHERE o.id = ?').get(orderId);
+    if (!o || o.dispatch_status === 'dispatched' || ['cancelled', 'rejected'].includes(String(o.confirmation_status || ''))) return 0;
+    if ((o.dispatch_clearance_status || 'pending') !== 'pending') return 0;
+    const job = db.prepare('SELECT * FROM production_jobs WHERE order_id = ?').get(o.id);
+    if (!dispatchState(o, job, null).technically_ready) return 0;
+    const { visibleOrder } = require('../routes/orders');
+    const acc = db.prepare("SELECT * FROM users WHERE is_active = 1 AND tier = 'accounts'").all()
+      .filter((u) => { try { return rel.mayClear(u) && visibleOrder(o, u); } catch (_) { return false; } }).map((u) => u.id);
+    if (!acc.length) return 0;
+    let terms = '';
+    try {
+      const plan = require('./collections').getPlan(o);
+      if (plan && plan.length) terms = plan.map((i) => `${i.label}${i.pct != null ? ` ${i.pct}%` : ''} (${String(i.status || 'due').replace(/_/g, ' ')})`).join('; ');
+    } catch (_) { /* no plan */ }
+    if (!terms) terms = o.payment_terms ? String(o.payment_terms).slice(0, 200) : 'no payment plan recorded - check the order';
+    return ring(acc, o, 'dispatch-clearance:needed', `Ready for dispatch - clearance needed: order ${o.id}`,
+      `${o.lead_company || o.lead_name || ''}: production is complete and the machine is packed. Check the approved payment terms before clearing: ${terms}. Clear, or hold with a reason, under Accounts > Clearances.`);
+  } catch (_) { return 0; }
+}
 function markPacked(user, id, body = {}) {
   const o = orderFor(user, id, true);
   const job = P().ensureJobRow(o, user);
@@ -863,6 +893,7 @@ function markPacked(user, id, body = {}) {
   if (job.packing_status === 'packed') fail(409, 'Packing is already confirmed');
   db.prepare("UPDATE production_jobs SET packing_status = 'packed', packed_by = ?, packed_at = ?, updated_by = ?, updated_at = ? WHERE order_id = ?").run(user.id, Date.now(), user.id, Date.now(), o.id);
   audit(user, 'production_packing_confirmed', o.id, { note: txt(body.note, 500) || null });
+  notifyAccountsReadyForDispatch(o.id);
   return orderDetail(user, o.id);
 }
 function releaseDispatch(user, id, body = {}) {
@@ -1334,6 +1365,10 @@ function runSweep() {
   ensure();
   const s = settings(); const now = Date.now(); const today = istDay(now); let sent = 0;
   const orderOf = new Map(db.prepare("SELECT o.id, o.lead_id, o.dispatch_status FROM orders o").all().map((o) => [o.id, o]));
+  // Orders ready for dispatch and waiting for Accounts (one notice per order; covers readiness reached another way).
+  for (const j of db.prepare("SELECT order_id FROM production_jobs WHERE packing_status = 'packed'").all()) {
+    const o = orderOf.get(j.order_id); if (o && o.dispatch_status !== 'dispatched') sent += notifyAccountsReadyForDispatch(o.id);
+  }
   // Job cards due soon (stops once the card is completed / submitted / cancelled).
   const dueBy = now + s.reminders.job_card_due_days * DAY;
   for (const t of db.prepare("SELECT * FROM production_tasks WHERE assignee_id IS NOT NULL AND planned_end IS NOT NULL AND planned_end <= ? AND COALESCE(card_status, CASE status WHEN 'done' THEN 'completed' ELSE 'assigned' END) NOT IN ('completed','cancelled','submitted')").all(dueBy)) {

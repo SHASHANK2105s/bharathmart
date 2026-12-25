@@ -7,7 +7,11 @@ import { SUPPORTED_LANGUAGES } from "../i18n";
 // localStorage via i18next-browser-languagedetector) — no page navigation,
 // no separate "coming soon" route. See src/i18n/ for the translation files
 // and src/i18n/index.ts for the list of supported languages.
-export default function LanguageToggle() {
+export default function LanguageToggle({
+  buttonClassName,
+}: {
+  buttonClassName?: string;
+} = {}) {
   const { i18n } = useTranslation();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -45,7 +49,10 @@ export default function LanguageToggle() {
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className="flex items-center gap-1 text-xs font-semibold text-gray-500 dark:text-dark-textMuted hover:text-brand-blue px-2 py-1.5 rounded-lg hover:bg-white/50 transition"
+        className={
+          buttonClassName ||
+          "flex items-center gap-1 text-xs font-semibold text-gray-600 dark:text-slate-200 hover:text-brand-blue px-2 py-1 rounded-lg hover:bg-white/50 transition"
+        }
         title="Change language"
       >
         <Languages size={14} />

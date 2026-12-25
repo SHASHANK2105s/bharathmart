@@ -104,6 +104,7 @@ function addCols(table, defs) { let cols; try { cols = db.prepare(`PRAGMA table_
 function ensure() {
   if (ready) return;
   try { require('./attendance-day').ensureColumns(); } catch (_) { /* checkout_method */ }
+  try { require('../routes/staff-scope'); } catch (_) { /* 21 Dec 2026: adds users.avatar_url etc. on a fresh database, also when the HR job runs first */ }
   db.exec(`
     CREATE TABLE IF NOT EXISTS employee_leaves (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, leave_type TEXT NOT NULL DEFAULT 'Casual', start_date TEXT NOT NULL, end_date TEXT NOT NULL,
       days_count REAL NOT NULL DEFAULT 1, reason TEXT, status TEXT NOT NULL DEFAULT 'pending', applied_at INTEGER NOT NULL, decided_by INTEGER, decided_at INTEGER, decision_notes TEXT);

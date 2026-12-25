@@ -91,6 +91,14 @@ function savePolicy(input, actorId) {
 
 /* ------------------------------------------------------------------ request type */
 const hit = (text, words) => words.find((w) => new RegExp(`(^|[^a-z])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z]|$)`, 'i').test(text));
+// 23 Dec 2026 (Inside Sales audit DEF-IS-27): built-in after-sales signals, always applied on top of the Super Admin's words,
+// so every intake path (webhook, portals, manual entry, dealer, import, and WhatsApp / e-mail after services/lead-classifier)
+// reads "spare parts", "broken", "machine stopped", "warranty claim", "error code", "overhaul" or "troubleshoot" the same way
+// (a plain "warranty" or "stopped" in a purchase question is not an after-sales signal). A saved
+// policy written before these words existed cannot switch them off.
+const BUILT_IN_SERVICE_SIGNALS = ['spare part', 'spare parts', 'replacement part', 'replacement parts', 'broken', 'broken down', 'break down', 'breakdown', 'machine stopped', 'has stopped', 'stopped working',
+  'not working', 'jammed', 'warranty claim', 'under warranty', 'warranty repair', 'error code', 'fault code', 'alarm tripping', 'overhaul', 'troubleshoot', 'troubleshooting', 'repair', 'servicing', 'technician', 'service engineer', 'service complaint'];
+const serviceHit = (text, policy) => hit(text, policy.routing.service_keywords) || hit(text, BUILT_IN_SERVICE_SIGNALS);
 /**
  * classify({ request_type, category, campaign, product, text }) -> { type: sales|service|amc|review, reason, confident }
  * An explicit, valid request type (manual entry, chatbot ticket, dealer request) wins. Then the provider's category /
@@ -109,7 +117,7 @@ function classify(input = {}, policy = getPolicy()) {
   const product = String(input.product || '').trim();
   // The generic "AMC / Service Only" product name itself says nothing about which of the two is wanted.
   const text = `${product === SERVICE_ONLY_PRODUCT ? '' : product} ${input.text || ''}`.toLowerCase();
-  const s = hit(text, policy.routing.service_keywords);
+  const s = serviceHit(text, policy);
   const a = hit(text, policy.routing.amc_keywords);
   const machine = product && product !== SERVICE_ONLY_PRODUCT;
   if (machine) {
@@ -271,14 +279,14 @@ function integrationUserId() {
 function routeService(fields, actor) {
   const loggedBy = actor && actor.id ? actor.id : integrationUserId();
   if (!loggedBy) return { ok: false, reason: 'The Service Desk integration account is not set up, so this service request is waiting for classification.' };
-  const { createComplaintRecord } = require('../routes/service-complaints');
-  const result = createComplaintRecord({
+  const result = require('./service-support').intake(fields.source || 'Enquiry', {
     name: fields.name, phone: fields.phone, email: fields.email, company: fields.company, source: fields.source || 'Enquiry',
     product: fields.product && fields.product !== SERVICE_ONLY_PRODUCT ? fields.product : null,
     state: fields.state, city: fields.city, priority: 'normal', lead_id: fields.lead_id || null,
     complaint: [fields.text, fields.reference ? `Reference: ${fields.reference}` : null, `Received through: ${fields.source || 'Enquiry'}`].filter(Boolean).join('\n').slice(0, 4000) || 'Service request',
-    idempotency_key: fields.idempotency_key || null,
+    idempotency_key: fields.idempotency_key || null, pincode: fields.pincode || null,
   }, loggedBy, actor && actor.tier ? actor : null);
+  if (result.queued) return { ok: true, complaint_id: result.reference, replay: false, owner_id: null, queued: true };
   if (!result.ok) return { ok: false, reason: result.error || 'The Service Desk could not accept this request.' };
   try { require('../routes/audit-log').audit(actor ? actor.id : null, 'request_routed_service', 'service_complaint', result.row.id, { source: fields.source || null, reference: fields.reference || null, lead_id: fields.lead_id || null, replay: !!result.idempotent }); } catch (_) {}
   return { ok: true, complaint_id: result.row.id, replay: !!result.idempotent, owner_id: result.row.owner_id || null };
@@ -348,7 +356,7 @@ function listReview(user, isLeadVisible) {
     .filter((l) => !isLeadVisible || isLeadVisible(l, user));
 }
 
-module.exports = {
+module.exports = { BUILT_IN_SERVICE_SIGNALS,
   POLICY_KEY, DEFAULT_POLICY, RESOLUTIONS, ensureSchema, getPolicy, validatePolicy, savePolicy, classify, fingerprint, findReplay,
   duplicateTarget, holdForDuplicate, resolveDuplicate, blockReason, routeService, markAmc, markReview, classifyReview, canClassify, listReview, notifyInsideSales,
   integrationUserId, SERVICE_ONLY_PRODUCT,

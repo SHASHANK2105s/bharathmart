@@ -386,8 +386,15 @@ async function runSuite() {
 
   // Test 9: Inbound WhatsApp History
   console.log('\n[Phase 11] WhatsApp Interaction History API');
-  const historyRes = await fetch(`${baseUrl}/api/webhook/whatsapp/history`);
-  check('GET /history returns 200 OK', historyRes.status === 200);
+  // 20 Dec 2026 (privacy): the history was readable without a login. Rule now: login required, Super Admin only.
+  const strangerRes = await fetch(`${baseUrl}/api/webhook/whatsapp/history`);
+  check('GET /history without a login is refused (401)', strangerRes.status === 401);
+  const saId = db.prepare(`INSERT INTO users (name,email,password_hash,role,tier,access_scope,is_active,must_change_password,created_at)
+    VALUES ('History Admin', ?, 'TEST_HASH', 'admin', 'super_admin', 'all_india', 1, 0, ?)`).run(`wa.history.${Date.now()}@technopac.test`, Date.now()).lastInsertRowid;
+  const sa = db.prepare('SELECT * FROM users WHERE id = ?').get(saId);
+  const saToken = require('jsonwebtoken').sign({ id: sa.id, name: sa.name, email: sa.email, role: sa.role, tier: sa.tier, access_scope: sa.access_scope, mfa_verified: true }, require('../middleware/auth').SECRET, { expiresIn: '1h' });
+  const historyRes = await fetch(`${baseUrl}/api/webhook/whatsapp/history`, { headers: { Cookie: `tp_token=${saToken}` } });
+  check('GET /history returns 200 OK to the Super Admin', historyRes.status === 200);
   const historyData = await historyRes.json();
   check('History contains processed messages', Array.isArray(historyData) && historyData.length >= 6);
 

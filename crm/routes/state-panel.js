@@ -1460,7 +1460,7 @@ router.get('/escalations', (req, res) => {
   const leadAlerts = leadIds.length ? db.prepare(`
     SELECT l.id, l.name AS customer, l.city, l.sla_deadline, l.sla_breached, l.sla_escalated
       FROM leads l
-     WHERE l.id ${inIds} AND (l.sla_breached = 1 OR l.sla_escalated = 1 OR (l.sla_deadline IS NOT NULL AND l.sla_deadline < ?))
+     WHERE l.id ${inIds} AND (l.sla_breached = 1 OR l.sla_escalated = 1 OR (l.sla_deadline IS NOT NULL AND l.sla_deadline < ? AND COALESCE(l.disposition, '') <> 'wrong_number'))
   `).all(...leadIds, now) : [];
 
   // Order technical approvals that have been waiting (covered in detail by /technical-approvals).

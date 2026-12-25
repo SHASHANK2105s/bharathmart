@@ -28,6 +28,7 @@ export default function AdminOpsScreen() {
   const { theme } = useTheme();
   const [snapshot, setSnapshot] = useState(null);
   const [approvals, setApprovals] = useState([]);
+  const [serviceOverview, setServiceOverview] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const isAuthorizedAdmin = ALLOWED_ADMIN_ROLES.includes(user?.role);
@@ -40,17 +41,29 @@ export default function AdminOpsScreen() {
     setLoading(true);
     try {
       await flushOfflineQueue(rawRequest, token);
-      const [cc, appRes] = await Promise.all([
+      const [cc, appRes, svcRes] = await Promise.all([
         api.getCommandCenter(token),
         api.getTeamApprovals(token, 'PENDING').catch(() => []),
+        api.getAdminServiceOverview(token).catch(() => null),
       ]);
       setSnapshot(cc);
       setApprovals(appRes || []);
+      setServiceOverview(svcRes);
     } catch (e) {
       Alert.alert('Load Notice', e?.message || 'Unable to load admin operations');
     } finally {
       setLoading(false);
       setRefreshing(false);
+    }
+  }
+
+  async function handleVerifyProvider(providerId, status) {
+    try {
+      await api.verifyServiceProvider(token, providerId, status);
+      Alert.alert('Provider Updated', `Provider verification set to ${status}.`);
+      load();
+    } catch (err) {
+      Alert.alert('Error', err?.message || 'Could not update service provider.');
     }
   }
 
@@ -156,6 +169,24 @@ export default function AdminOpsScreen() {
               <Text style={styles.btnText}>Reject</Text>
             </TouchableOpacity>
           </View>
+        </View>
+      ))}
+
+      <Text style={styles.heading}>Service Providers Verification ({serviceOverview?.providers?.length || 0})</Text>
+      {(serviceOverview?.providers || []).slice(0, 10).map((sp) => (
+        <View key={sp.id} style={styles.card}>
+          <Text style={styles.title}>{sp.businessName || sp.user?.name || 'Service Provider'}</Text>
+          <Text style={styles.sub}>Status: {sp.verificationStatus} · City: {sp.baseCity || 'N/A'}</Text>
+          {sp.verificationStatus !== 'APPROVED' && (
+            <View style={styles.row}>
+              <TouchableOpacity style={[styles.btn, { backgroundColor: '#059669' }]} onPress={() => handleVerifyProvider(sp.id, 'APPROVED')}>
+                <Text style={styles.btnText}>Approve Provider</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.btn, { backgroundColor: '#DC2626' }]} onPress={() => handleVerifyProvider(sp.id, 'REJECTED')}>
+                <Text style={styles.btnText}>Reject</Text>
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
       ))}
 

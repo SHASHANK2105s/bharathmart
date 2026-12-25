@@ -15,7 +15,7 @@ import {
   AlertCircle,
   Play
 } from "lucide-react";
-import { TECHNOPAC_COMPANY } from "../data/technopacData";
+import { TECHNOPAC_COMPANY } from "../data/technopacCompany";
 import { useAuthStore } from "../store/authStore";
 
 interface FatInspectionSlot {

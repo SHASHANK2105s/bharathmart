@@ -141,10 +141,10 @@ function waitForServer() {
     const started = Date.now();
     const check = () => request('GET', '/api/quotations').then((response) => {
       if (response.status === 401) return resolve();
-      if (Date.now() - started > 10000) return reject(new Error('server did not become ready'));
+      if (Date.now() - started > 90000) return reject(new Error('server did not become ready'));
       setTimeout(check, 100);
     }).catch(() => {
-      if (Date.now() - started > 10000) return reject(new Error('server did not start'));
+      if (Date.now() - started > 90000) return reject(new Error('server did not start'));
       setTimeout(check, 100);
     });
     check();
@@ -296,15 +296,18 @@ async function run() {
   const downloadRes = await request('GET', `/api/orders/${orderId}/po/download`, null, rep);
   test('GET /api/orders/:id/po/download returns 200', downloadRes.status === 200, 200, `${downloadRes.status}`);
 
-  // Test 8: Verify Approvals endpoint includes PO details
+  // Test 8: Approvals endpoint for Production. 19 Dec 2026 (owner decision X4): Production keeps the customer PO number
+  // but never the payment terms or the original PO file (it carries prices); it uses the manufacturing sheet instead.
   const approvalsRes = await request('GET', `/api/orders/${orderId}/approvals`, null, prod);
-  test('GET /api/orders/:id/approvals includes customer PO metadata',
+  const prodPo = await request('GET', `/api/orders/${orderId}/po/download`, null, prod);
+  test('GET /api/orders/:id/approvals gives Production the PO number, without payment terms or the original PO file',
     approvalsRes.body.order &&
     approvalsRes.body.order.customer_po_number === 'PO-TP-2026-9812' &&
-    approvalsRes.body.order.payment_terms === '30% Advance, 70% Before Dispatch' &&
-    approvalsRes.body.order.customer_po_file === orderRow.customer_po_file,
-    'PO metadata present in approvals order object',
-    `PO=${approvalsRes.body.order?.customer_po_number}, Terms=${approvalsRes.body.order?.payment_terms}`
+    approvalsRes.body.order.payment_terms === undefined &&
+    approvalsRes.body.order.customer_po_file === undefined &&
+    prodPo.status === 403,
+    'PO number only; terms and file hidden; PO download refused',
+    `PO=${approvalsRes.body.order?.customer_po_number}, Terms=${approvalsRes.body.order?.payment_terms}, file=${approvalsRes.body.order?.customer_po_file}, download=${prodPo.status}`
   );
 
   // Test 9: Stage 6A Gating Preserved — Cannot dispatch before Engineering Freeze

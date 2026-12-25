@@ -1,7 +1,6 @@
 const crypto = require('crypto');
 const express = require('express');
 const db = require('../db');
-const { createComplaintRecord } = require('./service-complaints');
 
 const router = express.Router();
 
@@ -67,7 +66,9 @@ router.post('/', checkSecret, (req, res) => {
     source: req.body.source || 'DocIntel AI Chatbot',
   };
 
-  const result = createComplaintRecord(payload, loggedBy);
+  // 20 Dec 2026: an incomplete request becomes a ticket in "Verification required"; a storage failure is kept and retried.
+  const result = require('../services/service-support').intake(payload.source, payload, loggedBy);
+  if (result.queued) return res.status(202).json({ ok: true, id: result.reference, status: 'received', queued: true });
   if (!result.ok) return res.status(result.status).json({ error: result.error });
 
   const owner = result.row.owner_id ? db.prepare('SELECT id, name, email FROM users WHERE id = ?').get(result.row.owner_id) : null;

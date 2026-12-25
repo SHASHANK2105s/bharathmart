@@ -154,7 +154,8 @@ async function run() {
   r = await call('POST', `/leads/${W}/call-log`, users.rajesh, { direction: 'Outgoing', disposition: 'wrong_number', remarks: 'Person said wrong number' });
   const wl = db.prepare('SELECT * FROM leads WHERE id=?').get(W);
   const act = db.prepare("SELECT metadata FROM lead_activity_events WHERE lead_id=? ORDER BY id DESC LIMIT 1").get(W);
-  check('Wrong number keeps the enquiry open with its original phone and call history', r.status < 300 && wl.status === 'contacted' && wl.phone === '9876500011' && callCount(W) === 1 && Number(wl.owner_id) === Number(users.rajesh), `${wl.status} ${wl.phone}`);
+  check('Wrong number keeps the enquiry open with its original phone and call history', // 18 Dec 2026 (owner decision D4): a wrong number is not a contact, so the stage stays where it was.
+    r.status < 300 && !['contacted', 'lost', 'won'].includes(wl.status) && wl.disposition === 'wrong_number' && wl.phone === '9876500011' && callCount(W) === 1 && Number(wl.owner_id) === Number(users.rajesh), `${wl.status} ${wl.phone}`);
   check('Wrong number is flagged in the activity record', !!act && JSON.parse(act.metadata || '{}').phone_invalid === true);
   const eng = require('../routes/leads').getLeadEngagementState(wl);
   check('Status shown is "Number to verify", not Lost / Closed / Archived', eng.code === 'NUMBER_TO_VERIFY' && !/lost|closed|archiv/i.test(`${eng.label} ${eng.nextAction}`), JSON.stringify(eng));

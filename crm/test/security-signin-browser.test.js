@@ -66,6 +66,7 @@ async function run() {
     if (m.method === 'Runtime.exceptionThrown') problems.push(`uncaught: ${(m.params.exceptionDetails?.exception?.description || m.params.exceptionDetails?.text || '').slice(0, 160)}`);
   };
   await cdp('Page.enable'); await cdp('Runtime.enable'); await cdp('Network.enable');
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: tb.changeReasonAnswerScript() }); // answers the real reason window (owner decision F, 21 Dec 2026)
   // Wait until the page scripts are ready (sign-in handler and the security code step), not just the button.
   const ready = () => evaluate(`typeof document.getElementById('loginBtn')?.onclick === 'function' && typeof window.showLoginCode === 'function'`);
   const open = async () => { await cdp('Page.navigate', { url: `${server.baseUrl}/` }); await waitFor(() => visible('loginBtn'), 'login form'); await waitFor(ready, 'sign-in scripts', 30000); };

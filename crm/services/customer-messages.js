@@ -47,7 +47,8 @@ async function send(o) {
       out.salesman_email = r && r.sent ? 'sent' : 'logged';
     } catch (_) { out.salesman_email = 'failed'; }
   }
-  const wa = waLink(lead.phone, text);
+  // D4 (18 Dec 2026): no WhatsApp link while Inside Sales is verifying this number.
+  const wa = lead.disposition === 'wrong_number' ? null : waLink(lead.phone, text);
   if (wa) out.whatsapp = { ...wa, text };
   try {
     if (lead.id && o.user) db.prepare('INSERT INTO lead_actions (lead_id, user_id, type, notes, created_at) VALUES (?,?,?,?,?)').run(lead.id, o.user.id, 'note', `Sent to the customer: ${o.subject}${out.email === 'sent' ? ' (e-mail sent)' : ''}`, Date.now());

@@ -122,7 +122,7 @@ export default function LoginScreen({ navigation }) {
             styles.roleBadgeContainer,
             detectedAccount.role === 'SELLER'
               ? styles.sellerBorder
-              : detectedAccount.role === 'AGENT'
+              : detectedAccount.role === 'AGENT' || detectedAccount.role === 'TECHNICIAN' || detectedAccount.role === 'ENGINEER'
               ? styles.agentBorder
               : styles.buyerBorder,
           ]}
@@ -132,7 +132,7 @@ export default function LoginScreen({ navigation }) {
               styles.roleBadgeTitle,
               detectedAccount.role === 'SELLER'
                 ? { color: '#059669' }
-                : detectedAccount.role === 'AGENT'
+                : detectedAccount.role === 'AGENT' || detectedAccount.role === 'TECHNICIAN' || detectedAccount.role === 'ENGINEER'
                 ? { color: '#D97706' }
                 : { color: theme.blue },
             ]}
@@ -147,6 +147,8 @@ export default function LoginScreen({ navigation }) {
               ? 'Wholesale / Retail Merchant · Routes to Seller Hub'
               : detectedAccount.role === 'AGENT'
               ? `Service Agent (${detectedAccount.serviceArea || 'Operations'})`
+              : detectedAccount.role === 'TECHNICIAN' || detectedAccount.role === 'ENGINEER'
+              ? 'Field Technician · Routes to Assigned Work Order Console'
               : 'Direct Buyer Account · Orders & RFQs'}
           </Text>
         </View>

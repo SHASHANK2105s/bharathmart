@@ -198,7 +198,9 @@ async function run() {
     `Status: ${roleAuditRes.status}, found: ${Boolean(roleAudit)}, details: ${JSON.stringify(roleAudit && roleAudit.details)}`);
 
   const backupsRes = await api('GET', '/it-admin/backups', null, itAdminId);
-  check('2.6 Backups Endpoint', 'GET /api/it-admin/backups returns 200 with backup archive listing', backupsRes.status === 200 && backupsRes.body.success && Array.isArray(backupsRes.body.backups), `Status: ${backupsRes.status}`);
+  // 23 Dec 2026 (Inside Sales Batch D, DEF-IS-25): the list is `files`, each with its real check result (no fixed badge).
+  check('2.6 Backups Endpoint', 'GET /api/it-admin/backups returns 200 with backup archive listing and real check results', backupsRes.status === 200 && backupsRes.body.success && Array.isArray(backupsRes.body.files)
+    && backupsRes.body.files.every((f) => f.verification && ['passed', 'failed', 'not_checked'].includes(f.verification.state)) && backupsRes.body.mirror && typeof backupsRes.body.mirror.state === 'string', `Status: ${backupsRes.status}`);
 
   const dupRes = await api('GET', '/it-admin/duplicates', null, itAdminId);
   check('2.7 Duplicates Endpoint', 'GET /api/it-admin/duplicates returns candidate duplicate leads', dupRes.status === 200 && dupRes.body.success && Array.isArray(dupRes.body.duplicates), `Status: ${dupRes.status}`);
@@ -234,7 +236,7 @@ async function run() {
   const accountsRes = await api('GET', '/accounts/payments', null, itAdminId);
   check('4.2 Financial Gating', 'CRM Administrator is forbidden (403) from accounts/payments approval operations', accountsRes.status === 403, `Status: ${accountsRes.status}`);
 
-  const towerRes = await api('GET', '/admin/tower-metrics', null, itAdminId);
+  const towerRes = await api('GET', '/admin/control-centre', null, itAdminId);
   check('4.3 Super Admin Tower Gating', 'CRM Administrator is forbidden (403) from Super Admin executive tower', towerRes.status === 403, `Status: ${towerRes.status}`);
 
   const approvalMatrixRes = await api('GET', '/admin/approval-matrix', null, itAdminId);
@@ -363,17 +365,17 @@ async function run() {
 
   // ---------------- 9. Distinct Workspace Access & RBAC Separation Verification
   // 9.1 Super Admin accesses both Super Admin tower and IT Admin workspace
-  const saTowerRes = await api('GET', '/admin/tower-metrics', null, SA);
+  const saTowerRes = await api('GET', '/admin/control-centre', null, SA);
   const saItRes = await api('GET', '/it-admin/overview', null, SA);
   check('9.1 Super Admin Dual Workspace', 'Super Admin accesses Super Admin Tower (200) AND IT Admin workspace (200)', saTowerRes.status === 200 && saItRes.status === 200, `Tower: ${saTowerRes.status}, IT Admin: ${saItRes.status}`);
 
   // 9.2 CRM Admin accesses IT Admin workspace but is forbidden from Super Admin tower
-  const itTowerRes = await api('GET', '/admin/tower-metrics', null, itAdminId);
+  const itTowerRes = await api('GET', '/admin/control-centre', null, itAdminId);
   const itOverviewRes = await api('GET', '/it-admin/overview', null, itAdminId);
   check('9.2 CRM Admin Segregation', 'CRM Admin accesses IT Admin (200) but is forbidden from Super Admin Tower (403)', itOverviewRes.status === 200 && itTowerRes.status === 403, `Tower: ${itTowerRes.status}, IT Admin: ${itOverviewRes.status}`);
 
   // 9.3 Regular Staff (Sales Engineer) is forbidden from both workspaces
-  const seTowerRes = await api('GET', '/admin/tower-metrics', null, SE);
+  const seTowerRes = await api('GET', '/admin/control-centre', null, SE);
   const seItRes = await api('GET', '/it-admin/overview', null, SE);
   check('9.3 Non-Admin Complete Isolation', 'Sales Engineer is forbidden from Super Admin Tower (403) AND IT Admin (403)', seTowerRes.status === 403 && seItRes.status === 403, `Tower: ${seTowerRes.status}, IT Admin: ${seItRes.status}`);
 

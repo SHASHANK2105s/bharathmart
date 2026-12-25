@@ -165,12 +165,17 @@ async function withRevoked(admin, tier, mod, remove, fn) {
         && JSON.stringify(afterCrm.super_admin.enquiries_leads) === JSON.stringify(before.super_admin.enquiries_leads),
       `crm_admin.quotations=${afterCrm.crm_admin.quotations}`);
     check('CRM Admin response lists what was ignored', crmGrant.status === 200 && Array.isArray(crmGrant.body.ignored) && crmGrant.body.ignored.length >= 5, `ignored=${JSON.stringify(crmGrant.body && crmGrant.body.ignored)}`);
+    // 23 Dec 2026 (DEF-IS-05): IT may change only technical modules (user_role_management, scheduled_reports) for
+    // other roles; a business module such as dealer_management is ignored.
     const dmBefore = before.inside_sales.dealer_management || [];
     const dmTarget = dmBefore.includes('X') ? dmBefore.filter((a) => a !== 'X') : [...dmBefore, 'X'];
-    const crmAllowed = await call('PUT', '/api/settings/rbac-matrix', { matrix: { inside_sales: { dealer_management: dmTarget } } }, crmAdmin);
+    const srBefore = before.inside_sales.scheduled_reports || [];
+    const srTarget = srBefore.includes('V') ? srBefore.filter((a) => a !== 'V') : [...srBefore, 'V'];
+    const crmAllowed = await call('PUT', '/api/settings/rbac-matrix', { matrix: { inside_sales: { dealer_management: dmTarget, scheduled_reports: srTarget } } }, crmAdmin);
     const afterAllowed = (await call('GET', '/api/settings/rbac-matrix', null, admin)).body.matrix;
-    check('CRM Admin can still change a non-commercial module for another role', crmAllowed.status === 200 && JSON.stringify(afterAllowed.inside_sales.dealer_management) === JSON.stringify(dmTarget), `status=${crmAllowed.status}`);
-    await call('PUT', '/api/settings/rbac-matrix', { matrix: { inside_sales: { dealer_management: before.inside_sales.dealer_management || [] } } }, admin);
+    check('CRM Admin can still change a technical module for another role', crmAllowed.status === 200 && JSON.stringify(afterAllowed.inside_sales.scheduled_reports) === JSON.stringify(srTarget), `status=${crmAllowed.status}`);
+    check('CRM Admin cannot change a business module (dealer_management) for another role', JSON.stringify(afterAllowed.inside_sales.dealer_management || []) === JSON.stringify(dmBefore) && (crmAllowed.body.ignored || []).includes('inside_sales.dealer_management'), `ignored=${JSON.stringify(crmAllowed.body.ignored)}`);
+    await call('PUT', '/api/settings/rbac-matrix', { matrix: { inside_sales: { scheduled_reports: srBefore } } }, admin);
 
     const seEdit = await call('PUT', '/api/settings/rbac-matrix', { matrix: { sales_engineer: { discount_approvals: ['V', 'A'] } } }, se);
     check('Sales Engineer cannot edit the matrix', seEdit.status === 403, `status=${seEdit.status}`);
@@ -179,10 +184,10 @@ async function withRevoked(admin, tier, mod, remove, fn) {
     check('unknown role or module is rejected (400), nothing saved', badTier.status === 400 && badModule.status === 400 && !(await call('GET', '/api/settings/rbac-matrix', null, admin)).body.matrix.not_a_role,
       `tier=${badTier.status} module=${badModule.status}`);
 
-    const auditRow = db.prepare("SELECT actor_id, details FROM audit_logs WHERE action = 'rbac_permission_matrix_updated' AND actor_id = ? AND details LIKE '%dealer_management%' ORDER BY id DESC LIMIT 1").get(crmAdmin.id);
+    const auditRow = db.prepare("SELECT actor_id, details FROM audit_logs WHERE action = 'rbac_permission_matrix_updated' AND actor_id = ? AND details LIKE '%scheduled_reports%' ORDER BY id DESC LIMIT 1").get(crmAdmin.id); // 23 Dec 2026: IT's allowed (technical) change
     const auditDetails = auditRow ? JSON.parse(auditRow.details || '{}') : {};
     check('audit records who changed what, with before and after per module',
-      auditRow && auditRow.actor_id === crmAdmin.id && Array.isArray(auditDetails.changes) && auditDetails.changes.some((c) => c.tier === 'inside_sales' && c.module === 'dealer_management' && JSON.stringify(c.before) === JSON.stringify(dmBefore) && JSON.stringify(c.after) === JSON.stringify(dmTarget)),
+      auditRow && auditRow.actor_id === crmAdmin.id && Array.isArray(auditDetails.changes) && auditDetails.changes.some((c) => c.tier === 'inside_sales' && c.module === 'scheduled_reports' && JSON.stringify(c.before) === JSON.stringify(srBefore) && JSON.stringify(c.after) === JSON.stringify(srTarget)),
       `details=${auditRow && auditRow.details}`);
 
     // Default matrix itself is untouched by this suite's restores.

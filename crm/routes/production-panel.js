@@ -71,6 +71,31 @@ router.post('/jobs/:id/tests/:tid/decision', (req, res) => send(res, () => plan.
 router.post('/jobs/:id/completion', EDIT, (req, res) => send(res, () => plan.submitCompletion(req.user, req.params.id, req.body || {}), 'submit for completion'));
 router.post('/jobs/:id/completion/decision', (req, res) => send(res, () => plan.decideCompletion(req.user, req.params.id, req.body || {}), 'save the decision'));
 
+// 19 Dec 2026 (owner decision X4): the manufacturing requirement sheet - what to build, from the approved technical
+// specification, the item, quantity, dates and approvals - with no prices, values, GST, payment terms or the customer's
+// original PO (that document carries prices). A printable page; the data is the job page's, passed through the money filter.
+router.get('/jobs/:id/manufacturing-sheet', (req, res) => {
+  let d;
+  try { d = require('../services/money-visibility').withoutMoneyKeys(svc.jobDetail(req.user, req.params.id)); }
+  catch (e) { return res.status(e.status || 500).json({ error: e.status ? e.message : 'Could not build the manufacturing sheet' }); }
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const day = (v) => (v ? new Date(Number(v) + 5.5 * 3600000).toISOString().slice(0, 10) : '—');
+  const j = d.job || {};
+  const rows = (list) => list.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v == null || v === '' ? '—' : v)}</td></tr>`).join('');
+  try { require('./audit-log').audit(req.user.id, 'manufacturing_sheet_opened', 'order', String(j.id || req.params.id), {}); } catch (_) { /* never blocks */ }
+  res.set('Cache-Control', 'no-store');
+  res.type('html').send(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Manufacturing sheet ${esc(j.id)}</title>
+<style>body{font:14px/1.45 system-ui,sans-serif;margin:24px;color:#0f172a}h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:20px 0 6px;border-bottom:1px solid #cbd5e1}table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;padding:5px 8px;border-bottom:1px solid #e2e8f0}th{width:34%;color:#334155;font-weight:600}.note{color:#475569;font-size:12px}@media print{button{display:none}}</style></head><body>
+<button onclick="window.print()">Print</button>
+<h1>Manufacturing requirement sheet · ${esc(j.id)}</h1><p class="note">Technopac internal. Contains no prices, values, taxes or payment terms. Generated ${esc(day(Date.now()))}.</p>
+<h2>Order</h2><table>${rows([['Order', j.id], ['Customer', j.customer], ['Machine / item', j.item], ['Machine category', j.machine_category], ['Quantity', j.quantity], ['Order date', day(j.order_date)], ['Agreed delivery date', day(j.agreed_delivery_date)], ['Production target date', day(j.target_date)], ['Order stage', j.order_stage]])}</table>
+<h2>Approved technical specification</h2>${d.spec_recorded ? `<table>${rows((d.spec || []).map((s) => [s.label, s.value]))}</table>` : '<p>No technical specification has been recorded yet. Ask the Sales Engineer / design team before starting.</p>'}
+<h2>Approvals</h2><table>${rows((d.approvals || []).map((a) => [a.label, `${a.status || 'pending'}${a.by ? ` · ${a.by}` : ''}${a.at ? ` · ${day(a.at)}` : ''}`]))}</table>
+<p class="note">Engineering freeze: ${d.frozen ? 'approved' : 'not yet approved'}.</p>
+${j.notes ? `<h2>Production notes</h2><p>${esc(j.notes)}</p>` : ''}
+</body></html>`);
+});
+
 router.get('/jobs/:id/files/:kind/:fid', (req, res) => {
   try {
     const f = svc.fileFor(req.user, req.params.id, req.params.kind === 'qc' ? 'qc' : 'doc', req.params.fid);

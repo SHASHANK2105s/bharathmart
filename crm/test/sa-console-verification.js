@@ -6,7 +6,10 @@
 // behaviour (coverage -> assignment eligibility, SLA config -> deadline, sources -> source list, alerts -> notification
 // delivery, location import -> city list). Also the State Head / Inside Sales privilege boundary fix.
 const tb = require('./_bootstrap');
-tb.setup({ name: 'sa-console', isolate: true, env: { SMTP_HOST: '', WA_ACCESS_TOKEN: '', WA_PHONE_NUMBER_ID: '' } });
+// 24 Dec 2026 (acceptance audit): its own fictional lead secret, so the result no longer depends on the developer's .env
+// (without it the sources page names the missing setting, which the secret check below mistook for a leak).
+const SA_LEAD_SECRET = 'sa-console-sample-secret-24dec';
+tb.setup({ name: 'sa-console', isolate: true, env: { SMTP_HOST: '', WA_ACCESS_TOKEN: '', WA_PHONE_NUMBER_ID: '', LEAD_WEBHOOK_SECRET: SA_LEAD_SECRET } });
 const http = require('http'); const express = require('express'); const cookieParser = require('cookie-parser'); const jwt = require('jsonwebtoken');
 const { db, users } = tb.initIsolatedDb();
 const { SECRET } = require('../middleware/auth');
@@ -77,8 +80,12 @@ async function run() {
   check('dashboard has all 11 requested cards', Object.keys(dash.body.cards).length === 11 && 'pending_location_verification' in dash.body.cards && 'possible_duplicates' in dash.body.cards);
   const src = await api('GET', '/sa-console/panels/2-7/sources', admin);
   const im = src.body.sources.find((s) => s.key === 'indiamart');
-  check('sources page shows 12 sources, last enquiry, last failure and reason, never "live"', src.status === 200 && src.body.sources.length === 12 && im.enquiries === 1 && im.open_failures === 1 && /missing phone/.test(im.last_failure_reason) && !JSON.stringify(src.body).toLowerCase().includes('"live"'));
-  check('sources page exposes no secret values', !/LEAD_WEBHOOK_SECRET|password|api_key"\s*:\s*"[^n]/i.test(JSON.stringify(src.body)));
+  // 23 Dec 2026 (Inside Sales Batch D, DEF-IS-26): 12 connections (Google Ads, Meta, Chatbot, Bharat Mart and Telephony
+  // added) plus 5 built-in sources = 17 rows.
+  const srcKeys = (src.body.sources || []).map((s) => s.key);
+  check('sources page shows 17 sources (all connections incl. Google, Meta, Chatbot, Bharat Mart, Telephony), last enquiry, last failure and reason, never "live"', src.status === 200 && src.body.sources.length === 17 &&
+    ['google_ads', 'meta_ads', 'website', 'chatbot', 'bharat_mart', 'indiamart', 'justdial', 'whatsapp', 'email_inbox', 'telephony', 'dealer', 'phone', 'walkin', 'exhibition', 'manual'].every((k) => srcKeys.includes(k)) && im.enquiries === 1 && im.open_failures === 1 && /missing phone/.test(im.last_failure_reason) && !JSON.stringify(src.body).toLowerCase().includes('"live"'));
+  check('sources page exposes no secret values', !/LEAD_WEBHOOK_SECRET|password|api_key"\s*:\s*"[^n]/i.test(JSON.stringify(src.body)) && !JSON.stringify(src.body).includes(SA_LEAD_SECRET));
   const acc = await api('GET', '/sa-console/panels/2-7/access', admin);
   check('access page lists the Inside Sales employee and the role matrix', acc.body.employees.length === 1 && acc.body.employees[0].id === inside && acc.body.modules.some((m) => m.key === 'enquiries_leads' && m.actions.includes('V')));
   check('access page shows approvals as not allowed for Inside Sales', acc.body.enforced.some((x) => /Approve/.test(x.action) && x.allowed === false) && !(acc.body.modules.find((m) => m.key === 'discount_approvals') || { actions: [] }).actions.includes('A'));

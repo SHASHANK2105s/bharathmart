@@ -403,7 +403,8 @@
     if (!st.reviewers) { try { st.reviewers = await api('/marketing/reviewers'); if (d && st.tab === 'content') render(); } catch (_) { st.reviewers = []; } }
   }
   function applyNav() {
-    const on = isMkt(); document.body.classList.toggle('mkt-nav', on);
+    // 19 Dec 2026: the Sales Manager may read the Marketing screen but signs in to the Team Panel (app.js LANDING), not here.
+    const on = isMkt() && tier() !== 'sales_manager'; document.body.classList.toggle('mkt-nav', on);
     if (!on) return;
     const sw = document.getElementById('crmAppSwitcherLabel'); if (sw) sw.textContent = 'Marketing Panel';
     const active = document.querySelector('.view.active');

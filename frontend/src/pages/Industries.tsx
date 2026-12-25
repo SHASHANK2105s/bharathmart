@@ -27,7 +27,7 @@ import {
   TURNKEY_MEGA_PROJECTS,
   PROJECT_EXECUTION_LIFECYCLE,
   EngineeringCapability
-} from "../data/technopacData";
+} from "../data/technopacCompany";
 import { IndustrialBackground } from "../components/backgrounds/MarketplaceBackgrounds";
 
 const iconMap: Record<string, any> = {

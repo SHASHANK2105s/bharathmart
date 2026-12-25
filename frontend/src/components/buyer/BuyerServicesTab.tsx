@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Wrench, Bookmark, CheckCircle2, CreditCard, Star, Layers, AlertCircle } from "lucide-react";
 import { api } from "../../api/client";
 import { useCartStore } from "../../store/cartStore";
+import { loadRazorpayScript, RazorpayHandlerResponse } from "../../utils/razorpay";
 import CriteriaStarRating, {
   SERVICE_RATING_CRITERIA,
   hasAllCriteriaRated,
@@ -52,11 +53,45 @@ export default function BuyerServicesTab() {
 
   async function handlePayWorkOrder(workOrderId: string) {
     try {
-      await api.post(`/services/work-orders/${workOrderId}/pay`, { action: "INITIATE" });
+      const res = await api.post(`/services/work-orders/${workOrderId}/pay`, { action: "INITIATE" });
+      if (res.data?.status === "PAYMENT_CREATED" && res.data?.payment?.orderId) {
+        const pay = res.data.payment;
+        await loadRazorpayScript();
+        const rzp = new window.Razorpay({
+          key: pay.keyId,
+          amount: Math.round(Number(pay.amount) * 100),
+          currency: pay.currency || "INR",
+          order_id: pay.orderId,
+          name: "BharathMart Services",
+          description: "Service Work Order Settlement",
+          handler: async (resp: RazorpayHandlerResponse) => {
+            await api.post(`/services/work-orders/${workOrderId}/pay`, {
+              action: "VERIFY",
+              razorpayOrderId: resp.razorpay_order_id,
+              razorpayPaymentId: resp.razorpay_payment_id,
+              razorpaySignature: resp.razorpay_signature,
+            });
+            setMsg({ text: "Work order payment verified and settled." });
+            loadAll();
+          },
+        });
+        rzp.open();
+        return;
+      }
       setMsg({ text: "Work order payment recorded cleanly." });
       loadAll();
     } catch (err: any) {
       setMsg({ text: err?.response?.data?.error || "Service payment failed.", isError: true });
+    }
+  }
+
+  async function handleAmcAction(amcId: string, action: "LOG_VISIT" | "RENEW" | "CANCEL") {
+    try {
+      await api.patch(`/services/amc-contracts/${amcId}`, { action });
+      setMsg({ text: `AMC contract ${action.toLowerCase().replace("_", " ")} complete.` });
+      loadAll();
+    } catch (err: any) {
+      setMsg({ text: err?.response?.data?.error || "Could not update AMC contract.", isError: true });
     }
   }
 
@@ -154,6 +189,18 @@ export default function BuyerServicesTab() {
                   </div>
                   {b.quotedTotal != null && (
                     <p className="font-semibold">Total / Quoted: ₹{b.quotedTotal.toLocaleString("en-IN")} · Payment: {b.paymentStatus}</p>
+                  )}
+                  {(wo?.completionReport || wo?.afterPhotos?.length > 0) && (
+                    <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 space-y-1.5">
+                      {wo.completionReport && <p className="text-slate-700 dark:text-slate-300">Report: {wo.completionReport}</p>}
+                      {Array.isArray(wo.afterPhotos) && wo.afterPhotos.length > 0 && (
+                        <div className="flex gap-2 flex-wrap">
+                          {wo.afterPhotos.map((src: string, idx: number) => (
+                            <img key={idx} src={src} alt="Completion evidence" className="w-16 h-16 rounded-lg object-cover border border-slate-200" />
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   )}
                   <div className="flex flex-wrap gap-2">
                     {openQuote && (
@@ -290,11 +337,19 @@ export default function BuyerServicesTab() {
       {/* AMC Contracts */}
       {amcs.length > 0 && (
         <div className="card p-5 space-y-2 text-xs">
-          <h3 className="font-bold text-sm">Active AMC & Recurring Maintenance Contracts ({amcs.length})</h3>
+          <h3 className="font-bold text-sm">Active AMC &amp; Recurring Maintenance Contracts ({amcs.length})</h3>
           {amcs.map((a) => (
-            <div key={a.id} className="p-2.5 rounded-lg border border-gray-100 dark:border-slate-800 flex items-center justify-between">
-              <span><strong>{a.contractNumber}</strong> · {a.frequency} · Next Due: {new Date(a.nextServiceDate).toLocaleDateString("en-IN")}</span>
-              <span className="font-semibold text-emerald-600">{a.status}</span>
+            <div key={a.id} className="p-2.5 rounded-lg border border-gray-100 dark:border-slate-800 flex items-center justify-between flex-wrap gap-2">
+              <span><strong>{a.contractNumber}</strong> · {a.frequency} · Next Due: {new Date(a.nextServiceDate).toLocaleDateString("en-IN")} · <strong className="text-emerald-600">{a.status}</strong></span>
+              <div className="flex gap-2">
+                {a.status === "ACTIVE" && (
+                  <>
+                    <button type="button" onClick={() => handleAmcAction(a.id, "LOG_VISIT")} className="btn-secondary text-xs">Log Visit</button>
+                    <button type="button" onClick={() => handleAmcAction(a.id, "RENEW")} className="btn-primary text-xs">Renew 1Yr</button>
+                    <button type="button" onClick={() => handleAmcAction(a.id, "CANCEL")} className="btn-secondary text-xs text-red-600">Cancel</button>
+                  </>
+                )}
+              </div>
             </div>
           ))}
         </div>

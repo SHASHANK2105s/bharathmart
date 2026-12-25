@@ -1,6 +1,6 @@
 import { useState, FormEvent } from "react";
 import { Mail, Phone, MapPin, Clock, MessageCircle, Send, CheckCircle2, Globe2, Building2, Sparkles, Navigation, ExternalLink, Youtube, Instagram, Facebook } from "lucide-react";
-import { TECHNOPAC_COMPANY, MACHINERY_CATEGORIES } from "../data/technopacData";
+import { TECHNOPAC_COMPANY, MACHINERY_CATEGORIES } from "../data/technopacCompany";
 import { api } from "../api/client";
 import { ServicesBackground } from "../components/backgrounds/MarketplaceBackgrounds";
 

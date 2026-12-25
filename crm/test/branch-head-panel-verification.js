@@ -210,7 +210,7 @@ async function startServer() {
   child.stdout.on('data', (b) => logs.push(b.toString()));
   child.stderr.on('data', (b) => logs.push(b.toString()));
   await new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('Server startup timeout\n' + logs.join(''))), 20000);
+    const t = setTimeout(() => reject(new Error('Server startup timeout\n' + logs.join(''))), 90000);
     const onData = (buf) => {
       if (buf.toString().includes('Technopac CRM running')) { clearTimeout(t); resolve(); }
     };

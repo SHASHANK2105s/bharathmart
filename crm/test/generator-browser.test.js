@@ -96,7 +96,16 @@ async function waitFor(fn, label, timeout = 15000) { const end = Date.now() + ti
     await evaluate("(() => { const q = document.querySelector('#genLines .gen-qty'); q.value = '2'; q.dispatchEvent(new Event('change')); return true; })()");
     const sum = await waitFor(() => evaluate("(() => { const t = document.getElementById('genSum').innerText; return /5,31,000/.test(t) ? t : ''; })()"), 'totals');
     check('quotation: machine from the price list x 2 gives list 4,50,000 + GST = 5,31,000', /4,50,000/.test(sum) && /5,31,000/.test(sum), sum.replace(/\s+/g, ' '));
+    // 15 Dec 2026: a quotation needs the customer's requirement first (type, pack size, output), so fill it as a person would.
+    await evaluate(`localStorage.setItem('tp.rqView', 'all'); true`);
+    await waitFor(() => evaluate(`(() => { const t = document.querySelector('#genReq .rq-toggle'); if (!t) return false; if (!document.querySelector('#genReq [data-r="outunit"]')) { t.click(); return false; } return true; })()`), 'requirement questions on one page', 10000);
+    for (const sel of ['[data-r-type="powder"]', '[data-r-qsize="250|g"]', '[data-r-mat]']) {
+      await evaluate(`document.querySelector('#genReq ${sel}').click(); true`);
+      await waitFor(() => evaluate(`/\\bon\\b/.test(document.querySelector('#genReq ${sel}')?.className || '')`), `requirement answer ${sel}`, 5000);
+    }
+    await evaluate(`(() => { const u = document.querySelector('#genReq [data-r="outunit"]'); u.value = 'ppm'; u.dispatchEvent(new Event('change')); const o = document.querySelector('#genReq [data-r="out"]'); o.value = '40'; o.dispatchEvent(new Event('input')); o.dispatchEvent(new Event('change')); return 1; })()`);
     await evaluate("document.getElementById('genTech').value = 'Seal width 10 mm, 12 m/min'; document.getElementById('genGenerate').click(); true");
+    await new Promise((r) => setTimeout(r, 600)); const genMsg = await evaluate("document.getElementById('genMsg')?.textContent || ''"); if (/first|choose|enter/i.test(genMsg)) console.log(`  form said: ${genMsg}`);
     await waitFor(() => db.prepare("SELECT COUNT(*) n FROM quotations WHERE lead_id = 'ENQ-GEN-1'").get().n === 1, 'quotation saved', 15000);
     const q1 = db.prepare("SELECT * FROM quotations WHERE lead_id = 'ENQ-GEN-1'").get();
     const q1i = db.prepare('SELECT product_code, quantity, unit_price FROM quotation_items WHERE quotation_id = ?').all(q1.id);
@@ -131,7 +140,8 @@ async function waitFor(fn, label, timeout = 15000) { const end = Date.now() + ti
     await evaluate(`(() => { document.getElementById('genPiShip').value = 'Gen Dairy, 4 Lake Road, Bengaluru 560001, Ph: 9000055552'; document.getElementById('genPiPo').value = 'PO-GEN-9';
       document.getElementById('genPiPoDate').value = '${today}'; document.getElementById('genPiMode').value = 'RTGS'; document.getElementById('genPiVia').value = 'VRL Logistics'; document.getElementById('genPiDest').value = 'Bengaluru';
       document.getElementById('genPiRef').value = 'Enquiry by phone'; document.getElementById('genPiIssue').click(); return true; })()`);
-    await waitFor(() => db.prepare("SELECT COUNT(*) n FROM proforma_invoices WHERE quotation_id = 'Q-GEN-SENT'").get().n === 1, 'proforma issued', 15000);
+    await waitFor(() => db.prepare("SELECT COUNT(*) n FROM proforma_invoices WHERE quotation_id = 'Q-GEN-SENT'").get().n === 1, 'proforma issued', 15000)
+      .catch(async (e) => { throw new Error(`${e.message}: ${await evaluate("document.getElementById('genPiMsg')?.textContent || ''").catch(() => '')}`); });
     const pi = db.prepare("SELECT * FROM proforma_invoices WHERE quotation_id = 'Q-GEN-SENT'").get();
     check('proforma: the typed details are stored and the amounts are the server\'s', pi.pi_number === 'PI/MAC/0001' && pi.buyer_order_no === 'PO-GEN-9' && pi.buyer_order_date === today && pi.mode_of_payment === 'RTGS'
       && pi.dispatched_through === 'VRL Logistics' && pi.destination === 'Bengaluru' && pi.other_references === 'Enquiry by phone' && pi.grand_total === 364620 && /Lake Road/.test(pi.consignee) && pi.buyer === pi.consignee,

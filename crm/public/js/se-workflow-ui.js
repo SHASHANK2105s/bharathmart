@@ -56,13 +56,18 @@
   window.renderSePipeline = renderPipeline;
 
   // ---------------------------------------------------------------- 2. quotations: better price, proforma invoice
+  // 18 Dec 2026 (Batch 1, B17): name the person who really decides, from the saved quotation.
+  function approverName(r) {
+    const x = (r && (r.quotation || r)) || {}; const t = x.effective_approver_tier || x.required_approver_tier || x.current_approver_tier;
+    return { state_head: 'the State Head', branch_head: 'the Branch Head', sales_manager: 'the Sales Manager', sales_head: 'the Sales Head', sales_director: 'the Sales Director', super_admin: 'the Super Admin' }[t] || 'the approver';
+  }
   function askBetterPrice(q, lead, done) {
     const list = Number(q.net_amount || q.total_amount || q.amount) || 0;
     const d = dialog(`Customer wants a better price · ${q.id}`, `
-      <p class="sew-sub">The revised price goes to the Super Admin. When they approve, change or refuse it you are notified and a call-back to the customer is put on My Day.</p>
+      <p class="sew-sub">The revised price goes for approval. When the approver decides you are notified and a call-back to the customer is put on My Day.</p>
       <label class="sew-f">Customer's price for the whole quotation, before GST (₹)<input type="number" id="sewBpPrice" min="1" step="1" inputmode="numeric" ${list ? `max="${Math.round(list)}"` : ''}></label>
       <label class="sew-f">Why does the customer want it? <span>required</span><textarea id="sewBpReason" rows="2" placeholder="e.g. competitor offer, budget limit, repeat customer"></textarea></label>
-      <div class="sew-actions"><button type="button" class="btn btn-ghost" data-x>Cancel</button><button type="button" class="btn btn-primary" id="sewBpSend">Send to Super Admin</button></div>`);
+      <div class="sew-actions"><button type="button" class="btn btn-ghost" data-x>Cancel</button><button type="button" class="btn btn-primary" id="sewBpSend">Send for approval</button></div>`);
     d.q('[data-x]').onclick = d.close;
     d.q('#sewBpSend').onclick = async () => {
       const price = Math.round(Number(d.q('#sewBpPrice').value)); const reason = d.q('#sewBpReason').value.trim();
@@ -70,8 +75,8 @@
       if (reason.length < 4) return d.say('Give the reason in a few words.', 'error');
       d.q('#sewBpSend').disabled = true;
       try {
-        await api(`/quotations/${encodeURIComponent(q.id)}`, { method: 'PATCH', body: { expected_price: String(price), expected_price_reason: reason, change_reason: `Customer asked for ${price}: ${reason}` } });
-        d.close(); note('Sent to the Super Admin for a revised price. You will be notified.', 'ok'); if (done) done();
+        const saved = await api(`/quotations/${encodeURIComponent(q.id)}`, { method: 'PATCH', body: { expected_price: String(price), expected_price_reason: reason, change_reason: `Customer asked for ${price}: ${reason}` } });
+        d.close(); note(`Sent to ${approverName(saved)} for a revised price. You will be notified.`, 'ok'); if (done) done();
       } catch (e) { d.q('#sewBpSend').disabled = false; d.say(e.message || 'Could not send the request.', 'error'); }
     };
   }
@@ -123,25 +128,36 @@
       <div class="sew-actions"><button type="button" class="btn btn-ghost" data-x>Cancel</button><button type="button" class="btn btn-outline" id="sewVrFind">Find nearest</button>
         <button type="button" class="btn btn-primary" id="sewVrBook" disabled>Assign visit</button></div>`, { wide: true });
     d.q('[data-x]').onclick = d.close;
-    let chosen = null;
+    // 18 Dec 2026 (Batch 1, B21): the system proposes who goes, with the same rule the server uses (the customer's own
+    // engineer first when they are about as near). assign_to is sent only when the person picks somebody else.
+    let chosen = null; let picked = false;
+    const gate = async () => {
+      if (!isSE()) return; const id = d.q('#sewVrLead').value; if (!id) return;
+      try { const r = await api(`/field-assign/saved-location?lead_id=${encodeURIComponent(id)}`); if (id !== d.q('#sewVrLead').value) return;
+        const bad = r && r.requirement_ok === false; d.q('#sewVrFind').disabled = bad; if (bad) d.q('#sewVrBook').disabled = true;
+        d.say(bad ? 'Record what the customer needs first (product, pack size or model): open the customer and fill Requirements. Then book the visit.' : '', bad ? 'error' : ''); } catch (_) { /* the server checks again */ }
+    };
+    d.q('#sewVrLead').addEventListener('change', () => { d.q('#sewVrList').innerHTML = ''; d.q('#sewVrBook').disabled = true; gate(); }); gate();
     d.q('#sewVrFind').onclick = async () => {
       const loc = d.q('#sewVrLoc').value.trim(); if (!loc) return d.say('Enter the customer location.', 'error');
       d.say('Finding the nearest Sales Engineers…');
       try {
-        const r = await api(`/field-assign/nearest?role=sales&location=${encodeURIComponent(loc)}`);
+        const r = await api(`/field-assign/nearest?role=sales&location=${encodeURIComponent(loc)}&lead_id=${encodeURIComponent(d.q('#sewVrLead').value)}`);
         if (!r.candidates.length) { d.q('#sewVrList').innerHTML = ''; return d.say('No Sales Engineer with a known location nearby (nobody checked in, and no branch location set).', 'error'); }
-        chosen = r.candidates[0].user_id;
+        const rec = r.candidates.find((c) => Number(c.user_id) === Number(r.recommended_user_id)) || r.candidates[0];
+        const top = r.candidates[0]; chosen = rec.user_id; picked = false;
+        if (rec !== top) r.candidates = [rec, ...r.candidates.filter((c) => c !== rec)];
         d.q('#sewVrList').innerHTML = r.candidates.map((c, i) => `<label class="sew-row pick"><input type="radio" name="sewVrPick" value="${c.user_id}" ${i === 0 ? 'checked' : ''}>
           <b>${esc(c.name)}</b><span>${c.distance_km} km · ${esc(c.location_source)}${c.on_duty ? ' · on duty' : ''}</span></label>`).join('');
-        d.q('#sewVrList').querySelectorAll('input[name=sewVrPick]').forEach((rb) => { rb.onchange = () => { chosen = Number(rb.value); }; });
-        d.q('#sewVrBook').disabled = false; d.say(`Nearest: ${r.candidates[0].name}, ${r.candidates[0].distance_km} km (straight line).`, 'ok');
+        d.q('#sewVrList').querySelectorAll('input[name=sewVrPick]').forEach((rb) => { rb.onchange = () => { chosen = Number(rb.value); picked = true; }; });
+        d.q('#sewVrBook').disabled = false; d.say(rec !== top ? `${rec.name} is suggested: ${r.recommended_reason || 'the customer\'s own engineer'}. Nearest by distance: ${top.name}, ${top.distance_km} km.` : `Nearest: ${top.name}, ${top.distance_km} km (straight line).`, 'ok');
       } catch (e) { d.say(e.message, 'error'); }
     };
     d.q('#sewVrBook').onclick = async () => {
       d.q('#sewVrBook').disabled = true;
       try {
-        const r = await api('/field-assign/visit-request', { method: 'POST', body: { lead_id: d.q('#sewVrLead').value, location: d.q('#sewVrLoc').value.trim(), scheduled_date: d.q('#sewVrDate').value, notes: d.q('#sewVrNote').value, assign_to: chosen } });
-        d.close(); note(`Visit ${r.visit.id} assigned to ${r.assigned_to.name} (${r.assigned_to.distance_km} km).`, 'ok');
+        const r = await api('/field-assign/visit-request', { method: 'POST', body: { lead_id: d.q('#sewVrLead').value, location: d.q('#sewVrLoc').value.trim(), scheduled_date: d.q('#sewVrDate').value, notes: d.q('#sewVrNote').value, assign_to: picked ? chosen : undefined } });
+        d.close(); note(`Visit ${r.visit.id} assigned to ${r.assigned_to.name}${r.assigned_to.distance_km != null ? ` (${r.assigned_to.distance_km} km)` : ''}.`, 'ok');
         if (typeof loadSeFieldVisits === 'function') loadSeFieldVisits();
       } catch (e) { d.q('#sewVrBook').disabled = false; d.say(e.message, 'error'); }
     };
@@ -312,14 +328,34 @@
   function wrapLeadActions() {
     const orig = window.openLeadActions;
     if (typeof orig !== 'function' || orig.sewWrapped) return;
-    const wrapped = async function (leadId) {
+    const full = async function (leadId) {
       const r = await orig.apply(this, arguments);
       try { useQuickForCalls(leadId); } catch (_) { /* never block the record */ }
       return r;
     };
-    wrapped.sewWrapped = true;
+    // 18 Dec 2026 (Batch 2, D1 approved): a Sales Engineer has ONE customer window. Every button that used to open the full
+    // enquiry window (enquiry lists, My Day "review", Overdue first contact, quotations / orders tables...) opens the
+    // customer workspace instead, which now holds what only the full window had. Other roles keep the full window.
+    const wrapped = function (leadId) {
+      if (seWorkspaceUser() && typeof window.openQuickCall === 'function') return window.openQuickCall(leadId);
+      return full.apply(this, arguments);
+    };
+    wrapped.sewWrapped = true; full.sewWrapped = true;
+    window.openLeadActionsFull = full; // the full enquiry window, for roles that keep it (never shown to a Sales Engineer)
     window.openLeadActions = wrapped;
+    // The customer-name links in the Quotations / Orders tables call openCustomer360, an alias app.js took of the
+    // original function before this wrapper existed: point it at the same single window.
+    const c360 = window.openCustomer360;
+    if (typeof c360 === 'function' && !c360.sewWrapped) {
+      const c360w = function (leadId) { if (seWorkspaceUser() && typeof window.openQuickCall === 'function') return window.openQuickCall(leadId); return c360.apply(this, arguments); };
+      c360w.sewWrapped = true; window.openCustomer360 = c360w;
+    }
   }
+  function seWorkspaceUser() {
+    const u = typeof currentUser !== 'undefined' ? currentUser : null;
+    return !!u && u.tier === 'sales_engineer' && !(window._myPanels && window._myPanels.calling === false);
+  }
+  window.seWorkspaceUser = seWorkspaceUser;
   function useQuickForCalls(leadId) {
     const section = $('la_call_outcome_section'); if (!section) return;
     const on = typeof window.canUseQuickCall === 'function' && window.canUseQuickCall();
@@ -365,6 +401,8 @@
     'state_fallback:general': 'General Machine Enquiry · State-Level Fallback', 'all_cities:general': 'General Machine Enquiry · All Cities' };
   const MACHINES = ['Auto Pouch Packing Machine', 'Filling Machine', 'Labeling Machine', 'Capping Machine', 'Carton Sealer', 'Shrink Wrap Machine', 'Not Sure / Need Guidance', 'Others — Machine Not Listed'];
   async function openCustomerCard(leadId) {
+    // Batch 2 (D1): the Sales Engineer's "Open" is the customer workspace; this short card stays for the other calling roles.
+    if (seWorkspaceUser() && typeof window.openQuickCall === 'function') return window.openQuickCall(leadId);
     const o = cardShell(); o.hidden = false; document.body.classList.add('qq-open');
     const body = $('sewCustBody'); body.innerHTML = '<div class="qq-loading">Loading…</div>';
     try {
@@ -392,7 +430,7 @@
         </div>
         <div class="sew-cust-actions">
           <button type="button" class="btn btn-primary" id="sewCustCall">Log call</button>
-          ${wa ? `<a class="btn btn-ghost" href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
+          ${wa && l.disposition !== 'wrong_number' ? `<a class="btn btn-ghost" href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
           <button type="button" class="btn btn-ghost" id="sewCustVisit">Book a visit</button>
         </div>
         <section class="qq-section"><h3>What they need</h3>
@@ -488,7 +526,7 @@
       try {
         const d = data || {}; const ctx = dialerLead();
         if (state === 'COMPLETED') toLogCall(null, `Call ended${d.duration ? ` (${Math.round(Number(d.duration) / 60) || '<1'} min)` : ''}. Choose how it went.`);
-        else if (NOT_ANSWERED.has(state)) toLogCall(state === 'BUSY' ? 'busy_callback' : 'rnr', `The call was not answered (${String(state).replace('_', ' ').toLowerCase()}). Set when to call back.`);
+        else if (NOT_ANSWERED.has(state)) toLogCall(state === 'BUSY' ? 'busy_callback' : 'rnr', `The call was not answered (${String(state).replace('_', ' ').toLowerCase()}). Choose a call-back time, or leave it empty and the CRM sets the next try in office hours.`);
         // No provider, or telephony not switched on for this person: dial from the phone, record it here.
         else if ((state === 'NOT_CONFIGURED' || state === 'DISABLED_FOR_USER') && ctx.phone) {
           if (isPhone()) { const digits = String(ctx.phone).replace(/\D/g, ''); window.location.href = `tel:${digits.length === 10 ? `+91${digits}` : `+${digits}`}`; }

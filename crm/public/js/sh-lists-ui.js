@@ -107,6 +107,7 @@
       else if (k === 'workforce') {
         if ((st.tab || 'team') === 'team') data = { tab: 'team', t: await api('/state-head/lists/team') };
         else if (st.tab === 'targets') data = { tab: 'targets', t: await api(`/state-head/lists/targets?${new URLSearchParams(st.month ? { month: st.month } : {})}`) };
+        else if (st.tab === 'engineers') data = { tab: 'engineers' }; // se-control-ui.js reads its own data
         else if (st.tab === 'people') data = { tab: 'people', p: await api(`/team-admin?${new URLSearchParams(st.incMonth ? { month: st.incMonth } : {})}`) };
         else { const r = range(); data = { tab: 'expenses', rows: await api(`/expenses?${new URLSearchParams({ from_date: r.from, to_date: r.to, ...(st.status ? { status: st.status } : {}) })}`), team: (await api('/state-head/lists/followups?per_page=10')).options.sales_engineers, policy: await api('/approvals/policy').catch(() => null) }; }
       } else {
@@ -370,15 +371,31 @@
     const syncBulk = () => { document.getElementById('shxBulk').disabled = !picks().length; };
     body.querySelectorAll('.shx-pick').forEach((c) => c.addEventListener('change', syncBulk));
     document.getElementById('shxAll')?.addEventListener('change', (e) => { body.querySelectorAll('.shx-pick').forEach((c) => { c.checked = e.target.checked; }); syncBulk(); });
-    const assignOne = async (tr) => {
+    // 21 Dec 2026 (system acceptance): a manual assignment needs a written reason (owner rule, 18 Dec); this screen sent none,
+    // so the server refused every assignment made here. One reason is asked per click (also for a bulk assignment).
+    const askReason = async (n) => {
+      const title = n > 1 ? `Reason for assigning ${n} enquiries` : 'Reason for this assignment';
+      if (typeof window.tpFormDialog === 'function') {
+        const v = await window.tpFormDialog({ title, confirmLabel: 'Assign', intro: 'Kept in the assignment history of the enquiry.',
+          fields: [{ name: 'reason', label: 'Reason', type: 'textarea', rows: 3, required: true, minlength: 5, maxlength: 500 }], onSubmit: (x) => x });
+        return v && v.reason ? String(v.reason).trim() : '';
+      }
+      const r = window.prompt(`${title} (at least 5 characters)`); return r ? r.trim() : '';
+    };
+    const assignOne = async (tr, reason) => {
       const to = tr.querySelector('.shx-to').value; if (!to) return { id: tr.dataset.id, ok: false, error: 'Choose a Sales Engineer' };
-      try { await api(`/leads/${encodeURIComponent(tr.dataset.id)}/assign`, { method: 'POST', body: { owner_id: Number(to) } }); return { id: tr.dataset.id, ok: true }; } catch (e) { return { id: tr.dataset.id, ok: false, error: e.message }; }
+      try { await api(`/leads/${encodeURIComponent(tr.dataset.id)}/assign`, { method: 'POST', body: { owner_id: Number(to), reason } }); return { id: tr.dataset.id, ok: true }; } catch (e) { return { id: tr.dataset.id, ok: false, error: e.message }; }
     };
     body.querySelectorAll('[data-assign]').forEach((b) => b.addEventListener('click', async () => {
-      const r = await assignOne(b.closest('tr')); if (r.ok) { if (typeof toast === 'function') toast(`${r.id} assigned`, 'ok'); load(); } else msg(`${r.id}: ${r.error}`, 'warn');
+      const tr = b.closest('tr'); if (!tr.querySelector('.shx-to').value) { msg(`${tr.dataset.id}: Choose a Sales Engineer`, 'warn'); return; }
+      const reason = await askReason(1); if (reason.length < 5) { msg('Not assigned: write a reason of at least 5 characters.', 'warn'); return; }
+      const r = await assignOne(tr, reason); if (r.ok) { if (typeof toast === 'function') toast(`${r.id} assigned`, 'ok'); load(); } else msg(`${r.id}: ${r.error}`, 'warn');
     }));
     document.getElementById('shxBulk').onclick = async () => {
-      const rows = picks(); const results = []; for (const tr of rows) results.push(await assignOne(tr));
+      const rows = picks(); const results = [];
+      const reason = rows.length ? await askReason(rows.length) : '';
+      if (rows.length && reason.length < 5) { msg('Not assigned: write a reason of at least 5 characters.', 'warn'); return; }
+      for (const tr of rows) results.push(await assignOne(tr, reason));
       const bad = results.filter((x) => !x.ok);
       if (typeof toast === 'function') toast(`${results.length - bad.length} of ${results.length} enquiries assigned`, bad.length ? '' : 'ok');
       if (bad.length) msg(bad.map((x) => `${x.id}: ${x.error}`).join(' · '), 'warn');
@@ -431,7 +448,8 @@
   }
 
   function renderWorkforce(body, ctl, d) {
-    const tabBar = `<div class="shx-seg" role="tablist" aria-label="Workforce"><button type="button" role="tab" class="${d.tab === 'team' ? 'on' : ''}" data-wf="team">Team Status</button><button type="button" role="tab" class="${d.tab === 'targets' ? 'on' : ''}" data-wf="targets">Sales Targets &amp; Achievement</button><button type="button" role="tab" class="${d.tab === 'expenses' ? 'on' : ''}" data-wf="expenses">Expenses</button><button type="button" role="tab" class="${d.tab === 'people' ? 'on' : ''}" data-wf="people">Add member &amp; incentives</button><button type="button" role="tab" data-wf="attendance">Attendance details</button></div>`;
+    const tabBar = `<div class="shx-seg" role="tablist" aria-label="Workforce"><button type="button" role="tab" class="${d.tab === 'team' ? 'on' : ''}" data-wf="team">Team Status</button><button type="button" role="tab" class="${d.tab === 'engineers' ? 'on' : ''}" data-wf="engineers">Sales Engineers</button><button type="button" role="tab" class="${d.tab === 'targets' ? 'on' : ''}" data-wf="targets">Sales Targets &amp; Achievement</button><button type="button" role="tab" class="${d.tab === 'expenses' ? 'on' : ''}" data-wf="expenses">Expenses</button><button type="button" role="tab" class="${d.tab === 'people' ? 'on' : ''}" data-wf="people">Add member &amp; incentives</button><button type="button" role="tab" data-wf="attendance">Attendance details</button></div>`;
+    if (d.tab === 'engineers') { sub('your area'); body.innerHTML = `${tabBar}<div id="shxSec"></div>`; body.querySelectorAll('[data-wf]').forEach((b) => b.addEventListener('click', () => { if (b.dataset.wf === 'attendance') { goView('attendance'); return; } st.tab = b.dataset.wf; st.page = 1; data = null; load(); })); window.seControl.render(document.getElementById('shxSec')); return; }
     if (d.tab === 'people') { renderPeople(body, ctl, d.p, tabBar); return; }
     if (d.tab === 'team') {
       const t = d.t; const k = t.kpis; sub(t.scope_label);
@@ -450,7 +468,7 @@
         + (k.unavailable_with_work ? `<p class="she-status she-status-warn">${num(k.unavailable_with_work)} people on leave or inactive still own open enquiries. ${typeof window.tpCan !== 'function' || window.tpCan('lead_assignment', 'E', 'A') !== false ? '<button type="button" class="she-link" id="shxGoAssign">Reassign them</button>' : 'Ask the Super Admin or Inside Sales to move their work.'}</p>` : '')
         + `<form class="card she-filters" id="shxFilters" role="search"><label>Show<select id="shx_status"><option value="">Everyone</option>${[['Active', 'Active'], ['On call', 'On a call'], ['On field visit', 'In the field'], ['On break', 'On break'], ['In meeting', 'In meeting'], ['away', 'Absent / not checked in'], ['leave', 'On leave / week off'], ['Logged out', 'Logged out']].map(([v, l]) => `<option value="${v}" ${fStatus === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></form>`
         + `<section class="card she-list">${rows.length ? table(['Name', 'Status now', 'Login', 'Logout', 'Breaks', 'Working', 'Field visits', 'Calls today', 'By outcome', 'Pending calls', 'Last call', ...(rows.some((x) => x.last_location) ? ['Last location'] : [])], rows.map((r) => `<tr>
-            <th scope="row">${esc(r.name)}<div class="she-muted">${esc(r.role)} · ${esc(r.branch)}</div></th>
+            <th scope="row">${esc(r.name)}<div class="she-muted">${esc(r.role)} · ${esc(r.branch)}</div>${r.role === 'Sales Engineer' && window.seDayPlan ? `<button type="button" class="she-link" data-dayplan="${esc(r.id)}" data-name="${esc(r.name)}">Today's plan</button>` : ''}</th>
             <td>${pill(r.status, TONE[r.status] || 'slate')}${r.status_detail ? `<div class="she-muted${/over/.test(r.status_detail) ? ' shx-bad' : ''}">${esc(r.status_detail)}</div>` : ''}</td>
             <td>${esc(tm(r.login))}</td><td>${esc(tm(r.logout))}</td>
             <td>${r.breaks ? `${num(r.breaks)} · ${num(r.break_minutes)} min${r.breaks_over ? `<div class="shx-bad">${num(r.breaks_over)} over limit</div>` : ''}` : '—'}</td>
@@ -460,6 +478,7 @@
             <td class="shx-wrap">${chips(r)}</td>
             <td title="Callbacks due ${r.pending.callbacks} · follow-up calls due ${r.pending.due_calls} · first calls ${r.pending.first_calls}">${r.pending.total ? `<b class="${r.pending.total ? 'shx-bad' : ''}">${num(r.pending.total)}</b><div class="she-muted">${num(r.pending.callbacks)} cb · ${num(r.pending.due_calls)} due · ${num(r.pending.first_calls)} new</div>` : '0'}</td>
             <td>${esc(r.last_call ? fmtTime(r.last_call) : '—')}</td>${rows.some((x) => x.last_location) ? `<td>${r.last_location ? `<a href="https://www.google.com/maps?q=${encodeURIComponent(r.last_location.lat + ',' + r.last_location.lng)}" target="_blank" rel="noopener noreferrer">Map</a><div class="she-muted">${esc(fmtTime(r.last_location.recorded_at))}</div>` : '—'}</td>` : ''}</tr>`)) : empty('Nobody matches this filter.')}</section>`;
+      body.querySelectorAll('[data-dayplan]').forEach((b) => { b.onclick = () => window.seDayPlan.openMember(b.dataset.dayplan, b.dataset.name); });
       document.getElementById('shxGoAssign')?.addEventListener('click', () => window.shxOpen('assign', { unavailable: true }));
       document.getElementById('shx_status').onchange = (e) => { st.teamStatus = e.target.value; st.kgo = e.target.value || ''; render(); };
       body.querySelectorAll('[data-kgo]').forEach((c) => {

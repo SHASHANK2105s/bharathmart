@@ -87,6 +87,9 @@ async function run() {
     result = await api(server.baseUrl, `/service-estimates/${estimateId}/decision`, { actor: actorIds.serviceEngineer, method: 'POST', body: { decision: 'approved' } });
     assert.equal(result.response.status, 403, 'service engineer cannot approve their own estimate');
     result = await api(server.baseUrl, `/service-estimates/${estimateId}/decision`, { actor: actorIds.serviceManager, method: 'POST', body: { decision: 'approved', notes: 'Rates checked' } });
+    assert.equal(result.response.status, 409, 'coverage of the machine is unknown: not chargeable without the written confirmation of the manager (20 Dec 2026)');
+    assert.equal(result.data.code, 'COVERAGE_NOT_VERIFIED');
+    result = await api(server.baseUrl, `/service-estimates/${estimateId}/decision`, { actor: actorIds.serviceManager, method: 'POST', body: { decision: 'approved', notes: 'Rates checked', coverage_confirmed: true } });
     assert.equal(result.response.status, 200, JSON.stringify(result.data));
     assert.equal(result.data.status, 'approved');
     result = await api(server.baseUrl, `/service-estimates/${estimateId}/pdf`, { actor: actorIds.serviceManager });
@@ -115,7 +118,7 @@ async function run() {
         ] },
       });
       assert.equal(created.response.status, 201);
-      const decision = await api(server.baseUrl, `/service-estimates/${created.data.id}/decision`, { actor, method: 'POST', body: { decision: 'approved', notes: 'Limit check' } });
+      const decision = await api(server.baseUrl, `/service-estimates/${created.data.id}/decision`, { actor, method: 'POST', body: { decision: 'approved', notes: 'Limit check', coverage_confirmed: true } });
       assert.equal(decision.response.status, expectedStatus, JSON.stringify(decision.data));
       if (expectedStatus === 403) assert.equal(decision.data.code, 'FINANCIAL_APPROVAL_LIMIT_EXCEEDED');
       else assert.equal(decision.data.status, 'approved');
@@ -126,7 +129,7 @@ async function run() {
       body: { complaint_id: 'SC-WF-0001', items: [{ item_type: 'part', description: 'Test part', quantity: 1, unit_price: 100 }] },
     });
     assert.equal(declinedEstimate.response.status, 201);
-    result = await api(server.baseUrl, `/service-estimates/${declinedEstimate.data.id}/decision`, { actor: actorIds.serviceManager, method: 'POST', body: { decision: 'approved' } });
+    result = await api(server.baseUrl, `/service-estimates/${declinedEstimate.data.id}/decision`, { actor: actorIds.serviceManager, method: 'POST', body: { decision: 'approved', notes: 'Warranty is over', coverage_confirmed: true } });
     assert.equal(result.response.status, 200);
     result = await api(server.baseUrl, `/service-estimates/${declinedEstimate.data.id}/status`, { actor: actorIds.serviceEngineer, method: 'PATCH', body: { status: 'sent' } });
     assert.equal(result.response.status, 200);
@@ -234,6 +237,8 @@ async function run() {
     assert.equal(result.response.status, 200, JSON.stringify(result.data));
     assert.equal(result.data.status, 'approved');
     result = await api(server.baseUrl, `/marketing/calendar/${contentId}/publish`, { actor: actorIds.admin, method: 'POST', body: {} });
+    assert.equal(result.response.status, 400, 'the live link is required (Digital Marketing rule of 5 Dec 2026)');
+    result = await api(server.baseUrl, `/marketing/calendar/${contentId}/publish`, { actor: actorIds.admin, method: 'POST', body: { published_url: 'https://example.invalid/post/1' } });
     assert.equal(result.response.status, 200, JSON.stringify(result.data));
     assert.equal(result.data.status, 'published');
     result = await api(server.baseUrl, `/marketing/calendar/${contentId}/history`, { actor: actorIds.marketingManager });

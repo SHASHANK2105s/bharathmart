@@ -362,28 +362,24 @@ export default function OrderDetailScreen({ route, navigation }) {
             style={styles.disputeLinkBtn}
             onPress={() => {
               const itemsList = currentOrder.items || [];
-              const submitRma = async (item) => {
-                try {
-                  const rma = await api.requestReturn(
-                    token,
-                    item.id,
-                    1,
-                    'Return or defect claim requested via mobile app',
-                  );
-                  Alert.alert('RMA Created', `RMA ${rma?.rmaNumber || rma?.id || 'submitted'} recorded.`);
-                } catch (err) {
-                  Alert.alert('Return Unavailable', err?.message || 'Could not submit return.');
-                }
+              const openRmaFlow = (item) => {
+                navigation.navigate('ReturnsWarranty', {
+                  orderItemId: item.id,
+                  maxQty: item.quantity || 1,
+                  productName: item.product?.name || 'Order Item',
+                });
               };
+              if (itemsList.length === 1) {
+                openRmaFlow(itemsList[0]);
+                return;
+              }
               const buttons = itemsList.slice(0, 3).map((it) => ({
                 text: `Return: ${it.product?.name || 'Item'}`,
-                onPress: () => submitRma(it),
+                onPress: () => openRmaFlow(it),
               }));
               Alert.alert(
                 'Request RMA Return',
-                itemsList.length > 1
-                  ? 'Select the order item to submit a return or defect claim:'
-                  : `Submit return/claim for ${itemsList[0].product?.name || 'Order item'}?`,
+                'Select the order item to submit a return, replacement, or defect claim:',
                 [{ text: 'Cancel', style: 'cancel' }, ...buttons]
               );
             }}

@@ -28,9 +28,11 @@ function guard(user) {
   if (!mayPanel(user)) fail(403, 'The AMC Coordinator panel is for AMC Coordinators and the Super Admin');
   if (!can(user, 'amc_management', 'V')) fail(403, 'Your role cannot view AMC contracts', { module: 'amc_management' });
 }
-const mayPrepare = (u) => !!u && (isSA(u) || (PREPARER_TIERS.includes(u.tier) && can(u, 'amc_management', 'E')));
+const mayManage = (u) => !!u && (isSA(u) || (PREPARER_TIERS.includes(u.tier) && can(u, 'amc_management', 'E'))); // may change price and terms
+const mayPrepare = (u) => mayManage(u) || (!!u && COORD_TIERS.includes(u.tier) && can(u, 'amc_management', 'E')); // 21 Dec 2026: the coordinator too, on the present terms
 const mayApprove = (u) => !!u && (isSA(u) || (!COORD_TIERS.includes(u.tier) && can(u, 'amc_management', 'A')));
-const mayFinalise = mayPrepare;
+const mayFinalise = mayManage;
+const amcRoutes = () => require('../routes/amc'); // loaded late: it uses this file
 
 let ready = false;
 function ensure() {
@@ -50,6 +52,11 @@ function ensure() {
     CREATE INDEX IF NOT EXISTS idx_amc_pm_handovers_visit ON amc_pm_handovers(visit_id);
     CREATE TABLE IF NOT EXISTS amc_coordination (
       amc_id TEXT PRIMARY KEY, contact_name TEXT, contact_phone TEXT, service_location TEXT, preferred_days TEXT, coordinator_notes TEXT, updated_by INTEGER, updated_at INTEGER)`);
+  // 21 Dec 2026 (owner decision): automatic draft, changed terms, how the customer accepted.
+  { const have = new Set(db.prepare('PRAGMA table_info(amc_renewals)').all().map((c) => c.name));
+    [['draft_json', 'TEXT'], ['terms_json', 'TEXT'], ['changes_json', 'TEXT'], ['accepted_how', 'TEXT'], ['accepted_ref', 'TEXT']].forEach(([c, t]) => { if (!have.has(c)) db.exec(`ALTER TABLE amc_renewals ADD COLUMN ${c} ${t}`); }); }
+  // One next term per contract, also against two requests at the same moment. Old data with a double renewal keeps working.
+  try { db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_amc_one_renewal ON amc(renewed_from_id) WHERE renewed_from_id IS NOT NULL'); } catch (e) { console.warn('[amc] two renewals of one contract exist already:', e.message); }
   ready = true;
 }
 const nextId = (table, prefix) => {
@@ -220,7 +227,7 @@ function dashboard(user, q = {}) {
     range: rg, cards, rules: { amc_reminder_days: rules.amc_reminder_days, amc_visit_notice_days: rules.amc_visit_notice_days },
     options: { states: uniq(rows.map((r) => r.state)), branches: uniq(rows.map((r) => r.branch)), statuses: [['active', 'Active'], ['expiring', 'Expiring (30 days)'], ['expired', 'Expired'], ['renewed', 'Renewed'], ['cancelled', 'Cancelled']], service_types: SERVICE_TYPES },
     who: { name: user.name, state: isSA(user) ? 'All states' : (user.state || '') },
-    can: { export: can(user, 'amc_management', 'X') || can(user, 'dashboards_reports', 'X'), edit: can(user, 'amc_management', 'E'), prepare: mayPrepare(user), approve: mayApprove(user), finalise: mayFinalise(user), assign: can(user, 'service_assignment', 'E') },
+    can: { export: can(user, 'amc_management', 'X') || can(user, 'dashboards_reports', 'X'), edit: can(user, 'amc_management', 'E'), prepare: mayPrepare(user), approve: mayApprove(user), finalise: mayFinalise(user), assign: can(user, 'service_assignment', 'E') && !COORD_TIERS.includes(user.tier) },
   };
 }
 
@@ -252,6 +259,7 @@ function contractDetail(user, id) {
     .map((a) => ({ action: a.action, by: nm.get(Number(a.actor_id)) || null, at: a.created_at }));
   return {
     contract: c, visits, files, previous: chain, renewals, handovers, activity,
+    payments: require('./amc-payments').summaryFor(c.id), // 21 Dec 2026: read-only payment status (Accounts confirms)
     comms: core.commsFor(user, 'amc', c.id),
     can: { coordinate: can(user, 'amc_management', 'E'), upload: can(user, 'amc_management', 'E') || can(user, 'amc_management', 'C') },
   };
@@ -289,7 +297,8 @@ function expiry(user, q = {}) {
 /* ------------------------------------------------------------------ renewals */
 function renewalView(r, nm) {
   const n = nm || names();
-  return { ...r, status_label: RENEWAL_STATUS[r.status] || r.status, coverage_label: COVERAGE[r.proposed_coverage] || null, requested_by_name: n.get(Number(r.requested_by)) || null, prepared_by_name: n.get(Number(r.prepared_by)) || null, approved_by_name: n.get(Number(r.approved_by)) || null };
+  const js = (s, d) => { try { return s ? JSON.parse(s) : d; } catch (_) { return d; } };
+  return { ...r, draft: js(r.draft_json, null), changes: js(r.changes_json, []), draft_json: undefined, changes_json: undefined, terms_json: undefined, status_label: RENEWAL_STATUS[r.status] || r.status, coverage_label: COVERAGE[r.proposed_coverage] || null, requested_by_name: n.get(Number(r.requested_by)) || null, prepared_by_name: n.get(Number(r.prepared_by)) || null, approved_by_name: n.get(Number(r.approved_by)) || null };
 }
 function renewals(user, q = {}) {
   guard(user);
@@ -309,7 +318,10 @@ function renewals(user, q = {}) {
 function openRenewal(amcId) { return db.prepare(`SELECT * FROM amc_renewals WHERE amc_id = ? AND status IN (${OPEN_RENEWAL.map(() => '?').join(',')}) ORDER BY created_at DESC LIMIT 1`).get(amcId, ...OPEN_RENEWAL) || null; }
 function startRenewal(amcId, userId, auto) {
   const id = nextId('amc_renewals', 'ARN-'); const now = Date.now();
-  db.prepare("INSERT INTO amc_renewals (id, amc_id, status, next_followup_date, auto_created, created_by, created_at, updated_at) VALUES (?,?, 'following_up', ?, ?, ?, ?, ?)").run(id, amcId, today(), auto ? 1 : 0, userId || null, now, now);
+  // The draft: present terms with the customer, machine, installation and warranty details from the records. Nothing is sent.
+  const a = db.prepare('SELECT * FROM amc WHERE id = ?').get(amcId) || {};
+  let draft = null; try { draft = { ...termsOf(a), ...amcRoutes().amcRequestSnapshot(a.order_id) }; } catch (e) { console.error('[amc renewal draft]', e.message); }
+  db.prepare("INSERT INTO amc_renewals (id, amc_id, status, next_followup_date, auto_created, created_by, created_at, updated_at, draft_json) VALUES (?,?, 'following_up', ?, ?, ?, ?, ?, ?)").run(id, amcId, today(), auto ? 1 : 0, userId || null, now, now, draft ? JSON.stringify(draft) : null);
   return db.prepare('SELECT * FROM amc_renewals WHERE id = ?').get(id);
 }
 function renewalFor(user, id) {
@@ -382,23 +394,99 @@ function requestProposal(user, amcId, body = {}) {
   core.ring(preparersFor(c.state), `amc-prop-req:${r.id}:${Date.now()}`, `Renewal proposal needed: ${c.id}`, `${c.customer}: ${note}`.slice(0, 240), c.lead_id);
   return { ok: true, id: r.id, status: 'proposal_requested' };
 }
-// Manager prepares the proposal (terms + value). Not the coordinator.
+// The terms of the present contract, read from the records: what an automatic renewal draft offers unless a manager changes
+// them on purpose (21 Dec 2026, owner decision: "Do not silently change existing contract pricing or coverage").
+function termsOf(a) {
+  const t = db.prepare('SELECT amc_value, coverage, billing, visits_per_year, start_date, expiry_date FROM amc WHERE id = ?').get(a.id) || {};
+  return { value: num(t.amc_value) > 0 ? num(t.amc_value) : null, coverage: t.coverage || null, billing: t.billing || null, visits_per_year: num(t.visits_per_year) || 4,
+    duration_months: Math.min(60, Math.max(6, Math.round((num(t.expiry_date) - num(t.start_date)) / (30.44 * DAY)) || 12)) };
+}
+const TERM_LABEL = { value: 'Yearly value', coverage: 'Coverage', duration_months: 'Months', visits_per_year: 'Visits a year', billing: 'Billing' };
+/** What differs from the present contract; nothing is compared with a term that was never recorded. */
+function termChanges(now, next) {
+  return Object.keys(TERM_LABEL).filter((k) => now[k] != null && next[k] != null && String(now[k]) !== String(next[k])).map((k) => ({ term: k, label: TERM_LABEL[k], from: now[k], to: next[k] }));
+}
+// Prepares the renewal (terms + value) and sends it for approval. The AMC Coordinator prepares it on the present terms; a new
+// price, coverage, length, number of visits or billing is the Service Manager's / management's, with the reason written down.
 function prepareProposal(user, renewalId, body = {}) {
   ensure();
-  if (!mayPrepare(user)) fail(403, 'Renewal proposals are prepared by the Service Manager or management, not the coordinator', { code: 'AMC_PROPOSAL_PREPARER_ONLY' });
+  if (!mayPrepare(user)) fail(403, 'Renewals are prepared by the AMC Coordinator, the Service Manager or management', { code: 'AMC_PROPOSAL_PREPARER_ONLY' });
   const { r, a } = renewalFor(user, renewalId);
   if (!['proposal_requested', 'proposal_returned', 'following_up'].includes(r.status)) fail(409, `The renewal is ${RENEWAL_STATUS[r.status].toLowerCase()}`);
-  const value = Number(body.value); const months = Number(body.duration_months || 12); const visits = Number(body.visits_per_year || a.visits_per_year || 4);
+  const now = termsOf(a); const given = (k) => body[k] !== undefined && body[k] !== null && body[k] !== '';
+  const value = given('value') ? Number(body.value) : now.value; const coverage = given('coverage') ? body.coverage : now.coverage;
+  const months = Number(given('duration_months') ? body.duration_months : now.duration_months); const visits = Number(given('visits_per_year') ? body.visits_per_year : now.visits_per_year);
+  const billing = given('billing') ? String(body.billing) : now.billing; const note = txt(body.note, 1000);
+  const manager = mayManage(user);
+  if (!manager && (now.value == null || !now.coverage)) fail(409, 'The present contract has no recorded value or coverage. Ask the Service Manager to prepare this renewal.', { code: 'AMC_TERMS_CHANGE_NEEDS_MANAGER' });
   if (!Number.isFinite(value) || value <= 0 || value > 1e8) fail(400, 'Give the renewal value in rupees');
-  if (!COVERAGE[body.coverage]) fail(400, 'Choose the coverage');
+  if (!COVERAGE[coverage]) fail(400, 'Choose the coverage');
   if (!Number.isInteger(months) || months < 6 || months > 60) fail(400, 'Duration is 6 to 60 months');
   if (!Number.isInteger(visits) || visits < 1 || visits > 12) fail(400, 'Visits a year is 1 to 12');
-  db.prepare("UPDATE amc_renewals SET status = 'proposal_submitted', proposed_value = ?, proposed_coverage = ?, proposed_duration_months = ?, proposed_visits_per_year = ?, proposal_note = ?, prepared_by = ?, prepared_at = ?, approved_by = NULL, approved_at = NULL, approval_note = NULL, updated_at = ? WHERE id = ?")
-    .run(Math.round(value * 100) / 100, body.coverage, months, visits, txt(body.note, 1000) || null, user.id, Date.now(), Date.now(), r.id);
-  audit(user.id, 'amc_renewal_proposal_prepared', 'amc_renewal', r.id, { amc_id: a.id, value, coverage: body.coverage, months, visits });
-  const st = stateOfAmc(a);
-  core.ring(approversFor(st, user.id), `amc-prop-appr:${r.id}:${Date.now()}`, `Renewal proposal to approve: ${a.id}`, `₹${Math.round(value).toLocaleString('en-IN')} · ${COVERAGE[body.coverage]} · ${months} months · ${visits} visits/yr`, a.lead_id);
-  return { ok: true, status: 'proposal_submitted' };
+  if (billing && !['yearly_advance', 'half_yearly', 'quarterly'].includes(billing)) fail(400, 'Choose the billing');
+  const changes = termChanges(now, { value, coverage, duration_months: months, visits_per_year: visits, billing });
+  if (changes.length && !manager) fail(403, `Only the Service Manager or management changes the terms (${changes.map((c) => c.label.toLowerCase()).join(', ')})`, { code: 'AMC_TERMS_CHANGE_NEEDS_MANAGER' });
+  if (changes.some((c) => ['value', 'coverage'].includes(c.term)) && note.length < 5) fail(400, 'Write why the price or coverage changes; the approver and the customer see the old and the new terms', { code: 'AMC_TERMS_CHANGE_REASON' });
+  const start = given('start_date') ? String(body.start_date).slice(0, 10) : null;
+  if (start && (!/^\d{4}-\d{2}-\d{2}$/.test(start) || Number.isNaN(Date.parse(start)))) fail(400, 'Give a valid start date');
+  const block = amcRoutes().renewalBlock(a, start); if (block) fail(block.status, block.error, block.extra);
+  const terms = { start_date: start, billing, payment_before_visit: manager && body.payment_before_visit !== undefined ? body.payment_before_visit : null, notes: txt(body.notes, 300) || null };
+  const done = db.prepare(`UPDATE amc_renewals SET status = 'proposal_submitted', proposed_value = ?, proposed_coverage = ?, proposed_duration_months = ?, proposed_visits_per_year = ?, proposal_note = ?, prepared_by = ?, prepared_at = ?,
+    approved_by = NULL, approved_at = NULL, approval_note = NULL, terms_json = ?, changes_json = ?, updated_at = ? WHERE id = ? AND status = ?`)
+    .run(Math.round(value * 100) / 100, coverage, months, visits, note || null, user.id, Date.now(), JSON.stringify(terms), JSON.stringify(changes), Date.now(), r.id, r.status).changes;
+  if (!done) fail(409, 'This renewal was just changed by someone else');
+  audit(user.id, 'amc_renewal_proposal_prepared', 'amc_renewal', r.id, { amc_id: a.id, value, coverage, months, visits, changes });
+  const st = stateOfAmc(a); const to = approversFor(st, user.id);
+  core.ring(to, `amc-prop-appr:${r.id}:${Date.now()}`, `Renewal proposal to approve: ${a.id}`, `\u20b9${Math.round(value).toLocaleString('en-IN')} \u00b7 ${COVERAGE[coverage]} \u00b7 ${months} months \u00b7 ${visits} visits/yr${changes.length ? ` \u00b7 CHANGED: ${changes.map((c) => c.label.toLowerCase()).join(', ')}` : ' \u00b7 same terms'}`, a.lead_id);
+  return { ok: true, status: 'proposal_submitted', changes, sent_to: to.length };
+}
+/**
+ * POST /api/amc/:id/renew (21 Dec 2026, owner decision). Never renews by itself:
+ *  - the customer's own salesperson raises a renewal request for the AMC desk;
+ *  - the AMC desk / management prepare the renewal and send it for approval;
+ *  - a renewal that is already approved and accepted by the customer is activated (safe to repeat).
+ */
+function renewEntry(user, a, body = {}) {
+  ensure();
+  const block = amcRoutes().renewalBlock(a, body.start_date ? String(body.start_date).slice(0, 10) : null); if (block) fail(block.status, block.error, block.extra);
+  const open = openRenewal(a.id);
+  if (open && ['customer_accepted', 'forwarded'].includes(open.status) && mayPrepare(user)) {
+    const made = activateAccepted(open.id, user);
+    return { status: 201, body: { ok: true, id: made.id, renewed_from_id: a.id, stage: 'active', visits_planned: made.visits, billing_instalments: made.bills } };
+  }
+  if (open && !['following_up', 'proposal_requested', 'proposal_returned'].includes(open.status)) fail(409, `The renewal ${open.id} is already in progress: ${RENEWAL_STATUS[open.status].toLowerCase()}`, { code: 'AMC_RENEWAL_OPEN', renewal_id: open.id });
+  if (mayPrepare(user)) {
+    const r = open || startRenewal(a.id, user.id, false);
+    const out = prepareProposal(user, r.id, { value: body.amc_value, coverage: body.coverage, duration_months: body.duration_months, visits_per_year: body.visits_per_year, billing: body.billing,
+      start_date: body.start_date, note: body.note || body.notes, notes: body.notes, payment_before_visit: body.payment_before_visit });
+    return { status: 202, body: { ...out, renewal_id: r.id, stage: 'prepared', stage_label: 'Waiting for approval' } };
+  }
+  if (open && open.status === 'proposal_requested') fail(409, `A renewal request for this contract is already with the AMC desk (${open.id})`, { code: 'AMC_RENEWAL_OPEN', renewal_id: open.id });
+  const r = open || startRenewal(a.id, user.id, false); const now = termsOf(a);
+  const asked = termChanges(now, { value: body.amc_value ? Number(body.amc_value) : null, coverage: COVERAGE[body.coverage] ? body.coverage : null, duration_months: body.duration_months ? Number(body.duration_months) : null, visits_per_year: body.visits_per_year ? Number(body.visits_per_year) : null, billing: body.billing || null });
+  const say = (c) => `${c.label}: ${c.term === 'coverage' ? COVERAGE[c.to] : c.to} (now ${c.term === 'coverage' ? COVERAGE[c.from] : c.from})`;
+  const note = [txt(body.note || body.notes, 500), asked.length ? `Customer asks for ${asked.map(say).join('; ')}` : 'Same terms'].filter(Boolean).join('. ');
+  db.prepare("UPDATE amc_renewals SET status = 'proposal_requested', request_note = ?, requested_by = ?, requested_at = ?, updated_at = ? WHERE id = ?").run(note, user.id, Date.now(), Date.now(), r.id);
+  audit(user.id, 'amc_renewal_requested', 'amc_renewal', r.id, { amc_id: a.id, asked });
+  const st = stateOfAmc(a); const to = [...new Set([...amcCoordinators(st), ...(asked.length ? preparersFor(st) : [])])];
+  core.ring(to, `amc-renew-req:${r.id}:${Date.now()}`, `AMC renewal requested: ${a.id}`, `${user.name || 'The salesman'}: ${note}`.slice(0, 240), a.lead_id);
+  return { status: 202, body: { ok: true, renewal_id: r.id, stage: 'requested', stage_label: 'With the AMC desk', draft: now, sent_to: to.length } };
+}
+/** Activates one approved, customer-accepted renewal; throws with the reason when a condition is missing. Safe to repeat. */
+function activateAccepted(renewalId, user) {
+  ensure();
+  const r = db.prepare('SELECT * FROM amc_renewals WHERE id = ?').get(String(renewalId || ''));
+  if (!r) fail(404, 'Renewal not found');
+  if (!['customer_accepted', 'forwarded'].includes(r.status)) fail(409, 'The customer has not accepted an approved proposal');
+  if (!r.approved_by) fail(409, 'This renewal was never approved', { code: 'AMC_RENEWAL_NEEDS_APPROVED_PROPOSAL' });
+  if (!r.accepted_how || !r.accepted_ref) fail(400, 'Record how the customer accepted, with the reference, before the renewal is activated', { code: 'AMC_ACCEPTANCE_REQUIRED', accept_how: amcRoutes().AMC_ACCEPT_HOW });
+  const a = db.prepare('SELECT * FROM amc WHERE id = ?').get(r.amc_id); if (!a) fail(404, 'AMC contract not found');
+  const t = JSON.parse(r.terms_json || '{}') || {};
+  const made = amcRoutes().activateRenewal(user || null, a, { ...t, renewal_id: r.id, duration_months: r.proposed_duration_months, visits_per_year: r.proposed_visits_per_year, amc_value: r.proposed_value, coverage: r.proposed_coverage,
+    approved_by: r.approved_by, approved_at: r.approved_at, accepted_how: r.accepted_how, accepted_ref: r.accepted_ref, accepted_at: r.customer_decided_at });
+  if (made.block) fail(made.block.status, made.block.error, made.block.extra);
+  markRenewed(a.id, made.id);
+  return made;
 }
 function decideProposal(user, renewalId, body = {}) {
   ensure();
@@ -418,8 +506,9 @@ function decideProposal(user, renewalId, body = {}) {
   else core.ring([r.prepared_by], `amc-prop-back:${r.id}:${Date.now()}`, `Renewal proposal sent back: ${a.id}`, note, a.lead_id);
   return { ok: true, status: decision };
 }
+// The customer's answer. An acceptance needs how it was given and its reference; the renewal is then activated at once.
 function customerDecision(user, renewalId, body = {}) {
-  guard(user); ensure();
+  ensure(); if (!mayManage(user)) guard(user);
   if (!can(user, 'amc_management', 'E')) fail(403, 'Recording the customer decision needs the AMC Edit right', { module: 'amc_management' });
   const { r, a } = renewalFor(user, renewalId);
   if (r.status !== 'approved') fail(409, 'Only an approved proposal goes to the customer for a decision');
@@ -427,12 +516,24 @@ function customerDecision(user, renewalId, body = {}) {
   if (!d) fail(400, 'Choose accepted or rejected');
   const note = txt(body.note, 1000);
   if (d === 'customer_rejected' && note.length < 3) fail(400, 'Write why the customer rejected it');
-  db.prepare('UPDATE amc_renewals SET status = ?, customer_decision = ?, customer_note = ?, customer_decided_at = ?, next_followup_date = NULL, updated_at = ? WHERE id = ?').run(d, body.decision, note || null, Date.now(), Date.now(), r.id);
-  core.addComm(user, { entity_type: 'amc', entity_id: a.id, channel: body.channel || 'call', kind: 'renewal', summary: `Customer ${body.decision} the renewal proposal${note ? `: ${note}` : ''}`, close_open_followups: true });
-  audit(user.id, d === 'customer_accepted' ? 'amc_renewal_customer_accepted' : 'amc_renewal_customer_rejected', 'amc_renewal', r.id, { amc_id: a.id, note });
+  const acc = d === 'customer_accepted' ? amcRoutes().acceptanceFrom(body) : {};
+  if (acc.error) fail(400, acc.error, { code: 'AMC_ACCEPTANCE_REQUIRED', accept_how: amcRoutes().AMC_ACCEPT_HOW });
+  const done = db.prepare("UPDATE amc_renewals SET status = ?, customer_decision = ?, customer_note = ?, customer_decided_at = ?, accepted_how = ?, accepted_ref = ?, next_followup_date = NULL, updated_at = ? WHERE id = ? AND status = 'approved'")
+    .run(d, body.decision, note || null, Date.now(), acc.how || null, acc.ref || null, Date.now(), r.id).changes;
+  if (!done) fail(409, 'The customer decision is already recorded');
+  core.addComm(user, { entity_type: 'amc', entity_id: a.id, channel: body.channel || 'call', kind: 'renewal', summary: `Customer ${body.decision} the renewal proposal${acc.ref ? ` (${amcRoutes().AMC_ACCEPT_HOW[acc.how]}: ${acc.ref})` : ''}${note ? `: ${note}` : ''}`, close_open_followups: true });
+  audit(user.id, d === 'customer_accepted' ? 'amc_renewal_customer_accepted' : 'amc_renewal_customer_rejected', 'amc_renewal', r.id, { amc_id: a.id, note, accepted_how: acc.how || null });
   const st = stateOfAmc(a);
-  core.ring([...preparersFor(st), r.prepared_by].filter(Boolean), `amc-cust:${r.id}`, `Renewal ${body.decision === 'accepted' ? 'confirmed' : 'rejected'} by the customer: ${a.id}`, note || '', a.lead_id);
-  return { ok: true, status: d };
+  core.ring([...preparersFor(st), r.prepared_by, r.requested_by].filter(Boolean), `amc-cust:${r.id}`, `Renewal ${body.decision === 'accepted' ? 'confirmed' : 'rejected'} by the customer: ${a.id}`, note || '', a.lead_id);
+  if (d === 'customer_rejected') return { ok: true, status: d };
+  try {
+    const made = activateAccepted(r.id, user);
+    return { ok: true, status: 'renewed', new_amc_id: made.id, visits_planned: made.visits, billing_instalments: made.bills };
+  } catch (e) { // the acceptance is kept; the hourly job tries again and a manager can create the contract by hand
+    console.error('[amc renewal]', r.id, e.message);
+    core.ring(preparersFor(st), `amc-act:${r.id}:${Date.now()}`, `Renewal could not start: ${a.id}`, e.message, a.lead_id);
+    return { ok: true, status: d, not_started: e.message };
+  }
 }
 function forwardRenewal(user, renewalId, body = {}) {
   guard(user); ensure();
@@ -443,18 +544,18 @@ function forwardRenewal(user, renewalId, body = {}) {
   core.ring(preparersFor(stateOfAmc(a)), `amc-fwd:${r.id}`, `Create the renewal contract: ${a.id}`, `Customer accepted ₹${Math.round(num(r.proposed_value)).toLocaleString('en-IN')} (${COVERAGE[r.proposed_coverage]}). ${txt(body.note, 200)}`, a.lead_id);
   return { ok: true, status: 'forwarded' };
 }
-// The authorised person creates the renewal contract on the approved terms (same code as POST /api/amc/:id/renew).
+// Fallback for a renewal the customer accepted but that could not start by itself (or was accepted before 21 Dec 2026).
 function finaliseRenewal(user, renewalId, body = {}) {
   ensure();
   if (!mayFinalise(user)) fail(403, 'The renewal contract is created by the Service Manager or management', { code: 'AMC_FINALISE_AUTHORISED_ONLY' });
   const { r, a } = renewalFor(user, renewalId);
-  if (!['customer_accepted', 'forwarded'].includes(r.status)) fail(409, 'The customer has not accepted an approved proposal');
-  const { renewHandler } = require('../routes/amc');
-  let status = 200; let payload = null;
-  const cap = { status(c) { status = c; return cap; }, json(o) { payload = o; return cap; } };
-  renewHandler({ user, params: { id: a.id }, body: { start_date: body.start_date || undefined, duration_months: r.proposed_duration_months, visits_per_year: r.proposed_visits_per_year, amc_value: r.proposed_value, coverage: r.proposed_coverage, notes: r.proposal_note || undefined, renewal_id: r.id } }, cap);
-  if (status >= 300 || !payload || !payload.id) fail(status >= 300 ? status : 400, (payload && payload.error) || 'Could not create the renewal contract');
-  return { ok: true, new_amc_id: payload.id };
+  if (!['customer_accepted', 'forwarded'].includes(r.status)) fail(409, r.status === 'renewed' ? 'This renewal is already active' : 'The customer has not accepted an approved proposal');
+  if (!r.accepted_ref && body.accepted_how) {
+    const acc = amcRoutes().acceptanceFrom(body); if (acc.error) fail(400, acc.error, { code: 'AMC_ACCEPTANCE_REQUIRED' });
+    db.prepare('UPDATE amc_renewals SET accepted_how = ?, accepted_ref = ?, updated_at = ? WHERE id = ?').run(acc.how, acc.ref, Date.now(), r.id);
+    audit(user.id, 'amc_renewal_acceptance_recorded', 'amc_renewal', r.id, { amc_id: a.id, accepted_how: acc.how });
+  }
+  return { ok: true, new_amc_id: activateAccepted(r.id, user).id };
 }
 // Called by routes/amc.js after any renewal: the open renewal record for the old contract becomes "renewed".
 function markRenewed(oldAmcId, newAmcId) {
@@ -543,7 +644,7 @@ function handovers(user, q = {}) {
     .filter((h) => { const a = db.prepare('SELECT * FROM amc WHERE id = ?').get(h.amc_id); try { return a && amcVisible(a, user); } catch (_) { return false; } })
     .map((h) => { const x = handoverView(user, h, nm); const a = db.prepare('SELECT a.id, l.company, l.name FROM amc a LEFT JOIN leads l ON l.id = a.lead_id WHERE a.id = ?').get(h.amc_id) || {}; return { ...x, customer: a.company || a.name || h.amc_id }; });
   const st = q.hstatus;
-  return { rows: st ? rows.filter((r) => r.status === st) : rows, statuses: HANDOVER_STATUS, can: { review: sm, assign: can(user, 'service_assignment', 'E') } };
+  return { rows: st ? rows.filter((r) => r.status === st) : rows, statuses: HANDOVER_STATUS, can: { review: sm, assign: can(user, 'service_assignment', 'E') && !COORD_TIERS.includes(user.tier) } };
 }
 // Service Manager: takes the handover (under review) and may assign the engineer (Service Engineer Assignment right).
 function reviewHandover(user, id, body = {}) {
@@ -681,6 +782,12 @@ function runAmcCoordinatorSweep() {
       if (v.report_pending) ring(`rep:${v.id}`, `Service report pending: ${v.id}`, `${v.engineer || 'The engineer'} has not written the report for ${v.customer}.`);
     });
   }
+  // 21 Dec 2026 (owner decision): a draft for every contract in the window, also where no coordinator is active, and an
+  // accepted renewal that could not start at once is tried again.
+  contractRows({ id: 0, role: 'admin', tier: 'super_admin' }).forEach((c) => { if ((c.period || c.status === 'expired') && !latestRenewal(c.id)) { startRenewal(c.id, null, true); started++; } });
+  let activated = 0;
+  db.prepare("SELECT id FROM amc_renewals WHERE status IN ('customer_accepted','forwarded') AND approved_by IS NOT NULL AND accepted_ref IS NOT NULL").all()
+    .forEach((r) => { try { activateAccepted(r.id, null); activated++; } catch (_) { /* the manager was told when it was accepted */ } });
   // Approvers: proposals waiting; Service Managers: handovers not taken within a day.
   db.prepare("SELECT r.*, a.lead_id FROM amc_renewals r JOIN amc a ON a.id = r.amc_id WHERE r.status = 'proposal_submitted'").all().forEach((r) => {
     const a = db.prepare('SELECT * FROM amc WHERE id = ?').get(r.amc_id);
@@ -690,14 +797,14 @@ function runAmcCoordinatorSweep() {
     const a = db.prepare('SELECT * FROM amc WHERE id = ?').get(h.amc_id); if (!a) return;
     sent += core.ringOnce(core.managersFor(stateOfAmc(a)), `ac:smact:${h.id}`, `Service Manager action required: ${h.visit_id}`, `Maintenance handover ${h.id} (${h.amc_id}) is waiting since ${istDay(h.created_at)}.`, a.lead_id);
   });
-  return { coordinators: people.length, sent, renewals_started: started };
+  return { coordinators: people.length, sent, renewals_started: started, renewals_activated: activated };
 }
 
 module.exports = {
   CARDS, REPORTS, RENEWAL_STATUS, HANDOVER_STATUS, COVERAGE, mayPrepare, mayApprove,
   dashboard, contracts, contractDetail, saveCoordination, expiry, renewals, updateRenewal, requestProposal, prepareProposal, decideProposal,
   customerDecision, forwardRenewal, finaliseRenewal, markRenewed, approvedTermsFor, proposals, pm, confirmVisit, createHandover, handovers, reviewHandover,
-  requestUpdate, followups, report, reportCsv, runAmcCoordinatorSweep, ensure, dealerRenewalEnquiry, OPEN_RENEWAL,
+  requestUpdate, followups, report, reportCsv, runAmcCoordinatorSweep, ensure, dealerRenewalEnquiry, OPEN_RENEWAL, renewEntry, activateAccepted,
   // 12 Dec 2026 (three-panel completion): read helpers for services/amc-coordinator-ext.js
   contractRows, visitRows, applyFilters, contractCard, visitCard, VISIT_CARDS, guard, mayPanel,
 };

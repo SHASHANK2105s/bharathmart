@@ -146,7 +146,7 @@ function orderVisibleForAccounts(order, user) {
 router.get('/orders', requireTier(...ACCOUNTS_TIERS), (req, res) => {
   let orders = db.prepare(`SELECT o.*, l.name as lead_name FROM orders o LEFT JOIN leads l ON l.id = o.lead_id ORDER BY o.order_date DESC`).all();
   if (req.user.role !== 'admin') {
-    const visibleLeadIds = new Set(visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user).map((l) => l.id));
+    const visibleLeadIds = new Set(require('./leads').readVisibleLeads(req.user, 'rowid').map((l) => l.id));
     orders = orders.filter((o) => visibleLeadIds.has(o.lead_id));
   }
   res.json(orders.map((o) => ({ ...o, payment: orderPaymentSummary(o) })));
@@ -302,7 +302,7 @@ router.all(['/orders/:id/payments/:paymentId', '/payments/:paymentId'], (req, re
 router.get('/overview', requireTier(...ACCOUNTS_TIERS), (req, res) => {
   let orders = db.prepare('SELECT * FROM orders').all();
   if (req.user.role !== 'admin') {
-    const visibleLeadIds = new Set(visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user).map((l) => l.id));
+    const visibleLeadIds = new Set(require('./leads').readVisibleLeads(req.user, 'rowid').map((l) => l.id));
     orders = orders.filter((o) => visibleLeadIds.has(o.lead_id));
   }
   const summaries = orders.map(orderPaymentSummary);

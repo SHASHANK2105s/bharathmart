@@ -3,7 +3,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { aiCore } from "../lib/aiCoreClient";
 import { prisma } from "../lib/prisma";
-import { AuthedRequest, requireAuth } from "../middleware/auth";
+import { AuthedRequest, optionalAuth, requireAuth } from "../middleware/auth";
 import { fromPaise, multiplyPaise, percentOfPaise, toPaise } from "../utils/money";
 
 const router = Router();
@@ -579,7 +579,7 @@ router.post("/price/analyze", requireAuth, async (req, res, next) => {
   }
 });
 
-router.post("/compatibility/check", requireAuth, async (req, res, next) => {
+router.post("/compatibility/check", optionalAuth, async (req, res, next) => {
   try {
     try {
       res.json(await aiCore("/compatibility/check", req.body));

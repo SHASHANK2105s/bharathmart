@@ -107,6 +107,12 @@ function applyInTransaction(lead, employee, options = {}) {
        WHERE id=? AND COALESCE(owner_id,-1)=COALESCE(?,-1) AND status NOT IN ('won','lost','closed','converted')`;
   const updated = db.prepare(sql).run(...params);
   if (!updated.changes) return { assigned: false, conflict: true, lead };
+  // 18 Dec 2026 (Batch 1, B9): the previous owner's planned calls go with the customer, whichever route moved it, so a
+  // manager's list never shows them under the old name. Follow-ups another person holds are not touched.
+  if (previous != null) {
+    const moved = db.prepare("UPDATE tasks SET owner_id=?,updated_at=? WHERE lead_id=? AND owner_id=? AND status IN ('open','scheduled','overdue')").run(employee.id, now, lead.id, previous).changes;
+    if (moved) { try { require('../routes/audit-log').audit(options.actorId || null, 'followups_moved_with_enquiry', 'lead', lead.id, { from: previous, to: employee.id, count: moved }); } catch (_) { /* audit is best-effort */ } }
+  }
 
   rules.markAssigned(employee.id);
   const historyId = rules.recordAssignment(

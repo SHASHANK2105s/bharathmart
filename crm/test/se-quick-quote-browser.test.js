@@ -146,9 +146,10 @@ async function run() {
     if (m.id && pending.has(m.id)) { const rr = pending.get(m.id); pending.delete(m.id); rr(m); return; }
     if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') problems.push(`console: ${(m.params.args || []).map((a) => a.value || a.description || '').join(' ').slice(0, 160)}`);
     else if (m.method === 'Runtime.exceptionThrown') problems.push(`uncaught: ${(m.params.exceptionDetails?.exception?.description || m.params.exceptionDetails?.text || '').slice(0, 160)}`);
-    else if (m.method === 'Network.responseReceived' && m.params.response.status >= 400 && m.params.response.url.startsWith(server.baseUrl)) problems.push(`${m.params.response.status} ${m.params.response.url.replace(server.baseUrl, '').split('?')[0]}`);
+    else if (m.method === 'Network.responseReceived' && m.params.response.status >= 400 && m.params.response.status !== 428 /* reason asked and given (decision F) */ && m.params.response.url.startsWith(server.baseUrl)) problems.push(`${m.params.response.status} ${m.params.response.url.replace(server.baseUrl, '').split('?')[0]}`);
   };
   await cdp('Page.enable'); await cdp('Runtime.enable'); await cdp('Network.enable');
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: tb.changeReasonAnswerScript() }); // answers the real reason window (decision F)
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1366, height: 900, deviceScaleFactor: 1, mobile: false });
 
   await openAs(SE);
@@ -185,11 +186,11 @@ async function run() {
   await evaluate('window.closeQuickCall(); true');
   await openCard('ENQ-QQ1');
 
-  // Didn't pick up: a call-back time is required.
+  // Didn't pick up: 18 Dec 2026 (owner) - the call-back time is optional; left empty, the CRM sets the next try. Here the
+  // engineer chooses "Tomorrow 10 am" and that time is kept exactly.
   await choose('not_connected', 'rnr');
-  await evaluate(`document.getElementById('qqSaveCall').click(); true`);
-  await waitFor(() => evaluate(`/call back/i.test(document.getElementById('qqMsg').textContent)`), 'call-back required message', 5000);
-  check("screen: Didn't pick up asks when to call back before saving", db.prepare("SELECT COUNT(*) n FROM lead_actions WHERE lead_id = 'ENQ-QQ1'").get().n === 0, await evaluate(`document.getElementById('qqMsg').textContent`));
+  const naLabel = await evaluate(`document.querySelector('#qqCallbackBox label')?.textContent || ''`);
+  check("screen: Didn't pick up offers a call-back time, optional (the CRM sets it when left empty)", /optional/.test(naLabel) && /CRM sets it/.test(naLabel) && db.prepare("SELECT COUNT(*) n FROM lead_actions WHERE lead_id = 'ENQ-QQ1'").get().n === 0, naLabel);
   await evaluate(`document.querySelector('#qqBody [data-quick="tomorrow"]').click(); document.getElementById('qqRemarks').value = 'Phone rang out, will try tomorrow'; document.getElementById('qqSaveCall').click(); true`);
   await waitFor(() => evaluate(`/Saved|Could not|must|Choose|Write/.test(document.getElementById('qqMsg').textContent) && !document.getElementById('qqSaveCall').disabled`), 'save finished', 10000);
   const saveMsg = await evaluate(`document.getElementById('qqMsg').textContent`);
@@ -213,10 +214,11 @@ async function run() {
   await waitFor(() => evaluate(`/needs/i.test(document.getElementById('qqMsg').textContent)`), 'requirement required', 5000);
   await evaluate(`document.getElementById('qqNeed').value = '10 ml ketchup sachets and 500 ml bottles, about 1000 L a day'; document.getElementById('qqWhen').value = 'Within a month'; document.getElementById('qqSaveCall').click(); true`);
   // Simplified 16 Nov 2026: Interested also needs a call-back (no open enquiry without a next step).
-  await waitFor(() => evaluate(`/call back/i.test(document.getElementById('qqMsg').textContent)`), 'call-back required for Interested', 5000);
-  check('screen: Interested is not saved without a call-back time', db.prepare("SELECT disposition FROM leads WHERE id = 'ENQ-QQ1'").get().disposition !== 'interested', await evaluate(`document.getElementById('qqMsg').textContent`));
-  await evaluate(`document.querySelector('#qqBody [data-quick="tomorrow"]').click(); document.getElementById('qqSaveCall').click(); true`);
+  // 18 Dec 2026 (Batch 1, B1): the next call for Interested is set for the engineer (2 working days ahead) and is no
+  // longer wiped when the card redraws, so the save goes through at once with that call-back.
   await waitFor(() => db.prepare("SELECT disposition FROM leads WHERE id = 'ENQ-QQ1'").get().disposition === 'interested', 'interested saved', 8000);
+  const autoCb = db.prepare("SELECT due_at FROM tasks WHERE lead_id = 'ENQ-QQ1' AND status IN ('open','scheduled') ORDER BY created_at DESC").get();
+  check('screen: Interested is saved with the next call set for the engineer (not left without a call-back)', !!autoCb && Number(autoCb.due_at) > Date.now() + 20 * 3600000, JSON.stringify(autoCb));
   const act2 = db.prepare("SELECT notes FROM lead_actions WHERE lead_id = 'ENQ-QQ1' AND type = 'call' ORDER BY id DESC").get();
   check('screen: Interested requires what the customer needs and saves it with when they need it', /Needs: 10 ml ketchup sachets/.test(act2.notes) && /When: Within a month/.test(act2.notes), act2.notes);
   // Owner, 9 Dec 2026: record a meaningful customer requirement before the visit option becomes available.
@@ -382,6 +384,11 @@ async function run() {
   await waitFor(() => evaluate(`(window.__opened || []).some((u) => /wa\\.me/.test(u))`), 'WhatsApp opened', 10000);
   const waUrl = await evaluate(`window.__opened.find((u) => /wa\\.me/.test(u))`);
   const q2 = db.prepare("SELECT * FROM quotations WHERE lead_id = 'ENQ-QQ2' ORDER BY created_at DESC").get();
+  // 19 Dec 2026: WhatsApp opened = "Sharing initiated" only; the quotation is Sent after the engineer confirms.
+  await waitFor(() => db.prepare("SELECT COUNT(*) n FROM quotation_sends WHERE quotation_id = ? AND delivery_status = 'sharing_initiated'").get(q2.id).n === 1, 'opening recorded', 10000);
+  await waitFor(() => evaluate(`!!document.querySelector('#qqShareAsk [data-sa="yes"]')`), 'did-you-send question', 10000);
+  check('screen: WhatsApp opened is recorded as "Sharing initiated", the quotation is NOT sent yet', db.prepare('SELECT status FROM quotations WHERE id = ?').get(q2.id).status !== 'sent' && db.prepare("SELECT COUNT(*) n FROM quotation_sends WHERE quotation_id = ? AND delivery_status = 'shared_manually'").get(q2.id).n === 0);
+  await evaluate(`document.querySelector('#qqShareAsk [data-sa="yes"]').click(); true`);
   await waitFor(() => db.prepare("SELECT COUNT(*) n FROM quotation_sends WHERE quotation_id = ? AND delivery_status = 'shared_manually'").get(q2.id).n === 1, 'send recorded', 10000);
   // The server saves the send and then the status; the test reads from another process, so wait for both.
   await waitFor(() => db.prepare('SELECT status FROM quotations WHERE id = ?').get(q2.id).status === 'sent', 'status sent', 10000).catch(() => {});
@@ -449,7 +456,10 @@ async function run() {
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await sleep(700);
   const ph = await evaluate(`({ page: document.documentElement.scrollWidth <= window.innerWidth + 1, panelW: Math.round(document.querySelector('.qq-panel').getBoundingClientRect().width), vw: window.innerWidth,
-    cut: [...document.querySelectorAll('#qqBody button, #qqBody select, #qqBody input')].filter((e) => e.offsetParent).some((e) => e.getBoundingClientRect().right > window.innerWidth + 1) })`);
+    cut: [...document.querySelectorAll('#qqBody button, #qqBody select, #qqBody input')].filter((e) => e.offsetParent)
+      .filter((e) => !e.closest('[role=tablist]')) // the workspace tab bar scrolls sideways on a phone (checked in se-workspace-browser.test.js)
+      .filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1).map((e) => e.id || e.className || e.textContent.trim().slice(0, 30)) })`);
+  ph.cut = ph.cut.length ? ph.cut : false;
   await shot('quick-card-390.png');
   check('screen: on a phone the card takes the full width and nothing is cut off', ph.page && ph.panelW === ph.vw && !ph.cut, JSON.stringify(ph));
 

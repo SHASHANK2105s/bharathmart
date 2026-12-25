@@ -392,6 +392,44 @@ export default function AccountScreen({ navigation }) {
 
       <TouchableOpacity
         style={styles.row}
+        onPress={() => navigation.navigate('NotificationsInbox')}
+      >
+        <Text style={styles.rowIcon}>🔔</Text>
+        <Text style={styles.rowLabel}>Notifications Inbox & Alerts</Text>
+        <ChevronRightIcon size={16} color={theme.textMuted} />
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        style={styles.row}
+        onPress={() => navigation.navigate('ReturnsWarranty')}
+      >
+        <Text style={styles.rowIcon}>↩️</Text>
+        <Text style={styles.rowLabel}>Returns, RMA & Warranty Claims</Text>
+        <ChevronRightIcon size={16} color={theme.textMuted} />
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        style={styles.row}
+        onPress={() => navigation.navigate('EnterpriseProcurement')}
+      >
+        <Text style={styles.rowIcon}>🏢</Text>
+        <Text style={styles.rowLabel}>B2B Enterprise Procurement & POs</Text>
+        <ChevronRightIcon size={16} color={theme.textMuted} />
+      </TouchableOpacity>
+
+      {['TECHNICIAN', 'ENGINEER', 'AGENT', 'SELLER'].includes(user?.role || '') && (
+        <TouchableOpacity
+          style={styles.row}
+          onPress={() => navigation.navigate('TechnicianWorkOrder')}
+        >
+          <Text style={styles.rowIcon}>🧰</Text>
+          <Text style={styles.rowLabel}>Field Technician Work Order Console</Text>
+          <ChevronRightIcon size={16} color={theme.textMuted} />
+        </TouchableOpacity>
+      )}
+
+      <TouchableOpacity
+        style={styles.row}
         onPress={() => navigation.navigate('ServiceMarketplace')}
       >
         <Text style={styles.rowIcon}>🛠️</Text>

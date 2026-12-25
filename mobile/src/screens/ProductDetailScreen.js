@@ -463,13 +463,36 @@ export default function ProductDetailScreen({ route, navigation }) {
         <MobileBuyBox product={product} onWinnerLoaded={setBuyBoxWinner} />
 
         {user?.role === 'BUYER' && (
-          <TouchableOpacity
-            style={[styles.addToCart, hasVariants && selectedVariant?.stock <= 0 && { opacity: 0.5 }]}
-            onPress={handleAddToCart}
-            disabled={hasVariants && !!selectedVariant && selectedVariant.stock <= 0}
-          >
-            <Text style={styles.addToCartText}>Add to Cart (Buy Now)</Text>
-          </TouchableOpacity>
+          <>
+            <TouchableOpacity
+              style={[styles.addToCart, hasVariants && selectedVariant?.stock <= 0 && { opacity: 0.5 }]}
+              onPress={handleAddToCart}
+              disabled={hasVariants && !!selectedVariant && selectedVariant.stock <= 0}
+            >
+              <Text style={styles.addToCartText}>Add to Cart (Buy Now)</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={{
+                marginTop: 8,
+                paddingVertical: 10,
+                borderRadius: 10,
+                borderWidth: 1,
+                borderColor: '#1A3FA0',
+                alignItems: 'center',
+                backgroundColor: '#EFF6FF',
+              }}
+              onPress={async () => {
+                try {
+                  await api.createPriceDropAlert(token, product.id, null);
+                  Alert.alert('Price-Drop Alert Active', 'We will notify you in your inbox when the price drops.');
+                } catch (err) {
+                  Alert.alert('Alert Error', err?.message || 'Sign in to enable price-drop alerts.');
+                }
+              }}
+            >
+              <Text style={{ color: '#1A3FA0', fontWeight: '700', fontSize: 13 }}>🔔 Set Price-Drop Alert</Text>
+            </TouchableOpacity>
+          </>
         )}
       </View>
 

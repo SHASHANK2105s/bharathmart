@@ -205,7 +205,8 @@ async function send(orderId, user, opts = {}) {
   } else result.email = { status: 'skipped', reason: 'No e-mail address on the enquiry' };
   // WhatsApp.
   const wa = normalizeWaNumber(lead.phone);
-  if (!wa) result.whatsapp = { status: 'skipped', reason: 'No valid mobile number on the enquiry' };
+  if (lead.disposition === 'wrong_number') result.whatsapp = { status: 'skipped', reason: 'Inside Sales is verifying this number' };
+  else if (!wa) result.whatsapp = { status: 'skipped', reason: 'No valid mobile number on the enquiry' };
   else if (Number(lead.opted_out) === 1) result.whatsapp = { status: 'skipped', reason: 'Customer opted out of messages' };
   else if (process.env.WA_ACCESS_TOKEN && process.env.WA_PHONE_NUMBER_ID) {
     const mid = logMsg({ ...base, channel: 'WhatsApp', recipient: wa, status: 'queued', delivery_mode: 'provider' });

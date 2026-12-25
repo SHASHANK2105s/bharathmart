@@ -159,3 +159,208 @@
 @media (max-width:768px){#modalEnquiry .se-enq-desk .btn{min-height:44px;width:100%}}
 #qqEarlierAt{min-height:36px;margin:4px 6px 4px 0}
 .smd-skip{display:inline-block;margin-left:8px;color:#64748b;font-size:12px}
+
+/* ---- Batch 2 (18 Dec 2026): one customer window - six tabs, guided next step, Customer / Documents / History ---- */
+.qq-ws .qq-ws-tabs { overflow-x: auto; scrollbar-width: thin; }
+.qq-ws .qq-ws-tabs [role="tab"] { white-space: nowrap; flex: none; }
+/* Next step card: always above the tabs, short enough to leave room for the work */
+.qq-ws .qq-next { flex: none; margin: 0; padding: 10px 20px 10px; background: #f5f8ff; border-top: 1px solid #dbe5fb; font-size: 13.5px; color: #0f172a; max-height: 42vh; overflow-y: auto; }
+.qq-ws .qq-next.qq-next-wait-mode { background: #fffbeb; border-top-color: #fde68a; }
+.qq-ws .qq-next.qq-next-off { background: #f8fafc; color: #475569; }
+.qq-ws .qq-next-main { display: flex; align-items: center; gap: 10px 14px; justify-content: space-between; flex-wrap: wrap; }
+.qq-ws .qq-next-k { display: inline-block; font-size: 11.5px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: #1d4ed8; }
+.qq-ws .qq-next-wait-mode .qq-next-k { color: #92400e; }
+.qq-ws .qq-next-now { margin: 2px 0 0; font-size: 15px; font-weight: 700; line-height: 1.35; color: #0b1f44; }
+.qq-ws .qq-next-go { min-height: 44px; white-space: nowrap; }
+.qq-ws .qq-next-waiting { margin: 8px 0 0; padding: 6px 10px; border-radius: 8px; background: #fef3c7; color: #78350f; }
+.qq-ws .qq-next-more { margin-top: 6px; }
+.qq-ws .qq-next-more > summary { cursor: pointer; color: #1e3a8a; font-weight: 600; font-size: 12.5px; min-height: 28px; display: inline-flex; align-items: center; }
+.qq-ws .qq-next-grid { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 4px 0 0; }
+.qq-ws .qq-next-row { display: contents; }
+.qq-ws .qq-next-row dt { color: #475569; font-weight: 600; }
+.qq-ws .qq-next-row dd { margin: 0; }
+.qq-ws .qq-next-row ul { margin: 0; padding-left: 18px; }
+.qq-ws .qq-next-late { color: #b42318; font-weight: 700; }
+.qq-ws .qq-next-muted { color: #64748b; }
+.qq-ws .qq-next-others { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.qq-ws .qq-next-others > span { color: #475569; font-size: 12.5px; margin-right: 2px; }
+.qq-ws .qq-next-others .qq-qbtn { min-height: 34px; }
+/* Customer / Documents / History */
+.qq-ws .qq-ws-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 6px 0 10px; font-size: 13.5px; }
+.qq-ws .qq-ws-facts dt { color: #475569; font-weight: 600; }
+.qq-ws .qq-ws-facts dd { margin: 0; word-break: break-word; }
+.qq-ws .qq-ws-fold > summary { cursor: pointer; font-weight: 600; color: #1e3a8a; min-height: 36px; display: flex; align-items: center; }
+.qq-ws .qq-ws-form { display: grid; gap: 8px; margin: 8px 0; max-width: 620px; }
+.qq-ws .qq-ws-form label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; color: #334155; }
+.qq-ws .qq-ws-form label.qq-fu-hot { display: flex; gap: 8px; align-items: center; font-weight: 500; }
+.qq-ws .qq-ws-form input:not([type=checkbox]), .qq-ws .qq-ws-form select, .qq-ws .qq-ws-form textarea { min-height: 40px; box-sizing: border-box; width: 100%; font: inherit; font-weight: 400; }
+.qq-ws .qq-ws-inline { grid-template-columns: 1fr auto; align-items: end; }
+.qq-ws .qq-ws-list { margin: 4px 0 10px; padding-left: 18px; font-size: 13.5px; display: grid; gap: 4px; }
+.qq-ws .qq-ws-after-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 10px; }
+.qq-ws .qq-ws-after-acts .btn { min-height: 44px; text-align: left; }
+.qq-ws .qq-ws-after-acts small { display: block; color: #64748b; font-weight: 500; }
+.qq-ws #qqWsAfterHist h4, .qq-ws .qq-ws-docgrp h4 { margin: 10px 0 2px; font-size: 13.5px; color: #0b1f44; }
+.qq-ws .qq-ws-upload { grid-template-columns: 1fr 1fr auto; align-items: end; max-width: none; }
+.qq-ws .qq-ws-upload small { grid-column: 1 / -1; }
+.qq-ws .qq-ws-actbox { margin: 4px 0 12px; }
+.qq-ws .qq-ws-actbox .btn { min-height: 40px; }
+@media (max-width: 768px) {
+  .qq-ws .qq-next { padding: 8px 14px; max-height: 38vh; }
+  .qq-ws .qq-next-now { font-size: 14px; }
+  .qq-ws .qq-next-go { width: 100%; }
+  .qq-ws .qq-ws-tabs { padding: 0 4px; }
+  .qq-ws .qq-ws-tabs [role="tab"] { padding: 10px 11px; font-size: 13.5px; }
+  .qq-ws .qq-ws-upload, .qq-ws .qq-ws-inline { grid-template-columns: 1fr; }
+  .qq-ws .qq-ws-facts, .qq-ws .qq-next-grid { grid-template-columns: 1fr; }
+  .qq-ws .qq-ws-facts dd { margin-bottom: 4px; }
+}
+
+/* Batch 2: a pop-up opened from the customer workspace (technical handoff, quotation documents, visit booking,
+   technical sheet...) must sit above it - the workspace is z-index 4000, ordinary pop-ups 1000. */
+body.qq-open .overlay.active { z-index: 4100; }
+.qq-ws .qq-ws-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.qq-ws .qq-apr { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; background: #fef3c7; color: #92400e; }
+.qq-ws .qq-apr.ok { background: #dcfce7; color: #166534; }
+.qq-ws .qq-apr.bad { background: #fee2e2; color: #991b1b; }
+/* Batch 2: activity details and the customer's decision in History */
+.qq-ws .qq-ws-det { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 4px 0; font-size: 12.5px; }
+.qq-ws .qq-ws-det dt { color: #64748b; } .qq-ws .qq-ws-det dd { margin: 0; }
+.qq-ws .qq-ws-resp { margin: 6px 0; padding: 6px 10px; border-left: 3px solid #f59e0b; background: #fffbeb; border-radius: 6px; font-size: 13px; }
+.qq-ws .qq-ws-resp-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+@media (max-width: 768px) { .qq-ws .qq-ws-det { grid-template-columns: 1fr; } }
+
+/* 19 Dec 2026: "Did you press Send?" after WhatsApp / the mail app was opened (quotations and resources). */
+.qq-share-ask { border: 1px solid #f0c36d; background: #fff8e6; color: #5c4400; border-radius: 8px; padding: 8px 10px; margin: 0 0 8px; font-size: 13px; line-height: 1.4; }
+.qq-share-ask-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.qq-ws-resp-note { margin-top: 6px; }
+.qq-ws-resp-note label { display: block; font-size: 13px; }
+.qq-ws-resp-note input { width: 100%; box-sizing: border-box; margin-top: 3px; }
+
+/* ---- 19 Dec 2026 (owner: "call dispositions look clumsy and confusing"): calmer customer window ---------------------
+   Small header (name, stage, one Call button), one "Do now" line, and the call as one card with a trail of three steps.
+   Same elements, same ids, same saves. Blue = do, green = call / good result, amber = look out, red = ends the enquiry. */
+#qqOverlay .qq-panel.qq-ws { border-top-width: 0; }
+#qqOverlay .qq-ws .qq-head { grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px 10px; padding: 14px 20px 12px; }
+.qq-ws .qq-head > div:first-child { grid-column: 1; }
+.qq-ws .qq-head h2 { display: inline-block; vertical-align: middle; margin-right: 8px; letter-spacing: -.01em; }
+.qq-ws .qq-head h2 .qq-score { display: none; }
+.qq-ws .qq-ws-meta { display: inline-flex; vertical-align: middle; grid-column: auto; }
+.qq-ws .qq-head .qq-sub { margin-top: 3px; }
+.qq-ws .qq-ws-acts { grid-column: 2; grid-row: 1; margin: 0; flex-wrap: nowrap; }
+#qqOverlay .qq-ws .qq-head .qq-x { grid-column: 3; grid-row: 1; color: #64748b; }
+.qq-ws .qq-ws-acts .qq-bigcall { min-height: 42px; padding: 8px 16px; box-shadow: none; border-radius: 10px; }
+.qq-ws .qq-ws-wa { min-height: 42px; padding: 8px 14px; border-radius: 10px; text-decoration: none; color: #166534; border-color: #bbf7d0; }
+.qq-ws .qq-ws-wa:hover { background: #f0fdf4; }
+
+.qq-ws .qq-next { position: relative; padding: 9px 20px; background: #f4f7fe; border: 0; border-top: 1px solid #e3eafb; border-radius: 0; box-shadow: none; }
+.qq-ws .qq-next-main { flex-wrap: nowrap; padding-right: 122px; min-height: 34px; }
+.qq-ws .qq-next-main > div { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.qq-ws .qq-next-k { flex: none; padding: 3px 9px; border-radius: 6px; background: #1d4ed8; color: #fff; font-size: 11px; letter-spacing: .03em; }
+.qq-ws .qq-next-wait-mode .qq-next-k { background: #92400e; color: #fff; }
+.qq-ws .qq-next-now { margin: 0; font-size: 14px; font-weight: 600; }
+.qq-ws .qq-next-go { min-height: 36px; padding: 7px 14px; }
+.qq-ws .qq-next-go.qq-next-dup { display: none; }
+.qq-ws .qq-next-more { margin: 0; }
+.qq-ws .qq-next-more > summary { position: absolute; right: 20px; top: 9px; height: 34px; min-height: 0; list-style: none; gap: 6px; font-size: 13px; }
+.qq-ws .qq-next-more > summary::-webkit-details-marker { display: none; }
+.qq-ws .qq-next-more > summary::after { content: ''; width: 6px; height: 6px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-2px) rotate(45deg); }
+.qq-ws .qq-next-more[open] > summary::after { transform: translateY(2px) rotate(-135deg); }
+.qq-ws .qq-next-others { margin: 10px 0; padding-top: 10px; border-top: 1px solid #dbe5fb; }
+.qq-ws .qq-next-others > span { width: 100%; }
+.qq-ws .qq-next-others .qq-qbtn { background: #fff; }
+
+.qq-ws .qq-ws-tabs { background: #fff; gap: 4px; border-top: 1px solid #e3eafb; }
+.qq-ws .qq-ws-tabs [role="tab"] { min-height: 44px; padding: 10px 12px; }
+.qq-ws .qq-ws-panes { background: #f7f9fc; padding: 16px 20px 24px; }
+.qq-ws .qq-ws-ctxwrap { margin-bottom: 10px; }
+.qq-ws .qq-ws-ctxwrap:not(:has(.qq-ws-ctx, .qq-ws-chip)) { display: none; }
+.qq-ws .qq-ws-panes .qq-section { background: #fff; border: 1px solid #e3e9f2; border-radius: 12px; }
+
+/* Step 1 */
+.qq-ws #qqCallSection.qq-flow-on { display: none; }
+.qq-ws #qqCallSection { padding: 18px; }
+.qq-ws #qqCallSection > h3 { font-size: 16px; margin: 0 0 12px; color: #0b1f44; }
+.qq-ws #qqCallSection .qq-result-box { background: none; border: 0; padding: 0; margin: 0; }
+.qq-ws #qqCallSection .qq-chips-wrap > div:first-child:has(.qq-bigchoice) > .qq-step-h { display: none; }
+.qq-ws #qqCallSection .qq-chips:has(.qq-bigchoice) { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.qq-ws .qq-chip.qq-bigchoice { min-height: 92px; border-width: 1.5px; border-radius: 12px; padding: 14px; }
+.qq-ws .qq-chip.qq-bigchoice small { color: #475569; }
+.qq-ws #qqCallSection.qq-saved-only { padding: 14px 18px; }
+.qq-ws #qqCallSection.qq-saved-only > h3 { display: none; }
+
+/* Steps 2 and 3 */
+.qq-ws .qq-pick.qq-pick-inline { border-color: #e3e9f2; padding: 14px 18px 18px; }
+.qq-ws .qq-pick-inline .qq-pick-head { flex-wrap: wrap; align-items: center; gap: 10px 12px; margin: 0 0 14px; }
+.qq-ws .qq-pick-inline .qq-pick-title { display: contents; }
+.qq-ws .qq-pick-inline .qq-flow { flex: 1; min-width: 0; }
+.qq-ws .qq-pick-inline .qq-back { flex: none; min-height: 34px; padding: 6px 12px; }
+.qq-ws .qq-pick-inline .qq-pick-head h3 { flex: 1 0 100%; margin: 0; font-size: 17px; }
+.qq-flow { list-style: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; margin: 0; padding: 0; min-height: 34px; font-size: 13px; }
+.qq-flow li { display: flex; align-items: center; color: #64748b; font-weight: 600; }
+.qq-flow li + li::before { content: ''; width: 6px; height: 6px; margin: 0 10px; border-right: 2px solid #b6c2d3; border-bottom: 2px solid #b6c2d3; transform: rotate(-45deg); }
+.qq-flow li.cur { color: #1d4ed8; }
+.qq-flow button { all: unset; cursor: pointer; padding: 4px 10px; border-radius: 999px; background: #eef2f8; color: #1e293b; }
+.qq-flow button:hover { background: #dfe8f7; color: #1d4ed8; }
+.qq-flow button:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px; }
+
+.qq-ws .qq-pick-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 4px 14px; align-items: start; padding: 10px 0; border-top: 1px solid #eef2f7; }
+.qq-ws .qq-pick-row:first-of-type { border-top: 0; }
+.qq-ws .qq-pick-row .qq-pick-g { margin: 0; padding-top: 16px; text-transform: none; letter-spacing: 0; font-size: 13px; line-height: 1.3; color: #475569; }
+.qq-ws .qq-pick-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.qq-ws .qq-pick-tile { display: grid; grid-template-columns: 34px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 10px; row-gap: 1px; align-content: center; min-height: 54px; padding: 9px 12px; border: 1px solid #dde5f0; border-radius: 10px; transition: border-color .12s, background .12s; }
+.qq-ws .qq-pick-tile .qq-tile-ic { grid-row: 1 / 3; align-self: center; width: 34px; height: 34px; margin: 0; border-radius: 9px; display: grid; place-items: center; font-size: 17px; background: #eaf1fe; color: #1d4ed8; }
+.qq-ws .qq-pick-tile .qq-tile-ic svg { width: 18px; height: 18px; margin: 0; }
+.qq-ws .qq-pick-tile b { align-self: end; line-height: 1.25; }
+.qq-ws .qq-pick-tile small { line-height: 1.25; font-size: 11.5px; color: #5b677a; }
+.qq-ws .qq-pick-tile.good, .qq-ws .qq-pick-tile.bad { border-left-width: 1px; border-left-color: #dde5f0; }
+.qq-ws .qq-pick-row[data-tone="later"] .qq-tile-ic { background: #eef2f7; color: #475569; }
+.qq-ws .qq-pick-row[data-tone="warn"] .qq-tile-ic { background: #fff4df; color: #92400e; }
+.qq-ws .qq-pick-tile.good .qq-tile-ic { background: #e6f7ec; color: #15803d; }
+.qq-ws .qq-pick-tile.bad .qq-tile-ic { background: #fdecec; color: #b42318; }
+.qq-ws .qq-pick-tile:not(:disabled):hover { border-color: #1d4ed8; background: #f6f9ff; }
+.qq-ws .qq-pick-tile:disabled { background: #f8fafc; cursor: not-allowed; opacity: .75; }
+
+.qq-ws .qq-pick-2 #qqPickBody { margin-top: 0; }
+.qq-ws .qq-pick-2 .qq-field, .qq-ws .qq-pick-2 .qq-callback { margin: 0 0 16px; }
+.qq-ws .qq-pick-2 .qq-callback { background: #f4f7fe; border: 1px solid #e3eafb; border-radius: 10px; padding: 12px 14px; }
+.qq-ws .qq-pick-2 #qqPickBody label { color: #1e293b; }
+.qq-ws .qq-pick-2 .qq-qbtn { min-height: 36px; padding: 7px 13px; border-radius: 9px; background: #fff; font-size: 13px; }
+.qq-ws .qq-pick-2 .qq-qbtn.on { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
+.qq-ws .qq-pick-2 details.qq-field > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: #1e3a8a; }
+.qq-ws .qq-pick-2 details.qq-field > summary small { font-weight: 500; color: #64748b; }
+.qq-ws .qq-nc-wa { margin: 0 0 14px; }
+.qq-ws .qq-nc-wa .qq-link { font-size: 13px; }
+.qq-ws .qq-pick-2 .qq-save-bar { bottom: -24px; margin: 4px -18px -18px; padding: 12px 18px; border-radius: 0 0 12px 12px; }
+.qq-ws #qqSaveCall { min-width: 160px; min-height: 42px; justify-content: center; text-align: center; border-radius: 10px; }
+.qq-ws .qq-req { font-size: 11.5px; font-weight: 600; }
+
+@media (max-width: 768px) {
+  #qqOverlay .qq-ws .qq-head { grid-template-columns: minmax(0, 1fr) auto; padding: 10px 14px; }
+  #qqOverlay .qq-ws .qq-head .qq-x { grid-column: 2; }
+  .qq-ws .qq-ws-acts { grid-column: 1 / -1; grid-row: 2; margin-top: 8px; }
+  .qq-ws .qq-ws-acts .qq-phone { flex: 1; } .qq-ws .qq-ws-acts .qq-bigcall { flex: 1; width: auto; min-height: 44px; }
+  .qq-ws .qq-next { padding: 8px 14px; } .qq-ws .qq-next-main { flex-wrap: wrap; padding-right: 0; }
+  .qq-ws .qq-next-main > div { display: block; } .qq-ws .qq-next-now { margin-top: 6px; }
+  .qq-ws .qq-next-more > summary { top: 4px; right: 14px; }
+  .qq-ws .qq-ws-panes { padding: 12px 14px 24px; }
+  .qq-ws .qq-pick-row { grid-template-columns: minmax(0, 1fr); } .qq-ws .qq-pick-row .qq-pick-g { padding-top: 0; }
+  .qq-ws .qq-pick-grid { grid-template-columns: 1fr 1fr; }
+  .qq-ws .qq-pick.qq-pick-inline { padding: 12px; } .qq-ws .qq-pick-2 .qq-save-bar { margin: 4px -12px -12px; padding: 10px 12px; }
+  .qq-ws .qq-pick-2 #qqSaveCall { flex: 1; }
+  .qq-flow button { padding: 8px 10px; } .qq-flow li + li::before { margin: 0 7px; }
+  .qq-flow li:not(.done):not(.cur), .qq-flow li.cur:nth-child(3) { display: none; } /* narrow screen: the finished steps are enough */
+  .qq-ws .qq-next-go { justify-content: center; text-align: center; }
+}
+@media (max-width: 400px) { .qq-ws .qq-pick-grid { grid-template-columns: 1fr; } }
+.qq-ws .qq-obj-note { margin: 0 0 10px; }
+.qq-ws #qqPriceObjectionBox .qq-visit-grid { align-items: end; }
+.qq-ws #qqPriceObjectionBox > label { margin-top: 10px; }
+/* 23 Dec 2026 (dealer brief F): what a dealer is waiting for, on top of the customer workspace */
+.qq-dealer { margin: 8px 0 10px; border: 1px solid #d6e0f0; border-left: 4px solid #0b2a5b; border-radius: 10px; background: #f7f9fd; padding: 10px 12px; }
+.qq-dealer-h { color: #0b2a5b; margin-bottom: 4px; }
+.qq-dealer-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 6px 0; border-top: 1px solid #e3e8f0; }
+.qq-dealer-row:first-of-type { border-top: 0; }
+.qq-dealer-msg { margin-top: 2px; white-space: pre-wrap; }
+.qq-dealer-reply { margin-top: 6px; display: grid; gap: 6px; }
+.qq-dealer-reply textarea { width: 100%; }
+.qq-dealer-line { margin: 4px 0; }

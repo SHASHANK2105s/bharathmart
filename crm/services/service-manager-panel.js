@@ -120,23 +120,27 @@ function ticketDetail(user, id) {
   const row = core.ticketRows(user).find((r) => r.id === t.id);
   const nm = names();
   // Previous service history: other tickets on the same machine, else the same customer phone.
-  const hist = db.prepare(`SELECT id, status, priority, complaint, created_at, resolved_at, owner_id FROM service_complaints
+  const { complaintVisible } = require('../routes/service-complaints');
+  const hist = db.prepare(`SELECT * FROM service_complaints
     WHERE id != ? AND ((machine_id IS NOT NULL AND machine_id = ?) OR (machine_serial_number IS NOT NULL AND LOWER(machine_serial_number) = LOWER(?)) OR (phone IS NOT NULL AND phone = ?))
-    ORDER BY created_at DESC LIMIT 20`).all(t.id, t.machine_id || null, t.machine_serial_number || null, t.phone || null)
-    .map((h) => ({ ...h, complaint: txt(h.complaint, 160), engineer: nm.get(Number(h.owner_id)) || null }));
+    ORDER BY created_at DESC LIMIT 100`).all(t.id, t.machine_id || null, t.machine_serial_number || null, t.phone || null).filter((h) => complaintVisible(h, user)).slice(0, 20)
+    .map((h) => ({ id: h.id, status: h.status, priority: h.priority, created_at: h.created_at, resolved_at: h.resolved_at, owner_id: h.owner_id, complaint: txt(h.complaint, 160), engineer: nm.get(Number(h.owner_id)) || null }));
   core.ensureSchema();
   const assignments = db.prepare('SELECT * FROM service_assignment_history WHERE ticket_id = ? ORDER BY id DESC').all(t.id)
     .map((a) => ({ ...a, from: nm.get(Number(a.previous_owner_id)) || null, to: nm.get(Number(a.new_owner_id)) || null, by: nm.get(Number(a.actor_id)) || null }));
   const visits = db.prepare('SELECT id, scheduled_date, status, owner_id, purpose, summary_notes, history FROM service_visits WHERE service_complaint_id = ? ORDER BY scheduled_date DESC').all(t.id)
     .map((v) => ({ ...v, engineer: nm.get(Number(v.owner_id)) || null }));
   let reschedules = []; try { reschedules = JSON.parse(t.visit_reschedule_history || '[]'); } catch (_) { reschedules = []; }
-  const estimates = db.prepare('SELECT id, status, total_amount, discount_pct, created_by, reviewer_id, reviewed_at, approval_notes, created_at FROM service_repair_estimates WHERE complaint_id = ? ORDER BY created_at DESC').all(t.id)
+  const estimates = db.prepare('SELECT id, status, total_amount, discount_pct, created_by, reviewer_id, reviewed_at, approval_notes, payment_terms, created_at FROM service_repair_estimates WHERE complaint_id = ? ORDER BY created_at DESC').all(t.id)
     .map((e) => ({ ...e, created_by_name: nm.get(Number(e.created_by)) || null, reviewer_name: nm.get(Number(e.reviewer_id)) || null }));
   ensureExceptions();
+  const support = require('./service-support');
   const exceptions = db.prepare('SELECT * FROM service_exceptions WHERE ticket_id = ? ORDER BY created_at DESC').all(t.id).map(exceptionOut(nm));
   return {
     ticket: { ...row, address: t.address || null, complaint_full: t.complaint, visit_reschedules: reschedules, closure_notes: t.closure_notes || null },
-    history: hist, assignments, visits, estimates, exceptions,
+    charges_block: row && row.open ? support.chargesBlock(t.id) : null, missed_deadlines: require('./service-policy').missesOf(t.id), evidence: support.EVIDENCE,
+    location_history: db.prepare('SELECT * FROM service_location_history WHERE ticket_id = ? ORDER BY id DESC').all(t.id).map((h) => ({ ...h, before: JSON.parse(h.before), after: JSON.parse(h.after), changed_by_name: nm.get(Number(h.changed_by)) || null })),
+    history: hist, assignments, visits, estimates, exceptions, reopen_history: support.reopenHistory(t.id), calls: support.callHistory(user, t.id).calls, payment_block: row && row.open ? support.paymentBlock(t.id) : null,
     comms: core.commsFor(user, 'ticket', t.id),
     escalations: core.escalations(user, {}).filter((e) => e.entity_type === 'ticket' && e.entity_id === t.id),
     report: core.reportDetail(user, t.id),
@@ -146,11 +150,7 @@ function ticketDetail(user, id) {
 }
 
 /* ------------------------------------------------------------------ assignment */
-function workloadMap(ids) {
-  if (!ids.length) return new Map();
-  return new Map(db.prepare(`SELECT owner_id, COUNT(*) n FROM service_complaints WHERE status IN ('new','assigned','visit_scheduled','in_progress') AND owner_id IN (${inList(ids)}) GROUP BY owner_id`).all(...ids).map((r) => [Number(r.owner_id), r.n]));
-}
-const words = (s) => String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
+const { workloadMap } = require('./service-recommend');
 
 // Every in-scope engineer scored for this ticket. Technical skill and urgency come first, then travel (distance or
 // city / state cover), then availability and workload. Engineers on leave or inactive are listed but not eligible;
@@ -161,51 +161,9 @@ function candidates(user, id, q = {}) {
   const rules = core.getRules();
   const emergency = q.emergency === '1' || q.emergency === true || t.priority === 'urgent';
   const pool = core.engineersInScope(user).filter((e) => isSA(user) || user.access_scope === 'all_india' || same(e.state, t.state) || user.access_scope === 'team_wise');
-  const ids = pool.map((e) => Number(e.id));
-  const load = workloadMap(ids);
-  const leave = core.leaveToday(ids);
-  const { isEngineerAvailable } = require('./service-assignment');
-  const att = new Map(); let attCount = 0;
-  try { db.prepare('SELECT user_id, status FROM attendance WHERE work_date = ?').all(new Date().toISOString().slice(0, 10)).forEach((r) => { att.set(r.user_id, r.status); attCount++; }); } catch (_) { /* no attendance table */ }
-  const near = require('./nearest-staff');
-  let dist = new Map();
-  try {
-    const loc = near.savedCustomerLocation(t.lead_id);
-    if (loc) { const r = near.rank(loc, { role: 'service', limit: 500 }); if (r && r.candidates) dist = new Map(r.candidates.map((c) => [Number(c.user_id), c.distance_km])); }
-  } catch (_) { dist = new Map(); }
-  const t0 = today();
-  const visitsToday = new Map(ids.length ? db.prepare(`SELECT owner_id, COUNT(*) n FROM service_visits WHERE scheduled_date = ? AND COALESCE(status,'') NOT IN ('cancelled','completed') AND owner_id IN (${inList(ids)}) GROUP BY owner_id`).all(t0, ...ids).map((r) => [Number(r.owner_id), r.n]) : []);
-  const info = core.machineInfo(t);
-  const need = new Set([...words(t.product), ...words(info.machine && info.machine.category), ...words(info.machine && info.machine.model)]);
-  const out = pool.map((e) => {
-    const why = []; let score = 0; let eligible = true; let blocked = null;
-    const skills = [...words(e.skills), ...words(e.assigned_products)];
-    const hit = skills.filter((s) => need.has(s));
-    if (!skills.length) { score += 15; why.push('General engineer (no skills listed)'); }
-    else if (hit.length) { score += 40; why.push(`Skilled: ${[...new Set(hit)].join(', ')}`); }
-    else why.push('No matching machine skill');
-    const km = dist.get(Number(e.id));
-    const cities = [...String(e.assigned_cities || '').split(','), e.base_city, e.city].map((c) => String(c || '').trim().toLowerCase()).filter(Boolean);
-    if (km != null) { const p = Math.max(0, 30 - Math.round(km / 5)); score += p; why.push(`${Math.round(km)} km away`); }
-    else if (t.city && cities.includes(String(t.city).trim().toLowerCase())) { score += 25; why.push(`Covers ${t.city}`); }
-    else if (same(e.state, t.state)) { score += 10; why.push(`Works in ${t.state}`); }
-    else why.push('Outside the customer\'s state');
-    const open = load.get(Number(e.id)) || 0;
-    score -= open * 3; why.push(`${open} open ticket${open === 1 ? '' : 's'}`);
-    const vt = visitsToday.get(Number(e.id)) || 0;
-    if (['urgent', 'high'].includes(t.priority) || emergency) { score -= vt * 5; if (vt) why.push(`${vt} visit${vt === 1 ? '' : 's'} today`); }
-    const available = isEngineerAvailable({ ...e, is_active: e.is_active }, att, attCount);
-    if (!available) { score -= emergency ? 25 : 10; why.push('Not on duty right now'); }
-    const lv = leave.get(Number(e.id));
-    if (e.is_active !== 1) { eligible = false; blocked = 'Inactive'; }
-    else if (lv) { eligible = false; blocked = `On ${lv.leave_type || ''} leave until ${lv.end_date}`.replace('  ', ' '); }
-    else if (open >= rules.overload_max) {
-      if (emergency) { score -= 20; why.push(`Overloaded (${open}/${rules.overload_max}): emergency only`); }
-      else { eligible = false; blocked = `Overloaded (${open} of ${rules.overload_max} open)`; }
-    }
-    return { id: e.id, name: e.name, state: e.state, city: e.base_city || e.city || null, skills: e.skills || e.assigned_products || null, open, visits_today: vt, available, distance_km: km != null ? Math.round(km) : null, score, eligible, blocked, why, current: Number(t.owner_id) === Number(e.id) };
-  });
-  out.sort((a, b) => (b.eligible - a.eligible) || (b.score - a.score) || (a.open - b.open));
+  // 20 Dec 2026: one scoring for the manager, the coordinator and new tickets (services/service-recommend.js).
+  const out = require('./service-recommend').rank(t, pool, { emergency });
+  const best = out.find((e) => e.eligible && e.fit); if (best) best.recommended = true;
   return { ticket: { id: t.id, customer: t.company || t.name, city: t.city, state: t.state, product: t.product, priority: t.priority, priority_label: core.priorityLabel(rules, t.priority), engineer_id: t.owner_id || null, status: t.status },
     emergency, overload_max: rules.overload_max, candidates: out, can: { assign: can(user, 'service_assignment', 'E'), emergency: can(user, 'service_assignment', 'A') } };
 }
@@ -237,22 +195,29 @@ function assign(user, body = {}) {
   const now = Date.now();
   const status = ['new', 'assigned'].includes(t.status) ? 'assigned' : t.status;
   const priority = emergency ? 'urgent' : t.priority;
-  const slaHours = (() => { try { return require('../routes/settings').getServiceComplaintSlaHours(); } catch (_) { return 24; } })();
+  // The booked visit moves with the ticket: the new engineer must be free on that day, or the manager says why not.
+  if (t.status === 'visit_scheduled' && t.visit_scheduled_date) {
+    const clash = require('./service-visits').conflict(eng.id, t.visit_scheduled_date, t.id);
+    if (clash && !emergency && !body.override) fail(409, `${clash}. Choose another engineer, move the visit first, or confirm it anyway.`, { code: 'VISIT_CONFLICT', conflict: clash });
+  }
+  const advised = t.recommended_engineer_id ? Number(t.recommended_engineer_id) : null;
   const tx = db.transaction(() => {
+    require('./service-policy').keepMissedBooking(t, prev ? 'engineer changed' : 'engineer assigned', now);
     const ch = db.prepare(`UPDATE service_complaints SET owner_id = ?, status = ?, priority = ?, assigned_at = ?, sla_started_at = ?, sla_due_at = ?, sla_breached_at = NULL,
       assignment_failure_reason = NULL, assignment_method = ?, updated_at = ? WHERE id = ? AND COALESCE(owner_id, 0) = ?`)
-      .run(eng.id, status, priority, now, now, now + slaHours * 3600000, emergency ? 'emergency' : 'service_manager', now, t.id, prev || 0);
+      .run(eng.id, status, priority, now, now, require('./service-policy').bookingDue(now, priority), emergency ? 'emergency' : 'service_manager', now, t.id, prev || 0);
     if (ch.changes !== 1) fail(409, 'Someone else changed this ticket just now. Refresh and try again.');
     db.prepare("UPDATE service_visits SET owner_id = ?, updated_at = ? WHERE service_complaint_id = ? AND COALESCE(status,'') NOT IN ('completed','cancelled')").run(eng.id, now, t.id);
     core.ensureSchema();
     db.prepare('INSERT INTO service_assignment_history (ticket_id, previous_owner_id, new_owner_id, method, reason, emergency, detail, actor_id, created_at) VALUES (?,?,?,?,?,?,?,?,?)')
-      .run(t.id, prev, eng.id, emergency ? 'emergency' : 'manual', reason || null, emergency ? 1 : 0, JSON.stringify({ open_before: open, priority_before: t.priority }), user.id, now);
+      .run(t.id, prev, eng.id, emergency ? 'emergency' : 'manual', reason || null, emergency ? 1 : 0, JSON.stringify({ open_before: open, priority_before: t.priority, recommended: advised, followed_recommendation: advised ? advised === Number(eng.id) : null }), user.id, now);
     db.prepare('UPDATE users SET last_assigned_at = ? WHERE id = ?').run(now, eng.id);
   });
-  tx();
+  tx.immediate();
   audit(user.id, 'service_complaint_reassigned', 'service_complaint', t.id, { previous_owner_id: prev, new_owner_id: eng.id, assignment_method: emergency ? 'emergency' : 'service_manager', reason: reason || null, emergency, priority_before: t.priority });
   try { require('../routes/notifications').notifyServiceComplaintAssigned({ ...t, priority }, eng.id); } catch (_) { /* never blocks */ }
   if (emergency) core.ring([eng.id], `emerg-assign:${t.id}`, `EMERGENCY ticket ${t.id}`, `${t.company || t.name}, ${t.city || t.state}: ${reason}`.slice(0, 240), t.lead_id);
+  if (!prev) core.ring(core.coordinatorsFor(t.state), `engassigned:${t.id}`, `Engineer assigned: ${t.id}`, `${eng.name} for ${t.company || t.name}. ${t.status === 'visit_scheduled' ? '' : 'Agree the visit date with the customer.'}`.trim(), t.lead_id);
   if (prev) core.ring([prev], `unassigned:${t.id}`, `Ticket ${t.id} moved to another engineer`, reason.slice(0, 240), t.lead_id);
   return { ok: true, ticket_id: t.id, engineer: eng.name, emergency };
 }
@@ -436,7 +401,7 @@ function quotations(user, q = {}) {
     const t = byId.get(e.complaint_id);
     const over = Number(e.total_amount) > Number(rules.sm_estimate_limit) || Number(e.discount_pct || 0) > Number(rules.sm_discount_limit_pct);
     return { id: e.id, ticket: e.complaint_id, customer: t ? t.customer : null, status: e.status, total: num(e.total_amount), discount_pct: num(e.discount_pct), labour: num(e.labour_subtotal), parts: num(e.parts_subtotal),
-      created_by: nm.get(Number(e.created_by)) || null, created_at: e.created_at, reviewer: nm.get(Number(e.reviewer_id)) || null, reviewed_at: e.reviewed_at, notes: e.approval_notes,
+      created_by: nm.get(Number(e.created_by)) || null, created_at: e.created_at, reviewer: nm.get(Number(e.reviewer_id)) || null, reviewed_at: e.reviewed_at, notes: e.approval_notes, payment_terms: e.payment_terms, payment_terms_label: require('./service-support').TERMS[e.payment_terms] || null,
       over_limit: over, own: Number(e.created_by) === Number(user.id),
       can_decide: e.status === 'pending_approval' && Number(e.created_by) !== Number(user.id) && (isSA(user) || !over) };
   });
@@ -631,7 +596,7 @@ function runServiceManagerSweep() {
       if (r.visit_overdue) ring(`vover:${r.id}:${r.visit_date}`, `Visit overdue: ${r.id}`, `${r.engineer || 'No engineer'} was due at ${r.customer} on ${r.visit_date}.`);
       if (r.awaiting_report && (now - num(r.visit_started_at || r.assigned_at || r.created_at)) > rules.report_due_hours * 3600000) ring(`report:${r.id}`, `Engineer report pending: ${r.id}`, `${r.engineer || 'The engineer'} has not written the report for ${r.customer}.`);
       if (r.awaiting_review) ring(`review:${r.id}`, `Report to review: ${r.id}`, `${r.engineer || 'The engineer'} resolved ${r.customer}. Review the report.`);
-      if (r.repeat_count > 0 && now - num(r.created_at) < 7 * DAY) ring(`repeat:${r.id}`, `Repeat complaint: ${r.id}`, `${r.customer}: ${r.repeat_count} other ticket(s) on this machine in 90 days.`);
+      if (r.repeat_count > 0 && now - num(r.created_at) < 7 * DAY) ring(`repeat:${r.id}`, `Repeat complaint: ${r.id}`, `${r.customer}: ${r.repeat_count} other ticket(s) on this machine in ${require('./service-policy').getRules().reopen_window_days} days.`);
       if (r.awaiting_confirmation && r.resolved_at && now - num(r.resolved_at) > rules.confirm_due_hours * 3600000) ring(`closure:${r.id}`, `Ticket waiting to close: ${r.id}`, `${r.customer}: customer confirmation still pending.`);
     });
     try {

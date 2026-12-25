@@ -75,7 +75,9 @@ const istDay = (ts) => new Date(ts + IST).toISOString().slice(0, 10);
     const yIn = Date.parse(`${y}T09:00:00.000Z`) - IST;
     insert(SE2, y, yIn);
     db.prepare('INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, details, created_at) VALUES (?,?,?,?,?,?)').run(SE2, 'lead_updated', 'lead', 'X', null, yIn + 6 * 3600e3);
-    const closed = day.closeMissedCheckouts();
+    // 14:00 IST today: the check must not depend on the hour the test runs (after 23:30 IST today's open days are closed too).
+    const afternoon = Date.parse(`${new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10)}T14:00:00+05:30`);
+    const closed = day.closeMissedCheckouts(afternoon);
     const y2 = row(SE2, y); const w5 = day.workedTime(y2);
     check('H5 yesterday never checked out: closed at the last CRM activity (6 hours), flagged for the manager',
       closed >= 1 && y2.checkout_method === 'auto_last_activity' && y2.check_out_at === yIn + 6 * 3600e3 && w5.minutes === 360 && /Missed check-out: closed at last CRM activity/.test(y2.flag_reason) && y2.review_status === 'flagged', JSON.stringify({ closed, w5, f: y2.flag_reason }));
@@ -83,7 +85,7 @@ const istDay = (ts) => new Date(ts + IST).toISOString().slice(0, 10);
     // H6: signed out keeping the day open and never came back
     insert(SE3, y, yIn, { status: 'on_break', breaks: [{ type: day.AWAY_TYPE, start: yIn + 4 * 3600e3, end: null, away: true }] });
     db.prepare('INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, details, created_at) VALUES (?,?,?,?,?,?)').run(SE3, 'lead_updated', 'lead', 'X', null, yIn + 5 * 3600e3);
-    day.closeMissedCheckouts();
+    day.closeMissedCheckouts(afternoon);
     const y3 = row(SE3, y);
     check('H6 left with "keep my day open" and never came back: the day ends when they left (4 hours)', y3.check_out_at === yIn + 4 * 3600e3 && day.workedTime(y3).minutes === 240);
     check('H5b today is not closed during the day', !row(SE).check_out_at);

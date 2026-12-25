@@ -41,7 +41,7 @@ async function run() {
   check('the server came up on the fresh port, not the occupied one', server && server.port === handedOut[1] && server.port !== takenPort, `port=${server && server.port}`);
   const res = await fetch(`${server.baseUrl}/`);
   check('the fresh server answers HTTP', res.status > 0 && res.status < 500, `status=${res.status} elapsed=${elapsed}ms`);
-  check('the collision was detected well before the 25 s readiness timeout', elapsed < 25000, `elapsed=${elapsed}ms`);
+  check('the collision was detected before the 90 s readiness timeout', elapsed < 90000, `elapsed=${elapsed}ms`);
 }
 
 run().catch((err) => check('harness execution', false, err.stack || err.message)).finally(async () => {

@@ -33,9 +33,22 @@ const INSECURE_WEBHOOK_SECRETS = new Set([
 ]);
 const rawWebhookSecret = process.env.LEAD_WEBHOOK_SECRET ? String(process.env.LEAD_WEBHOOK_SECRET).trim() : '';
 const isSecureProdWebhookSecret = Boolean(rawWebhookSecret && rawWebhookSecret.length >= 16 && !INSECURE_WEBHOOK_SECRETS.has(rawWebhookSecret));
+// 23 Dec 2026 (Inside Sales audit, Batch A follow-up): the public dev default is accepted ONLY on a server explicitly
+// started as test or development. A server with no NODE_ENV (a staging / demo copy) no longer falls back to it: it needs
+// its own LEAD_WEBHOOK_SECRET, otherwise the webhook answers 503 as in production.
+const DEV_FALLBACK_ALLOWED = ['test', 'development'].includes(String(process.env.NODE_ENV || '').toLowerCase());
 const WEBHOOK_SECRET = IS_PRODUCTION
   ? (isSecureProdWebhookSecret ? rawWebhookSecret : null)
-  : (rawWebhookSecret || DEV_SECRET);
+  : (rawWebhookSecret || (DEV_FALLBACK_ALLOWED ? DEV_SECRET : null));
+const rawPrevWebhookSecret = process.env.LEAD_WEBHOOK_PREVIOUS_SECRET ? String(process.env.LEAD_WEBHOOK_PREVIOUS_SECRET).trim() : '';
+const isSecurePrevWebhookSecret = Boolean(rawPrevWebhookSecret && rawPrevWebhookSecret.length >= 16 && !INSECURE_WEBHOOK_SECRETS.has(rawPrevWebhookSecret));
+const PREVIOUS_WEBHOOK_SECRET = IS_PRODUCTION
+  ? (isSecurePrevWebhookSecret ? rawPrevWebhookSecret : null)
+  : (rawPrevWebhookSecret && (DEV_FALLBACK_ALLOWED || isSecurePrevWebhookSecret) ? rawPrevWebhookSecret : null);
+
+if (!IS_PRODUCTION && !WEBHOOK_SECRET) {
+  console.warn('[webhook] LEAD_WEBHOOK_SECRET is not set and NODE_ENV is neither test nor development: /api/leads/webhook is closed until a secret is configured.');
+}
 if (IS_PRODUCTION && !WEBHOOK_SECRET) {
   // Loud and once, at boot — not per-request — so it's impossible to miss in server logs.
   console.error('[webhook] LEAD_WEBHOOK_SECRET is missing or insecure in production. /api/leads/webhook will reject all requests until a strong secret is configured.');
@@ -44,19 +57,41 @@ if (IS_PRODUCTION && !WEBHOOK_SECRET) {
 // Constant-time comparison so response timing can't leak how much of a guessed secret was
 // correct. Guarded for length first since timingSafeEqual throws on mismatched buffer lengths
 // (which would itself leak length, but more importantly would just crash the request).
-function secretMatches(provided) {
-  if (!WEBHOOK_SECRET || typeof provided !== 'string') return false;
-  const a = Buffer.from(provided);
-  const b = Buffer.from(WEBHOOK_SECRET);
+function constantTimeEqualStr(aStr, bStr) {
+  if (typeof aStr !== 'string' || typeof bStr !== 'string') return false;
+  const a = Buffer.from(aStr);
+  const b = Buffer.from(bStr);
   if (a.length !== b.length) return false;
   return crypto.timingSafeEqual(a, b);
 }
 
-function getBharatMartAllowedSellerIds() {
-  return String(process.env.BHARAT_MART_ALLOWED_SELLER_IDS || process.env.CRM_BHARAT_MART_SELLER_IDS || '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
+function activeWebhookSecrets() {
+  return [WEBHOOK_SECRET, PREVIOUS_WEBHOOK_SECRET].filter(Boolean);
+}
+
+function secretMatches(provided) {
+  const secrets = activeWebhookSecrets();
+  if (!secrets.length || typeof provided !== 'string') return false;
+  return secrets.some((sec) => constantTimeEqualStr(provided, sec));
+}
+
+function verifyBharatMartHmac(req) {
+  const sigHeader = req.header('X-BharatMart-Signature');
+  const tsHeader = req.header('X-BharatMart-Timestamp');
+  if (!sigHeader && !tsHeader) return { checked: false, ok: true };
+  if (!sigHeader || !tsHeader || !/^\d{10,13}$/.test(String(tsHeader).trim())) {
+    return { checked: true, ok: false, reason: 'Invalid or missing X-BharatMart-Timestamp or X-BharatMart-Signature' };
+  }
+  const rawPayload = Buffer.isBuffer(req.rawBody)
+    ? req.rawBody.toString('utf8')
+    : (typeof req.rawBody === 'string' ? req.rawBody : JSON.stringify(req.body || {}));
+  const signedMessage = `${String(tsHeader).trim()}.${rawPayload}`;
+  const normalizedSig = String(sigHeader).trim().replace(/^sha256=/i, '');
+  const valid = activeWebhookSecrets().some((sec) => {
+    const expected = crypto.createHmac('sha256', sec).update(signedMessage).digest('hex');
+    return constantTimeEqualStr(normalizedSig.toLowerCase(), expected.toLowerCase());
+  });
+  return { checked: true, ok: valid, reason: valid ? null : 'Invalid X-BharatMart-Signature' };
 }
 
 function checkSecret(req, res, next) {
@@ -70,19 +105,10 @@ function checkSecret(req, res, next) {
     console.warn('[webhook] rejected: invalid or missing secret');
     return res.status(401).json({ error: 'Invalid or missing webhook secret' });
   }
-  const sigHeader = req.header('X-BharatMart-Signature');
-  if (sigHeader) {
-    const tsHeader = String(req.header('X-BharatMart-Timestamp') || '');
-    const rawStr = typeof req.rawBody === 'string'
-      ? req.rawBody
-      : (Buffer.isBuffer(req.rawBody) ? req.rawBody.toString('utf8') : JSON.stringify(req.body || {}));
-    const expected = 'sha256=' + crypto.createHmac('sha256', WEBHOOK_SECRET).update(`${tsHeader}.${rawStr}`).digest('hex');
-    const a = Buffer.from(String(sigHeader));
-    const b = Buffer.from(expected);
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-      console.warn('[webhook] rejected: HMAC signature mismatch');
-      return res.status(401).json({ error: 'Invalid Bharat Mart HMAC signature' });
-    }
+  const hmacCheck = verifyBharatMartHmac(req);
+  if (hmacCheck.checked && !hmacCheck.ok) {
+    console.warn('[webhook] rejected:', hmacCheck.reason);
+    return res.status(401).json({ error: hmacCheck.reason });
   }
   next();
 }
@@ -189,30 +215,47 @@ function ingestLeadRecord(body) {
 
     // Detect if this lead is originating from Social Media / Meta Lead Ad campaigns or B2B Portals
     const rawSource = body.source ? String(body.source).trim() : null;
-    const isBharatMart = Boolean(rawSource && /^(bharath?\s*mart)$/i.test(rawSource));
     const isExplicitSocial = rawSource && (/^(social media|social|facebook|instagram|meta|fb|ig)(\b|\s|[-_])/.test(rawSource.toLowerCase()));
     const isMetaOrSocialPlatform = rawPlatform && ['facebook', 'instagram', 'meta', 'social', 'social media'].includes(String(rawPlatform).toLowerCase().trim());
     const hasSocialIndicators = Boolean(rawPlatform || rawFormName || body.leadgen_id || body.meta_lead_id || (rawExtId && body.form_name));
     const isSocialMedia = Boolean(isExplicitSocial || (!rawSource && (isMetaOrSocialPlatform || hasSocialIndicators)) || (rawSource && rawSource.toLowerCase() === 'social media'));
+    const isBharatMart = Boolean(rawSource && /^bharath?\s*mart$/i.test(rawSource));
     const isExternalPortal = isSocialMedia || isBharatMart || Boolean(rawSource && ['indiamart', 'justdial', 'alibaba', 'linkedin'].includes(rawSource.toLowerCase()));
     const leadSource = isSocialMedia ? 'Social Media' : (isBharatMart ? 'Bharat Mart' : (rawSource || 'Website / Website Wizard'));
 
-    const sellerIdStr = body.seller_id != null && String(body.seller_id).trim() !== '' ? String(body.seller_id).trim() : null;
     if (isBharatMart) {
-      const allowedSellerIds = getBharatMartAllowedSellerIds();
-      if (allowedSellerIds.length > 0 && (!sellerIdStr || !allowedSellerIds.includes(sellerIdStr))) {
-        audit(null, 'bharatmart_seller_rejected', 'lead', sellerIdStr || 'missing', { source: leadSource });
-        return { ok: false, httpStatus: 403, error: 'seller_id is not in Technopac Bharat Mart allowlist' };
+      const allowedIds = String(process.env.BHARAT_MART_ALLOWED_SELLER_IDS || '')
+        .split(',').map((s) => s.trim()).filter(Boolean);
+      const allowedEmails = String(process.env.BHARAT_MART_ALLOWED_SELLER_EMAILS || '')
+        .split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+      // 24 Dec 2026 (merge review): the allowlist is required. Without one, a server that missed the setting accepted
+      // every seller; now it refuses (503) and the enquiry waits in the failed-capture queue until the setting is added.
+      if (!allowedIds.length && !allowedEmails.length) {
+        return { ok: false, httpStatus: 503, error: 'Bharat Mart seller allowlist is not configured on this server (BHARAT_MART_ALLOWED_SELLER_IDS / BHARAT_MART_ALLOWED_SELLER_EMAILS)' };
+      }
+      const reqSellerId = body.seller_id != null ? String(body.seller_id).trim() : '';
+      const reqSellerEmail = body.seller_email != null ? String(body.seller_email).trim().toLowerCase() : '';
+      // Every seller value that was sent must be on its list (an approved e-mail no longer carries an unknown seller id).
+      const idChecked = Boolean(reqSellerId && allowedIds.length);
+      const emailChecked = Boolean(reqSellerEmail && allowedEmails.length);
+      const idOk = !idChecked || allowedIds.includes(reqSellerId);
+      const emailOk = !emailChecked || allowedEmails.includes(reqSellerEmail);
+      if (!(idChecked || emailChecked) || !idOk || !emailOk) {
+        return { ok: false, httpStatus: 403, error: 'Unauthorized Bharat Mart seller account' };
       }
     }
 
-    let enquiryTimestampMs = null;
-    if (body.enquiry_timestamp != null && String(body.enquiry_timestamp).trim() !== '') {
-      const parsedTs = Date.parse(String(body.enquiry_timestamp).trim());
-      if (!Number.isFinite(parsedTs)) {
+    const rawEnquiryTs = body.enquiry_timestamp ?? body.created_at_iso;
+    let parsedEnquiryTs = null;
+    if (rawEnquiryTs != null && String(rawEnquiryTs).trim() !== '') {
+      const tsStr = String(rawEnquiryTs).trim();
+      const parsed = /^\d{10,13}$/.test(tsStr)
+        ? (tsStr.length === 10 ? Number(tsStr) * 1000 : Number(tsStr))
+        : Date.parse(tsStr);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
         return { ok: false, httpStatus: 400, error: 'enquiry_timestamp must be a valid ISO-8601 timestamp' };
       }
-      enquiryTimestampMs = parsedTs;
+      parsedEnquiryTs = parsed;
     }
 
     // --- Validation ---------------------------------------------------------------------
@@ -238,10 +281,13 @@ function ingestLeadRecord(body) {
     }
 
     // Type and length guards
-    let externalLeadId = rawExtId != null ? String(rawExtId).trim() : null;
-    if (isBharatMart && externalLeadId && sellerIdStr && !externalLeadId.startsWith('bharatmart:')) {
-      externalLeadId = `bharatmart:${sellerIdStr}:${externalLeadId}`;
-    }
+    const rawExtIdStr = rawExtId != null ? String(rawExtId).trim() : null;
+    const sellerScope = body.seller_id != null && String(body.seller_id).trim() !== ''
+      ? String(body.seller_id).trim()
+      : 'default';
+    const externalLeadId = (isBharatMart && rawExtIdStr && !/^bharatmart:/i.test(rawExtIdStr))
+      ? `bharatmart:${sellerScope}:${rawExtIdStr}`
+      : rawExtIdStr;
     if (externalLeadId && externalLeadId.length > MAX_LENGTHS.external_lead_id) {
       return { ok: false, httpStatus: 400, error: `external_lead_id must be ${MAX_LENGTHS.external_lead_id} characters or fewer` };
     }
@@ -301,6 +347,21 @@ function ingestLeadRecord(body) {
       }
     }
 
+    if (isBharatMart) {
+      const bmLines = [];
+      if (rawExtIdStr) bmLines.push(`Enquiry ID: ${rawExtIdStr}`);
+      if (body.seller_id) bmLines.push(`Seller ID: ${String(body.seller_id).trim()}`);
+      if (body.seller_email) bmLines.push(`Seller Email: ${String(body.seller_email).trim()}`);
+      if (body.seller_name) bmLines.push(`Seller Store: ${String(body.seller_name).trim()}`);
+      if (parsedEnquiryTs) bmLines.push(`Enquiry time (Bharat Mart): ${String(rawEnquiryTs).trim().slice(0, 60)}`);
+      if (body.is_test === true || String(body.is_test || '').toLowerCase() === 'true') {
+        bmLines.push('TEST_ENQUIRY: true');
+      }
+      if (bmLines.length) {
+        detailBlocks.push(`[Bharat Mart Reference]\n${bmLines.map((l) => `• ${l}`).join('\n')}`);
+      }
+    }
+
     const wizardLines = [];
     if (rawCategory) wizardLines.push(`Category: ${rawCategory}`);
     if (rawSelected && rawSelected !== 'None') wizardLines.push(`Selected Machine: ${rawSelected}`);
@@ -325,14 +386,6 @@ function ingestLeadRecord(body) {
     if (extraNotes) {
       detailBlocks.push(extraNotes);
     }
-    if (isBharatMart && (sellerIdStr || body.is_test === true)) {
-      const bmMeta = [
-        body.is_test === true ? 'TEST_ENQUIRY: true' : null,
-        sellerIdStr ? `Seller ID: ${sellerIdStr}` : null,
-        body.enquiry_id ? `Enquiry ID: ${body.enquiry_id}` : null,
-      ].filter(Boolean);
-      if (bmMeta.length) detailBlocks.unshift(`[Bharat Mart Reference]\n${bmMeta.join(' | ')}`);
-    }
     // Customer address and PIN code (20 Nov 2026), so the salesman sees where the customer is.
     const addr = [body.address, body.customer_address, body.SENDER_ADDRESS].find((v) => v && typeof v === 'string' && v.trim());
     if (addr || rawPin) detailBlocks.push(`[Customer location]\n${addr ? `Address: ${String(addr).trim().slice(0, 300)}\n` : ''}${rawPin ? `PIN code: ${rawPin}${pinInfo && pinInfo.city ? ` (${pinInfo.city}, ${pinInfo.state})` : ''}` : ''}`.trim());
@@ -345,6 +398,41 @@ function ingestLeadRecord(body) {
     if (externalLeadId) {
       const existing = db.prepare('SELECT * FROM leads WHERE external_lead_id = ?').get(externalLeadId);
       if (existing) {
+        const evType = body.event_type ? String(body.event_type).trim().toUpperCase() : '';
+        if (isBharatMart && ['UPDATED', 'CANCELLED'].includes(evType)) {
+          const statusLabel = String(body.status_update || body.status || body.reason || evType).trim().slice(0, 120);
+          // 24 Dec 2026 (merge review): the note carries the details sent, and each different update is kept. The same
+          // update delivered again (same details) is recognised by its reference and not added twice. Before, only the
+          // first note per status label was kept, so a second update with new details was dropped.
+          const updParts = [];
+          for (const [label, key] of [['Reason', 'reason'], ['Product', 'product'], ['Requirement', 'requirement'], ['Name', 'name'], ['Phone', 'phone'], ['E-mail', 'email'],
+            ['Company', 'company'], ['City', 'city'], ['State', 'state'], ['PIN', 'pincode']]) {
+            const v = body[key];
+            if (v != null && typeof v !== 'object' && String(v).trim()) updParts.push(`${label}: ${String(v).trim().slice(0, 500)}`);
+          }
+          const ref = crypto.createHash('sha256').update(`${evType}\n${statusLabel}\n${updParts.join('\n')}`).digest('hex').slice(0, 12);
+          const tag = `[Bharat Mart ${evType}: ${statusLabel}]`;
+          const curNotes = String(existing.notes || '');
+          if (!curNotes.includes(`(ref ${ref})`)) {
+            const when = new Date().toISOString();
+            const providerTime = rawEnquiryTs != null && String(rawEnquiryTs).trim() ? `, Bharat Mart time ${String(rawEnquiryTs).trim().slice(0, 60)}` : '';
+            const entry = `${tag} received ${when}${providerTime} (ref ${ref})${updParts.length ? `\n${updParts.join('\n')}` : ''}`;
+            const nextNotes = curNotes ? `${curNotes}\n\n${entry}` : entry;
+            db.prepare('UPDATE leads SET notes = ? WHERE id = ?').run(nextNotes, existing.id);
+            audit(null, 'external_lead_updated', 'lead', existing.id, { source: leadSource, event_type: evType, status: statusLabel });
+          }
+          return {
+            ok: true,
+            httpStatus: 200,
+            success: true,
+            created: false,
+            duplicate: true,
+            updated: true,
+            lead_id: existing.id,
+            assigned_to: existing.owner_id,
+            already_recorded: true
+          };
+        }
         return {
           ok: true,
           httpStatus: 200,
@@ -486,7 +574,10 @@ function ingestLeadRecord(body) {
       sla_hours: chosen ? computeSlaHours(leadSource, resolvedProduct) : null,
       sla_deadline: (chosen && computeSlaHours(leadSource, resolvedProduct)) ? (now + computeSlaHours(leadSource, resolvedProduct) * 3600000) : null,
       assigned_at: chosen ? now : null,
-      created_at: enquiryTimestampMs ?? now,
+      // 24 Dec 2026 (merge review): the CRM's own receive time, as for every other source. Bharat Mart's time is kept in
+      // the [Bharat Mart Reference] note. Using it here made a polled backlog look overdue at once (reminders and
+      // escalations) and a wrong future time hid the enquiry from today's lists.
+      created_at: now,
     };
     const assignmentService = require('../services/lead-assignment');
     let assignmentWaiting = false;
@@ -598,8 +689,40 @@ function ingestLeadRecord(body) {
 
 // Capture + failed-capture queue + attribution, without an HTTP response (shared by the generic webhook and the direct
 // Google Ads / Meta connectors, 15 Dec 2026).
-function captureLead(body, failureSource) {
+// 23 Dec 2026 (DEF-IS-28): the same attribution step for EVERY intake path - webhook, direct ad connectors, IndiaMART /
+// WhatsApp / e-mail polling, automatic and manual retry of a failed capture and location-verified recovery. Only a NEW
+// enquiry gets a row (written once, never overwritten); a duplicate or a failed capture changes nothing.
+function attributeCapture(result, body, via = 'webhook') {
+  if (!result || !result.created || !result.lead_id) return false;
+  try { return require('../services/marketing-hub-leads').recordAttribution(result.lead_id, body || {}, via); }
+  catch (e) { console.error('[webhook] attribution not stored:', e.message); return false; }
+}
+function ingestWithAttribution(body, via = 'webhook') {
   const result = ingestLeadRecord(body);
+  attributeCapture(result, body, via);
+  return result;
+}
+
+// 23 Dec 2026 (Inside Sales Batch D, DEF-IS-26): each adapter records its real deliveries (services/integration-health.js),
+// which is the only proof a connection works. No customer detail is stored with the event.
+const integrationHealth = require('../services/integration-health');
+function noteDelivery(key, result) {
+  if (!key) return;
+  integrationHealth.record(key, !!(result && result.ok), result && result.ok ? (result.duplicate || !result.created ? 'delivery received (already recorded)' : 'enquiry captured') : `capture failed: ${(result && result.error) || 'unknown'}`);
+}
+// A source the Super Admin switched off refuses deliveries with 503, so the provider keeps them and tries again later.
+function sourceSwitchedOff(key, res) {
+  if (!integrationHealth.isDisabled(key)) return false;
+  res.status(503).json({ error: 'This enquiry source is switched off by the Super Admin.', code: 'SOURCE_DISABLED' });
+  return true;
+}
+
+function captureLead(body, failureSource, integrationKey) {
+  const result = ingestLeadRecord(body);
+  const resolvedKey = integrationKey || (body && /^bharath?\s*mart$/i.test(String(body.source || '').trim()) ? 'bharat_mart' : undefined);
+  if (result.httpStatus !== 403) {
+    noteDelivery(resolvedKey, result);
+  }
   if (!result.ok) {
     if (result.httpStatus !== 403) {
       try { require('../services/enquiry-capture-failures').recordFailure({ source: failureSource || body?.source || 'Website / External Webhook', payload: body, reason: result.error }); }
@@ -609,12 +732,12 @@ function captureLead(body, failureSource) {
   }
   // Digital Marketing attribution (13 Dec 2026): UTM / click-id / form-id evidence is stored once per new enquiry; it never
   // changes routing, assignment or the enquiry itself. Failure here never blocks the capture.
-  if (result.created && result.lead_id) { try { require('../services/marketing-hub-leads').recordAttribution(result.lead_id, body || {}, 'webhook'); } catch (e) { console.error('[webhook] attribution not stored:', e.message); } }
+  attributeCapture(result, body, 'webhook');
   return result;
 }
 
-function handleLeadIngestion(body, res) {
-  const result = captureLead(body);
+function handleLeadIngestion(body, res, integrationKey) {
+  const result = captureLead(body, undefined, integrationKey);
   const httpCode = result.httpStatus || (result.ok ? (result.created ? 201 : 200) : 400);
   if (!result.ok) return res.status(httpCode).json({ error: result.error });
   const { ok, httpStatus, ...responsePayload } = result;
@@ -631,9 +754,16 @@ const leadSummary = (r) => (r && r.ok ? { captured: true, lead_id: r.lead_id || 
 router.post('/google-ads', (req, res) => {
   if (!adLeads.config().googleKey) return res.status(503).json({ error: 'Google Ads lead connection is not configured on this server' });
   if (!adLeads.googleKeyValid(req.body)) { console.warn('[webhook/google-ads] rejected: key mismatch'); return res.status(401).json({ error: 'Invalid or missing key' }); }
+  if (sourceSwitchedOff('google_ads', res)) return;
   const mapped = adLeads.googleToPayload(req.body);
   if (!mapped.ok) return res.status(mapped.status).json({ error: mapped.error });
-  const result = captureLead(mapped.payload, 'Google Ads');
+  // 18 Dec 2026: a Google Ads test lead is kept as a dismissed record and never becomes an enquiry.
+  if (mapped.test) {
+    const kept = require('../services/enquiry-capture-failures').recordTestLead({ source: 'Google Ads', payload: mapped.payload });
+    integrationHealth.record('google_ads', true, 'test lead received from Google Ads');
+    return res.status(200).json({ received: true, test: true, captured: false, dismissed: true, record_id: kept.id });
+  }
+  const result = captureLead(mapped.payload, 'Google Ads', 'google_ads');
   // 200 even when the capture failed: the delivery is kept in the failed-capture queue for Inside Sales, so a provider
   // retry would only add a second copy of the same problem.
   return res.status(200).json({ received: true, test: mapped.test, ...leadSummary(result) });
@@ -655,12 +785,21 @@ async function processMetaDelivery(body) {
   for (const note of adLeads.metaNotifications(body)) {
     const fetched = await adLeads.fetchMetaLead(note.leadgen_id);
     if (!fetched.ok) {
+      integrationHealth.record('meta_ads', false, `lead could not be read from Meta: ${fetched.error}`);
       try { require('../services/enquiry-capture-failures').recordFailure({ source: 'Meta Lead Ads', payload: adLeads.metaPendingPayload(note), reason: fetched.error }); }
       catch (e) { console.error('[webhook/meta] failed capture could not be persisted:', e.message); }
       results.push({ leadgen_id: note.leadgen_id, captured: false, error: fetched.error });
       continue;
     }
-    results.push({ leadgen_id: note.leadgen_id, ...leadSummary(captureLead(adLeads.metaLeadToPayload(fetched.lead, note), 'Meta Lead Ads')) });
+    const metaPayload = adLeads.metaLeadToPayload(fetched.lead, note);
+    // 18 Dec 2026: a Meta Lead Ads Testing Tool lead (dummy data) is kept as dismissed and never becomes an enquiry.
+    if (adLeads.isTestLead(metaPayload, 'Meta Lead Ads')) {
+      const kept = require('../services/enquiry-capture-failures').recordTestLead({ source: 'Meta Lead Ads', payload: metaPayload });
+      integrationHealth.record('meta_ads', true, 'test lead received from Meta');
+      results.push({ leadgen_id: note.leadgen_id, captured: false, test: true, dismissed: true, record_id: kept.id });
+      continue;
+    }
+    results.push({ leadgen_id: note.leadgen_id, ...leadSummary(captureLead(metaPayload, 'Meta Lead Ads', 'meta_ads')) });
   }
   return results;
 }
@@ -669,6 +808,7 @@ async function processMetaDelivery(body) {
 router.post('/meta', async (req, res) => {
   if (!adLeads.config().metaAppSecret) return res.status(503).json({ error: 'Meta lead connection is not configured on this server' });
   if (!adLeads.metaSignatureValid(req)) { console.warn('[webhook/meta] rejected: invalid signature'); return res.status(401).json({ error: 'Invalid signature' }); }
+  if (sourceSwitchedOff('meta_ads', res)) return;
   try {
     const results = await processMetaDelivery(req.body);
     return res.status(200).json({ received: true, leads: results });
@@ -680,7 +820,9 @@ router.post('/meta', async (req, res) => {
 
 // POST /api/leads/webhook — generic lead-capture endpoint (preserves 100% existing functionality)
 router.post('/', checkSecret, (req, res) => {
-  return handleLeadIngestion(req.body, res);
+  const integrationKey = (req.body && /^bharath?\s*mart$/i.test(String(req.body.source || '').trim())) ? 'bharat_mart' : 'website';
+  if (sourceSwitchedOff(integrationKey, res)) return;
+  return handleLeadIngestion(req.body, res, integrationKey);
 });
 
 // ====================================================================================
@@ -725,7 +867,8 @@ router.post('/justdial', (req, res) => {
     external_lead_id: body.leadid ? String(body.leadid) : (body.lead_id ? String(body.lead_id) : null),
     notes: `[JustDial Inbound Push Lead]\nLead ID: ${body.leadid || body.lead_id || 'N/A'}\nCategory: ${body.category || 'N/A'}\nArea: ${body.area || 'N/A'}\nDate: ${body.pdate || new Date().toISOString()}`,
   };
-  return handleLeadIngestion(jdLead, res);
+  if (sourceSwitchedOff('justdial', res)) return;
+  return handleLeadIngestion(jdLead, res, 'justdial');
 });
 
 // GET /api/leads/webhook/linkedin — LinkedIn Lead Gen Webhook Handshake Verification
@@ -801,7 +944,8 @@ router.post('/linkedin', (req, res) => {
     external_lead_id: extId ? String(extId) : null,
     notes: `[LinkedIn Lead Gen Form Inbound]\nForm: ${body.form_name || body.form_id || 'N/A'}\nJob Title: ${answers.job_title || body.job_title || 'N/A'}\nCampaign: ${body.campaign_name || body.campaign || 'N/A'}`,
   };
-  return handleLeadIngestion(liLead, res);
+  if (sourceSwitchedOff('linkedin', res)) return;
+  return handleLeadIngestion(liLead, res, 'linkedin');
 });
 
 // POST /api/leads/webhook/alibaba — Alibaba Inbound RFQ / TradeManager Webhook Receiver
@@ -830,14 +974,17 @@ router.post('/alibaba', (req, res) => {
     phone: body.buyer_phone || body.phone || body.mobile,
     email: body.buyer_email || body.email,
     company: body.buyer_company || body.company || body.company_name,
-    state: body.state || body.buyer_state || 'Karnataka', // Default to primary export headquarters if international
+    // 23 Dec 2026 (DEF-IS-18): never guess the state. Without one the enquiry goes to the location-check queue (failed
+    // captures without an operating state) instead of being routed to Karnataka's engineers by default.
+    state: body.state || body.buyer_state || null,
     city: body.city || body.buyer_city,
     product: body.product_name || body.product || body.machine || body.subject || 'Packaging Machinery',
     source: 'Alibaba',
     external_lead_id: body.rfq_id || body.inquiry_id || body.trade_id ? String(body.rfq_id || body.inquiry_id || body.trade_id) : null,
     notes: `[Alibaba Trade Inquiry]\nRFQ ID: ${body.rfq_id || body.inquiry_id || 'N/A'}\nCountry: ${body.buyer_country || body.country || 'International'}\nQuantity: ${body.quantity || '1'}\nSpecifications: ${body.specifications || body.message || body.requirement || 'N/A'}`,
   };
-  return handleLeadIngestion(alibabaLead, res);
+  if (sourceSwitchedOff('alibaba', res)) return;
+  return handleLeadIngestion(alibabaLead, res, 'alibaba');
 });
 
 // Function to poll and ingest leads from IndiaMART CRM API
@@ -946,7 +1093,7 @@ async function executeIndiaMartPoll(options = {}) {
       notes: `[IndiaMART Enquiry]\nQuery ID: ${strQueryId || 'N/A'}\nTime: ${item.QUERY_TIME || item.query_time || 'N/A'}\nProduct: ${item.QUERY_PRODUCT_NAME || item.product_name || 'N/A'}\nMessage: ${item.QUERY_MESSAGE || item.ENQ_MESSAGE || item.query_message || 'N/A'}${item.SENDER_ADDRESS ? `\nAddress: ${item.SENDER_ADDRESS}` : ''}`,
     };
 
-    const ingestionResult = ingestLeadRecord(leadPayload);
+    const ingestionResult = ingestWithAttribution(leadPayload);
     if (ingestionResult.created) {
       createdCount++;
       processed.push({
@@ -993,7 +1140,9 @@ async function runIndiaMartPollerSweep() {
   if (!config.indiamart_api_key) {
     return null; // Silent no-op when not configured
   }
+  if (integrationHealth.isDisabled('indiamart')) return { skipped: 'switched off by the Super Admin' };
   const result = await executeIndiaMartPoll({ apiKey: config.indiamart_api_key });
+  integrationHealth.record('indiamart', !!(result && result.success), result && result.success ? `pull succeeded (${Number(result.polled) || 0} received)` : `pull failed: ${(result && result.error) || 'unknown'}`);
   if (result.success) {
     console.log(`[indiamart-poller] Sweep executed: polled=${result.polled}, created=${result.created}, duplicates=${result.duplicates}`);
   }
@@ -1001,11 +1150,24 @@ async function runIndiaMartPollerSweep() {
 }
 
 // POST /api/leads/webhook/indiamart/poll & GET /api/leads/webhook/indiamart/poll — IndiaMART CRM Pull API Poller
-// Requires shared secret in production and disables injected mock_response outside test/dev.
-router.all('/indiamart/poll', (req, res, next) => {
-  if (IS_PRODUCTION) return checkSecret(req, res, next);
-  return next();
-}, async (req, res) => {
+// Triggered periodically by the server (runIndiaMartPollSweep, no HTTP), or by hand.
+// 23 Dec 2026 (Inside Sales audit DEF-IS-01): a manual poll needs the webhook shared secret (server-to-server) or a
+// signed-in Super Admin / IT Administrator; anyone else gets 401 / 403 before anything runs. mock_response (sample
+// IndiaMART data for the automated tests) is honoured only on a test server (NODE_ENV=test): in production it is
+// refused, so nobody can inject invented enquiries through this address.
+function indiaMartPollAuth(req, res, next) {
+  const provided = req.header('X-Webhook-Secret') || (req.header('Authorization') && req.header('Authorization').replace(/^Bearer\s+/i, ''));
+  if (WEBHOOK_SECRET && provided && secretMatches(provided)) return next();
+  return require('../middleware/auth').requireAuth(req, res, () => {
+    if (req.user && ['super_admin', 'crm_admin'].includes(req.user.tier)) return next();
+    return res.status(403).json({ error: 'Only the Super Admin or the IT Administrator can run the IndiaMART poll', code: 'INDIAMART_POLL_FORBIDDEN' });
+  });
+}
+router.all('/indiamart/poll', indiaMartPollAuth, async (req, res) => {
+  const mockGiven = (req.body && req.body.mock_response !== undefined) || (req.query && req.query.mock_response !== undefined);
+  if (mockGiven && process.env.NODE_ENV !== 'test') {
+    return res.status(400).json({ error: 'Sample IndiaMART data is accepted only on a test server', code: 'MOCK_NOT_ALLOWED' });
+  }
   const config = getIntegrationConfig();
   if (!config.indiamart_api_key) {
     return res.status(503).json({
@@ -1015,23 +1177,164 @@ router.all('/indiamart/poll', (req, res, next) => {
     });
   }
 
-  const rawMock = req.body?.mock_response || req.query?.mock_response;
-  if (IS_PRODUCTION && rawMock) {
-    return res.status(403).json({ error: 'mock_response is disabled in production' });
-  }
+  const mockResponse = process.env.NODE_ENV === 'test' ? (req.body?.mock_response || req.query?.mock_response) : undefined;
   const result = await executeIndiaMartPoll({
     apiKey: config.indiamart_api_key,
-    mockResponse: rawMock,
+    mockResponse,
   });
 
   return res.status(result.success ? 200 : (result.configured ? 502 : 503)).json(result);
 });
 
+async function executeBharatMartPoll({ pollUrl, sellerId, pullSecret } = {}) {
+  const settings = require('./settings');
+  const targetUrl = String(pollUrl || process.env.BHARAT_MART_POLL_URL || '').trim();
+  if (!targetUrl) {
+    return {
+      configured: false,
+      service: 'Bharat Mart',
+      success: false,
+      error: 'Bharat Mart polling URL is not configured (set BHARAT_MART_POLL_URL).',
+      polled: 0,
+      created: 0,
+      duplicates: 0,
+      cursor: null,
+      processed: [],
+      timestamp: Date.now(),
+    };
+  }
+
+  let cursor = settings.getSetting('bharatmart_last_cursor', null);
+  let urlObj;
+  try {
+    urlObj = new URL(targetUrl);
+  } catch (err) {
+    return {
+      configured: true,
+      service: 'Bharat Mart',
+      success: false,
+      error: `Invalid Bharat Mart poll URL: ${err.message}`,
+      polled: 0,
+      created: 0,
+      duplicates: 0,
+      cursor,
+      processed: [],
+      timestamp: Date.now(),
+    };
+  }
+
+  if (cursor && !urlObj.searchParams.has('since')) urlObj.searchParams.set('since', String(cursor));
+  if (sellerId && !urlObj.searchParams.has('seller_id')) urlObj.searchParams.set('seller_id', String(sellerId));
+
+  let payload;
+  try {
+    const headers = { Accept: 'application/json' };
+    const authSecret = pullSecret || process.env.BHARAT_MART_PULL_SECRET || WEBHOOK_SECRET;
+    if (authSecret) headers['X-Webhook-Secret'] = authSecret;
+    const response = await fetch(urlObj.toString(), { method: 'GET', headers });
+    const rawText = await response.text();
+    try { payload = JSON.parse(rawText); } catch (_) { payload = {}; }
+    if (!response.ok) {
+      throw new Error(payload.error || `HTTP ${response.status}`);
+    }
+  } catch (err) {
+    return {
+      configured: true,
+      service: 'Bharat Mart',
+      success: false,
+      error: `Failed to fetch from Bharat Mart poll endpoint: ${err.message}`,
+      polled: 0,
+      created: 0,
+      duplicates: 0,
+      cursor,
+      processed: [],
+      timestamp: Date.now(),
+    };
+  }
+
+  const items = Array.isArray(payload.enquiries) ? payload.enquiries : (Array.isArray(payload.items) ? payload.items : []);
+  let createdCount = 0;
+  let duplicateCount = 0;
+  const processed = [];
+
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    const leadPayload = {
+      ...item,
+      source: 'Bharat Mart',
+      seller_id: item.seller_id || payload.seller_id || sellerId || null,
+    };
+    const r = captureLead(leadPayload, 'Bharat Mart', 'bharat_mart');
+    if (r.created) {
+      createdCount++;
+      processed.push({ enquiry_id: item.enquiry_id || item.external_lead_id || null, created: true, duplicate: false, lead_id: r.lead_id });
+    } else if (r.duplicate) {
+      duplicateCount++;
+      processed.push({ enquiry_id: item.enquiry_id || item.external_lead_id || null, created: false, duplicate: true, lead_id: r.lead_id });
+    } else {
+      processed.push({ enquiry_id: item.enquiry_id || item.external_lead_id || null, created: false, error: r.error });
+    }
+  }
+
+  const nextCursor = payload.nextCursor || payload.next_cursor || null;
+  if (nextCursor) {
+    settings.setSetting('bharatmart_last_cursor', String(nextCursor), null);
+    cursor = String(nextCursor);
+  }
+
+  return {
+    configured: true,
+    service: 'Bharat Mart',
+    success: true,
+    polled: items.length,
+    created: createdCount,
+    duplicates: duplicateCount,
+    cursor,
+    processed,
+    timestamp: Date.now(),
+  };
+}
+
+async function runBharatMartPollerSweep() {
+  const pollUrl = process.env.BHARAT_MART_POLL_URL ? String(process.env.BHARAT_MART_POLL_URL).trim() : '';
+  if (!pollUrl) return null;
+  if (integrationHealth.isDisabled('bharat_mart')) return { skipped: 'switched off by the Super Admin' };
+  const result = await executeBharatMartPoll({ pollUrl });
+  integrationHealth.record('bharat_mart', !!(result && result.success), result && result.success ? `pull succeeded (${Number(result.polled) || 0} received)` : `pull failed: ${(result && result.error) || 'unknown'}`);
+  if (result.success) {
+    console.log(`[bharatmart-poller] Sweep executed: polled=${result.polled}, created=${result.created}, duplicates=${result.duplicates}`);
+  }
+  return result;
+}
+
+router.all('/bharatmart/poll', indiaMartPollAuth, async (req, res) => {
+  if (sourceSwitchedOff('bharat_mart', res)) return;
+  const overrideUrl = (req.body && req.body.poll_url) || (req.query && req.query.poll_url);
+  if (overrideUrl && process.env.NODE_ENV !== 'test') {
+    return res.status(400).json({ error: 'Override poll_url is accepted only on a test server', code: 'OVERRIDE_URL_NOT_ALLOWED' });
+  }
+  const pollUrl = (process.env.NODE_ENV === 'test' && overrideUrl) ? overrideUrl : process.env.BHARAT_MART_POLL_URL;
+  if (!pollUrl) {
+    return res.status(503).json({
+      configured: false,
+      service: 'Bharat Mart',
+      error: 'Bharat Mart polling endpoint is not configured on this server (set BHARAT_MART_POLL_URL).',
+    });
+  }
+  const sellerId = (req.body && req.body.seller_id) || (req.query && req.query.seller_id) || undefined;
+  const result = await executeBharatMartPoll({ pollUrl, sellerId });
+  integrationHealth.record('bharat_mart', !!(result && result.success), result && result.success ? `pull succeeded (${Number(result.polled) || 0} received)` : `pull failed: ${(result && result.error) || 'unknown'}`);
+  return res.status(result.success ? 200 : (result.configured ? 502 : 503)).json(result);
+});
+
 module.exports = router;
 module.exports.ingestLeadRecord = ingestLeadRecord;
+module.exports.ingestWithAttribution = ingestWithAttribution;
 module.exports.handleLeadIngestion = handleLeadIngestion;
 module.exports.captureLead = captureLead;
 module.exports.processMetaDelivery = processMetaDelivery;
 module.exports.checkSecret = checkSecret; // reused by /api/marketing-hub/webhooks (13 Dec 2026)
 module.exports.executeIndiaMartPoll = executeIndiaMartPoll;
 module.exports.runIndiaMartPollerSweep = runIndiaMartPollerSweep;
+module.exports.executeBharatMartPoll = executeBharatMartPoll;
+module.exports.runBharatMartPollerSweep = runBharatMartPollerSweep;

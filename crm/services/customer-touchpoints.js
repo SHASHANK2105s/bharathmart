@@ -206,7 +206,9 @@ function notifyCustomer(event, ctx = {}) {
     else if (!validEmail(lead.email)) out.email = { status: 'skipped', reason: 'No e-mail address on the enquiry' };
     else {
       const id = log({ ...base, channel: 'Email', recipient: lead.email.trim(), status: 'queued', delivery_mode: 'email' });
-      out.email = { status: 'sending', to: lead.email.trim() };
+      // 18 Dec 2026 (Batch 1, B5): without an e-mail account nothing can leave this server, so say so at once.
+      out.email = require('./notify').emailConfigured() ? { status: 'sending', to: lead.email.trim() }
+        : { status: 'not_sent', to: lead.email.trim(), reason: 'the e-mail account is not connected on this server' };
       const mail = emailFor(event, vars, fill(ev.text, vars), (ctx.attachments || []).map((f) => ({ name: f.filename, size: f.content ? f.content.length : 0 })));
       delivery = sendEmail({ to: lead.email.trim(), subject, text, html: mail.html, attachments: [...mail.attachments, ...(ctx.attachments || [])], ...require('./notify').replyToFor(eng) })
         .then((r) => { const st = r && r.sent ? 'sent' : (r && r.error ? 'failed' : 'not_sent'); setStatus(id, st, r && r.error); out.email.status = st; if (r && r.mode === 'log') out.email.reason = 'E-mail is not configured on this server (logged only)'; if (r && r.error) out.email.reason = r.error; })
@@ -217,7 +219,7 @@ function notifyCustomer(event, ctx = {}) {
     const wa = waNumber(lead.phone);
     if (!cfg.channels.whatsapp) out.whatsapp = { status: 'off' };
     else if (ctx.skipWhatsApp) out.whatsapp = { status: 'skipped', reason: ctx.skipWhatsApp };
-    else if (NEVER.includes(ctx.disposition)) out.whatsapp = { status: 'skipped', reason: 'Wrong number' };
+    else if (NEVER.includes(ctx.disposition) || lead.disposition === 'wrong_number') out.whatsapp = { status: 'skipped', reason: 'Inside Sales is verifying this number' };
     else if (!wa) out.whatsapp = { status: 'skipped', reason: 'No valid mobile number on the enquiry' };
     else if (process.env.WA_ACCESS_TOKEN && process.env.WA_PHONE_NUMBER_ID) {
       const id = log({ ...base, channel: 'WhatsApp', recipient: wa, status: 'queued', delivery_mode: 'provider' });

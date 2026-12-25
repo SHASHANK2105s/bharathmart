@@ -12,7 +12,10 @@ const TREE_CACHE_KEY = "categories:tree";
 router.get("/", async (_req, res, next) => {
   try {
     const cached = await cacheGet(TREE_CACHE_KEY);
-    if (cached) return res.json(cached);
+    if (cached) {
+      res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+      return res.json(cached);
+    }
 
     const categories = await prisma.category.findMany({
       where: { parentId: null },
@@ -20,6 +23,7 @@ router.get("/", async (_req, res, next) => {
       orderBy: { name: "asc" },
     });
     await cacheSet(TREE_CACHE_KEY, categories, 300); // 5 min
+    res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
     res.json(categories);
   } catch (err) {
     next(err);
@@ -36,6 +40,7 @@ router.get("/:slug", async (req, res, next) => {
       include: { children: true, parent: true },
     });
     if (!category) return res.status(404).json({ error: "Category not found" });
+    res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
     res.json(category);
   } catch (err) {
     next(err);

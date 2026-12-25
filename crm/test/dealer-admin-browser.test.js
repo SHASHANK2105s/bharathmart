@@ -110,8 +110,16 @@ async function run() {
   check('Super Admin: "Dealer portal admin" opens from Panel Control (Dealer / Distributor panel)', menu === true, String(menu));
   await waitFor(() => evaluate(`document.getElementById('view-dealeradmin')?.classList.contains('active') && /Sample Admin Alpha Dealers/.test(document.getElementById('dlaPane')?.textContent || '')`), 'dealer admin', 15000);
   const t = await evaluate(`[...document.querySelectorAll('#dlaTabs .prod-tab')].map((b) => b.textContent.trim())`);
-  check('Super Admin: 7 sections with open counts (duplicate checks, profile changes, messages, spare parts); dealers table with performance', t.length === 7 && t.some((x) => /^Duplicate checks\s*1$/.test(x)) && t.some((x) => /^Profile changes\s*1$/.test(x)) && t.some((x) => /^Spare parts\s*1$/.test(x)) && /Conversion/.test(await pane()), JSON.stringify(t));
+  check('Super Admin: 7 sections with open counts (duplicate checks, profile changes, messages, spare parts); dealers table with performance', t.length === 7 && t.some((x) => /^Duplicate checks\s*1$/.test(x)) && t.some((x) => /^Profile changes\s*1$/.test(x)) && t.some((x) => /^Spare parts\s*1$/.test(x)) && (await pane()).includes('Orders') && !/Conversion|%/.test(await pane()), JSON.stringify(t)); // 23 Dec 2026 (DEF-09): counts, no conversion %
   await shot('dealer-admin-1366.png');
+  // R3-DEF-04 (Antigravity round 3): Settings: the invoice warning reads "Warning:" (no blank symbol) and the
+  // "Reminders and repeat entries" heading starts on its own row below the MFA tick box.
+  await evaluate(`document.querySelector('#dlaTabs [data-tab="settings"]').click(); true`);
+  await waitFor(() => evaluate(`!!document.getElementById('dlaSettings')`), 'settings', 10000);
+  const lay = await evaluate(`(() => { const f = document.getElementById('dlaSettings'); const h = [...f.querySelectorAll('h3')].find((x) => /Reminders and repeat entries/.test(x.textContent));
+    const mfa = f.querySelector('[name="mfa"]').closest('label'); const w = f.querySelector('.dla-warn');
+    return { below: h.getBoundingClientRect().top >= mfa.getBoundingClientRect().bottom - 1, left: Math.round(h.getBoundingClientRect().left - f.getBoundingClientRect().left), warn: (w && w.textContent || '').slice(0, 9) }; })()`);
+  check('Super Admin settings: invoice warning starts with "Warning:"; the reminders heading is on its own row', lay.below && lay.left < 40 && lay.warn === 'Warning: ', JSON.stringify(lay));
   // duplicate check decision
   await evaluate(`document.querySelector('#dlaTabs [data-tab="claims"]').click(); true`);
   await waitFor(() => evaluate(`!!document.querySelector('#dlaPane [data-act="claim"]')`), 'claims', 10000);
@@ -179,12 +187,19 @@ async function run() {
   await waitFor(() => evaluate(`!!document.querySelector('dialog.dla-dialog[open]')`), 'spare dialog', 5000);
   await dialog({ status: 'stock_checked', note: 'One in stock at Bengaluru' });
   await waitFor(() => db.prepare("SELECT status FROM dealer_requests WHERE id = ?").get(sp.body.id).status === 'stock_checked', 'spare status saved', 10000);
-  check('Stores: "Dealer spare requests" on the Spare Parts screen opens only the spare queue; a status change reaches the dealer', JSON.stringify(stTabs) === JSON.stringify(['spares']), JSON.stringify(stTabs));
+  // D-2 (19 Dec): Stores also answer spare-parts dealer questions, so Messages sits beside Spares; no other dealer screens.
+  check('Stores: "Dealer spare requests" on the Spare Parts screen opens the spare queue (plus spare-parts messages, D-2); a status change reaches the dealer', JSON.stringify(stTabs) === JSON.stringify(['messages', 'spares']), JSON.stringify(stTabs));
   check('Stores: the dealer is told about the new status', notes(DA, 'Spare parts request%Stock checked%') === 1);
 
-  // a salesperson without Dealer management edit gets no admin
+  // a salesperson without Dealer management edit gets no admin. Owner decision D-2 (19 Dec):
+  // an assigned Sales Engineer may open the overview only to answer their own dealers' messages.
   const seOv = await json('GET', '/api/dealer-admin/overview', null, SE);
-  check('A Sales Engineer cannot use the dealer admin API', seOv.status === 403, String(seOv.status));
+  const seClaims = await json('GET', '/api/dealer-admin/claims', null, SE);
+  const seCan = (seOv.body && seOv.body.can) || {};
+  check('A Sales Engineer cannot manage dealers (D-2: may only answer their own dealer messages)',
+    seOv.status === 200 && seCan.manage === false && seCan.answer === true && seCan.claims !== true
+      && !((seOv.body && seOv.body.dealers) || []).length && seClaims.status === 403,
+    JSON.stringify({ ov: seOv.status, can: seCan, dealers: ((seOv.body && seOv.body.dealers) || []).length, claims: seClaims.status }));
 }
 
 run().catch((err) => check('harness execution', false, err.stack || err.message)).finally(async () => {

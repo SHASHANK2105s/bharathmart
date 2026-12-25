@@ -216,6 +216,8 @@
     const aside = $('enqSecAssign'); if (aside) aside.hidden = !show;
     const st = $('enqStepAssign'); if (st) st.hidden = !show;
     $('modalEnquiry').classList.toggle('enq-no-assign', !show);
+    // 18 Dec 2026 (Batch 1, B19): the steps are numbered as shown (1 to 4 when the Assignment step is hidden).
+    let no = 0; document.querySelectorAll('#modalEnquiry .enq-step').forEach((b) => { const t = b.querySelector('b'); if (!b.hidden && t) { no += 1; t.textContent = t.textContent.replace(/^\d+\./, `${no}.`); } });
     activate('enqSecCustomer');
     const main = document.querySelector('#modalEnquiry .enq-new-main'); if (main) main.scrollTop = 0;
     restoreDraft(); cities(); paintAssign(); count('f_notes', 500); count('f_assign_reason', 250);
@@ -251,6 +253,38 @@
     const draft = $('enqSaveDraft'); if (draft) draft.addEventListener('click', saveDraft);
     return true;
   }
+  // ---------- after saving (23 Dec 2026, Inside Sales Batch C, DEF-IS-30): what happened and what comes next, in one place.
+  function resultFacts(r) {
+    const id = r.id || r.service_complaint_id || '';
+    const when = (ms) => (ms ? new Date(Number(ms)).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '');
+    if (r.routed_to === 'service_desk') return { id, tone: 'info', result: 'Sent to the Service Desk', who: `Service request ${r.service_complaint_id || id}`, next: 'The Support / Service Coordinator of the state takes it from here. Inside Sales does no technical work.' };
+    if (r.routed_to === 'amc_desk') return { id, tone: 'info', result: 'Sent to the AMC desk', who: 'AMC Coordinator of the state', next: 'The AMC Coordinator replies to the customer. Nothing more is needed from you.' };
+    if (r.routed_to === 'review_queue') return { id, tone: 'warn', result: 'Waiting: request type to confirm', who: 'Not assigned yet', next: 'Confirm Sales, Service or AMC in the Dashboard › Action Queue › Request type.' };
+    if (r.held_for_duplicate_review) return { id, tone: 'warn', result: 'Held for duplicate review', who: `Same customer as ${r.possible_duplicate_of || 'an existing enquiry'}`, next: 'Decide in the Dashboard › Action Queue › Possible duplicate (release, link, confirm or keep pending, with a reason).' };
+    if (r.sent_to_desk) return { id, tone: 'info', result: 'Sent to the Enquiry Desk', who: r.owner_name || 'Not assigned yet', next: r.message || 'Inside Sales assigns it.' };
+    if (r.owner_id) return { id, tone: 'ok', result: String(r.assignment_method || '').toLowerCase() === 'manual' ? 'Assigned to the engineer you chose' : 'Assigned automatically', who: r.owner_name || `Sales Engineer ${r.owner_id}`,
+      next: `${r.owner_name || 'The Sales Engineer'} makes the first contact${r.sla_deadline ? ` by ${when(r.sla_deadline)}` : ''}. Follow it in Follow-ups & SLA; you are told if it becomes overdue.` };
+    return { id, tone: 'warn', result: 'Not assigned yet', who: r.assignment_failure_reason || 'No eligible Sales Engineer is available right now.', next: 'The CRM retries automatically when an eligible engineer checks in. It stays in the Dashboard › Action Queue › Unassigned until then; you can assign it there with a reason.' };
+  }
+  window.enqShowResult = function (r) {
+    const u = me(); if (!r || !u || u.tier !== 'inside_sales') return false;
+    const f = resultFacts(r);
+    document.getElementById('enqResult')?.remove();
+    const ov = document.createElement('div'); ov.id = 'enqResult'; ov.className = 'enq-result-ov';
+    ov.innerHTML = `<section class="enq-result enq-result-${f.tone}" role="dialog" aria-modal="true" aria-labelledby="enqResultH"><header><span class="enq-result-ico" aria-hidden="true">${f.tone === 'ok' ? '&#10003;' : '!'}</span><div><h2 id="enqResultH">Enquiry created</h2><p>${esc(f.id)}</p></div></header>
+      <dl><dt>Enquiry ID</dt><dd data-er="id">${esc(f.id)}</dd><dt>Assignment</dt><dd data-er="result">${esc(f.result)}</dd><dt>${r.owner_id ? 'Sales Engineer' : 'Reason'}</dt><dd data-er="who">${esc(f.who)}</dd><dt>Next action</dt><dd data-er="next">${esc(f.next)}</dd></dl>
+      <footer>${r.id && !r.routed_to ? '<button type="button" class="btn btn-ghost" data-er-open>Open enquiry</button>' : ''}<button type="button" class="btn btn-ghost" data-er-new>New enquiry</button><button type="button" class="btn btn-primary" data-er-done>Done</button></footer></section>`;
+    document.body.appendChild(ov);
+    const close = () => ov.remove();
+    ov.addEventListener('click', (e) => { if (e.target === ov) close(); });
+    ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+    ov.querySelector('[data-er-done]').onclick = close;
+    ov.querySelector('[data-er-new]').onclick = () => { close(); const b = $('newEnquiryBtn2'); if (b) b.click(); };
+    const o = ov.querySelector('[data-er-open]'); if (o) o.onclick = () => { close(); if (typeof window.deskOpenLead === 'function') window.deskOpenLead(r.id); };
+    setTimeout(() => { const d = ov.querySelector('[data-er-done]'); if (d) d.focus(); }, 0);
+    return true;
+  };
+
   function start() { if (wire()) return; let n = 0; const t = setInterval(() => { if (wire() || ++n > 40) clearInterval(t); }, 250); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

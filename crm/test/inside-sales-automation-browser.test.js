@@ -3,6 +3,7 @@
 /**
  * Startup Inside Sales automation (13 Dec 2026), headless Chrome against a throw-away copy of the automation preview
  * (scripts/inside-sales-automation-preview.js on a free port, isolated DB, fictional data, nothing sent).
+ * Isolated: the preview is loaded in this process and calls tb.setup({ isolate: true }) + tb.initIsolatedDb().
  * Screens: New Enquiry machine options + state-only engineer list, Assignment & Routing (filters, pending attempts,
  * workload, fallback / general tabs, readable reasons), Reports rule section, Super Admin fallback switch + held preview,
  * coverage editor "Accept General / Unknown Machine Enquiries", Sales Engineer customer card facts + update + referrals.
@@ -56,15 +57,20 @@ async function loginAs(email) {
   await sleep(800);
   for (let i = 0; i < 15; i += 1) { if (await ev(`(() => { const b = document.querySelector('button[data-a="0"]'); if (b && b.offsetParent) { b.click(); return true; } return false; })()`)) break; await sleep(150); }
 }
-async function nav(view) { await ev(`document.querySelector('#shdNav [data-shd-view="${view}"]').click()`); await sleep(900); }
+// 23 Dec 2026 (Batch C): Exception Queues and Assignment & Routing moved into the Dashboard (no menu item of their own);
+// the same sections open through the panel, as the Dashboard buttons do.
+async function nav(view) { await ev(`(() => { const b = document.querySelector('#shdNav [data-shd-view="${view}"]'); if (b) { b.click(); return true; } const m = /^isp>(.+)$/.exec(${JSON.stringify(view)}); if (m && window.tpPanel && window.tpPanel.isp) { window.tpPanel.isp.open(m[1]); return true; } throw new Error('no menu item ${view}'); })()`); await sleep(900); }
 const text = (sel) => ev(`(() => { const e = document.querySelector(${J(sel)}); return e ? e.innerText : ''; })()`);
 const realProblems = () => problems.filter((p) => !/favicon|\/api\/notifications\/stream/.test(p));
 
 async function run() {
   const port = await freePort();
-  preview = spawn(process.execPath, [path.join(REPO, 'scripts', 'inside-sales-automation-preview.js')], { cwd: REPO, env: { ...process.env, PREVIEW_PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
-  let log = ''; preview.stdout.on('data', (d) => { log += d; }); preview.stderr.on('data', (d) => { log += d; });
-  await waitFor(() => /PREVIEW READY/.test(log) || /Error/.test(log), 'preview ready', 240000);
+  // 23 Dec 2026 (Inside Sales Batch C): isolated in this process. The preview calls tb.setup({ isolate: true }) and
+  // tb.initIsolatedDb() (a throw-away database with fictional records) and its server is stopped at the end.
+  process.env.PREVIEW_PORT = String(port);
+  preview = require(path.join(REPO, 'scripts', 'inside-sales-automation-preview.js'));
+  let log = ''; const origLog = console.log; console.log = (...a) => { log += `${a.join(' ')}\n`; };
+  try { await preview.start(); } catch (e) { log += String(e && e.stack || e); } finally { console.log = origLog; }
   if (!/PREVIEW READY/.test(log)) throw new Error(`preview failed: ${log.slice(-600)}`);
   base = `http://127.0.0.1:${port}`;
   check('setup: demo preview seeded every scenario (17 demo enquiries)', (log.match(/ENQ-00\d\d/g) || []).length >= 17);
@@ -186,22 +192,24 @@ async function run() {
   /* ===================================================== Sales Engineer: customer card */
   await loginAs('se-b.auto@technopac.test');
   await ev(`window.openCustomerCard('ENQ-0001')`);
-  await waitFor(() => ev(`!!document.querySelector('[data-city-fact]')`), 'customer card', 20000);
+  // Since Sales Engineer Batch 2 "Open" is the customer window: these facts are on its Customer tab.
+  const openCust = async (label) => { await waitFor(() => ev(`(() => { const t = document.getElementById('qqWsTab-cust'); if (!t) return false; t.click(); const f = document.querySelector('#qqWsPane-cust [data-city-fact]'); return !!(f && f.offsetParent); })()`), label, 20000); };
+  await openCust('customer window, Customer tab');
   await sleep(500);
   check('SE card: machine requirement "Not Sure / Need Guidance" is shown', /Not Sure \/ Need Guidance/.test(await text('[data-mreq]')));
   check('SE card: "City: Not provided" and the assignment basis (state-level fallback) are shown', /City: Not provided/.test(await text('[data-city-fact]')) && /State-Level Fallback/i.test(await text('[data-basis-fact]')), await text('[data-basis-fact]'));
-  check('SE card: "Update details from the customer" form and + AMC Request / + Spare Parts Request buttons', await ev(`!!document.getElementById('sewUpdF') && !!document.querySelector('[data-ref="amc"]') && !!document.querySelector('[data-ref="spares"]')`));
-  await ev(`document.getElementById('sewUpd').open = true`); await sleep(200);
+  check('SE card: "Correct the customer details" form and the AMC / Spare parts buttons', await ev(`!!document.getElementById('qqWsUpdF') && !!document.querySelector('#qqWsAfter [data-ref="amc"]') && !!document.querySelector('#qqWsAfter [data-ref="spares"]')`));
+  await ev(`document.getElementById('qqWsUpd').open = true`); await sleep(200);
   await shot('06-se-card-facts-update.png');
-  await ev(`document.querySelector('[data-ref="spares"]').click()`); await sleep(300);
-  check('SE card: + Spare Parts Request opens a short form (not sent in this read-only check)', await ev(`[...document.querySelectorAll('.sew-ref-f')].some((f) => f.offsetParent)`));
+  await ev(`document.querySelector('#qqWsAfter [data-ref="spares"]').click()`); await sleep(300);
+  check('SE card: Spare parts opens a short form (not sent in this read-only check)', await ev(`(() => { const f = document.getElementById('qqWsRefF'); return !!(f && f.offsetParent); })()`));
   await shot('07-se-card-spares-form.png');
   check('Sales Engineer B screens: no uncaught errors or server errors', realProblems().length === 0, J(realProblems()));
   await loginAs('se-c.auto@technopac.test');
   await ev(`window.openCustomerCard('ENQ-0007')`);
-  await waitFor(() => ev(`!!document.querySelector('[data-city-fact]')`), 'name-missing card', 20000);
+  await openCust('name-missing customer window');
   await sleep(400);
-  check('SE card: an automated enquiry without a name says "Customer name not provided"', /Customer name not provided/.test(await text('[data-city-fact]')), await text('[data-city-fact]'));
+  check('SE card: an automated enquiry without a name says "Customer name not provided"', /Customer name not provided/.test(await text('#qqWsPane-cust [data-name-fact]')), await text('#qqWsPane-cust [data-name-fact]'));
   await shot('08-se-card-name-not-provided.png');
   check('Sales Engineer C screens: no uncaught errors or server errors', realProblems().length === 0, J(realProblems()));
 }
@@ -209,7 +217,7 @@ async function run() {
 run().catch((err) => check('harness execution', false, err.stack || err.message)).finally(async () => {
   try { if (ws) ws.close(); } catch (_) { /* ignore */ }
   try { if (chrome) chrome.kill(); } catch (_) { /* ignore */ }
-  try { if (preview) preview.kill(); } catch (_) { /* ignore */ }
+  try { if (preview) await preview.stop(); } catch (_) { /* ignore */ }
   const passed = results.filter(Boolean).length;
   console.log(`\nScreenshots: ${SHOTS}`);
   console.log(`TOTAL: ${results.length} | PASSED: ${passed} | FAILED: ${results.length - passed}`);

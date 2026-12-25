@@ -138,7 +138,7 @@ let amcTermsReady = false;
 function ensureAmcTerms() {
   if (amcTermsReady) return;
   const cols = db.prepare('PRAGMA table_info(amc)').all().map((c) => c.name);
-  [['amc_value', 'REAL'], ['coverage', 'TEXT'], ['billing', 'TEXT'], ['amc_notes', 'TEXT'], ['created_by', 'INTEGER']].forEach(([c, t]) => { if (!cols.includes(c)) db.exec(`ALTER TABLE amc ADD COLUMN ${c} ${t}`); });
+  [['amc_value', 'REAL'], ['coverage', 'TEXT'], ['billing', 'TEXT'], ['amc_notes', 'TEXT'], ['created_by', 'INTEGER'], ['payment_before_visit', 'INTEGER NOT NULL DEFAULT 0']].forEach(([c, t]) => { if (!cols.includes(c)) db.exec(`ALTER TABLE amc ADD COLUMN ${c} ${t}`); });
   amcTermsReady = true;
 }
 function saveAmcTerms(id, body, userId) {
@@ -147,6 +147,9 @@ function saveAmcTerms(id, body, userId) {
   const notes = String((body && body.notes) || '').replace(/[<>]/g, '').trim().slice(0, 300);
   db.prepare('UPDATE amc SET amc_value = ?, coverage = ?, billing = ?, amc_notes = ?, created_by = COALESCE(created_by, ?) WHERE id = ?')
     .run(v > 0 ? v : null, AMC_COVERAGE[body && body.coverage] ? body.coverage : null, AMC_BILLING[body && body.billing] ? body.billing : null, notes || null, userId || null, id);
+  // 21 Dec 2026 (owner decision 2.11-2): "payment before the maintenance visit" is a term of the approved contract. Only such a
+  // contract can hold its visits for an unpaid instalment, and only while the Super Admin's switch is on (default off).
+  if (body && body.payment_before_visit !== undefined) db.prepare('UPDATE amc SET payment_before_visit = ? WHERE id = ?').run([true, 1, '1', 'true', 'yes'].includes(body.payment_before_visit) ? 1 : 0, id);
 }
 // POST /api/amc/:id/send-customer (1 Dec 2026, owner: "it should send the AMC to the customer properly"): the AMC's
 // details to the customer by e-mail (when on file) with a ready WhatsApp text for the salesman.
@@ -173,6 +176,13 @@ function tellSuperAdmins(type, entityId, leadId, title, message) {
 }
 // GET /api/amc/mine-overview: needs an AMC (my won orders without one), active contracts (days left, visits done,
 // value, coverage), renewals due (within 60 days or expired), plus the coverage / billing choices.
+function machineDelivered(o) {
+  if (Number(o.installation_completed_at) > 0) return true;
+  if (['Installed', 'After Sales Service', 'Installation'].includes(o.stage)) return true; // Installation starts after the machine arrives
+  // 23 Dec 2026 (owner decision G): the official delivery recorded by Dispatch (services/delivery.js). A dealer's own
+  // acknowledgement no longer counts; confirmations made before this change were carried over as delivery records.
+  try { return require('../services/delivery').isDelivered(o); } catch (_) { return false; }
+}
 router.get('/mine-overview', (req, res) => {
   if (!checkModulePermission(req.user, 'amc_management', 'V')) return res.status(403).json({ error: 'Your role tier is not permitted to view AMC contracts' });
   ensureAmcTerms();
@@ -182,8 +192,13 @@ router.get('/mine-overview', (req, res) => {
   const now = Date.now(); const DAY = 86400000;
   const contracted = new Set(db.prepare('SELECT order_id FROM amc').all().map((r) => r.order_id));
   const need = [];
+  // 18 Dec 2026 (Batch 1, B13): an AMC is offered only for a machine the customer already has, and not while a request for
+  // it is open on the AMC desk (a request names its order; one without an order covers the customer).
+  const asked = new Set(); const askedLead = new Set();
+  try { db.prepare("SELECT order_id, lead_id FROM amc_requests WHERE status = 'pending'").all().forEach((r) => { if (r.order_id) asked.add(r.order_id); else askedLead.add(r.lead_id); }); } catch (_) { /* created with the first request */ }
   for (const o of db.prepare("SELECT * FROM orders WHERE COALESCE(completion_status, '') <> 'cancelled' ORDER BY order_date DESC").all()) {
     const l = byId.get(o.lead_id); if (!l || contracted.has(o.id)) continue;
+    if (!machineDelivered(o) || asked.has(o.id) || askedLead.has(o.lead_id)) continue;
     const net = Number(o.net_amount) || 0;
     need.push({ order_id: o.id, lead_id: l.id, customer: l.name || '', company: l.company || '', phone: l.phone || '', machine: o.item || '', stage: o.stage || '',
       installed_at: Number(o.installation_completed_at) || null, order_value: net, suggested_low: Math.round(net * 0.08 / 1000) * 1000, suggested_high: Math.round(net * 0.12 / 1000) * 1000 });
@@ -195,8 +210,9 @@ router.get('/mine-overview', (req, res) => {
     const days = Math.ceil((Number(a.expiry_date) - now) / DAY);
     contracts.push({ id: a.id, order_id: a.order_id, lead_id: l.id, customer: l.name || '', company: l.company || '', phone: l.phone || '', machine: a.item || '',
       start: Number(a.start_date), expiry: Number(a.expiry_date), days_left: days, state: days < 0 ? 'expired' : days <= 60 ? 'renewal_due' : 'active',
+      visits_per_year: Number(a.visits_per_year) || 4, duration_months: Math.round((Number(a.expiry_date) - Number(a.start_date)) / (30.44 * DAY)) || 12,
       visits_total: v.total || 0, visits_done: v.done || 0, next_visit: v.next || null, value: a.amc_value != null ? Number(a.amc_value) : null,
-      coverage: a.coverage || null, billing: a.billing || null, renewal_disposition: a.renewal_disposition || null, renewed_from: a.renewed_from_id || null });
+      coverage: a.coverage || null, billing: a.billing || null, payment_before_visit: a.payment_before_visit ? 1 : 0, renewal_disposition: a.renewal_disposition || null, renewed_from: a.renewed_from_id || null });
   }
   res.json({ need, contracts, counts: { need: need.length, active: contracts.filter((c) => c.state === 'active').length, renewal_due: contracts.filter((c) => c.state !== 'active').length },
     coverage: AMC_COVERAGE, billing: AMC_BILLING });
@@ -211,7 +227,7 @@ router.get('/', (req, res) => {
     LEFT JOIN leads l ON l.id = a.lead_id
     ORDER BY a.expiry_date ASC
   `).all();
-  const allLeads = visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user);
+  const allLeads = require('./leads').readVisibleLeads(req.user, 'rowid');
   const visibleLeadIds = new Set(allLeads.map((l) => l.id));
   rows = rows.filter((a) => visibleLeadIds.has(a.lead_id));
 
@@ -290,14 +306,27 @@ router.patch('/:id/renewal-disposition', (req, res) => {
 // workload-balanced Service Engineer in the customer's state (never the salesperson), falling
 // back to the lead's own owner only if no service staffing exists yet for that state so this
 // never blocks AMC creation/renewal outright.
+// 21 Dec 2026 (owner decision 2.11-1): the CRM no longer gives the visits to an engineer by itself. It recommends an
+// eligible Service Engineer with the same scoring as service tickets (services/service-recommend.js: state, territory,
+// machine skills, duty / leave, lowest workload) and asks the state's Service Manager to confirm. The visits stay
+// unassigned until a person assigns them (PATCH /visits/:id/reassign; the first assignment covers every open visit of
+// the contract). Returns null: no engineer is assigned here.
 function assignAndGenerateVisits(amc, lead, isRenewal) {
-  const serviceEngineer = pickLeastLoadedStaff(null, stateServiceStaffIds(lead.state, lead.product));
-  const visitOwnerId = serviceEngineer ? serviceEngineer.id : (lead.owner_id || null);
-  generateVisits(amc, visitOwnerId);
-  if (serviceEngineer) markAssigned(serviceEngineer.id);
-  const firstVisit = db.prepare('SELECT * FROM service_visits WHERE amc_id = ? ORDER BY scheduled_date ASC LIMIT 1').get(amc.id);
-  if (firstVisit && visitOwnerId) notifyServiceVisitOwner(firstVisit, visitOwnerId, isRenewal);
-  return visitOwnerId;
+  generateVisits(amc, null);
+  ensureOverdueCol();
+  let rec = null; let reason = null;
+  try {
+    const r = require('../services/service-recommend').recommend({ state: lead.state, city: lead.city, product: lead.product || amc.item, lead_id: lead.id, priority: 'normal', owner_id: null });
+    rec = r.engineer; reason = r.reason;
+  } catch (e) { reason = 'The CRM could not work out a recommendation'; }
+  db.prepare('UPDATE service_visits SET recommended_engineer_id = ? WHERE amc_id = ? AND owner_id IS NULL').run(rec ? rec.id : null, amc.id);
+  try {
+    const core = require('../services/service-ops-core');
+    core.ringOnce(core.managersFor(lead.state), `amc-engineer:${amc.id}`, `Confirm the engineer for AMC ${amc.id}`,
+      `${lead.company || lead.name || 'Customer'}${isRenewal ? ' (renewed contract)' : ''}: ${rec ? `the CRM recommends ${rec.name} (${(rec.why || []).slice(0, 3).join(', ')})` : reason || 'no engineer can be recommended'}. Assign the maintenance visits on the AMC Desk.`, lead.id);
+  } catch (_) { /* a notice never blocks the contract */ }
+  audit(null, 'amc_engineer_recommended', 'amc', amc.id, { recommended_engineer_id: rec ? rec.id : null, reason: rec ? null : reason, renewal: !!isRenewal });
+  return null;
 }
 
 // AMC contracts are only created against a won order (the lead's pipeline outcome, not the order's fulfillment stage).
@@ -325,6 +354,30 @@ function createAmcHandler(req, res) {
   if (existingAmc) {
     return res.status(409).json({ error: 'An AMC contract already exists for this order', existing_amc_id: existingAmc.id });
   }
+  // 21 Dec 2026 (owner decision D8): no contract is active without an authorised approval AND the customer's acceptance.
+  //  - without the AMC Approve right this call never activates: a Sales Engineer's becomes a request for the AMC desk, an
+  //    AMC desk / management user's becomes a prepared contract waiting for approval (202 in both cases);
+  //  - an approver recording an already signed contract approves it by doing so, and must say how the customer accepted.
+  let acceptance = null;
+  if (!req.fromApprovedRequest) {
+    ensureAmcStages();
+    if (!canApproveAmc(req.user, lead.state)) {
+      let r = db.prepare("SELECT * FROM amc_requests WHERE order_id = ? AND status = 'pending'").get(order_id);
+      const desk = isAmcDesk(req.user);
+      if (!r || !desk) {
+        const made = createAmcRequestRecord(req.user, req.body || {}, { scopeChecked: true });
+        if (made.status >= 300) return res.status(made.status).json(made.body);
+        const b = req.body || {};
+        db.prepare('UPDATE amc_requests SET terms_json = ? WHERE id = ?').run(JSON.stringify({ start_date: b.start_date || null, billing: AMC_BILLING[b.billing] ? b.billing : null, payment_before_visit: b.payment_before_visit }), made.body.id);
+        r = db.prepare('SELECT * FROM amc_requests WHERE id = ?').get(made.body.id);
+      }
+      if (!desk) return res.status(202).json({ ok: true, request_id: r.id, stage: 'requested', stage_label: 'With the AMC desk', snapshot: amcRequestSnapshot(r.order_id) });
+      const out = prepareAmcRequest(r, req.user, req.body || {});
+      return res.status(out.status).json(out.body);
+    }
+    acceptance = acceptanceFrom(req.body);
+    if (acceptance.error) return res.status(400).json({ error: acceptance.error, code: 'AMC_ACCEPTANCE_REQUIRED', accept_how: AMC_ACCEPT_HOW });
+  }
   const start = new Date(start_date).getTime();
   const expiry = new Date(start_date);
   expiry.setMonth(expiry.getMonth() + (parseInt(duration_months) || 12));
@@ -335,6 +388,13 @@ function createAmcHandler(req, res) {
     VALUES (@id,@order_id,@lead_id,@item,@start_date,@expiry_date,@visits_per_year)`).run(amc);
   assignAndGenerateVisits(amc, lead, false);
   saveAmcTerms(id, req.body, req.user.id);
+  if (acceptance) {
+    const at = Date.now();
+    db.prepare('UPDATE amc SET approved_by = ?, approved_at = ?, accepted_how = ?, accepted_ref = ?, accepted_at = ? WHERE id = ?').run(req.user.id, at, acceptance.how, acceptance.ref, at, id);
+    // A request that was still open for this machine is answered by this contract.
+    db.prepare("UPDATE amc_requests SET status = 'converted', stage = 'active', amc_id = ?, decided_by = ?, decided_at = ? WHERE order_id = ? AND status = 'pending'").run(id, req.user.id, at, order_id);
+    try { require('../services/amc-payments').sync(); } catch (e) { console.error('[amc] billing schedule', e.message); }
+  }
   { const t = db.prepare('SELECT amc_value, coverage FROM amc WHERE id = ?').get(id);
     tellSuperAdmins('amc_recorded', id, order.lead_id, `AMC recorded: ${id} (${lead.company || lead.name || order.lead_id})`,
       `${req.user.name || 'A user'} recorded an AMC for order ${order_id}${t.amc_value ? `: ₹${Math.round(t.amc_value).toLocaleString('en-IN')} a year` : ''}${t.coverage ? `, ${AMC_COVERAGE[t.coverage]}` : ''}, ${amc.visits_per_year} visits a year.`); }
@@ -347,61 +407,74 @@ function createAmcHandler(req, res) {
 }
 router.post('/', createAmcHandler);
 
-// Renewal = a NEW amc row for the next contract term, never an edit of the old one — the old
-// row's own visits/history/documents stay exactly as they were, permanently queryable.
-// Management tiers or the AMC's own salesperson may renew (mirrors who can log a renewal call
-// today via /renewal-disposition). Defaults: start_date = the old contract's own expiry_date
-// (back-to-back terms, no gap) and visits_per_year = the old contract's own value, so a plain
-// `POST /:id/renew` with no body still does the sensible thing.
+// Renewal = a NEW amc row for the next contract term, never an edit of the old one - the old row's own visits, history and
+// documents stay exactly as they were, permanently queryable.
+// 21 Dec 2026 (owner decision): a renewal needs an authorised approval AND the customer's acceptance, like a new contract.
+// This route therefore never renews by itself: the customer's own salesperson raises a renewal request, the AMC desk and
+// management prepare the renewal, and only an approved renewal the customer accepted is activated
+// (services/amc-coordinator-panel.js renewEntry / activateAccepted).
 function renewHandler(req, res) {
-  // 1 Dec 2026 (owner): the salesman records and renews AMCs for his own customers (was read-only); the owner check below
-  // still allows only this AMC's own salesperson or management.
   const amc = db.prepare('SELECT * FROM amc WHERE id = ?').get(req.params.id);
   if (!amc) return res.status(404).json({ error: 'AMC not found' });
   if (!amcVisible(amc, req.user)) return res.status(403).json({ error: 'This AMC is outside your access scope' });
   const isManagement = req.user.role === 'admin' || AMC_MGMT_TIERS.includes(req.user.tier);
   const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(amc.lead_id);
-  if (!isManagement && lead.owner_id !== req.user.id) {
-    return res.status(403).json({ error: 'Only this AMC\'s own salesperson or a management tier may renew it' });
+  if (!isManagement && (!lead || Number(lead.owner_id) !== Number(req.user.id))) {
+    return res.status(403).json({ error: 'Only this AMC\'s own salesperson or a management tier may ask for its renewal' });
   }
-  if (amc.status === 'renewed') {
-    const existing = db.prepare('SELECT id FROM amc WHERE renewed_from_id = ?').get(amc.id);
-    return res.status(409).json({ error: 'This AMC has already been renewed', renewed_into: existing ? existing.id : null });
+  try {
+    const out = require('../services/amc-coordinator-panel').renewEntry(req.user, amc, req.body || {});
+    res.status(out.status).json(out.body);
+  } catch (e) {
+    if (e.status) return res.status(e.status).json({ error: e.message, ...(e.extra || {}) });
+    console.error('[amc renew]', e.message); res.status(500).json({ error: 'Could not start the renewal' });
   }
-  if (amc.status === 'cancelled') return res.status(409).json({ error: 'A cancelled AMC cannot be renewed' });
-  // 4 Dec 2026 (spec 2.11 s1/s5/s12): the AMC Coordinator never sets renewal prices or terms. A coordinator renews only
-  // on a renewal proposal that was approved and accepted by the customer, and always on exactly those terms.
-  if (req.user.tier === 'amc_coordinator') {
-    const terms = require('../services/amc-coordinator-panel').approvedTermsFor(amc.id);
-    if (!terms) return res.status(403).json({ error: 'Renewal needs a proposal approved by the Service Manager / management and accepted by the customer', code: 'AMC_RENEWAL_NEEDS_APPROVED_PROPOSAL' });
-    req.body = { ...(req.body || {}), duration_months: terms.duration_months, visits_per_year: terms.visits_per_year, amc_value: terms.amc_value, coverage: terms.coverage, billing: undefined };
+}
+const istDayOf = (ms) => new Date(Number(ms) + 5.5 * 3600000).toISOString().slice(0, 10);
+/** Why this contract cannot be renewed from `startDay` (YYYY-MM-DD), or null: never twice, never overlapping. */
+function renewalBlock(amc, startDay) {
+  const into = db.prepare('SELECT id FROM amc WHERE renewed_from_id = ?').get(amc.id);
+  if (amc.status === 'renewed' || into) return { status: 409, error: 'This AMC has already been renewed', extra: { renewed_into: into ? into.id : null } };
+  if (amc.status === 'cancelled') return { status: 409, error: 'A cancelled AMC cannot be renewed' };
+  if (startDay && startDay < istDayOf(amc.expiry_date)) return { status: 400, error: `The renewal cannot start before the present contract ends (${istDayOf(amc.expiry_date)})`, extra: { code: 'AMC_RENEWAL_OVERLAP' } };
+  if (startDay && amc.order_id) {
+    const other = db.prepare("SELECT id, expiry_date FROM amc WHERE order_id = ? AND id != ? AND status = 'active'").all(amc.order_id, amc.id).find((o) => istDayOf(o.expiry_date) > startDay);
+    if (other) return { status: 409, error: `This machine is already covered by contract ${other.id}`, extra: { code: 'AMC_RENEWAL_OVERLAP', existing_amc_id: other.id } };
   }
-
-  const { start_date, duration_months, visits_per_year } = req.body;
-  const start = start_date ? new Date(start_date).getTime() : amc.expiry_date;
-  const expiry = new Date(start);
-  expiry.setMonth(expiry.getMonth() + (parseInt(duration_months) || 12));
-
-  const id = nextAmcId();
-  const newAmc = {
-    id, order_id: amc.order_id, lead_id: amc.lead_id, item: amc.item, start_date: start, expiry_date: expiry.getTime(),
-    visits_per_year: parseInt(visits_per_year) || amc.visits_per_year, renewed_from_id: amc.id,
-  };
-  db.prepare(`INSERT INTO amc (id, order_id, lead_id, item, start_date, expiry_date, visits_per_year, renewed_from_id)
-    VALUES (@id,@order_id,@lead_id,@item,@start_date,@expiry_date,@visits_per_year,@renewed_from_id)`).run(newAmc);
-  db.prepare("UPDATE amc SET status = 'renewed' WHERE id = ?").run(amc.id);
-  ensureAmcTerms();
-  { const old = db.prepare('SELECT amc_value, coverage, billing, amc_notes FROM amc WHERE id = ?').get(amc.id) || {};
-    const b = req.body || {};
-    saveAmcTerms(id, { amc_value: b.amc_value != null && b.amc_value !== '' ? b.amc_value : old.amc_value, coverage: b.coverage || old.coverage, billing: b.billing || old.billing, notes: b.notes != null ? b.notes : old.amc_notes }, req.user.id);
-    const t = db.prepare('SELECT amc_value FROM amc WHERE id = ?').get(id);
-    tellSuperAdmins('amc_recorded', id, amc.lead_id, `AMC renewed: ${amc.id} → ${id} (${lead.company || lead.name || amc.lead_id})`,
-      `${req.user.name || 'A user'} renewed the AMC${t.amc_value ? ` at ₹${Math.round(t.amc_value).toLocaleString('en-IN')} a year` : ''}${old.amc_value && t.amc_value && old.amc_value !== t.amc_value ? ` (was ₹${Math.round(old.amc_value).toLocaleString('en-IN')})` : ''}.`); }
-  const visitOwnerId = assignAndGenerateVisits(newAmc, lead, true);
+  return null;
+}
+/** Creates the next term. Called only with an approved renewal the customer accepted (services/amc-coordinator-panel.js). */
+function activateRenewal(user, amc, terms) {
+  ensureAmcTerms(); ensureAmcStages(); ensureOverdueCol();
+  const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(amc.lead_id) || {};
+  // Back to back with the present contract; a contract that has already ended restarts today, so no past period is billed.
+  const day = terms.start_date || (Number(amc.expiry_date) > Date.now() ? istDayOf(amc.expiry_date) : istDayOf(Date.now()));
+  const start = day === istDayOf(amc.expiry_date) ? Number(amc.expiry_date) : new Date(day).getTime();
+  const expiry = new Date(start); expiry.setMonth(expiry.getMonth() + Number(terms.duration_months));
+  const old = db.prepare('SELECT amc_value, coverage, billing, amc_notes, payment_before_visit FROM amc WHERE id = ?').get(amc.id) || {};
+  const made = db.transaction(() => {
+    const now = db.prepare('SELECT * FROM amc WHERE id = ?').get(amc.id);
+    const block = renewalBlock(now, day); if (block) return { block };
+    const row = { id: nextAmcId(), order_id: amc.order_id, lead_id: amc.lead_id, item: amc.item, start_date: start, expiry_date: expiry.getTime(), visits_per_year: Number(terms.visits_per_year), renewed_from_id: amc.id };
+    db.prepare(`INSERT INTO amc (id, order_id, lead_id, item, start_date, expiry_date, visits_per_year, renewed_from_id)
+      VALUES (@id,@order_id,@lead_id,@item,@start_date,@expiry_date,@visits_per_year,@renewed_from_id)`).run(row);
+    db.prepare("UPDATE amc SET status = 'renewed' WHERE id = ?").run(amc.id);
+    saveAmcTerms(row.id, { amc_value: terms.amc_value, coverage: terms.coverage, billing: terms.billing || old.billing, notes: terms.notes != null ? terms.notes : old.amc_notes,
+      payment_before_visit: terms.payment_before_visit !== undefined && terms.payment_before_visit !== null ? terms.payment_before_visit : (old.payment_before_visit || 0) }, user ? user.id : null);
+    db.prepare('UPDATE amc SET request_id = ?, approved_by = ?, approved_at = ?, accepted_how = ?, accepted_ref = ?, accepted_at = ? WHERE id = ?')
+      .run(terms.renewal_id, terms.approved_by, terms.approved_at, terms.accepted_how, terms.accepted_ref, terms.accepted_at, row.id);
+    return { row };
+  })();
+  if (made.block) return made;
+  const newAmc = made.row; const id = newAmc.id;
+  assignAndGenerateVisits(newAmc, lead, true);
+  try { require('../services/amc-payments').sync(); } catch (e) { console.error('[amc] billing schedule', e.message); }
+  const rs = (v) => Math.round(Number(v)).toLocaleString('en-IN');
+  tellSuperAdmins('amc_recorded', id, amc.lead_id, `AMC renewed: ${amc.id} \u2192 ${id} (${lead.company || lead.name || amc.lead_id})`,
+    `Approved and accepted by the customer${terms.amc_value ? ` at \u20b9${rs(terms.amc_value)} a year` : ''}${old.amc_value && Number(old.amc_value) !== Number(terms.amc_value) ? ` (was \u20b9${rs(old.amc_value)})` : ''}.`);
   if (lead.owner_id) notifyAmcRenewed(newAmc, amc.id, lead.owner_id);
-  audit(req.user.id, 'amc_renewed', 'amc', id, { renewed_from_id: amc.id, expiry_date: newAmc.expiry_date, visit_owner_id: visitOwnerId });
-  require('../services/amc-coordinator-panel').markRenewed(amc.id, id);
-  res.status(201).json({ id, renewed_from_id: amc.id, visit_owner_id: visitOwnerId });
+  audit(user ? user.id : null, 'amc_renewed', 'amc', id, { renewed_from_id: amc.id, expiry_date: newAmc.expiry_date, renewal_id: terms.renewal_id, approved_by: terms.approved_by, accepted_how: terms.accepted_how });
+  return { id, visits: db.prepare('SELECT COUNT(*) n FROM service_visits WHERE amc_id = ?').get(id).n, bills: db.prepare('SELECT COUNT(*) n FROM amc_payments WHERE amc_id = ?').get(id).n };
 }
 router.post('/:id/renew', renewHandler);
 
@@ -417,6 +490,15 @@ router.patch('/:id/status', requireTier(...AMC_MGMT_TIERS), (req, res) => {
   if (req.user.tier === 'amc_coordinator' && !checkModulePermission(req.user, 'amc_management', 'A')) return res.status(403).json({ error: 'Cancelling an AMC contract needs the AMC Approve right', module: 'amc_management' });
   const { status } = req.body;
   if (!['active', 'cancelled'].includes(status)) return res.status(400).json({ error: "status must be 'active' or 'cancelled'" });
+  // 21 Dec 2026 (owner decision): "active" only undoes a cancellation. An expired or renewed contract comes back through an
+  // approved, customer-accepted renewal, never by changing its status.
+  if (status === 'active' && amc.status !== 'active') {
+    if (amc.status !== 'cancelled') return res.status(409).json({ error: `This contract is ${amc.status}. Use a renewal: it needs approval and the customer's acceptance.`, code: 'AMC_RENEWAL_REQUIRED' });
+    const into = db.prepare('SELECT id FROM amc WHERE renewed_from_id = ?').get(amc.id);
+    const other = amc.order_id ? db.prepare("SELECT id FROM amc WHERE order_id = ? AND id != ? AND status = 'active'").get(amc.order_id, amc.id) : null;
+    if (into || other) return res.status(409).json({ error: `This machine is already covered by contract ${(into || other).id}`, code: 'AMC_RENEWAL_OVERLAP' });
+    if (Number(amc.expiry_date) <= Date.now()) return res.status(409).json({ error: 'The term of this contract is over. Use a renewal.', code: 'AMC_RENEWAL_REQUIRED' });
+  }
   db.prepare('UPDATE amc SET status = ? WHERE id = ?').run(status, amc.id);
   // Only a genuine transition is audited — retrying the same status is a no-op, not a new event.
   if (status !== amc.status) audit(req.user.id, status === 'cancelled' ? 'amc_cancelled' : 'amc_reactivated', 'amc', amc.id, { previous_status: amc.status, new_status: status });
@@ -523,6 +605,9 @@ router.post('/visits/:id/reschedule', (req, res) => {
 
   const { new_date, reason } = req.body || {};
   if (!new_date) return res.status(400).json({ error: 'new_date is required' });
+  // 20 Dec 2026 (audit F11): a real date, today or later (services/service-policy.js).
+  try { const pol = require('../services/service-policy'); pol.visitDate(new_date, 'visit date', { ...pol.getRules(), visit_max_days_ahead: 1100 }); } catch (e) { return res.status(e.status || 400).json({ error: e.message, ...(e.extra || {}) }); }
+  if (v.service_complaint_id) return res.status(409).json({ error: `This visit belongs to ticket ${v.service_complaint_id}. Change the date on the ticket.`, code: 'USE_TICKET' });
   const history = JSON.parse(v.history || '[]');
   history.push(v.scheduled_date);
   db.prepare('UPDATE service_visits SET scheduled_date = ?, status = ?, history = ? WHERE id = ?')
@@ -551,6 +636,10 @@ router.post('/visits/:id/start', (req, res) => {
   const amc = db.prepare('SELECT * FROM amc WHERE id = ?').get(v.amc_id);
   if (amc && (amc.status === 'expired' || amc.status === 'cancelled')) {
     return res.status(409).json({ error: `Cannot start visit on an ${amc.status} AMC contract` });
+  }
+  if (amc && !v.service_complaint_id) { // 21 Dec 2026: only when the Super Admin set unpaid AMC to hold visits (default off)
+    const hold = require('../services/amc-payments').visitHold(amc.id);
+    if (hold) return res.status(409).json({ error: hold, code: 'AMC_PAYMENT_HOLD' });
   }
   if (v.status === 'completed') {
     return res.status(409).json({ error: 'Visit is already completed' });
@@ -708,15 +797,20 @@ router.patch('/visits/:id', (req, res) => {
 
 // Manual reassignment (management tiers only) — mirrors leads' manual POST /:id/assign.
 router.patch('/visits/:id/reassign', requireTier(...AMC_MGMT_TIERS, 'support'), (req, res) => {
+  // 21 Dec 2026 (owner decision): the Service Manager assigns engineers, never a coordinator, whatever rights were given.
+  if (['amc_coordinator', 'support'].includes(req.user.tier)) return res.status(403).json({ error: 'The Service Manager assigns the engineer', code: 'SERVICE_MANAGER_ASSIGNS', module: 'service_assignment' });
   if (!checkModulePermission(req.user, 'service_assignment', 'E')) {
     return res.status(403).json({ error: 'Your role tier is not permitted to reassign service visits', module: 'service_assignment' });
   }
   const v = db.prepare('SELECT * FROM service_visits WHERE id = ?').get(req.params.id);
   if (!v) return res.status(404).json({ error: 'Visit not found' });
   if (!visitVisible(v, req.user)) return res.status(403).json({ error: 'This service visit is outside your access scope' });
-  // 4 Dec 2026 (spec 2.11 s6/s12): the Service Manager assigns engineers; coordinators only with the Service Engineer Assignment right.
-  if (['amc_coordinator', 'support'].includes(req.user.tier) && !checkModulePermission(req.user, 'service_assignment', 'E')) return res.status(403).json({ error: 'Assigning Service Engineers needs the Service Engineer Assignment right', module: 'service_assignment' });
   const { owner_id } = req.body;
+  // 21 Dec 2026 (decision C): reassignment is a person's decision with a written reason (kept in the audit and the history).
+  // The first assignment of an unassigned visit (decision 2.11-1: the manager confirms the CRM's recommendation) needs none.
+  const reason = String((req.body && req.body.reason) || '').trim();
+  const firstAssignment = !v.owner_id;
+  if (!firstAssignment && reason.length < 5) return res.status(400).json({ error: 'Write why the visit moves to another engineer (at least 5 characters)', code: 'REASON_REQUIRED' });
   const newOwner = db.prepare("SELECT * FROM users WHERE id = ? AND role = 'staff' AND tier = 'service_engineer' AND is_active = 1").get(owner_id);
   if (!newOwner) return res.status(400).json({ error: 'owner_id must be an active Service Engineer' });
   // A non-super_admin management tier can only hand a visit to a Service Engineer inside their
@@ -731,11 +825,23 @@ router.patch('/visits/:id/reassign', requireTier(...AMC_MGMT_TIERS, 'support'), 
   // skip the update/notification/audit entirely rather than generating a redundant event, but
   // still return the current (successful) state so a caller doesn't have to special-case this.
   if (newOwner.id === previousOwnerId) return res.json(v);
+  if (firstAssignment && v.amc_id && !v.service_complaint_id) {
+    // The first assignment covers every open, still unassigned visit of the contract (as one engineer looked after it before).
+    ensureOverdueCol();
+    const open = db.prepare("SELECT id, recommended_engineer_id FROM service_visits WHERE amc_id = ? AND owner_id IS NULL AND service_complaint_id IS NULL AND COALESCE(status,'') NOT IN ('completed','cancelled')").all(v.amc_id);
+    db.prepare("UPDATE service_visits SET owner_id = ? WHERE amc_id = ? AND owner_id IS NULL AND service_complaint_id IS NULL AND COALESCE(status,'') NOT IN ('completed','cancelled')").run(newOwner.id, v.amc_id);
+    markAssigned(newOwner.id);
+    recordAssignment(v.lead_id, null, newOwner.id, newOwner.state, 'service_visit_assign', 'manual', req.user.id);
+    notifyServiceVisitOwner(v, newOwner.id, false);
+    const rec = open.length ? open[0].recommended_engineer_id : null;
+    audit(req.user.id, 'service_visit_assigned', 'service_visit', v.id, { amc_id: v.amc_id, new_owner_id: newOwner.id, visits: open.map((x) => x.id), recommended_engineer_id: rec || null, followed_recommendation: rec ? Number(rec) === Number(newOwner.id) : null, reason: reason || null });
+    return res.json({ ...db.prepare('SELECT * FROM service_visits WHERE id = ?').get(v.id), assigned_visits: open.length });
+  }
   db.prepare('UPDATE service_visits SET owner_id = ? WHERE id = ?').run(newOwner.id, v.id);
   markAssigned(newOwner.id);
   recordAssignment(v.lead_id, previousOwnerId, newOwner.id, newOwner.state, 'service_visit_reassign', 'manual', req.user.id);
   notifyServiceVisitOwner(v, newOwner.id, true);
-  audit(req.user.id, 'service_visit_reassigned', 'service_visit', v.id, { previous_owner_id: previousOwnerId, new_owner_id: newOwner.id });
+  audit(req.user.id, 'service_visit_reassigned', 'service_visit', v.id, { previous_owner_id: previousOwnerId, new_owner_id: newOwner.id, reason, overdue_since: v.scheduled_date < new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10) ? v.scheduled_date : null });
   res.json(db.prepare('SELECT * FROM service_visits WHERE id = ?').get(v.id));
 });
 
@@ -765,6 +871,10 @@ router.patch('/visits/:id/complete', upload.single('photo'), (req, res) => {
   if (v.status === 'completed') {
     if (req.file) fs.unlink(req.file.path, () => {});
     return res.json({ ok: true, already_completed: true, status: 'completed' });
+  }
+  { // 21 Dec 2026 (2.09): a maintenance checklist set by the Super Admin is filled in before the visit is completed.
+    const block = require('../services/service-engineer-ext').checklistBlock(v);
+    if (block) { if (req.file) fs.unlink(req.file.path, () => {}); return res.status(409).json({ error: block, code: 'PM_CHECKLIST_REQUIRED' }); }
   }
 
   const body = req.body || {};
@@ -1067,7 +1177,7 @@ router.delete('/:id/files/:fileId', (req, res) => {
 router.get('/expiring', (req, res) => {
   const now = Date.now();
   const windowDays = req.query.days ? parseInt(req.query.days) : null;
-  const visibleLeadIds = new Set(visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user).map((l) => l.id));
+  const visibleLeadIds = new Set(require('./leads').readVisibleLeads(req.user, 'rowid').map((l) => l.id));
   let rows = db.prepare(`
     SELECT a.*, l.name as lead_name FROM amc a
     LEFT JOIN leads l ON l.id = a.lead_id
@@ -1128,7 +1238,8 @@ function runRenewalReminderSweep() {
     // expired. Now it both bells (notifyAmcRenewalDue) and queues a same-day task, reusing
     // the exact upsertFollowUpTask mechanism service-visit reminders already use, so it shows
     // up in GET /api/leads/my-work (followups_due_today) same as any other reminder.
-    if (amc.lead_owner_id && threshold.type !== 'expired') {
+    // 19 Dec 2026 (owner decision, AMC option B): the Sales Engineer is told once, at 30 days (and at expiry).
+    if (amc.lead_owner_id && threshold.type === '30_day') {
       notifyAmcRenewalDue(amc, amc.lead_owner_id, threshold.type);
       upsertFollowUpTask(
         amc.lead_id, amc.lead_owner_id, now,
@@ -1138,8 +1249,41 @@ function runRenewalReminderSweep() {
     }
     logged++;
   });
-
+  territoryRenewalNotices(now);
   return logged;
+}
+
+/**
+ * 19 Dec 2026 (owner decision, AMC option B: role- and territory-based, no notices to everyone). Renewal notices go to
+ * the AMC Coordinator(s) of the customer's state on the renewal days the Super Admin sets (Service rules
+ * amc_reminder_days, the same days as the AMC desk); without a coordinator in that state, to the Super Admin. One notice
+ * per contract, day and person; nothing once the contract is renewed or closed (only active contracts are read).
+ */
+function territoryRenewalNotices(now = Date.now()) {
+  let days = [60, 30, 7];
+  try { const r = require('../services/service-ops-core').getRules(); if (Array.isArray(r.amc_reminder_days) && r.amc_reminder_days.length) days = r.amc_reminder_days.map(Number).filter((n) => n > 0); } catch (_) { /* defaults */ }
+  days = [...new Set(days)].sort((a, b) => a - b);
+  const { insertNotification } = require('./notifications');
+  let sent = 0;
+  db.prepare("SELECT a.*, l.state AS lead_state, l.company AS lead_company, l.name AS lead_name FROM amc a LEFT JOIN leads l ON l.id = a.lead_id WHERE a.status = 'active'").all().forEach((amc) => {
+    const left = Math.ceil((amc.expiry_date - now) / 86400000);
+    if (left <= 0) return;
+    const stage = days.find((d) => left <= d); if (!stage) return;
+    for (const uid of territoryCoordinators(amc.lead_state)) {
+      try {
+        if (insertNotification('amc_renewal', 0, { entity_id: `${amc.id}:coord:${stage}:${uid}`, lead_id: amc.lead_id || null, user_id: uid, due_at: amc.expiry_date || null,
+          title: `AMC renewal due in ${left} day${left === 1 ? '' : 's'}: ${amc.id}`,
+          message: `${amc.lead_company || amc.lead_name || ''}${amc.item ? ` · ${amc.item}` : ''} · expires ${new Date(amc.expiry_date).toISOString().slice(0, 10)}. Follow up the renewal on the AMC desk.` })) sent += 1;
+      } catch (_) { /* a notice never blocks the sweep */ }
+    }
+  });
+  return sent;
+}
+/** AMC Coordinators of the state; without one, the Super Admin(s) - never every coordinator of the company. */
+function territoryCoordinators(state) {
+  const here = db.prepare("SELECT id, state FROM users WHERE tier = 'amc_coordinator' AND is_active = 1").all()
+    .filter((u) => String(u.state || '').toLowerCase() === String(state || '').toLowerCase()).map((u) => u.id);
+  return here.length ? here : db.prepare("SELECT id FROM users WHERE tier = 'super_admin' AND is_active = 1").all().map((u) => u.id);
 }
 
 // Sweeps active AMCs that have reached/passed their expiry_date and marks them expired.
@@ -1159,6 +1303,16 @@ function runAmcExpirySweep() {
     if (amc.lead_owner_id) {
       notifyAmcExpired(amc, amc.lead_owner_id);
     }
+    // 19 Dec 2026 (AMC option B): expired without renewal - the state's AMC Coordinator and, as the escalation, the
+    // Service Manager of that state (no one outside the territory).
+    try {
+      const st = (db.prepare('SELECT state FROM leads WHERE id = ?').get(amc.lead_id) || {}).state || '';
+      const sms = db.prepare("SELECT id, state FROM users WHERE tier = 'service_manager' AND is_active = 1").all()
+        .filter((u) => String(u.state || '').toLowerCase() === String(st).toLowerCase()).map((u) => u.id);
+      [...new Set([...territoryCoordinators(st), ...sms])].filter((uid) => Number(uid) !== Number(amc.lead_owner_id)).forEach((uid) => require('./notifications').insertNotification('amc_expired', 0, {
+        entity_id: `${amc.id}:expired:${uid}`, lead_id: amc.lead_id || null, user_id: uid, due_at: amc.expiry_date || null,
+        title: `AMC expired without renewal: ${amc.id}`, message: `AMC ${amc.id} expired on ${new Date(amc.expiry_date).toISOString().slice(0, 10)} and has not been renewed.` }));
+    } catch (_) { /* a notice never blocks the sweep */ }
     console.log(`[AMC EXPIRY] AMC ${amc.id} marked expired (expired on ${new Date(amc.expiry_date).toISOString().slice(0, 10)}).`);
     updated++;
   });
@@ -1166,46 +1320,83 @@ function runAmcExpirySweep() {
   return updated;
 }
 
-// Backup-engineer handoff for overdue service visits — mirrors leads.js's runSlaBreachSweep
-// (an unresponded lead gets handed to a different Sales Engineer), but for visits: one whose
-// scheduled_date has passed with no completion is handed to a different, workload-balanced
-// Service Engineer in the same state. "Overdue" is computed the same way the notifications.js
-// service_due reminder and the frontend's visitStatus() already do — scheduled_date < today for
-// any visit not yet completed; the DB status column itself never actually holds 'overdue' (only
-// upcoming/rescheduled/completed are ever written to it).
-//
-// Unlike a lead's SLA clock, a visit's scheduled_date is a fixed calendar appointment —
-// reassigning ownership doesn't give it a fresh deadline, so this only ever reassigns a given
-// visit ONCE (tracked via overdue_reassigned_at) rather than repeating every sweep tick forever.
-// Called on a timer from server.js.
-function runVisitOverdueSweep() {
-  const today = new Date().toISOString().slice(0, 10);
+// Overdue AMC maintenance visits: reminders and escalation only (owner decision C, 21 Dec 2026). Until then an overdue
+// visit was handed to another engineer automatically; now the engineer is never changed by the CRM. A visit whose date has
+// passed without completion reminds, once per step and per scheduled date:
+//   step 1 (from the first day overdue): the engineer who owns it and the AMC Coordinator(s) of the customer's state;
+//   step 2 (after visit_overdue_manager_days): the Service Manager(s) of that state, who may reassign it by hand;
+//   step 3 (after visit_overdue_top_days): the State Head of that state and the Super Admin.
+// A rescheduled visit (new date) starts again. Visits of a service ticket follow the 2.10 rules and are skipped here.
+// Called on a timer from server.js and from IT > Automation (services/maintenance.js 'visit_overdue').
+function visitOverdueSteps() {
+  let r = {};
+  try { r = require('../services/amc-coordinator-ext').getRules(); } catch (_) { r = {}; }
+  const mgr = Number.isFinite(Number(r.visit_overdue_manager_days)) ? Number(r.visit_overdue_manager_days) : 1;
+  const top = Number.isFinite(Number(r.visit_overdue_top_days)) ? Number(r.visit_overdue_top_days) : 3;
+  return { mgr, top: Math.max(top, mgr) };
+}
+function runVisitOverdueSweep(now = Date.now()) {
+  ensureOverdueCol();
+  const today = new Date(now + 5.5 * 3600000).toISOString().slice(0, 10); // India date
   const overdue = db.prepare(`
-    SELECT v.*, l.state as lead_state, l.name as lead_name, l.product as lead_product FROM service_visits v
+    SELECT v.*, l.state as lead_state, l.name as lead_name, l.company as lead_company FROM service_visits v
     LEFT JOIN leads l ON l.id = v.lead_id
-    WHERE v.status != 'completed' AND v.scheduled_date < ? AND v.overdue_reassigned_at IS NULL
+    WHERE v.status NOT IN ('completed','cancelled') AND v.scheduled_date < ?
+      AND v.service_complaint_id IS NULL -- the visit of a ticket only reminds and escalates (owner decision 20 Dec 2026)
   `).all(today);
-
-  let reassigned = 0;
-  overdue.forEach((visit) => {
-    const candidateIds = stateServiceStaffIds(visit.lead_state, visit.lead_product).filter((id) => id !== visit.owner_id);
-    const next = pickLeastLoadedStaff(visit.owner_id, candidateIds);
-    if (!next) {
-      notifyVisitOverdueEscalation(visit, visit.owner_id, null, true);
-      return; // no other same-state Service Engineer to hand it to — stays with its current owner
+  const { mgr, top } = visitOverdueSteps();
+  const { insertNotification } = require('./notifications');
+  const active = (sql, ...a) => db.prepare(sql).all(...a).map((u) => u.id);
+  const sameState = (rows, st) => rows.filter((u) => String(u.state || '').toLowerCase() === String(st || '').toLowerCase()).map((u) => u.id);
+  const managers = (st) => sameState(db.prepare("SELECT id, state FROM users WHERE tier = 'service_manager' AND is_active = 1").all(), st);
+  const heads = (st) => sameState(db.prepare("SELECT id, state FROM users WHERE tier = 'state_head' AND is_active = 1").all(), st);
+  const admins = () => active("SELECT id FROM users WHERE (tier = 'super_admin' OR role = 'admin') AND is_active = 1");
+  let sent = 0;
+  overdue.forEach((v) => {
+    const days = Math.max(0, Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${v.scheduled_date}T00:00:00Z`)) / 86400000));
+    const who = v.lead_company || v.lead_name || 'the customer';
+    const steps = [[1, [v.owner_id, ...territoryCoordinators(v.lead_state)], `Maintenance visit ${v.id} is overdue`,
+      `The AMC maintenance visit for ${who} was due on ${v.scheduled_date} and is not done yet. Please complete it or agree a new date with the customer.`]];
+    if (days >= mgr) {
+      const m = managers(v.lead_state);
+      steps.push([2, m.length ? m : admins(), `Overdue maintenance visit ${v.id}: please decide`,
+        `The AMC maintenance visit for ${who} is ${days} day(s) overdue (due ${v.scheduled_date}). The engineer is not changed automatically; reassign it by hand if needed.`]);
     }
-
-    const previousOwnerId = visit.owner_id;
-    const now = Date.now();
-    db.prepare('UPDATE service_visits SET owner_id = ?, overdue_reassigned_at = ? WHERE id = ?').run(next.id, now, visit.id);
-    markAssigned(next.id);
-    notifyServiceVisitOwner(visit, next.id, true);
-    notifyVisitOverdueEscalation(visit, previousOwnerId, next.id, false);
-    console.log(`[VISIT OVERDUE] Reassigned ${visit.id} (${visit.lead_name || visit.lead_id}) from ${previousOwnerId || 'unassigned'} to ${next.name} — overdue since ${visit.scheduled_date}.`);
-    reassigned++;
+    if (days >= top) steps.push([3, [...heads(v.lead_state), ...admins()], `Escalation: maintenance visit ${v.id} still overdue`,
+      `The AMC maintenance visit for ${who} is ${days} day(s) overdue (due ${v.scheduled_date}) and has not been done or rescheduled.`]);
+    steps.forEach(([step, ids, title, message]) => {
+      [...new Set(ids.filter(Boolean).map(Number))].forEach((uid) => {
+        if (insertNotification('service_visit_overdue_escalation', 0, { entity_id: `${v.id}:overdue${step}:${v.scheduled_date}:${uid}`, lead_id: v.lead_id || null, user_id: uid, title, message })) sent++;
+      });
+    });
+    const stepNow = steps.length;
+    const key = `${v.scheduled_date}:${stepNow}`;
+    if (v.overdue_step_key !== key) {
+      db.prepare('UPDATE service_visits SET overdue_step_key = ? WHERE id = ?').run(key, v.id);
+      audit(null, 'service_visit_overdue_reminded', 'service_visit', v.id, { scheduled_date: v.scheduled_date, days_overdue: days, step: stepNow, owner_id: v.owner_id || null });
+    }
   });
-
-  return reassigned;
+  // 21 Dec 2026 (decision 2.11-1): a maintenance visit due within 7 days that still has no engineer reminds the state's
+  // Service Manager once (the CRM recommends; only the manager assigns).
+  const soon = new Date(Date.parse(`${today}T00:00:00Z`) + 7 * 86400000).toISOString().slice(0, 10);
+  db.prepare(`SELECT v.id, v.lead_id, v.scheduled_date, v.recommended_engineer_id, l.state, l.company, l.name FROM service_visits v LEFT JOIN leads l ON l.id = v.lead_id
+    WHERE v.owner_id IS NULL AND v.amc_id IS NOT NULL AND v.service_complaint_id IS NULL AND COALESCE(v.status,'') NOT IN ('completed','cancelled') AND v.scheduled_date >= ? AND v.scheduled_date <= ?`).all(today, soon)
+    .forEach((v) => {
+      const m = managers(v.state); const rec = v.recommended_engineer_id ? (db.prepare('SELECT name FROM users WHERE id = ?').get(v.recommended_engineer_id) || {}).name : null;
+      [...new Set((m.length ? m : admins()).map(Number))].forEach((uid) => {
+        if (insertNotification('service_visit_overdue_escalation', 0, { entity_id: `${v.id}:unassigned:${v.scheduled_date}:${uid}`, lead_id: v.lead_id || null, user_id: uid, title: `No engineer yet for maintenance visit ${v.id}`,
+          message: `The AMC maintenance visit for ${v.company || v.name || 'the customer'} on ${v.scheduled_date} has no engineer.${rec ? ` The CRM recommends ${rec}.` : ''} Assign it on the AMC Desk.` })) sent++;
+      });
+    });
+  return sent;
+}
+let overdueColReady = false;
+function ensureOverdueCol() {
+  if (overdueColReady) return;
+  const cols = db.prepare('PRAGMA table_info(service_visits)').all().map((c) => c.name);
+  if (!cols.includes('overdue_step_key')) db.exec('ALTER TABLE service_visits ADD COLUMN overdue_step_key TEXT');
+  if (!cols.includes('recommended_engineer_id')) db.exec('ALTER TABLE service_visits ADD COLUMN recommended_engineer_id INTEGER');
+  overdueColReady = true;
 }
 
 // POST /api/amc/renewal-sweep — Super Admin manual sweep trigger
@@ -1236,7 +1427,8 @@ function ringUsers(type, entityId, leadId, ids, title, message) {
 function coordinatorsFor(state) {
   const all = db.prepare("SELECT id, state FROM users WHERE tier = 'amc_coordinator' AND is_active = 1").all();
   const here = all.filter((u) => String(u.state || '').toLowerCase() === String(state || '').toLowerCase());
-  return (here.length ? here : all).map((u) => u.id);
+  // 19 Dec 2026 (AMC option B): without a coordinator in the state the Super Admin is told, not every coordinator.
+  return here.length ? here.map((u) => u.id) : territoryCoordinators(state);
 }
 // 12 Dec 2026 (dealer AMC enquiries): the body of POST /requests is a function so the Dealer portal raises exactly the same
 // request (same table, same AMC Desk queue, same coordinator notice). The dealer portal checks the dealer's own scope first
@@ -1272,26 +1464,181 @@ router.get('/requests/mine', (req, res) => {
     WHERE r.requested_by = ? ORDER BY r.created_at DESC LIMIT 100`).all(req.user.id);
   res.json({ requests: rows });
 });
-// Create the contract from the request (AMC Coordinator / manager): the same rules as POST /api/amc.
-router.post('/requests/:id/convert', (req, res) => {
+// 21 Dec 2026 (owner decision D8): an AMC becomes active only after (1) the AMC desk prepares the contract, (2) an authorised
+// approver approves it and (3) the customer's acceptance is recorded. The request stays 'pending' (open with the AMC desk)
+// through these stages so every "open request" check elsewhere still holds; `stage` says where it is.
+// Activation then generates the visits, the billing schedule (amc_payments) and the renewal reminders (existing sweeps).
+const AMC_ACCEPT_HOW = { signed_copy: 'Signed copy received', email: 'Customer e-mail', whatsapp: 'Customer WhatsApp message', purchase_order: 'Customer purchase order' };
+/** How the customer accepted + its reference, or { error }. */
+function acceptanceFrom(b = {}) {
+  const how = AMC_ACCEPT_HOW[b && b.accepted_how] ? b.accepted_how : null; const ref = String((b && b.accepted_ref) || '').trim().slice(0, 120);
+  if (!how) return { error: 'Say how the customer accepted the contract before it is activated' };
+  if (ref.length < 3) return { error: 'Give the reference of the acceptance (document no., mail date…)' };
+  return { how, ref };
+}
+const AMC_STAGE = { prepared: 'Waiting for approval', approved: 'Approved, waiting for the customer' };
+let amcStageReady = false;
+function ensureAmcStages() {
   ensureAmcRequests();
+  if (amcStageReady) return;
+  const have = new Set(db.prepare('PRAGMA table_info(amc_requests)').all().map((c) => c.name));
+  [['stage', 'TEXT'], ['terms_json', 'TEXT'], ['snapshot_json', 'TEXT'], ['prepared_by', 'INTEGER'], ['prepared_at', 'INTEGER'], ['approved_by', 'INTEGER'], ['approved_at', 'INTEGER'],
+    ['approval_note', 'TEXT'], ['accepted_how', 'TEXT'], ['accepted_ref', 'TEXT'], ['accepted_by', 'INTEGER'], ['accepted_at', 'INTEGER']]
+    .forEach(([c, t]) => { if (!have.has(c)) db.exec(`ALTER TABLE amc_requests ADD COLUMN ${c} ${t}`); });
+  const a = new Set(db.prepare('PRAGMA table_info(amc)').all().map((c) => c.name));
+  [['request_id', 'TEXT'], ['approved_by', 'INTEGER'], ['approved_at', 'INTEGER'], ['accepted_how', 'TEXT'], ['accepted_ref', 'TEXT'], ['accepted_at', 'INTEGER']]
+    .forEach(([c, t]) => { if (!a.has(c)) db.exec(`ALTER TABLE amc ADD COLUMN ${c} ${t}`); });
+  amcStageReady = true;
+}
+const sameText = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+function canApproveAmc(user, state) {
+  if (!user) return false;
+  if (user.role === 'admin' || user.tier === 'super_admin') return true;
+  // The same rule as the AMC renewal quotation approval (services/amc-coordinator-panel.js mayApprove): the permission
+  // matrix "Approve" right on AMC, never the coordinator who prepares it.
+  if (user.tier === 'amc_coordinator' || !checkModulePermission(user, 'amc_management', 'A')) return false;
+  return user.access_scope === 'all_india' || !user.state || sameText(user.state, state);
+}
+function isAmcDesk(user, r) {
+  if (!user || !(user.role === 'admin' || AMC_MGMT_TIERS.includes(user.tier))) return false;
+  if (!r || user.role === 'admin' || user.tier === 'super_admin' || user.access_scope === 'all_india' || !user.state) return true;
+  const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(r.lead_id);
+  return sameText(user.state, r.state || (lead && lead.state)) || scopedManagement(user, lead);
+}
+// Customer, machine, installation and warranty details, read from the records (never typed again).
+function amcRequestSnapshot(orderId) {
+  const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId) || {};
+  const l = o.lead_id ? (db.prepare('SELECT * FROM leads WHERE id = ?').get(o.lead_id) || {}) : {};
+  const m = db.prepare('SELECT id, serial_number, model_name, installation_context FROM machines WHERE order_id = ? ORDER BY created_at LIMIT 1').get(orderId) || null;
+  const w = m ? db.prepare('SELECT start_date, end_date, status FROM warranties WHERE machine_id = ? ORDER BY end_date DESC LIMIT 1').get(m.id) : null;
+  return {
+    customer: { lead_id: l.id || null, name: l.name || null, company: l.company || null, phone: l.phone || null, email: l.email || null, city: l.city || null, state: l.state || null },
+    machine: { order_id: o.id || null, item: o.item || null, machine_id: m ? m.id : null, serial: m ? m.serial_number : null, model: m ? m.model_name : null },
+    installation: { status: o.installation_status || null, completed_at: o.installation_completed_at || null, signed_off_at: o.installation_customer_signoff_at || null, place: m ? m.installation_context : null },
+    warranty: w ? { start: w.start_date || null, end: w.end_date || null, status: w.status || null, active: Number(w.end_date) > Date.now() } : null,
+  };
+}
+// The coordinator keeps the requested value/coverage/duration/visits; management may change them (spec 2.11, 4 Dec).
+function amcTermsFrom(r, user, b = {}) {
+  const mgmt = user.role === 'admin' || (AMC_MGMT_TIERS.includes(user.tier) && user.tier !== 'amc_coordinator');
+  let asked = {}; try { asked = JSON.parse(r.terms_json || '{}') || {}; } catch (_) { asked = {}; } // what the salesman asked for
+  const pick = (k, fallback) => (mgmt && b[k] != null && b[k] !== '' ? b[k] : fallback);
+  return { order_id: r.order_id, start_date: b.start_date || asked.start_date || new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10),
+    duration_months: Number(pick('duration_months', r.duration_months)) || 12, visits_per_year: Number(pick('visits_per_year', r.visits_per_year)) || 4,
+    amc_value: pick('amc_value', r.amc_value), coverage: pick('coverage', r.coverage), billing: b.billing || asked.billing || null, notes: b.notes || r.notes || null,
+    payment_before_visit: b.payment_before_visit !== undefined ? b.payment_before_visit : asked.payment_before_visit };
+}
+function approverIdsFor(state, exceptId) {
+  const rows = db.prepare('SELECT * FROM users WHERE is_active = 1').all().filter((u) => u.role !== 'admin' && u.tier !== 'super_admin' && canApproveAmc(u, state));
+  const local = rows.filter((u) => u.access_scope !== 'all_india' && sameText(u.state, state)).map((u) => u.id);
+  const ids = local.length ? local : rows.length ? rows.map((u) => u.id) : db.prepare("SELECT id FROM users WHERE is_active = 1 AND (tier = 'super_admin' OR role = 'admin')").all().map((u) => u.id);
+  return ids.filter((id) => Number(id) !== Number(exceptId));
+}
+// Step 1: the AMC desk prepares the contract and sends it for approval. Nothing is activated.
+function prepareAmcRequest(r, user, body) {
+  ensureAmcStages();
+  if (!isAmcDesk(user, r)) return { status: 403, body: { error: 'Only the AMC desk prepares the contract' } };
+  if (r.status !== 'pending') return { status: 409, body: { error: 'This request is already handled' } };
+  if (r.stage === 'prepared' || r.stage === 'approved') return { status: 409, body: { error: `This contract is already ${AMC_STAGE[r.stage].toLowerCase()}`, stage: r.stage } };
+  const existing = db.prepare('SELECT id FROM amc WHERE order_id = ?').get(r.order_id);
+  if (existing) return { status: 409, body: { error: 'An AMC contract already exists for this order', existing_amc_id: existing.id } };
+  const terms = amcTermsFrom(r, user, body || {});
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(terms.start_date)) || Number.isNaN(new Date(terms.start_date).getTime())) return { status: 400, body: { error: 'Give a valid start date' } };
+  const snap = amcRequestSnapshot(r.order_id);
+  const now = Date.now();
+  db.prepare("UPDATE amc_requests SET stage = 'prepared', terms_json = ?, snapshot_json = ?, prepared_by = ?, prepared_at = ?, approval_note = NULL WHERE id = ? AND status = 'pending'")
+    .run(JSON.stringify(terms), JSON.stringify(snap), user.id, now, r.id);
+  audit(user.id, 'amc_contract_prepared', 'amc_request', r.id, { order_id: r.order_id, duration_months: terms.duration_months, visits_per_year: terms.visits_per_year });
+  const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(r.lead_id) || {};
+  const to = approverIdsFor(r.state || lead.state, user.id);
+  ringUsers('amc_contract_approval', r.id, r.lead_id, to, `AMC contract ${r.id} needs approval`, `${lead.company || lead.name || ''} · ${r.machine || 'machine'} · prepared by ${user.name || 'the AMC desk'}`);
+  return { status: 202, body: { ok: true, request_id: r.id, stage: 'prepared', stage_label: AMC_STAGE.prepared, snapshot: snap, sent_to: to.length } };
+}
+router.get('/requests/:id/details', (req, res) => {
+  ensureAmcStages();
   const r = db.prepare('SELECT * FROM amc_requests WHERE id = ?').get(req.params.id);
   if (!r) return res.status(404).json({ error: 'AMC request not found' });
-  if (r.status !== 'pending') return res.status(409).json({ error: 'This request is already handled' });
-  if (!(req.user.role === 'admin' || AMC_MGMT_TIERS.includes(req.user.tier))) return res.status(403).json({ error: 'Only the AMC desk creates the contract' });
-  // 4 Dec 2026 (spec 2.11): the AMC Coordinator creates the contract on the requested terms; changing the value, coverage,
-  // duration or visits needs management.
-  const b = req.user.tier === 'amc_coordinator' ? { start_date: (req.body || {}).start_date, billing: (req.body || {}).billing, notes: (req.body || {}).notes } : (req.body || {});
-  const fake = { user: req.user, body: { order_id: r.order_id, start_date: b.start_date || new Date().toISOString().slice(0, 10), duration_months: b.duration_months || r.duration_months || 12,
-    visits_per_year: b.visits_per_year || r.visits_per_year || 4, amc_value: b.amc_value != null ? b.amc_value : r.amc_value, coverage: b.coverage || r.coverage, billing: b.billing, notes: b.notes || r.notes } };
+  if (!isAmcDesk(req.user, r) && Number(r.requested_by) !== Number(req.user.id) && !canApproveAmc(req.user, r.state)) return res.status(403).json({ error: 'This request is outside your access scope' });
+  const parse = (s) => { try { return s ? JSON.parse(s) : null; } catch (_) { return null; } };
+  res.json({ id: r.id, status: r.status, stage: r.stage || null, stage_label: r.status === 'pending' ? (AMC_STAGE[r.stage] || 'Waiting for the AMC desk') : r.status,
+    snapshot: parse(r.snapshot_json) || amcRequestSnapshot(r.order_id), terms: parse(r.terms_json), approval_note: r.approval_note || null,
+    can_approve: r.stage === 'prepared' && canApproveAmc(req.user, r.state) && Number(r.prepared_by) !== Number(req.user.id), accept_how: AMC_ACCEPT_HOW });
+});
+router.post('/requests/:id/prepare', (req, res) => {
+  ensureAmcStages();
+  const r = db.prepare('SELECT * FROM amc_requests WHERE id = ?').get(req.params.id);
+  if (!r) return res.status(404).json({ error: 'AMC request not found' });
+  const out = prepareAmcRequest(r, req.user, req.body || {});
+  res.status(out.status).json(out.body);
+});
+// Step 2: an authorised approver (not the person who prepared it) approves or sends it back with a reason.
+router.post('/requests/:id/approve', (req, res) => {
+  ensureAmcStages();
+  const r = db.prepare('SELECT * FROM amc_requests WHERE id = ?').get(req.params.id);
+  if (!r) return res.status(404).json({ error: 'AMC request not found' });
+  if (!canApproveAmc(req.user, r.state)) return res.status(403).json({ error: 'You are not an authorised AMC approver for this state' });
+  if (r.status !== 'pending' || r.stage !== 'prepared') return res.status(409).json({ error: 'This contract is not waiting for approval', stage: r.stage || null });
+  if (Number(r.prepared_by) === Number(req.user.id)) return res.status(409).json({ error: 'Another authorised approver must approve a contract you prepared' });
+  const b = req.body || {}; const decision = b.decision === 'return' ? 'return' : 'approve';
+  const note = String(b.note || b.reason || '').trim().slice(0, 300);
+  if (decision === 'return' && note.length < 5) return res.status(400).json({ error: 'Say what must change (at least 5 characters)' });
+  const now = Date.now();
+  const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(r.lead_id) || {};
+  if (decision === 'return') {
+    db.prepare("UPDATE amc_requests SET stage = NULL, approval_note = ? WHERE id = ? AND stage = 'prepared'").run(note, r.id);
+    audit(req.user.id, 'amc_contract_returned', 'amc_request', r.id, { note });
+    ringUsers('amc_contract_returned', r.id, r.lead_id, [r.prepared_by], `AMC contract ${r.id} sent back`, note);
+    return res.json({ ok: true, stage: null });
+  }
+  const changed = db.prepare("UPDATE amc_requests SET stage = 'approved', approved_by = ?, approved_at = ?, approval_note = ? WHERE id = ? AND stage = 'prepared'").run(req.user.id, now, note || null, r.id).changes;
+  if (!changed) return res.status(409).json({ error: 'This contract is not waiting for approval' });
+  audit(req.user.id, 'amc_contract_approved', 'amc_request', r.id, { order_id: r.order_id });
+  ringUsers('amc_contract_approved', r.id, r.lead_id, [r.prepared_by], `AMC contract ${r.id} approved`, `Record the customer's acceptance for ${lead.company || lead.name || ''} to activate it.`);
+  res.json({ ok: true, stage: 'approved', stage_label: AMC_STAGE.approved });
+});
+// Step 3: the AMC desk records how the customer accepted; the contract is then activated automatically.
+router.post('/requests/:id/accept', (req, res) => {
+  ensureAmcStages();
+  const r = db.prepare('SELECT * FROM amc_requests WHERE id = ?').get(req.params.id);
+  if (!r) return res.status(404).json({ error: 'AMC request not found' });
+  if (!isAmcDesk(req.user, r)) return res.status(403).json({ error: 'Only the AMC desk records the customer acceptance' });
+  if (r.status !== 'pending' || r.stage !== 'approved') return res.status(409).json({ error: r.stage === 'prepared' ? 'The contract is not approved yet' : 'This contract is not waiting for the customer', stage: r.stage || null });
+  const b = req.body || {}; const how = AMC_ACCEPT_HOW[b.how] ? b.how : null; const ref = String(b.reference || '').trim().slice(0, 120);
+  if (!how) return res.status(400).json({ error: `Say how the customer accepted: ${Object.keys(AMC_ACCEPT_HOW).join(', ')}` });
+  if (ref.length < 3) return res.status(400).json({ error: 'Give the reference of the acceptance (document no., mail date…)' });
+  let terms = null; try { terms = JSON.parse(r.terms_json || 'null'); } catch (_) { terms = null; }
+  if (!terms) return res.status(409).json({ error: 'The prepared terms are missing; prepare the contract again' });
+  const now = Date.now();
+  // Claim the stage first so two clicks cannot create two contracts.
+  const claimed = db.prepare("UPDATE amc_requests SET stage = 'activating', accepted_how = ?, accepted_ref = ?, accepted_by = ?, accepted_at = ? WHERE id = ? AND stage = 'approved' AND status = 'pending'")
+    .run(how, ref, req.user.id, now, r.id).changes;
+  if (!claimed) return res.status(409).json({ error: 'This contract is already being activated' });
   let status = 200; let payload = null;
   const cap = { status(c) { status = c; return cap; }, json(o) { payload = o; return cap; } };
-  createAmcHandler(fake, cap);
-  if (status >= 300 || !payload || !payload.id) return res.status(status >= 300 ? status : 400).json(payload || { error: 'Could not create the contract' });
-  db.prepare("UPDATE amc_requests SET status = 'converted', amc_id = ?, decided_by = ?, decided_at = ? WHERE id = ?").run(payload.id, req.user.id, Date.now(), r.id);
+  createAmcHandler({ user: req.user, body: terms, fromApprovedRequest: true }, cap);
+  if (status >= 300 || !payload || !payload.id) {
+    db.prepare("UPDATE amc_requests SET stage = 'approved' WHERE id = ? AND stage = 'activating'").run(r.id);
+    return res.status(status >= 300 ? status : 400).json(payload || { error: 'Could not activate the contract' });
+  }
+  db.prepare('UPDATE amc SET request_id = ?, approved_by = ?, approved_at = ?, accepted_how = ?, accepted_ref = ?, accepted_at = ? WHERE id = ?')
+    .run(r.id, r.approved_by, r.approved_at, how, ref, now, payload.id);
+  db.prepare("UPDATE amc_requests SET status = 'converted', stage = 'active', amc_id = ?, decided_by = ?, decided_at = ? WHERE id = ?").run(payload.id, req.user.id, now, r.id);
+  try { require('../services/amc-payments').sync(); } catch (e) { console.error('[amc] billing schedule', e.message); }
+  audit(req.user.id, 'amc_contract_activated', 'amc', payload.id, { request_id: r.id, accepted_how: how });
   const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(r.lead_id) || {};
   ringUsers('amc_request_done', r.id, r.lead_id, [r.requested_by], `AMC ${payload.id} created for ${lead.company || lead.name || ''}`, `Your request ${r.id} is now contract ${payload.id}.`);
-  res.json({ ok: true, amc_id: payload.id });
+  const bills = db.prepare('SELECT COUNT(*) n FROM amc_payments WHERE amc_id = ?').get(payload.id).n;
+  const visits = db.prepare('SELECT COUNT(*) n FROM service_visits WHERE amc_id = ?').get(payload.id).n;
+  res.json({ ok: true, amc_id: payload.id, billing_instalments: bills, visits_planned: visits });
+});
+// Kept for the existing AMC desk buttons: "Create contract" now prepares the contract and sends it for approval.
+router.post('/requests/:id/convert', (req, res) => {
+  ensureAmcStages();
+  const r = db.prepare('SELECT * FROM amc_requests WHERE id = ?').get(req.params.id);
+  if (!r) return res.status(404).json({ error: 'AMC request not found' });
+  if (!isAmcDesk(req.user, r)) return res.status(403).json({ error: 'Only the AMC desk creates the contract' });
+  const out = prepareAmcRequest(r, req.user, req.body || {});
+  res.status(out.status).json(out.body);
 });
 router.post('/requests/:id/decline', (req, res) => {
   ensureAmcRequests();
@@ -1314,5 +1661,13 @@ module.exports.runVisitOverdueSweep = runVisitOverdueSweep;
 module.exports.amcVisible = amcVisible;
 module.exports.visitVisible = visitVisible;
 module.exports.renewHandler = renewHandler;
+module.exports.renewalBlock = renewalBlock;
+module.exports.activateRenewal = activateRenewal;
+module.exports.acceptanceFrom = acceptanceFrom;
+module.exports.AMC_ACCEPT_HOW = AMC_ACCEPT_HOW;
+module.exports.amcRequestSnapshot = amcRequestSnapshot;
 module.exports.createAmcRequestRecord = createAmcRequestRecord;
 module.exports.ensureAmcRequests = ensureAmcRequests;
+module.exports.ensureAmcStages = ensureAmcStages;
+module.exports.canApproveAmc = canApproveAmc;
+module.exports.AMC_STAGE = AMC_STAGE;

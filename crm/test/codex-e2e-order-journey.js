@@ -332,11 +332,15 @@ async function run() {
     order_id: orderId, start_date: today(), duration_months: 12, visits_per_year: 4,
     item: 'Codex Journey annual maintenance contract',
   });
-  const amcId = amc.body.id;
-  check('State Head creates AMC for the installed customer machine',
-    amc.status === 201 && Boolean(amcId)
+  // 21 Dec 2026 (owner decision D8): prepared by the State Head, approved by the Super Admin, active after the customer accepts.
+  const notYet = !db.prepare('SELECT 1 FROM amc WHERE order_id = ?').get(orderId);
+  const amcOk = await json('POST', `/amc/requests/${amc.body.request_id}/approve`, users.admin, { decision: 'approve' });
+  const amcAcc = await json('POST', `/amc/requests/${amc.body.request_id}/accept`, sh, { how: 'signed_copy', reference: 'CJ-AMC-1' });
+  const amcId = amcAcc.body.amc_id;
+  check('AMC for the installed customer machine: prepared by the State Head, approved, active only after the customer accepts',
+    amc.status === 202 && notYet && amcOk.status === 200 && amcAcc.status === 200 && Boolean(amcId)
       && db.prepare('SELECT 1 FROM amc WHERE id = ? AND order_id = ?').get(amcId, orderId),
-    `${amc.status} ${amc.body.error || ''}`);
+    `${amc.status} ${amc.body.error || ''} approve=${amcOk.status} accept=${amcAcc.status} ${amcAcc.body.error || ''}`);
 
   const ticket = await json('POST', '/service-coordinator/tickets', coordinator, {
     name: 'Codex Journey Buyer', company: 'Codex Journey Foods', phone: '9876507788',
@@ -357,11 +361,14 @@ async function run() {
   check('Service Manager has the forwarded complaint in its work queue',
     managerInbox.status === 200 && JSON.stringify(managerInbox.body).includes(ticketId || 'codex-order-journey-ticket'),
     `${managerInbox.status} ${JSON.stringify(managerInbox.body).slice(0, 180)}`);
-  const coordinatorAssign = ticketId ? await json('PATCH', `/service-complaints/${ticketId}/reassign`, coordinator, {
+  const coordinatorDenied = ticketId ? await json('PATCH', `/service-complaints/${ticketId}/reassign`, coordinator, {
     owner_id: serviceEngineer, reason: 'Assign within the coordinator explicit service-assignment right.',
   }) : { status: 0, body: {} };
-  check('Service Coordinator with the explicit Service Engineer Assignment right assigns the ticket',
-    coordinatorAssign.status === 200 && Number(coordinatorAssign.body.owner_id) === Number(serviceEngineer)
+  const coordinatorAssign = ticketId ? await json('PATCH', `/service-complaints/${ticketId}/reassign`, serviceManager, {
+    owner_id: serviceEngineer, reason: 'Nearest free engineer.',
+  }) : { status: 0, body: {} };
+  check('The coordinator never assigns, even with the explicit right; the Service Manager confirms the engineer (owner decision 21 Dec 2026)',
+    coordinatorDenied.status === 403 && coordinatorAssign.status === 200 && Number(coordinatorAssign.body.owner_id) === Number(serviceEngineer)
       && hasNotice(serviceEngineer, 'service_complaint_assigned', ticketId || ''),
     `${coordinatorAssign.status} ${coordinatorAssign.body.error || ''}`);
 

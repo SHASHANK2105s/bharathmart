@@ -63,6 +63,24 @@ export default function SellerHubScreen({ navigation }) {
   const [offerStock, setOfferStock] = useState('');
   const [submittingOffer, setSubmittingOffer] = useState(false);
 
+  // Single Product Creation Modal
+  const [createProdModalVisible, setCreateProdModalVisible] = useState(false);
+  const [newProdName, setNewProdName] = useState('');
+  const [newProdCategory, setNewProdCategory] = useState('Machinery');
+  const [newProdPrice, setNewProdPrice] = useState('');
+  const [newProdStock, setNewProdStock] = useState('10');
+  const [newProdSku, setNewProdSku] = useState('');
+  const [submittingNewProd, setSubmittingNewProd] = useState(false);
+
+  // Payout Bank Account Modal
+  const [payoutModalVisible, setPayoutModalVisible] = useState(false);
+  const [bankHolder, setBankHolder] = useState('');
+  const [bankName, setBankName] = useState('');
+  const [bankAccNumber, setBankAccNumber] = useState('');
+  const [bankIfsc, setBankIfsc] = useState('');
+  const [bankUpi, setBankUpi] = useState('');
+  const [savingPayout, setSavingPayout] = useState(false);
+
   const loadData = useCallback(async () => {
     if (!token) return;
     try {
@@ -136,6 +154,75 @@ export default function SellerHubScreen({ navigation }) {
       Alert.alert('Dispatch Error', err.message);
     } finally {
       setSubmittingDispatch(false);
+    }
+  }
+
+  // Handle Single Product Creation
+  async function handleCreateProduct() {
+    if (!newProdName.trim() || !newProdPrice || isNaN(Number(newProdPrice)) || Number(newProdPrice) <= 0) {
+      Alert.alert('Validation Error', 'Enter a valid product name and positive price.');
+      return;
+    }
+    setSubmittingNewProd(true);
+    try {
+      await api.createProduct(token, {
+        name: newProdName.trim(),
+        category: newProdCategory.trim() || 'Machinery',
+        priceType: 'FIXED',
+        priceFixed: Number(newProdPrice),
+        stock: Number(newProdStock) || 0,
+        sku: newProdSku.trim() || undefined,
+      });
+      Alert.alert('Product Created', 'Catalog product published and ready for orders.');
+      setCreateProdModalVisible(false);
+      setNewProdName('');
+      setNewProdPrice('');
+      setNewProdSku('');
+      loadData();
+    } catch (err) {
+      Alert.alert('Creation Failed', err?.message || 'Could not create product.');
+    } finally {
+      setSubmittingNewProd(false);
+    }
+  }
+
+  // Open & Save Payout Bank Account
+  async function openPayoutSetup() {
+    setPayoutModalVisible(true);
+    try {
+      const existing = await api.getSellerPayoutAccount(token);
+      if (existing) {
+        setBankHolder(existing.accountHolderName || '');
+        setBankName(existing.bankName || '');
+        setBankAccNumber(existing.accountNumber || '');
+        setBankIfsc(existing.ifscCode || '');
+        setBankUpi(existing.upiId || '');
+      }
+    } catch {
+      // keep editable blank form
+    }
+  }
+
+  async function handleSavePayoutAccount() {
+    if (!bankHolder.trim() || !bankAccNumber.trim() || !bankIfsc.trim()) {
+      Alert.alert('Required Fields', 'Account holder, account number, and IFSC code are required.');
+      return;
+    }
+    setSavingPayout(true);
+    try {
+      await api.updateSellerPayoutAccount(token, {
+        accountHolderName: bankHolder.trim(),
+        bankName: bankName.trim() || 'Primary Bank',
+        accountNumber: bankAccNumber.trim(),
+        ifscCode: bankIfsc.trim().toUpperCase(),
+        upiId: bankUpi.trim() || undefined,
+      });
+      Alert.alert('Bank Saved', 'Seller settlement bank account updated.');
+      setPayoutModalVisible(false);
+    } catch (err) {
+      Alert.alert('Update Failed', err?.message || 'Could not save bank details.');
+    } finally {
+      setSavingPayout(false);
     }
   }
 
@@ -213,7 +300,7 @@ export default function SellerHubScreen({ navigation }) {
         </View>
       </View>
 
-      {/* V2 Operations Quick Launch */}
+      {/* V2 Operations & Quick Commerce Actions */}
       <TouchableOpacity
         style={{
           marginHorizontal: 14,
@@ -233,6 +320,21 @@ export default function SellerHubScreen({ navigation }) {
         </Text>
         <Text style={{ color: '#93C5FD', fontWeight: '800', fontSize: 13 }}>Open ➔</Text>
       </TouchableOpacity>
+
+      <View style={{ flexDirection: 'row', gap: 8, marginHorizontal: 14, marginTop: 8 }}>
+        <TouchableOpacity
+          style={[styles.primaryBtn, { flex: 1, backgroundColor: '#059669' }]}
+          onPress={() => setCreateProdModalVisible(true)}
+        >
+          <Text style={styles.primaryBtnText}>+ Add Product</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.secondaryBtn, { flex: 1 }]}
+          onPress={openPayoutSetup}
+        >
+          <Text style={styles.secondaryBtnText}>🏦 Payout Bank</Text>
+        </TouchableOpacity>
+      </View>
 
       {/* Tabs Switcher */}
       <View style={styles.tabBar}>
@@ -676,6 +778,84 @@ export default function SellerHubScreen({ navigation }) {
                 <Text style={styles.modalSubmitText}>
                   {submittingOffer ? 'Saving…' : 'Save Changes'}
                 </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* CREATE SINGLE PRODUCT MODAL */}
+      <Modal visible={createProdModalVisible} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <Text style={styles.modalTitle}>Create Catalog Product</Text>
+            <Text style={styles.modalSub}>Publish a product directly to your BharathMart storefront.</Text>
+
+            <Text style={styles.inputLabel}>Product Title *</Text>
+            <TextInput
+              style={styles.input}
+              value={newProdName}
+              onChangeText={setNewProdName}
+              placeholder="e.g. Heavy Duty Vacuum Sealer"
+              placeholderTextColor={theme.textMuted}
+            />
+            <Text style={styles.inputLabel}>Category</Text>
+            <TextInput
+              style={styles.input}
+              value={newProdCategory}
+              onChangeText={setNewProdCategory}
+              placeholder="Machinery / Packaging"
+              placeholderTextColor={theme.textMuted}
+            />
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.inputLabel}>Price (₹) *</Text>
+                <TextInput style={styles.input} value={newProdPrice} onChangeText={setNewProdPrice} keyboardType="numeric" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.inputLabel}>Stock Qty</Text>
+                <TextInput style={styles.input} value={newProdStock} onChangeText={setNewProdStock} keyboardType="numeric" />
+              </View>
+            </View>
+            <Text style={styles.inputLabel}>SKU (Optional)</Text>
+            <TextInput style={styles.input} value={newProdSku} onChangeText={setNewProdSku} placeholder="BM-SKU-001" placeholderTextColor={theme.textMuted} />
+
+            <View style={styles.modalBtnRow}>
+              <TouchableOpacity style={styles.modalCancelBtn} onPress={() => setCreateProdModalVisible(false)} disabled={submittingNewProd}>
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.modalSubmitBtn} onPress={handleCreateProduct} disabled={submittingNewProd}>
+                <Text style={styles.modalSubmitText}>{submittingNewProd ? 'Publishing…' : 'Publish Product'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* PAYOUT BANK ACCOUNT MODAL */}
+      <Modal visible={payoutModalVisible} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <Text style={styles.modalTitle}>Settlement Bank Account</Text>
+            <Text style={styles.modalSub}>Configure beneficiary bank and IFSC for automated seller payouts.</Text>
+
+            <Text style={styles.inputLabel}>Account Holder Name *</Text>
+            <TextInput style={styles.input} value={bankHolder} onChangeText={setBankHolder} />
+            <Text style={styles.inputLabel}>Bank Name</Text>
+            <TextInput style={styles.input} value={bankName} onChangeText={setBankName} />
+            <Text style={styles.inputLabel}>Account Number *</Text>
+            <TextInput style={styles.input} value={bankAccNumber} onChangeText={setBankAccNumber} keyboardType="numeric" />
+            <Text style={styles.inputLabel}>IFSC Code *</Text>
+            <TextInput style={styles.input} value={bankIfsc} onChangeText={setBankIfsc} autoCapitalize="characters" />
+            <Text style={styles.inputLabel}>UPI ID (Optional)</Text>
+            <TextInput style={styles.input} value={bankUpi} onChangeText={setBankUpi} />
+
+            <View style={styles.modalBtnRow}>
+              <TouchableOpacity style={styles.modalCancelBtn} onPress={() => setPayoutModalVisible(false)} disabled={savingPayout}>
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.modalSubmitBtn} onPress={handleSavePayoutAccount} disabled={savingPayout}>
+                <Text style={styles.modalSubmitText}>{savingPayout ? 'Saving…' : 'Save Bank Account'}</Text>
               </TouchableOpacity>
             </View>
           </View>

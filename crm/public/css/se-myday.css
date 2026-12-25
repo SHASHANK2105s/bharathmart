@@ -109,3 +109,8 @@
 .smd-rc-pay .exec-stage-val { color: #15803d; } .smd-rc:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
 @media (max-width: 700px) { .smd-ribbon .exec-stage-card { min-width: calc(50% - 6px); } }
 .smd-step-n.late { background: #dc2626; }
+/* 23 Dec 2026 (dealer brief F): dealers waiting for the engineer */
+.smd-dealer { border: 1px solid #d6e0f0; border-left: 4px solid #0b2a5b; border-radius: 10px; background: #f7f9fd; padding: 10px 12px; margin: 0 0 10px; }
+.smd-dealer h3 { margin: 0 0 6px; font-size: 15px; color: #0b2a5b; } .smd-dealer h3 span { font-weight: 600; color: #5b6678; }
+.smd-dealer ul { list-style: none; margin: 0; padding: 0; } .smd-dealer li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid #e3e8f0; }
+.smd-dealer li:first-child { border-top: 0; } .smd-dealer-t { color: #5b6678; font-size: 12.5px; }

@@ -73,7 +73,7 @@
   const SETTINGS_TABS = [
     ['setup-panel-branches', 'Company & branches'], ['setup-panel-letterhead', 'Quotation & PI format'], ['setup-panel-custmsg', 'Customer messages'],
     ['setup-panel-security', 'Security & sign-in'], ['setup-panel-data', 'Data & backups'], ['setup-panel-attachments', 'E-mail attachment rules'],
-    ['setup-panel-geofence', 'Attendance geofence'],
+    ['setup-panel-geofence', 'Attendance geofence'], ['dropdowns', 'Dropdown lists'], ['healthreport', 'Daily IT report'], ['resources', 'Company & product resources'],
   ];
 
   let st = { section: 'overview', panel: '2-7', ps: 'dashboard', tab: {}, isFilters: { from: istToday(), to: istToday() } };
@@ -221,6 +221,16 @@
   const kpi = (key, label, value, hint, tone) => `<button type="button" class="scc-kpi${tone ? ` scc-tone-${tone}` : ''}" data-kpi="${esc(key)}"><span class="scc-kpi-label">${esc(label)}</span><span class="scc-kpi-value">${value == null ? '—' : num(value)}</span>${hint ? `<span class="scc-kpi-hint">${esc(hint)}</span>` : ''}</button>`;
   const table = (head, rows, empty = 'Nothing to show.') => `<div class="scc-table-wrap"><table class="scc-table"><thead><tr>${head.map((h) => `<th scope="col">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.length ? rows.join('') : `<tr><td colspan="${head.length}" class="scc-empty">${esc(empty)}</td></tr>`}</tbody></table></div>`;
   const chip = (text, tone) => `<span class="scc-chip scc-chip-${tone || 'grey'}">${esc(text)}</span>`;
+  // 23 Dec 2026 (Inside Sales Batch D, DEF-IS-26): the six connection statuses (services/integration-health.js).
+  const INT_TONE = { verified: 'green', configured_unverified: 'blue', not_configured: 'grey', not_implemented: 'grey', disabled: 'amber', failed: 'red', built_in: 'green' };
+  const intChip = (i) => chip(i.status_label || i.status, INT_TONE[i.status] || 'grey');
+  async function switchSource(key, label, on) {
+    const reason = await askReason(`${on ? 'Switching on' : 'Switching off'} ${label}`); if (!reason) { flash('Not changed: no reason given.', 'warn'); return false; }
+    try { await window.api(`/sa-console/integrations/${encodeURIComponent(key)}/switch`, { method: 'PUT', body: { enabled: on, reason }, headers: reasonHeaders(reason) }); flash(`${label} switched ${on ? 'on' : 'off'}. Recorded in the audit log.`, 'ok'); return true; }
+    catch (e) { flash(`Not changed: ${e.message}`, 'error'); return false; }
+  }
+  const switchBtn = (i) => (i.can_switch ? `<button type="button" class="btn btn-ghost btn-xs" data-int-switch="${esc(i.key)}" data-int-label="${esc(i.label)}" data-on="${i.switched_off ? '1' : '0'}">${i.switched_off ? 'Switch on' : 'Switch off'}</button>` : '');
+  const bindSwitches = (root) => root.querySelectorAll('[data-int-switch]').forEach((b) => b.addEventListener('click', async () => { if (await switchSource(b.dataset.intSwitch, b.dataset.intLabel, b.dataset.on === '1')) render(); }));
   const tabs = (key, list, active) => `<div class="scc-tabs" role="tablist">${list.map(([id, label]) => `<button type="button" role="tab" class="scc-tab${id === active ? ' on' : ''}" aria-selected="${id === active}" data-tab-key="${key}" data-tab="${id}">${esc(label)}</button>`).join('')}</div>`;
   function bindTabs(body, key, onPick) { body.querySelectorAll(`[data-tab-key="${key}"]`).forEach((b) => b.addEventListener('click', () => { st.tab[key] = b.dataset.tab; saveState(); onPick(b.dataset.tab); })); }
   const actionLetters = (a) => (a && a.length ? a.map((x) => `<abbr title="${ACT[x] || x}">${esc(ACT[x] || x)}</abbr>`).join(', ') : '<span class="scc-muted">No access</span>');
@@ -261,7 +271,7 @@
       </div>
       <div class="scc-grid2">
         ${card('Important alerts', d.alerts.length ? `<ul class="scc-list">${d.alerts.map((a, i) => `<li><button type="button" class="scc-link" data-alert="${i}"><b>${num(a.count)}</b> ${esc(a.label)}</button></li>`).join('')}</ul>` : '<p class="scc-muted">No alerts right now.</p>')}
-        ${card('Integration health', table(['Connection', 'Set up', 'Open failures'], d.integrations.items.map((i) => `<tr><td>${esc(i.name)}</td><td>${i.configuration === 'configured' ? chip('Set up — not verified', 'blue') : chip('Not set up', 'grey')}</td><td>${i.open_failures ? chip(num(i.open_failures), 'red') : '0'}</td></tr>`)))}
+        ${card('Integration health', table(['Connection', 'Status', 'Open failures'], d.integrations.items.map((i) => `<tr><td>${esc(i.name)}</td><td>${intChip(i)}</td><td>${i.open_failures ? chip(num(i.open_failures), 'red') : '0'}</td></tr>`)))}
       </div>
       ${card('Recent system activity', table(['When', 'Who', 'What', 'Record'], d.recent_activity.map((r) => `<tr><td>${esc(when(r.created_at))}</td><td>${esc(r.actor_name || 'System')}</td><td>${esc(r.action.replace(/_/g, ' '))}</td><td>${esc(r.entity_type)} ${esc(r.entity_id)}</td></tr>`)) + '<p><button type="button" class="scc-link" data-go="audit">Open the full audit log →</button></p>')}`;
     const kmap = { employees: () => go('employees', { tab: 'directory' }), inactive: () => go('employees', { tab: 'directory' }), panels: () => go('panels'), approvals: () => openView('admintower>queue'), integrations: () => go('integrations') };
@@ -328,9 +338,10 @@
     }
     const d = await get('/sa-console/integrations');
     body.innerHTML = `${tabs('integrations', [['status', 'Status'], ['gateways', 'Connection settings']], t)}
-      ${card('Connections', table(['Connection', 'Set up', 'What we know', 'Last failure', 'Open failures'], d.items.map((i) => `<tr><td><b>${esc(i.name)}</b></td><td>${i.configuration === 'configured' ? chip('Set up', 'blue') : chip('Not set up', 'grey')}</td><td>${esc(i.detail)}</td><td>${i.last_failure_at ? `${esc(when(i.last_failure_at))}<div class="scc-muted">${esc(short(i.last_failure_reason))}</div>` : '—'}</td><td>${i.open_failures ? chip(num(i.open_failures), 'red') : '0'}</td></tr>`)) +
-        '<p class="scc-muted">"Set up" means the credentials are present. No connection is shown as live: that needs a real end-to-end test with the provider. Secrets are never shown here.</p>')}`;
+      ${card('Connections', table(['Connection', 'Status', 'What we know', 'Last successful delivery', 'Last failure', 'Open failures', ''], d.items.map((i) => `<tr data-int="${esc(i.key)}"><td><b>${esc(i.name)}</b>${i.history_enquiries ? `<div class="scc-muted">${num(i.history_enquiries)} enquiries recorded with this name (history only)</div>` : ''}</td><td>${intChip(i)}</td><td>${esc(i.detail)}</td><td>${i.last_success_at ? esc(when(i.last_success_at)) : '—'}</td><td>${i.last_failure_at ? `${esc(when(i.last_failure_at))}<div class="scc-muted">${esc(short(i.last_failure_reason))}</div>` : '—'}</td><td>${i.open_failures ? chip(num(i.open_failures), 'red') : '0'}</td><td>${switchBtn(i)}</td></tr>`)) +
+        '<p class="scc-muted">Verified working = a real delivery through the connection in the last 30 days with the current settings. Configured but not verified = the settings are present but nothing has come through yet. Old enquiries with a source name are history, never proof. Switch off stops a source from creating enquiries (the provider keeps its deliveries and retries later). Keys and passwords are never shown; IT keeps them.</p>')}`;
     bindTabs(body, 'integrations', () => render());
+    bindSwitches(body);
   };
 
   // Audit log: the existing /api/admin/audit-logs (filters, paging, CSV) with previous / new value, reason and source.
@@ -384,6 +395,11 @@
     const t = SETTINGS_TABS.some(([id]) => id === st.tab.settings) ? st.tab.settings : SETTINGS_TABS[0][0];
     body.innerHTML = `${tabs('settings', SETTINGS_TABS, t)}<div id="sacEmbed" class="scc-embed"></div>`;
     bindTabs(body, 'settings', () => render());
+    // 17 Dec 2026: Dropdown lists - the same editor as IT Administration (dropdown-lists-ui.js).
+    if (t === 'dropdowns') { if (typeof window.tpDropdownListsUI === 'function') window.tpDropdownListsUI($('sacEmbed')); return; }
+    if (t === 'healthreport') { if (typeof window.tpItHealthReportUI === 'function') window.tpItHealthReportUI($('sacEmbed')); return; }
+    // 19 Dec 2026: Product Resource Library - the same screen IT Administration shows; content approval is the Super Admin's.
+    if (t === 'resources') { if (window.tpResources) window.tpResources.admin($('sacEmbed')); return; }
     embed($('sacEmbed'), [t], { setup: t });
   };
 
@@ -517,11 +533,8 @@
     const dm = d.details_missing;
     el.innerHTML = `${card('How an enquiry flows', `<ol class="scc-steps">${d.steps.map((s) => `<li><b>${esc(s.label)}</b><span>${esc(s.rule)}</span></li>`).join('')}</ol>`)}
       <div class="scc-grid2">
-      ${card('Required fields', `<dl class="scc-dl"><dt>Always</dt><dd>${esc(d.required_fields.always.join(', '))}</dd><dt>Before assignment</dt><dd>${esc(d.required_fields.before_assignment.join(', '))}</dd></dl><p class="scc-muted">An enquiry without these waits in Missing Details. Validation cannot be switched off here.</p>`)}
-      ${card('Missing-details handling', `<form id="sacDetailsF" class="scc-form"><label class="scc-field"><span>Working hours Inside Sales has to complete the details</span><input type="number" name="hours" min="0.5" max="72" step="0.5" value="${esc(dm.completion_hours)}"></label>
-          <div class="scc-row"><label class="scc-field"><span>Working day starts</span><input type="time" name="start" value="${esc(dm.working_hours.start)}"></label><label class="scc-field"><span>Ends</span><input type="time" name="end" value="${esc(dm.working_hours.end)}"></label></div>
-          <fieldset class="scc-field"><legend>Working days</legend><div class="scc-checks">${days.map((n, i) => `<label><input type="checkbox" name="day" value="${i}"${dm.working_hours.days.includes(i) ? ' checked' : ''}> ${n}</label>`).join('')}</div></fieldset>
-          <button class="btn btn-primary btn-sm">Save</button></form>`)}
+      ${card('Required fields', `<dl class="scc-dl"><dt>Always</dt><dd>${esc(d.required_fields.always.join(', '))}</dd><dt>Before assignment</dt><dd>${esc(d.required_fields.before_assignment.join(', '))}</dd></dl><p class="scc-muted">Validation cannot be switched off here. An enquiry without a product or city is no longer held: it is assigned on what was given or waits in the Inside Sales Action Queue.</p>`)}
+      ${card('Missing-details hold (retired)', `<p>Retired on 23 Dec 2026 (Inside Sales Batch C): new enquiries are no longer held for missing details and the 5-minute check no longer runs, so there is nothing to set here.</p><p class="scc-muted">Older records still waiting: <b>${num(dm.waiting != null ? dm.waiting : 0)}</b>. Inside Sales finds them under Dashboard › Other queues › Older records: missing details, where they can still be completed or assigned.</p>`)}
       </div>
       <div class="scc-grid2">
       ${card('Duplicate checking', table(['Match on', 'What happens'], d.duplicate_rules.map((r) => `<tr><td>${esc(r.match)}</td><td>${esc(r.action)}</td></tr>`)) + `<p class="scc-muted">Held for review now: <b>${num(d.held_duplicates)}</b>. Reviews so far: ${d.duplicate_counts.map((x) => `${esc(x.status)} ${num(x.n)}`).join(' · ') || 'none'}. Nothing is ever deleted or merged automatically.</p>
@@ -536,11 +549,6 @@
       ${card('Permitted status changes', table(['From', 'May move to'], d.statuses.map((s) => `<tr><td>${esc(s)}</td><td>${esc((d.transitions[s] || []).join(', ') || 'No further change')}</td></tr>`)) + '<p class="scc-muted">Checked by the server on every status change.</p>')}
       </div>`;
     el.querySelectorAll('[data-ps-go]').forEach((b) => b.addEventListener('click', () => { st.ps = b.dataset.psGo; saveState(); render(); }));
-    $('sacDetailsF').onsubmit = async (e) => {
-      e.preventDefault(); const fm = e.currentTarget;
-      const body = { completion_hours: Number(fm.elements.hours.value), working_hours: { start: fm.elements.start.value, end: fm.elements.end.value, days: [...fm.querySelectorAll('[name=day]:checked')].map((x) => Number(x.value)) } };
-      if (await save('/settings/lead-details', 'PUT', body, 'Missing-details handling')) render();
-    };
     $('sacDupF').onsubmit = async (e) => {
       e.preventDefault(); const f = e.currentTarget.elements; const p = d.intake_policy;
       const body = { duplicate: { hold_before_assignment: f.hold.checked, window_days: Number(f.days.value), replay_window_hours: Number(f.hours.value) },
@@ -594,6 +602,22 @@
         <p class="scc-muted">On: an enquiry with a verified state but no city goes to the eligible engineer with the lowest workload anywhere in that state, including engineers who cover specific cities. Product / general-enquiry eligibility, check-in and availability still apply. A known city always keeps normal city coverage.<br>Off: only engineers with All Cities for that state can receive it; otherwise it waits in Unassigned with the reason.</p>
         <p class="scc-muted">Engineers who accept <b>Not Sure / Need Guidance</b> and <b>Others — Machine Not Listed</b> enquiries: <b>${esc(d.engineers.filter((u) => u.accepts_general).map((u) => u.name).join(', ') || 'none yet')}</b>. Change this per engineer with Edit coverage (Coverage page).</p>
         <div><button class="btn btn-primary btn-sm">Save</button></div></form>`)}
+      ${(() => { const c = d.calls || {}; const L = c.retry_ladder || {}; return card('Unanswered calls: retries and hand-over', `<form id="sacCallsF" class="scc-form">
+        <p class="scc-muted">These rules apply to the Sales Engineer's calls on an enquiry (Inside Sales never calls). They set the automatic next try, when another engineer takes over, and when closing is proposed.</p>
+        <div class="scc-row"><label class="scc-field"><span>Next try after an unanswered call (hours, 1 to 48; used when the ladder is off)</span><input type="number" name="retry" min="1" max="48" step="1" value="${esc(c.no_answer_retry_hours)}" class="scc-input-sm" required></label>
+        <label class="scc-check"><input type="checkbox" name="hand"${c.no_answer_handover_enabled ? ' checked' : ''}> Hand the enquiry to another eligible engineer after repeated unanswered calls</label></div>
+        <div class="scc-row"><label class="scc-field"><span>Hand over after (unanswered calls in a row)</span><input type="number" name="handAfter" min="1" max="20" step="1" value="${esc(c.no_answer_handover_after)}" class="scc-input-sm" required></label>
+        <label class="scc-field"><span>Close review after (unanswered calls in a row)</span><input type="number" name="closeAfter" min="2" max="30" step="1" value="${esc(c.no_answer_close_after)}" class="scc-input-sm" required></label>
+        <label class="scc-field"><span>At that point</span><select name="closeMode"><option value="propose"${c.no_answer_close_mode !== 'auto' ? ' selected' : ''}>Propose closing (State Head decides)</option><option value="auto"${c.no_answer_close_mode === 'auto' ? ' selected' : ''}>Close as not reachable</option></select></label></div>
+        <label class="scc-check"><input type="checkbox" name="ladder"${L.enabled !== false ? ' checked' : ''}> Use the retry ladder (working days and office hours of the engineer)</label>
+        <div class="scc-row"><label class="scc-field"><span>1st retry after (working hours)</span><input type="number" name="first" min="0.5" max="24" step="0.5" value="${esc(L.first_after_working_hours)}" class="scc-input-sm" required></label>
+        <label class="scc-field"><span>2nd retry: next working day at</span><input type="time" name="second" value="${esc(L.second_time)}" required></label>
+        <label class="scc-field"><span>3rd retry: the working day after, at</span><input type="time" name="third" value="${esc(L.third_time)}" required></label></div>
+        <div class="scc-row"><label class="scc-field"><span>Later retries every (working days)</span><input type="number" name="every" min="1" max="10" step="1" value="${esc(L.later_every_working_days)}" class="scc-input-sm" required></label>
+        <label class="scc-field"><span>Later retry times (HH:MM, comma separated)</span><input name="times" value="${esc((L.later_times || []).join(', '))}" required></label>
+        <label class="scc-field"><span>No automatic try after (tries)</span><input type="number" name="max" min="1" max="30" step="1" value="${esc(L.max_auto_tries)}" class="scc-input-sm" required></label></div>
+        <p class="scc-muted">The wrong-number pause limit (how often the first-contact clock may wait for a number check) is in SLA, Reminders &amp; Escalation Rules.</p>
+        <div><button class="btn btn-primary btn-sm">Save unanswered-call rules</button></div></form>`); })()}
       ${card(`Enquiries held earlier for a missing machine or city (${num((d.held_preview || []).length)})`, `<p class="scc-muted">Preview only: nothing changes until you press Apply. Enquiries that are already assigned are never moved.</p>` +
         table(['Enquiry', 'Would', 'To / why'], (d.held_preview || []).map((x) => `<tr><td>${esc(x.id)}<div class="scc-muted">${esc(x.name || '')}</div></td><td>${x.would === 'assign' ? chip('Be assigned', 'green') : x.would === 'wait' ? chip('Wait for an available engineer', 'amber') : chip('Stay held', 'grey')}</td><td>${esc(x.to ? `${x.to} · ${x.basis || ''}` : x.why || '')}</td></tr>`), 'Nothing is held for a missing machine or city.') +
         ((d.held_preview || []).some((x) => x.would !== 'stay') ? '<p><button type="button" class="btn btn-primary btn-sm" id="sacHeldApply">Apply the revised rules to these enquiries</button></p>' : ''))}
@@ -610,6 +634,13 @@
     // 10 Dec 2026: the full list made this page ~7,000 px tall; show 15 and let the admin open the rest.
     if ($('sacHistMore')) $('sacHistMore').onclick = (e) => { el.querySelectorAll('tr.scc-more').forEach((r) => { r.hidden = false; }); e.currentTarget.remove(); };
     const citySel = () => { const f = $('sacPrevF'); const list = o.cities_by_state[f.elements.state.value] || []; f.elements.city.innerHTML = '<option value="">City not provided</option>' + list.map((c) => `<option>${esc(c)}</option>`).join(''); };
+    $('sacCallsF').onsubmit = async (e) => {
+      e.preventDefault(); const f = e.currentTarget.elements;
+      const body = { no_answer_retry_hours: Number(f.retry.value), no_answer_handover_enabled: f.hand.checked, no_answer_handover_after: Number(f.handAfter.value), no_answer_close_after: Number(f.closeAfter.value),
+        no_answer_close_mode: f.closeMode.value, retry_ladder: { enabled: f.ladder.checked, first_after_working_hours: Number(f.first.value), second_time: f.second.value, third_time: f.third.value,
+          later_every_working_days: Number(f.every.value), later_times: f.times.value.split(',').map((x) => x.trim()).filter(Boolean), max_auto_tries: Number(f.max.value) } };
+      if (await save('/settings/assignment-rules', 'PATCH', body, 'Unanswered-call rules')) render();
+    };
     $('sacFallbackF').onsubmit = async (e) => {
       e.preventDefault(); const on = $('sacFallback').checked;
       if (on === (d.rules.state_level_fallback === true)) { flash('No change to save.', 'info'); return; }
@@ -645,15 +676,15 @@
 
   IS.sources = async (el) => {
     const [d, list] = await Promise.all([get(`${ISP}/sources`), get('/settings/enquiry-sources')]);
-    const conf = (x) => (x.configuration === 'Configured' ? chip('Set up — not verified', 'blue') : x.configuration === 'Built in' ? chip('Built in', 'green') : chip(x.configuration, 'grey'));
     el.innerHTML = `<p class="scc-note">${esc(d.note)}</p>
-      ${card('Enquiry sources', table(['Source', 'Set up', 'Connection', 'Last enquiry received', 'Last failure', 'Open failures', 'Retrying', 'Recovered', 'Field mapping'], d.sources.map((x) => `<tr><td><b>${esc(x.label)}</b><div class="scc-muted">${esc(x.detail)}</div>${x.raw_sources.length ? `<div class="scc-muted">Recorded as: ${esc(x.raw_sources.join(', '))}</div>` : ''}</td><td>${conf(x)}</td><td>${esc(x.connection)}</td><td>${esc(when(x.last_received_at))}${x.enquiries ? `<div class="scc-muted">${num(x.enquiries)} in total</div>` : ''}</td><td>${x.last_failure_at ? `${esc(when(x.last_failure_at))}<div class="scc-muted">${esc(short(x.last_failure_reason))}</div>` : '—'}</td><td>${x.open_failures ? chip(num(x.open_failures), 'red') : '0'}</td><td>${num(x.retrying)}</td><td>${num(x.recovered)}</td><td class="scc-muted">${esc(x.field_mapping)}</td></tr>`)) +
+      ${card('Enquiry sources', table(['Source', 'Status', 'Last successful delivery', 'Enquiries recorded (history)', 'Last failure', 'Open failures', 'Retrying', 'Recovered', 'Field mapping'], d.sources.map((x) => `<tr><td><b>${esc(x.label)}</b><div class="scc-muted">${esc(x.detail)}</div>${x.raw_sources.length ? `<div class="scc-muted">Recorded as: ${esc(x.raw_sources.join(', '))}</div>` : ''}</td><td>${intChip(x)}${x.can_switch ? `<div>${switchBtn(x)}</div>` : ''}</td><td>${x.last_success_at ? esc(when(x.last_success_at)) : '—'}</td><td>${x.enquiries ? `${num(x.enquiries)}<div class="scc-muted">last ${esc(when(x.last_received_at))}</div>` : '0'}</td><td>${x.last_failure_at ? `${esc(when(x.last_failure_at))}<div class="scc-muted">${esc(short(x.last_failure_reason))}</div>` : '—'}</td><td>${x.open_failures ? chip(num(x.open_failures), 'red') : '0'}</td><td>${num(x.retrying)}</td><td>${num(x.recovered)}</td><td class="scc-muted">${esc(x.field_mapping)}</td></tr>`)) +
         '<p><button type="button" class="scc-link" id="sacFailedQ">Open the Failed Captures queue →</button> · <button type="button" class="scc-link" id="sacIntegr">Connection settings (Integrations) →</button></p>')}
-      ${card('Source list and response time', `<p class="scc-muted">Switch a source off to stop offering it on the New Enquiry screen; sources are never deleted. The response time is the first-contact deadline for that source unless First Contact SLA sets one for all.${list.global_default_hours ? ` A company-wide default of ${esc(list.global_default_hours)} h currently overrides these.` : ''}</p>
+      ${card('Source list and response time', `<p class="scc-muted">Switch a source off to stop offering it on the New Enquiry screen; sources are never deleted. The response time is the first-contact deadline for that source, unless a company-wide time is set below or First Contact SLA sets one deadline for all sources.${list.global_default_hours ? ` <b>A company-wide time of ${esc(list.global_default_hours)} h is set, so the times in this list are not used now.</b>` : ''}</p>
         <form id="sacSrcF">${table(['Source', 'In use', 'Response time (hours)'], list.sources.map((s, i) => `<tr><td>${esc(s.name)}</td><td><input type="checkbox" data-src-active="${i}"${s.active ? ' checked' : ''} aria-label="${esc(s.name)} in use"></td><td><input type="number" min="0.1" max="168" step="0.1" data-src-hours="${i}" value="${esc(s.sla_hours)}" aria-label="${esc(s.name)} response hours" class="scc-input-sm"></td></tr>`))}
           <div class="scc-row"><label class="scc-field"><span>Add a source (optional)</span><input name="newsrc" maxlength="60" placeholder="e.g. TradeIndia"></label><label class="scc-field"><span>Its response time (hours)</span><input type="number" name="newhours" min="0.1" max="168" step="0.1" value="${esc(list.global_default_hours || 2)}" class="scc-input-sm"></label></div>
           <button class="btn btn-primary btn-sm">Save sources</button></form>
-        <form id="sacDefSlaF" class="scc-form scc-row"><label class="scc-field"><span>Company-wide default response time (hours, 0.1 to 168). Used for sources without their own time.</span><input type="number" name="hours" min="0.1" max="168" step="0.1" value="${esc(list.global_default_hours || '')}" required class="scc-input-sm"></label><div><button class="btn btn-ghost btn-sm">Save default</button></div></form>`)}`;
+        <form id="sacDefSlaF" class="scc-form scc-row"><label class="scc-field"><span>Company-wide response time (hours, 0.1 to 168). When set it replaces every source's own time above. Leave empty and save to use each source's own time.</span><input type="number" name="hours" min="0.1" max="168" step="0.1" value="${esc(list.global_default_hours || '')}" class="scc-input-sm"></label><div><button class="btn btn-ghost btn-sm">Save company-wide time</button></div></form>`)}`;
+    bindSwitches(el);
     $('sacFailedQ').onclick = () => openDesk('failed', {});
     $('sacIntegr').onclick = () => go('integrations', { tab: 'gateways' });
     $('sacSrcF').onsubmit = async (e) => {
@@ -667,7 +698,7 @@
       if (await save('/settings/enquiry-sources', 'PUT', { sources }, 'Enquiry sources')) render();
     };
     // The old Lead SLA editor's "Default Response Time" (10 Dec 2026: kept, same endpoint).
-    $('sacDefSlaF').onsubmit = async (e) => { e.preventDefault(); if (await save('/settings/default-lead-sla', 'PATCH', { hours: Number(e.currentTarget.elements.hours.value) }, 'Default response time')) render(); };
+    $('sacDefSlaF').onsubmit = async (e) => { e.preventDefault(); const v = e.currentTarget.elements.hours.value.trim(); if (await save('/settings/default-lead-sla', 'PATCH', { hours: v === '' ? null : Number(v) }, 'Company-wide response time')) render(); };
   };
 
   IS.routing = async (el) => {
@@ -715,11 +746,13 @@
     el.insertAdjacentHTML('beforeend', `${card('Escalation rules', `<p class="scc-muted">Each exception is reminded, then escalated level by level until it is resolved. When it leaves its queue the escalation stops; the history is kept. Each person is told once per level. State roles are told only about their own state.</p>
       <form id="sacEscF" class="scc-form"><div class="scc-row"><label class="scc-field"><span>Exceptions without a known state go to</span><select name="central">${national.map((r) => `<option value="${r}"${cfg.unknown_state_role === r ? ' selected' : ''}>${esc(RL[r])}</option>`).join('')}</select></label>
       <label class="scc-field"><span>Technical failures (integration errors) go to</span><select name="technical">${national.map((r) => `<option value="${r}"${cfg.technical_role === r ? ' selected' : ''}>${esc(RL[r])}</option>`).join('')}</select></label></div>
-      ${Object.keys(x.types).map(ruleForm).join('')}<button class="btn btn-primary btn-sm">Save escalation rules</button></form>`)}
+      ${Object.keys(x.types).filter((t) => !(cfg.own_ladder || {})[t]).map(ruleForm).join('')}
+      ${Object.keys(cfg.own_ladder || {}).map((t) => `<p class="scc-muted" data-own-ladder="${esc(t)}"><b>${esc(x.types[t])}</b> is escalated by its own ladder: ${esc(cfg.own_ladder[t])}. <button type="button" class="scc-link" data-go-sla>Open it →</button></p>`).join('')}
+      <button class="btn btn-primary btn-sm">Save escalation rules</button></form>`)}
       ${card(`Open escalations (${num(x.open.length)}) · resolved in the last 7 days: ${num(x.resolved_7d)}`, table(['Exception', 'Item', 'State', 'Level', 'Since', 'History'], x.open.map((e) => `<tr><td>${esc(e.type_label)}${e.manual ? ` ${chip('manual', 'blue')}` : ''}${e.technical ? ` ${chip('technical', 'grey')}` : ''}</td><td>${esc(e.summary)}</td><td>${esc(e.state || 'Unknown')}</td><td>${e.level ? chip(`Level ${num(e.level)}`, 'amber') : 'Not yet'}</td><td>${esc(when(e.opened_at))}</td><td class="scc-muted">${esc(e.events.filter((v) => v.event !== 'opened').slice(-4).map((v) => `${v.event}${v.level ? ` L${v.level}` : ''}${v.recipient ? ` → ${v.recipient}` : ''}${v.actor ? ` by ${v.actor}` : ''}`).join('; ') || '—')}</td></tr>`), 'Nothing is escalated now.'))}`);
     $('sacEscF').onsubmit = async (e) => {
       e.preventDefault(); const fm = e.currentTarget; const rules = {};
-      for (const t of Object.keys(x.types)) {
+      for (const t of Object.keys(x.types).filter((k) => !(cfg.own_ladder || {})[k])) {
         const levels = [0, 1, 2].map((i) => ({ after: fm.querySelector(`[data-lv-after="${t}:${i}"]`).value.trim(), roles: [...fm.querySelectorAll(`[data-lv-role="${t}:${i}"]:checked`)].map((c) => c.value) }))
           .filter((lv) => lv.roles.length).map((lv) => ({ after_minutes: Number(lv.after || 0), roles: lv.roles }));
         rules[t] = { enabled: fm.querySelector(`[data-en="${t}"]`).checked, deadline_minutes: Number(fm.querySelector(`[data-dl="${t}"]`).value), reminder_minutes: Number(fm.querySelector(`[data-rm="${t}"]`).value), levels };
@@ -727,6 +760,7 @@
       if (await save('/settings/inside-sales-escalation', 'PUT', { unknown_state_role: fm.elements.central.value, technical_role: fm.elements.technical.value, rules }, 'Escalation rules')) render();
     };
     el.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => openDesk(b.dataset.q, {})));
+    el.querySelectorAll('[data-go-sla]').forEach((b) => b.addEventListener('click', () => toIS('sla')));
   };
 
   IS.notifications = async (el) => {
@@ -803,6 +837,8 @@
     el.querySelectorAll('[data-edit-user]').forEach((b) => b.addEventListener('click', () => window.openUserModal && window.openUserModal(Number(b.dataset.editUser))));
     $('sacSeRights').onclick = () => { st.roleFocus = 'sales_engineer'; go('employees', { tab: 'roles' }); };
   };
+  // 19 Dec 2026: the same screen the State Head, Branch Head and Sales Manager use, for every state, plus the rules.
+  SEP.today = async (el) => { await window.seControl.render(el); };
   SEP.calling = async (el) => {
     const d = await get(`${SEPP}/calling`);
     const esc2 = d.number_to_verify_escalation;
@@ -963,12 +999,12 @@
   const DLR_PERMS = [
     ['show_prices', 'Show quotation prices and PDFs'], ['show_order_value', 'Show order value'], ['show_transporter', 'Show transporter name'],
     ['allow_service', 'Allow service requests'], ['allow_spares', 'Allow spare parts requests'], ['allow_quote_ack', 'Allow quotation acknowledgement'],
-    ['show_engineer_name', 'Show the assigned Sales Engineer name and business phone'], ['allow_export', 'Allow report downloads (CSV)'], ['show_catalogue', 'Show the product catalogue'],
+    ['show_engineer_name', 'Show the assigned Sales Engineer name, designation and area'], ['show_engineer_contact', 'Show the Sales Engineer official contact (business phone, work e-mail)'], ['share_dispatch_docs', 'Share dispatch documents (LR / e-way bill) of dispatched orders - an e-way bill can show the invoice value'], ['share_service_reports', 'Share service reports once the Service Manager has approved them'], ['allow_export', 'Allow report downloads (CSV)'], ['show_catalogue', 'Show the product catalogue'],
     ['show_quotations', 'Show sent quotations'], ['allow_quote_pdf', 'Allow quotation PDF download'],
     // 12 Dec 2026 (spec 2.18 audit)
     ['allow_quote_request', 'Allow machine quotation requests'], ['allow_spare_quote', 'Allow spare parts quotation requests'], ['allow_warranty', 'Allow warranty claims'], ['allow_amc', 'Allow AMC enquiries (new and renewal)'],
     ['show_approval_progress', 'Show approval progress (customer-facing steps only)'], ['show_communications', 'Show communication history with Technopac'], ['allow_tech_docs', 'Allow brochures and technical document attachments'],
-    ['show_invoices', 'Show invoices (financial - off unless authorised)'], ['allow_invoice_pdf', 'Allow invoice copy download (financial)'], ['show_payment_status', 'Show payment status (financial)'], ['show_payment_amounts', 'Show received and outstanding amounts (financial)'],
+    ['show_invoices', 'Show invoices (financial - off unless authorised; full invoice amount, even when order value is off)'], ['allow_invoice_pdf', 'Allow invoice copy download (financial)'], ['show_payment_status', 'Show payment status (financial)'], ['show_payment_amounts', 'Show received and outstanding amounts (financial)'],
   ];
   const DLR_REQ_PERMS = ['allow_service', 'allow_warranty', 'allow_spares', 'allow_spare_quote', 'allow_quote_request', 'allow_amc', 'allow_quote_ack'];
   const openDealerAdmin = (tab, id) => { restoreEmbedded(); if (typeof window.dealerAdminOpen === 'function') window.dealerAdminOpen(tab, id); else openView('dealeradmin'); syncNav(); };
@@ -1008,7 +1044,7 @@
     const names = new Map(d.dealers.map((x) => [String(x.id), x.name]));
     const over = Object.entries(s.per_dealer || {});
     el.innerHTML = `${card('What every dealer can see and do (company default)', `<p class="scc-muted">The server checks these on every dealer request. A dealer with its own setting below uses that instead.</p>
-        <form id="sacDlrPerms"><div class="scc-checks">${DLR_PERMS.map(([k, l]) => `<label class="scc-check"><input type="checkbox" name="${k}"${s.defaults[k] ? ' checked' : ''}> ${esc(l)}</label>`).join('')}
+        <form id="sacDlrPerms"><p class="scc-warn" style="background:#fff7ed;border:1px solid #fdba74;color:#9a3412;border-radius:8px;padding:8px 10px;margin:0 0 10px;font-size:13px"><b>Warning:</b> Invoices and e-way bills are commercial documents: an invoice shows its full amount, and an e-way bill can show the invoice value, even when &quot;Show order value&quot; is off. Internal costs and margins are never shown to dealers.</p><div class="scc-checks">${DLR_PERMS.map(([k, l]) => `<label class="scc-check"><input type="checkbox" name="${k}"${s.defaults[k] ? ' checked' : ''}> ${esc(l)}</label>`).join('')}
         <label class="scc-check"><input type="checkbox" name="mfa"${s.mfa_required ? ' checked' : ''}> Ask dealer logins for a one-time code at sign-in (MFA)</label></div>
         <p class="scc-muted">The assigned Sales Engineer's name (and business phone, never a personal number) is shown by default (owner decision 12 Dec). Switched off, dealers see "Technopac Sales Engineer" on screen and in every dealer API response. Always on and not configurable: dealer data isolation, the dealer firewall, inactive-dealer block and audit of every change. The quotation PDF also needs "Show quotation prices".</p>
         <p><button class="btn btn-primary btn-sm">Save portal permissions</button></p></form>`)}
@@ -1026,7 +1062,7 @@
   DLR.assignment = async (el) => {
     const d = await dlrOverview(true);
     const unmapped = d.dealers.filter((x) => !x.representative && x.status === 'active').length;
-    el.innerHTML = `${card('How a dealer enquiry is assigned (existing rule, unchanged)', `<ol class="scc-list"><li>The enquiry is saved with the source <b>Dealer Referral</b> and linked to the dealership.</li>
+    el.innerHTML = `${card('How a dealer enquiry is assigned (existing rule, unchanged)', `<ol class="scc-list"><li>The enquiry is saved with the source <b>Dealer / Distributor</b> and linked to the dealership.</li>
         <li>If the dealer has a mapped Technopac Sales Engineer who covers the customer's area, is active and available, the enquiry goes to that engineer (owner decision 11 Dec).</li>
         <li>Otherwise the normal assignment engine picks the next eligible engineer (coverage and workload, the same rule as every other enquiry).</li>
         <li>Duplicates follow the existing duplicate check: the dealer's claim waits for a decision under Requests & Approvals.</li></ol>
@@ -1048,16 +1084,17 @@
       ${card('Request permissions (company default)', ps ? `<form id="sacDlrReqForm"><div class="scc-checks">${DLR_REQ_PERMS.map((k) => `<label class="scc-check"><input type="checkbox" name="${k}"${ps[k] ? ' checked' : ''}> ${esc((DLR_PERMS.find(([x]) => x === k) || [k, k])[1])}</label>`).join('')}</div>
         <p><button type="submit" class="btn btn-primary btn-sm">Save request permissions</button> <span class="scc-muted">A reason is required; the change is kept in the audit log. Per-dealer settings: Portal Permissions / Dealer portal admin.</span></p></form>
         <dl class="scc-dl"><dt>AMC enquiries</dt><dd>New AMC and renewal enquiries go to the AMC Coordinator (AMC Desk "New AMC requests" / Renewals), never to the Service Desk. The dealer never sets terms or prices.</dd>
-        <dt>Attachments</dt><dd>PDF, JPG, PNG, WEBP, MP4, WEBM (existing upload rule, always checked by the server)</dd></dl>` : `<p class="scc-muted">${onOff('allow_service')}</p>`)}
+        <dt>Attachments</dt><dd>PDF, images, videos, drawings and Office files. The server checks the file name, the declared type and the file content; the same file twice on one record is refused.</dd></dl>` : `<p class="scc-muted">${onOff('allow_service')}</p>`)}
       ${card('Where dealer requests go', table(['Request', 'Handled by', 'Rule'], [
-        ['New enquiry', 'Assignment engine (see Sales Engineer Mapping)', 'Source Dealer Referral; no direct assignment by the dealer'],
+        ['New enquiry', 'Assignment engine (see Sales Engineer Mapping)', 'Saved with the source "Dealer / Distributor"; no direct assignment by the dealer'],
         ['Service request', 'Service Coordinator queue (existing service complaints)', 'Only for the dealer\'s own customers and machines'],
-        ['Spare parts request', 'Purchase & Stores queue + state Service Manager', 'Status and note only; no stock is reserved from the portal'],
+        ['Spare parts request', 'Purchase & Stores queue + state Service Manager', 'Status and note only; no stock is reserved from the portal. Not picked up: reminder to Stores, then escalation to the Service Manager'],
         ['Warranty claim', 'Service Coordinator queue (service complaint, category Warranty)', 'Machine and warranty from the machine register are written on the ticket; only Technopac decides the claim'],
         ['Machine quotation request', 'The enquiry\'s assigned Sales Engineer (Inside Sales if not yet assigned)', 'One open request per enquiry; the dealer sees the quotation only after it is officially sent'],
         ['Spare parts quotation request', 'Customer\'s Sales Engineer + dealer\'s Sales Engineer (existing quotation workflow, type Spare parts)', 'Shown on the spare request once the quotation is officially sent'],
         ['AMC enquiry (new / renewal)', 'AMC Coordinator of the customer\'s state (AMC Desk)', 'New: AMC request queue. Renewal: the contract\'s renewal follow-up'],
-        ['Duplicate check', 'Dealer manager (Dealer management "E")', 'Decision is recorded with a reason'],
+        ['Duplicate check', 'Inside Sales of the state (menu: Dealer Duplicate Checks); the State Head when another dealer already registered the customer', 'Decision is recorded with a reason'],
+        ['Delivery issue (order)', 'Damage: Support + Production. Missing components: Stores + Production. Wrong machine / delay / transport documents: Production. Missing invoice: Accounts. Other: the Sales Engineer', 'The assigned Sales Engineer is always told. The official delivery is recorded only by Dispatch (Production panel); the dealer\'s acknowledgement does not change it'],
         ['Profile change', 'Dealer management "A" or Super Admin', 'Contact person saves at once; other fields need approval'],
       ].map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`)))}`;
     el.querySelectorAll('[data-kpi]').forEach((b) => b.addEventListener('click', () => openDealerAdmin(b.dataset.kpi)));
@@ -1072,7 +1109,7 @@
   DLR.announcements = async (el) => {
     let rows = []; try { rows = (await get('/dealer-admin/announcements')).rows || []; } catch (e) { el.innerHTML = `<p class="scc-error">${esc(e.message)}</p>`; return; }
     el.innerHTML = card('Announcements shown to dealers', table(['Title', 'Kind', 'Audience', 'Status', 'Created'], rows.map((a) => `<tr><td><b>${esc(a.title)}</b></td><td>${esc(String(a.kind || '—').replace(/_/g, ' '))}</td>
-        <td>${num((a.audience || []).length)} dealer(s)</td><td>${esc(a.status || (a.active === 0 ? 'off' : 'on'))}</td><td>${esc(when(a.created_at))}${a.created_by_name ? `<br><span class="scc-muted">${esc(a.created_by_name)}</span>` : ''}</td></tr>`), 'No announcements yet.') +
+        <td>${num(Array.isArray(a.audience) ? a.audience.length : Number(a.audience) || 0)} dealer(s)</td><td>${esc(a.status || (a.active === 0 ? 'off' : 'on'))}</td><td>${esc(when(a.created_at))}${a.created_by_name ? `<br><span class="scc-muted">${esc(a.created_by_name)}</span>` : ''}</td></tr>`), 'No announcements yet.') +
       '<p class="scc-muted">Brochures and product updates with a file also appear in the dealer\'s Product Catalogue.</p><p><button type="button" class="btn btn-primary btn-sm" id="sacDlrAnn">Write or change an announcement</button></p>');
     $('sacDlrAnn').onclick = () => openDealerAdmin('announcements');
   };
@@ -1089,7 +1126,7 @@
     ];
     el.innerHTML = card('Dealer workflow rules (existing, enforced by the server)', table(['Rule', 'What happens'], R.map(([a, b]) => `<tr><td><b>${esc(a)}</b></td><td>${esc(b)}</td></tr>`)) +
       '<p class="scc-muted">These rules are not settings: changing any of them is a management decision.</p>') +
-      card('Central settings used by dealer enquiries (one copy, no dealer-specific duplicates)', `<ul class="scc-list"><li><button type="button" class="scc-link" data-dlr-go="2-7:sources">Enquiry sources (Dealer Referral) →</button></li><li><button type="button" class="scc-link" data-dlr-go="2-7:coverage">Location verification and coverage →</button></li>
+      card('Central settings used by dealer enquiries (one copy, no dealer-specific duplicates)', `<ul class="scc-list"><li><button type="button" class="scc-link" data-dlr-go="2-7:sources">Enquiry sources (Dealer / Distributor) →</button></li><li><button type="button" class="scc-link" data-dlr-go="2-7:coverage">Location verification and coverage →</button></li>
         <li><button type="button" class="scc-link" data-dlr-go="2-7:assignment">Automatic assignment rules →</button></li><li><button type="button" class="scc-link" data-dlr-go="2-7:sla">SLA, reminders & escalation rules →</button></li><li><button type="button" class="scc-link" data-dlr-go="2-7:exceptions">Assignment exceptions →</button></li><li><button type="button" class="scc-link" data-dlr-go="notifications">Notification settings →</button></li></ul>`) +
       card('Existing settings for dealers', '<p class="scc-muted">Dealer agreement and authorised products rule (Operations rules). Opens here unchanged.</p><p><button type="button" class="scc-link" id="sacDlrOps">Operations rules →</button></p><div id="sacEmbed" class="scc-embed"></div>');
     $('sacDlrOps').onclick = () => embed($('sacEmbed'), ['setup-panel-opsrules'], { setup: 'setup-panel-opsrules' });
@@ -1281,7 +1318,7 @@
     const [d, s, r] = await Promise.all([get('/service-coordinator/v2/dashboard?period=month'), get('/service-coordinator/v2/settings'), get('/service-ops/rules')]);
     const R = r.rules; const L = s.rules;
     el.innerHTML = `${tpKpis(d.cards, (c) => (/overdue|escalated|awaiting_spares/.test(c.key) && c.value ? 'amber' : ''))}
-      ${card('Rules in force', `<dl class="scc-dl"><dt>Who assigns engineers</dt><dd>The Service Manager${R.coordinator_auto_assign ? ' (tickets created by the coordinator are assigned automatically)' : ' (the coordinator registers and follows up; no assignment)'}</dd>
+      ${card('Rules in force', `<dl class="scc-dl"><dt>Who assigns engineers</dt><dd>The Service Manager (the coordinator registers and follows up; no assignment)</dd>
         <dt>Closing a ticket</dt><dd>${R.coordinator_may_close ? 'The coordinator may close on the customer\'s confirmation' : 'Only the Service Manager closes'}${R.report_review_required ? '; the service report must be approved by the Service Manager first' : ''}</dd>
         <dt>Response time</dt><dd>Engineer within ${num(L.response_hours)} h · report within ${num(L.report_overdue_hours)} h · feedback call within ${num(L.feedback_overdue_days)} days · spares overdue after ${num(L.spare_overdue_days)} days</dd>
         <dt>Repeat complaint</dt><dd>Same machine within ${num(L.reopen_window_days)} days</dd>
@@ -1295,15 +1332,33 @@
     el.innerHTML = card('Complaint workflow (shared service rules)', `<p class="scc-muted">The same rules the Service Manager and the Service Engineer work with: one store, not a copy.</p>`
       + hrForm('sacScWf', `${fArea('intake_sources', 'Extra complaint sources (comma or one per line; the built-in list always stays)', (r.intake_sources || []).join('\n'), 3)}${fArea('complaint_categories', 'Complaint categories (empty = built-in categories)', (r.complaint_categories || []).join('\n'), 4)}
         ${['low', 'normal', 'high', 'urgent'].map((k) => fIn(`p_${k}`, `Name of priority "${k}"`, r.priority_labels[k])).join('')}
-        ${fBox('coordinator_auto_assign', 'Tickets the coordinator creates are assigned automatically (otherwise the Service Manager assigns)', r.coordinator_auto_assign)}${fBox('coordinator_may_close', 'The coordinator may close a ticket on the customer\'s confirmation', r.coordinator_may_close)}
-        ${fBox('report_review_required', 'The Service Manager approves the service report before closure', r.report_review_required)}${fIn('confirm_due_hours', 'Customer confirmation expected within (hours, 1–720)', r.confirm_due_hours, 'number', 'min="1" max="720"')}${fIn('followup_due_days', 'Default next follow-up for a complaint needing clarification (days, 0–60)', r.followup_due_days, 'number', 'min="0" max="60"')}`, 'Save complaint workflow'));
+        ${fBox('auto_assign_engineer', 'The CRM assigns the engineer by itself for every other source (off: the Service Manager assigns, the CRM only recommends)', r.auto_assign_engineer)}${fBox('coordinator_may_close', 'The coordinator may close a ticket on the customer\'s confirmation', r.coordinator_may_close)}
+        ${fBox('report_review_required', 'The Service Manager approves the service report before closure', r.report_review_required)}${fIn('confirm_due_hours', 'Customer confirmation expected within (hours, 1–720)', r.confirm_due_hours, 'number', 'min="1" max="720"')}${fIn('followup_due_days', 'Default next follow-up for a complaint needing clarification (days, 0–60)', r.followup_due_days, 'number', 'min="0" max="60"')}
+        ${fBox('remote_fix_allowed', 'A Service Engineer may record a fix done by phone / video without a visit (the report is reviewed as usual)', r.remote_fix_allowed !== false)}${fArea('pm_checklist_items', 'AMC maintenance checklist, one item per line (empty = no checklist; when set, the engineer fills it in before completing the visit)', (r.pm_checklist_items || []).join('\n'), 5)}
+        ${fArea('pm_checklist_by_type', 'Checklist per machine type (overrides the list above for that type). Write the machine type code in brackets, then one item per line, e.g. [VFFS] then its items. Codes: VFFS, CSM, HFFS, WEIGHER, FILLING, CAPPING, LABELLING, INDUCTION, CARTON, BAGGING, WRAPPING, VACUUM, STRAPPING, CODER, CONVEYOR, FOOD, LINE, SEALING', Object.entries(r.pm_checklist_by_type || {}).map(([k, v]) => `[${k}]\n${v.join('\n')}`).join('\n\n'), 8)}
+        ${fIn('repeat_window_days', 'Repeat complaint review window (days, 1–365): a complaint for the same customer or machine within this time is marked as repeat', r.repeat_window_days || 90, 'number', 'min="1" max="365"')}`, 'Save complaint workflow'));
     submitOnce($('sacScWf'), (fd, f) => save('/service-ops/rules', 'PUT', { intake_sources: hrLines(fd.get('intake_sources')), complaint_categories: hrLines(fd.get('complaint_categories')),
       priority_labels: Object.fromEntries(['low', 'normal', 'high', 'urgent'].map((k) => [k, String(fd.get(`p_${k}`) || '').trim()])),
-      coordinator_auto_assign: f.querySelector('[name="coordinator_auto_assign"]').checked, coordinator_may_close: f.querySelector('[name="coordinator_may_close"]').checked, report_review_required: f.querySelector('[name="report_review_required"]').checked,
-      confirm_due_hours: Number(fd.get('confirm_due_hours')), followup_due_days: Number(fd.get('followup_due_days')) }, 'Complaint workflow'));
+      auto_assign_engineer: f.querySelector('[name="auto_assign_engineer"]').checked, coordinator_may_close: f.querySelector('[name="coordinator_may_close"]').checked, report_review_required: f.querySelector('[name="report_review_required"]').checked,
+      confirm_due_hours: Number(fd.get('confirm_due_hours')), followup_due_days: Number(fd.get('followup_due_days')),
+      remote_fix_allowed: f.querySelector('[name="remote_fix_allowed"]').checked, pm_checklist_items: String(fd.get('pm_checklist_items') || '').split('\n').map((x) => x.trim()).filter(Boolean),
+      pm_checklist_by_type: String(fd.get('pm_checklist_by_type') || '').split('\n').reduce((acc, line) => { const t = line.trim(); const m = t.match(/^\[([A-Za-z]+)\]$/); if (m) { acc.cur = m[1].toUpperCase(); acc.out[acc.cur] = acc.out[acc.cur] || []; } else if (t && acc.cur) acc.out[acc.cur].push(t); return acc; }, { cur: null, out: {} }).out,
+      repeat_window_days: Number(fd.get('repeat_window_days')) }, 'Complaint workflow'));
   };
+  // 20 Dec 2026 (2.10 completion): every Support Coordinator setting, grouped, drawn from the server's own list (META), so a
+  // new setting appears here without a screen change. The server checks each value and keeps the before / after in the audit log.
   SCA.rules = async (el) => {
     const s = await get('/service-coordinator/v2/settings');
+    if (s.meta && s.groups) {
+      const fld = (k, m) => { const v = s.rules[k]; const lab = `${m.label}${m.type === 'number' ? ` (${m.lo}–${m.hi})` : ''}`;
+        if (m.type === 'boolean') return fBox(k, m.label, v);
+        if (m.type === 'choice') return `<label class="scc-field">${esc(m.label)}<select name="${k}">${Object.entries(m.options).map(([o, l]) => `<option value="${esc(o)}"${String(v) === o ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+        return fIn(k, lab, v, m.type === 'time' ? 'time' : 'number', m.type === 'number' ? `min="${m.lo}" max="${m.hi}" required` : 'required'); };
+      const groups = Object.entries(s.groups).map(([g, gl]) => { const keys = Object.entries(s.meta).filter(([, m]) => m.group === g); return keys.length ? `<fieldset class="scc-fieldset"><legend>${esc(gl)}</legend>${keys.map(([k, m]) => fld(k, m)).join('')}</fieldset>` : ''; }).join('');
+      el.innerHTML = card('Deadlines, calls, visits and closure', `<p class="scc-muted">First response, engineer assignment, visit booking and resolution are measured separately. A missed deadline reminds and escalates; it never moves the ticket to another engineer. No resolution deadline is set (0) until you decide one. Working hours count for High, Normal and Low.</p>${hrForm('sacScRules', groups, 'Save settings')}`);
+      submitOnce($('sacScRules'), (fd, f) => save('/service-coordinator/v2/settings', 'PUT', Object.fromEntries(Object.entries(s.meta).map(([k, m]) => [k, m.type === 'boolean' ? f.querySelector(`[name="${k}"]`).checked : m.type === 'number' ? Number(fd.get(k)) : String(fd.get(k) || '')])), 'Support Coordinator settings'));
+      return;
+    }
     el.innerHTML = card('Response and overdue limits', `<p class="scc-muted">These limits drive the Support Coordinator's cards and exception queues (overdue response, visits, reports, spares, feedback, repeat complaints). Defaults: ${esc(SC_LIMITS.map(([k, l]) => `${l.replace(/ \(.*$/, '')} ${s.defaults[k]}`).join(' · '))}.</p>`
       + limitForm('sacScRules', SC_LIMITS, s.rules, 'Save limits'));
     submitOnce($('sacScRules'), (fd) => save('/service-coordinator/v2/settings', 'PUT', readNums(fd, SC_LIMITS), 'Support Coordinator limits'));
@@ -1312,14 +1367,17 @@
 
   const ACA = {};
   const AC_LIMITS = [['request_overdue_days', 'A new AMC request is overdue after (days)', 1, 60], ['proposal_overdue_days', 'A renewal proposal waiting is overdue after (days)', 1, 60],
-    ['renewal_followup_gap_days', 'A contract due for renewal with no contact is an exception after (days)', 1, 90], ['pm_confirm_days', 'A maintenance visit not confirmed with the customer is flagged this many days before', 1, 30], ['history_years', 'Customer and machine history shown for (years)', 1, 15]];
+    ['renewal_followup_gap_days', 'A contract due for renewal with no contact is an exception after (days)', 1, 90], ['pm_confirm_days', 'A maintenance visit not confirmed with the customer is flagged this many days before', 1, 30], ['history_years', 'Customer and machine history shown for (years)', 1, 15],
+    ['visit_overdue_manager_days', 'An overdue maintenance visit goes to the Service Manager after (days overdue)', 0, 30], ['visit_overdue_top_days', 'Then to the State Head and Super Admin after (days overdue)', 1, 60],
+    ['payment_escalate_days', 'An unpaid AMC instalment goes to the Service Manager and Super Admin after (days past due)', 1, 90], ['payment_holds_pm', 'Unpaid AMC instalment holds maintenance visits (1 = yes, 0 = no)', 0, 1]];
   ACA.overview = async (el) => {
     const [d, s] = await Promise.all([get('/amc-coordinator/v2/dashboard?period=month'), get('/amc-coordinator/v2/settings')]);
     el.innerHTML = `${tpKpis(d.cards, (c) => (/expired|overdue|renewal_fu/.test(c.key) && c.value ? 'amber' : ''))}
       ${card('Rules in force', `<dl class="scc-dl"><dt>Renewal</dt><dd>Never automatic: the coordinator follows up, a manager prepares the proposal, someone with the AMC Approve right approves it, the customer decides.</dd>
         <dt>Expiry reminders</dt><dd>${esc(s.reminder_days.join(' / '))} days before expiry</dd>
         <dt>Exceptions</dt><dd>Requests after ${num(s.rules.request_overdue_days)} days · proposals after ${num(s.rules.proposal_overdue_days)} days · no renewal contact for ${num(s.rules.renewal_followup_gap_days)} days · visit not confirmed ${num(s.rules.pm_confirm_days)} days before</dd>
-        <dt>Engineers</dt><dd>The Service Manager assigns engineers to maintenance visits; the engineer completes the visit with the report.</dd>
+        <dt>Engineers</dt><dd>The Service Manager assigns engineers to maintenance visits; the engineer completes the visit with the report. An overdue visit is never moved automatically: the engineer and coordinator are reminded, the Service Manager after ${num(s.rules.visit_overdue_manager_days)} day(s), State Head and Super Admin after ${num(s.rules.visit_overdue_top_days)} day(s); only a person reassigns it, with a reason.</dd>
+        <dt>Payments</dt><dd>Instalments come from the contract's billing terms; Accounts confirms each one (Finance > Approvals > AMC payments). Due date: Accounts and the coordinator are reminded; after ${num(s.rules.payment_escalate_days)} day(s) unpaid, the Service Manager and Super Admin. ${Number(s.rules.payment_holds_pm) === 1 ? 'An unpaid instalment past due holds maintenance visits.' : 'Maintenance visits go ahead while a payment is open.'}</dd>
         <dt>Prices</dt><dd>Set by the authorised approver; the coordinator registers requests without a price.</dd></dl>
         <p><button type="button" class="btn btn-ghost btn-sm" data-tp-open="dashboard">Open the AMC Coordinator panel</button></p>`)}`;
     el.querySelectorAll('[data-tp-open]').forEach((b) => b.addEventListener('click', () => openTp('acp', 'amccoord', b.dataset.tpOpen)));

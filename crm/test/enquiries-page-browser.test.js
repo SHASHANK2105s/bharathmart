@@ -216,7 +216,9 @@ async function run() {
   check('Assignment filter lists only that engineer\'s enquiries', (await showing()).endsWith(`of ${own} enquiries`), `${await showing()} / ${own}`);
   await clickSel('#leadClearAll');
   await setSel('leadCityFilter', 'Hubballi');
-  check('City filter (from the chosen state\'s enquiries)', J((await rowIds()).sort()) === J(['ENQ-Q1', 'ENQ-RV']), J(await rowIds()));
+  // 23 Dec 2026 (DEF-IS-12): ENQ-RV is a "request type to confirm" record (request_type review); it is worked in the Enquiry
+  // Desk review queue and is no longer listed among sales enquiries.
+  check('City filter (from the chosen state\'s enquiries; review requests are not sales enquiries)', J((await rowIds()).sort()) === J(['ENQ-Q1']), J(await rowIds()));
   await setSel('leadStateFilter', 'Tamil Nadu');
   check('City from another state is dropped when the state changes', (await val('leadCityFilter')) === '');
   await clickSel('#leadClearAll');

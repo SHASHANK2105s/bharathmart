@@ -59,7 +59,10 @@ async function form(route, fields, uid) {
     db.prepare(`INSERT INTO tasks (lead_id, type, owner_id, due_date, status, created_at) VALUES ('PI-L2', 'call', ?, ?, 'open', ?)`).run(SE2, today, now);
     r = await call('PATCH', `/api/auth/users/${SE2}`, { is_active: false, account_status: 'deactivated' }, SA);
     const l2 = db.prepare("SELECT owner_id FROM leads WHERE id = 'PI-L2'").get(); const t2 = db.prepare("SELECT owner_id FROM tasks WHERE lead_id = 'PI-L2'").get();
-    check('L1 deactivating a salesperson moves their open enquiries and tasks to the reporting manager', r.status === 200 && r.body.handover && r.body.handover.moved === 2 && l2.owner_id === BH && t2.owner_id === BH, JSON.stringify({ s: r.status, h: r.body && r.body.handover, e: r.body && r.body.error }));
+    // 10 Dec 2026 owner rule (services/leaver-handover.js): open enquiries go to an eligible Sales Engineer (verified coverage, lowest
+    // workload), not to the manager; the open task follows its enquiry.
+    const heir = l2.owner_id ? db.prepare('SELECT tier, is_active FROM users WHERE id = ?').get(l2.owner_id) : null;
+    check('L1 deactivating a salesperson moves their open enquiries and tasks to an eligible Sales Engineer', r.status === 200 && r.body.handover && r.body.handover.moved === 2 && l2.owner_id !== SE2 && heir && heir.tier === 'sales_engineer' && heir.is_active === 1 && t2.owner_id === l2.owner_id, JSON.stringify({ s: r.status, h: r.body.handover, l2, t2, heir }));
     check('L2 each move is in the audit log', db.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action = 'lead_reassigned_leaver'").get().n === 2);
     // 6 Nov 2026: a suspension is temporary, so the person keeps their customers (only a deactivation hands work over).
     const ownedBefore = db.prepare('SELECT COUNT(*) n FROM leads WHERE owner_id = ?').get(SE).n;

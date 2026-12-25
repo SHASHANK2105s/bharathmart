@@ -52,15 +52,34 @@ export default function Checkout() {
   const [checkingCoupon, setCheckingCoupon] = useState(false);
 
   useEffect(() => {
-    const firstId = items[0]?.productId;
-    if (!firstId) {
+    const productIds = Array.from(new Set(items.map((i) => i.productId).filter(Boolean)));
+    if (productIds.length === 0) {
       setAvailableAddons([]);
       return;
     }
-    api
-      .get<{ serviceAddons?: any[] }>(`/commerce/products/${firstId}/ecosystem`)
-      .then((res) => setAvailableAddons(Array.isArray(res.data?.serviceAddons) ? res.data.serviceAddons : []))
-      .catch(() => setAvailableAddons([]));
+    let cancelled = false;
+    Promise.all(
+      productIds.map((pid) =>
+        api
+          .get<{ serviceAddons?: any[] }>(`/commerce/products/${pid}/ecosystem`)
+          .then((res) => (Array.isArray(res.data?.serviceAddons) ? res.data.serviceAddons : []))
+          .catch(() => [])
+      )
+    ).then((batches) => {
+      if (cancelled) return;
+      const byListing = new Map<string, any>();
+      for (const batch of batches) {
+        for (const addon of batch) {
+          if (addon?.serviceListingId && !byListing.has(addon.serviceListingId)) {
+            byListing.set(addon.serviceListingId, addon);
+          }
+        }
+      }
+      setAvailableAddons(Array.from(byListing.values()));
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [items]);
 
   async function bookLinkedServiceAddons(anchorOrderId?: string) {
@@ -1259,8 +1278,9 @@ export default function Checkout() {
         {upiSession && (
           <UpiPaymentModal
             session={upiSession}
-            onSuccess={(confirmedUtr) => {
+            onSuccess={async (confirmedUtr) => {
               if (confirmedUtr) setUpiUtr(confirmedUtr);
+              await bookLinkedServiceAddons(placedOrders[0]?.id);
               setUpiSession(null);
               setPendingUpiSession(null);
               clear();

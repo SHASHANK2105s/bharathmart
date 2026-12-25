@@ -13,6 +13,7 @@ process.env.JWT_SECRET = 'technopac-admin-gateway-isolated-test-key';
 process.env.IMAP_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
 
 const db = new Database(':memory:');
+require('../db/statement-cache').install(db); // the real db module adds statement reuse and db.memo
 db.exec(fs.readFileSync(path.join(__dirname, '..', 'db', 'schema.sql'), 'utf8'));
 
 function ensureColumn(table, column, definition) {

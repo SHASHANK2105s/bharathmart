@@ -99,6 +99,8 @@ function clean() {
     const adminUser = createUser('Admin Test', 'admin@technopac.test', 'admin', 'super_admin', 'all_india');
     const salesEng = createUser('Sales Rep 1', 'sales1@technopac.test', 'staff', 'sales_engineer', 'state_wise', 'Karnataka');
     const serviceEng = createUser('Service Tech 1', 'tech1@technopac.test', 'staff', 'service_engineer', 'state_wise', 'Karnataka');
+    // 18 Dec 2026: since 11 Dec a Sales Engineer must be checked in before calls are logged (423 otherwise) - test setup only.
+    tb.checkInToday(db, db.prepare("SELECT id FROM users WHERE tier = 'sales_engineer' AND is_active = 1").all().map((u) => u.id));
 
     // Create a lead
     const leadId = 'ENQ-TEST-001';

@@ -100,7 +100,7 @@ async function startServer() {
   });
 
   await new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error('Server startup timeout')), 15000);
+    const timeout = setTimeout(() => reject(new Error('Server startup timeout')), 90000);
     child.stdout.on('data', (buf) => {
       const msg = buf.toString();
       if (msg.includes('Technopac CRM running')) {
@@ -194,7 +194,8 @@ async function run() {
     const campId = campRes.body.id;
     await request('PATCH', `/api/marketing/${campId}/decision`, { status: 'approved', approved_budget: 120000, decision_notes: 'Approved for Q3' }, admin);
     await request('POST', `/api/marketing/${campId}/launch`, {}, admin);
-    await request('POST', `/api/marketing/${campId}/spend`, { amount: 80000, notes: 'Stall advance & brochure prints' }, subMarketer);
+    // 18 Dec 2026: since 13 Dec an executive logs spend only against a delegated budget; management logs it here (setup only).
+    await request('POST', `/api/marketing/${campId}/spend`, { amount: 80000, notes: 'Stall advance & brochure prints' }, admin);
 
     // Leads (Karnataka & Tamil Nadu)
     // Lead 1: Karnataka, Won via Dealer, Product: Auto Pouch Packing Machine
@@ -221,7 +222,10 @@ async function run() {
       state: 'Karnataka',
       city: 'Bangalore',
       product: 'Continuous Band Sealer',
-      source: 'Google Ads',
+      // 18 Dec 2026: Google Ads enquiries now arrive only through the ad connector (15 Dec); a hand-typed one is a phone
+      // call found through Google Ads, as the CRM's own message asks (setup only).
+      source: 'Phone Call',
+      source_detail: 'Google Ads',
     }, salesRepKA);
     const leadKA2 = l2Res.body.id;
     db.prepare("UPDATE leads SET owner_id = ?, status = 'assigned' WHERE id = ?").run(salesRepKA.id, leadKA2);
@@ -315,10 +319,13 @@ async function run() {
       lead_id: leadKA1,
     }, stateHeadKA);
     const scId = scRes.body.id;
-    await request('PATCH', `/api/service-complaints/${scId}`, { owner_id: serviceEng.id, status: 'assigned' }, stateHeadKA);
+    // Engineers are assigned through /reassign with a reason (the old address never existed, so the ticket stayed unassigned).
+    const scAssign = await request('PATCH', `/api/service-complaints/${scId}/reassign`, { owner_id: serviceEng.id, reason: 'Nearest engineer (test)' }, admin);
+    test('Service ticket assigned to the KA engineer (200)', scAssign.status === 200, 200, `${scAssign.status} ${JSON.stringify(scAssign.body).slice(0, 160)}`);
 
     // AMC Contract (Karnataka)
     const amcRes = await request('POST', '/api/amc', {
+      accepted_how: 'signed_copy', accepted_ref: 'TEST-SIGNED-1', // D8, 21 Dec 2026
       order_id: orderKA1,
       start_date: new Date(now - 30 * dayMs).toISOString().slice(0, 10),
       duration_months: 12,

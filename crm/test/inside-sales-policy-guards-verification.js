@@ -1,6 +1,7 @@
 'use strict';
 
-// Pure middleware regression: no application server, database, external provider, or live data.
+// Pure middleware regression: no application server, database, external provider, or live data (_isolated: safe for the
+// isolated-suite runner, it never opens a database).
 const policy = require('../services/inside-sales-policy');
 let passed = 0;
 let failed = 0;

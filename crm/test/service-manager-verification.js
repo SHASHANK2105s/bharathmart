@@ -181,7 +181,10 @@ async function run() {
   check('quotations show over-limit and own flags', big.over_limit === true && big.can_decide === false && (q.body.estimates.find((e) => e.id === estOwn) || {}).can_decide === false);
   const dBig = await call('POST', `/service-estimates/${estBig}/decision`, SM, { decision: 'approved' });
   const dOwn = await call('POST', `/service-estimates/${estOwn}/decision`, SM, { decision: 'approved' });
-  const dSmall = await call('POST', `/service-estimates/${estSmall}/decision`, SM, { decision: 'approved', notes: 'OK' });
+  // 20 Dec 2026: warranty / AMC of this machine is not known, so the manager must confirm it in writing first.
+  const dBlind = await call('POST', `/service-estimates/${estSmall}/decision`, SM, { decision: 'approved', notes: 'OK' });
+  check('estimate for a machine with unknown coverage is refused until the manager confirms it', dBlind.status === 409 && dBlind.body.code === 'COVERAGE_NOT_VERIFIED', `${dBlind.status}/${dBlind.body.code}`);
+  const dSmall = await call('POST', `/service-estimates/${estSmall}/decision`, SM, { decision: 'approved', notes: 'Invoice checked, warranty is over', coverage_confirmed: true });
   check('above the limit refused (escalate); own refused; within limit approved', dBig.status === 403 && dBig.body.code === 'SERVICE_MANAGER_LIMIT_EXCEEDED' && dOwn.status === 403 && dSmall.status === 200, `${dBig.status}/${dOwn.status}/${dSmall.status}`);
 
   // ---- service exceptions

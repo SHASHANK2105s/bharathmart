@@ -43,6 +43,10 @@ const callLog = (leadId, body) => call('POST', `/api/leads/${leadId}/call-log`, 
     require('../services/collections').ensureSchema();
     db.prepare("UPDATE users SET name = 'Arjun Rao', business_mobile_number = '9000011111' WHERE id = ?").run(SE);
     lead('L-CM1', { name: 'Ravi Kumar' }); lead('L-CM2'); lead('L-CM3', { optedOut: true }); lead('L-CM4', { email: '' }); lead('L-CM5'); lead('L-CM6'); lead('L-CM7');
+    // Since 11 Dec 2026 a Sales Engineer must be checked in before the CRM accepts calls (fixture alignment, 18 Dec 2026).
+    tb.checkInToday(db, [SE]);
+    // Since 11 Dec 2026 a sales visit needs the customer's requirement on file (services/customer-requirement.js).
+    db.prepare("INSERT INTO technical_data (lead_id, product_sample_details, capacity_requirement, status, created_at, updated_at) VALUES ('L-CM6','250 g pouches','40 packs per minute','submitted',?,?)").run(now, now);
     server = await tb.startTestServer();
 
     // ---------------------------------------------------------------- A. after a call
@@ -55,7 +59,9 @@ const callLog = (leadId, body) => call('POST', `/api/leads/${leadId}/call-log`, 
       && /9000011111/.test(m.message || '') && /Regards,\nTechnopac$/.test(m.message || ''), JSON.stringify(m.message));
     check('A3 WhatsApp free mode: a one-tap link to 91 + the customer number with the message typed',
       m.whatsapp && m.whatsapp.status === 'ready' && m.whatsapp.link.startsWith('https://wa.me/919448722820?text=') && decodeURIComponent(m.whatsapp.link.split('text=')[1]) === m.message, JSON.stringify(m.whatsapp && { s: m.whatsapp.status, to: m.whatsapp.to }));
-    check('A4 e-mail goes automatically to the customer address', m.email && ['sending', 'sent'].includes(m.email.status) && m.email.to === 'buyer@example.test', JSON.stringify(m.email));
+    // 18 Dec 2026 (Sales Engineer Batch 1, B5): with no e-mail account connected nothing can leave, so the answer says
+    // "not sent" with the reason at once instead of "sending"; with an account it is "sending" until the server accepts it.
+    check('A4 e-mail is addressed to the customer and its true state is reported (no mail account here: not sent, with the reason)', m.email && m.email.to === 'buyer@example.test' && (process.env.SMTP_HOST ? ['sending', 'sent'].includes(m.email.status) : m.email.status === 'not_sent' && /not connected/.test(m.email.reason || '')), JSON.stringify(m.email));
     await sleep(500);
     const logged = msgs('L-CM1');
     check('A5 both are logged (e-mail + WhatsApp, template touchpoint_call_connected); with no mail server here the e-mail is "not_sent", never "sent"',
@@ -125,7 +131,8 @@ const callLog = (leadId, body) => call('POST', `/api/leads/${leadId}/call-log`, 
     r = await callLog('L-CM8', { disposition: 'interested' });
     check('C5 a switched-off message is not sent', r.body.customer_message.email.status === 'off' && r.body.customer_message.whatsapp.status === 'off' && msgs('L-CM8').length === 0);
     r = await callLog('L-CM9', { disposition: 'no_answer' });
-    check('C6 the rewritten wording is used', /^Hello Meena, sorry we missed you\. We will try again soon\./.test(r.body.customer_message.message || ''), JSON.stringify(r.body.customer_message.message));
+    // 18 Dec 2026: an unanswered call now gets an automatic next try, so {next_step} names that time.
+    check('C6 the rewritten wording is used', /^Hello Meena, sorry we missed you\. We will (try again soon|call you again on \d{1,2} \w{3} at \d{1,2}:\d{2} [ap]m)\./.test(r.body.customer_message.message || ''), JSON.stringify(r.body.customer_message.message));
     r = await call('PUT', '/api/settings/customer-messages', { enabled: false }, SA);
     lead('L-CM10');
     r = await callLog('L-CM10', { disposition: 'no_answer' });

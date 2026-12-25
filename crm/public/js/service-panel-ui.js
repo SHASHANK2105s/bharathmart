@@ -138,10 +138,7 @@
       catch (e) { document.getElementById('svcApprErr').textContent = e.message || 'Could not save the decision.'; }
     }));
     host.querySelectorAll('[data-est]').forEach((b) => b.addEventListener('click', async () => {
-      let notes = '';
-      if (b.dataset.d === 'rejected') { notes = window.prompt('Reason for rejecting this estimate:', '') || ''; if (notes.trim().length < 4) { document.getElementById('svcApprErr').textContent = 'A reason is needed to reject an estimate.'; return; } }
-      try { await api(`/service-estimates/${encodeURIComponent(b.dataset.est)}/decision`, { method: 'POST', body: { decision: b.dataset.d, notes } }); if (typeof toast === 'function') toast(`Estimate ${b.dataset.d}`, 'ok'); loadDesk(); }
-      catch (e) { document.getElementById('svcApprErr').textContent = e.message || 'Could not save the decision.'; }
+      if (await window.tpDecideEstimate(b.dataset.est, b.dataset.d)) { if (typeof toast === 'function') toast(`Estimate ${b.dataset.d}`, 'ok'); loadDesk(); }
     }));
   }
   async function selectTicket(id) {
@@ -176,14 +173,14 @@
       <div class="svc-p-acts"><button type="button" class="prod-act" id="svcHistory">${icon('file', 14)} Full ticket history</button></div>
       ${d.machine_history.length ? `<h3>Earlier tickets on this machine</h3><ul class="svc-hist">${d.machine_history.map((h) => `<li><b>${esc(h.id)}</b> ${esc(fmtDay(h.created_at))} · ${esc((ST[h.status] || [h.status])[0])}<div class="prod-muted">${esc(String(h.complaint || '').slice(0, 120))}</div></li>`).join('')}</ul>` : ''}`;
     const err = (m) => { document.getElementById('svcTicketErr').textContent = m || ''; };
-    const run = async (path, opts, ok) => { err(''); try { await api(path, opts); if (typeof toast === 'function') toast(ok, 'ok'); state.desk.sel = t.id; await loadDesk(); } catch (e) { err(e.message || 'Could not save.'); } };
+    const run = async (path, opts, ok) => { err(''); try { const r = await api(path, opts); if (typeof toast === 'function') toast((r && r.requested && r.message) || ok, 'ok'); state.desk.sel = t.id; await loadDesk(); } catch (e) { err(e.message || 'Could not save.'); } };
     const on = (id, fn) => { const f = document.getElementById(id); if (f) f.addEventListener('submit', (e) => { e.preventDefault(); fn(); }); };
     const v = (id) => (document.getElementById(id) || {}).value || '';
     on('svcPrioForm', () => run(`/service-panel/tickets/${encodeURIComponent(t.id)}/priority`, { method: 'PATCH', body: { priority: v('svcPrio'), reason: v('svcPrioWhy').trim() } }, 'Priority saved'));
     on('svcAssignForm', () => { if (!v('svcEng')) { err('Choose an engineer.'); return; } run(`/service-complaints/${encodeURIComponent(t.id)}/reassign`, { method: 'PATCH', body: { owner_id: Number(v('svcEng')) } }, 'Engineer assigned'); });
     on('svcVisitForm', () => { if (!v('svcVisitDate')) { err('Choose the visit date.'); return; } run(`/service-complaints/${encodeURIComponent(t.id)}/visit/${t.visit_date ? 'reschedule' : 'schedule'}`, { method: 'POST', body: { visit_scheduled_date: v('svcVisitDate'), scheduled_date: v('svcVisitDate'), new_date: v('svcVisitDate'), reason: 'Rescheduled from the Service Desk' } }, 'Visit saved'); });
     on('svcCloseForm', () => run(`/service-complaints/${encodeURIComponent(t.id)}/close`, { method: 'POST', body: { closure_notes: v('svcCloseNotes').trim(), ...(manager ? {} : { customer_confirmation: { name: v('svcConfName').trim(), method: v('svcConfHow') } }) } }, 'Ticket closed'));
-    on('svcReopenForm', () => { if (v('svcReopenWhy').trim().length < 3) { err('Give the reason for reopening.'); return; } run(`/service-complaints/${encodeURIComponent(t.id)}/reopen`, { method: 'POST', body: { reason: v('svcReopenWhy').trim() } }, 'Ticket reopened'); });
+    on('svcReopenForm', () => { if (v('svcReopenWhy').trim().length < 5) { err('Give the reason for reopening (at least 5 characters).'); return; } run(`/service-complaints/${encodeURIComponent(t.id)}/reopen`, { method: 'POST', body: { reason: v('svcReopenWhy').trim() } }, 'Ticket reopened'); });
     document.getElementById('svcHistory').onclick = () => { if (typeof window.openComplaintHistory === 'function') window.openComplaintHistory(t.id); };
   }
 
@@ -210,7 +207,19 @@
     setTimeout(() => {
       document.querySelectorAll('[data-amc-conv]').forEach((b) => { b.onclick = async () => {
         const start = prompt('Contract start date (YYYY-MM-DD)', new Date().toISOString().slice(0, 10)); if (!start) return;
-        try { const r = await api(`/amc/requests/${encodeURIComponent(b.dataset.amcConv)}/convert`, { method: 'POST', body: { start_date: start } }); if (typeof toast === 'function') toast(`Contract ${r.amc_id} created; the salesman is told`, 'ok'); loadAmc(); }
+        try { await api(`/amc/requests/${encodeURIComponent(b.dataset.amcConv)}/prepare`, { method: 'POST', body: { start_date: start } }); if (typeof toast === 'function') toast('Contract prepared and sent for approval', 'ok'); loadAmc(); }
+        catch (e) { if (typeof toast === 'function') toast(e.message, 'err'); }
+      }; });
+      // 21 Dec 2026 (D8): approve / send back, then record the customer's acceptance (the contract activates itself).
+      document.querySelectorAll('[data-amc-appr]').forEach((b) => { b.onclick = async () => {
+        const back = b.dataset.ret === '1'; const note = back ? prompt('What must change? (the AMC desk sees this)') : ''; if (back && (!note || note.trim().length < 5)) return;
+        try { await api(`/amc/requests/${encodeURIComponent(b.dataset.amcAppr)}/approve`, { method: 'POST', body: { decision: back ? 'return' : 'approve', note } }); if (typeof toast === 'function') toast(back ? 'Sent back' : 'Approved', 'ok'); loadAmc(); }
+        catch (e) { if (typeof toast === 'function') toast(e.message, 'err'); }
+      }; });
+      document.querySelectorAll('[data-amc-acc]').forEach((b) => { b.onclick = async () => {
+        const how = prompt('How did the customer accept? signed_copy / email / whatsapp / purchase_order', 'signed_copy'); if (!how) return;
+        const reference = prompt('Reference (document no., mail date…)'); if (!reference) return;
+        try { const r = await api(`/amc/requests/${encodeURIComponent(b.dataset.amcAcc)}/accept`, { method: 'POST', body: { how: how.trim(), reference } }); if (typeof toast === 'function') toast(`Contract ${r.amc_id} active: visits, bills and renewal reminders created`, 'ok'); loadAmc(); }
         catch (e) { if (typeof toast === 'function') toast(e.message, 'err'); }
       }; });
       document.querySelectorAll('[data-amc-decl]').forEach((b) => { b.onclick = async () => {
@@ -227,7 +236,7 @@
         ${d.items.map((r) => `<tr><th scope="row">${esc(r.customer)}<div class="prod-muted">${esc(r.id)} · ${esc(r.city || '')}${r.phone ? ` · ${esc(r.phone)}` : ''}</div></th><td class="prod-wrap">${esc(r.item)}</td>
           <td class="prod-nowrap">${esc(fmtDay(r.received_at))}<div class="prod-muted">${esc(r.source)}</div></td><td class="prod-nowrap">${r.estimated_cost ? `₹${esc(r.estimated_cost)}` : '—'}</td><td>${esc(r.owner || 'Not assigned')}</td>
           <td class="svc-amc-acts">${r.kind === 'salesman' ? `<div class="prod-muted" style="margin-bottom:4px;">${esc(String(r.coverage || '').replace(/_/g, ' '))} · ${esc(r.visits_per_year || 4)} visits/yr · ${esc(r.duration_months || 12)} months${r.notes ? ` · “${esc(r.notes)}”` : ''}</div>
-            <button type="button" class="prod-act prod-act-ok" data-amc-conv="${esc(r.id)}">Create contract</button><button type="button" class="prod-act prod-act-bad" data-amc-decl="${esc(r.id)}">Decline</button>`
+            ${r.stage === 'prepared' ? (r.can_approve ? `<button type="button" class="prod-act prod-act-ok" data-amc-appr="${esc(r.id)}">Approve</button><button type="button" class="prod-act" data-amc-appr="${esc(r.id)}" data-ret="1">Send back</button>` : '<span class="prod-muted">Waiting for approval</span>') : r.stage === 'approved' ? `<button type="button" class="prod-act prod-act-ok" data-amc-acc="${esc(r.id)}">Customer accepted</button>` : `<button type="button" class="prod-act prod-act-ok" data-amc-conv="${esc(r.id)}">Prepare contract</button>`}<button type="button" class="prod-act prod-act-bad" data-amc-decl="${esc(r.id)}">Decline</button>`
             : `<button type="button" class="prod-act prod-act-ok" data-amc-req="${esc(r.id)}">Call &amp; follow up</button>`}</td></tr>`).join('')}</tbody></table></div>
         <p class="prod-muted">Call the customer, agree the visits and price on the approved AMC terms, then create the contract (old AMC screen → + Create AMC) once they confirm.</p>` : '<div class="prod-empty">No new AMC requests.</div>';
     } else if (d.kind === 'contracts') {
@@ -242,8 +251,8 @@
       body = d.items.length ? `<div class="prod-table-wrap"><table class="prod-table prod-table-flat"><thead><tr><th scope="col">Visit</th><th scope="col">Contract</th><th scope="col">Date</th><th scope="col">Status</th><th scope="col">Engineer</th><th scope="col"></th></tr></thead><tbody>
         ${d.items.map((v) => `<tr><th scope="row">${esc(v.customer)}<div class="prod-muted">${esc(v.id)} · ${esc(v.city || '')}</div></th><td>${esc(v.amc_id)}<div class="prod-muted">${esc(v.item || '')}</div></td>
           <td class="prod-nowrap ${v.overdue ? 'prod-bad' : ''}">${esc(fmtDay(v.scheduled_date))}</td><td>${v.status === 'completed' ? `<span class="prod-pill prod-p-green">Done</span>${v.has_signature ? '<div class="prod-muted">Signed</div>' : ''}` : v.overdue ? '<span class="prod-pill prod-p-late">Overdue</span>' : `<span class="prod-pill prod-p-blue">${esc(v.status)}</span>`}</td>
-          <td>${esc(v.engineer || 'Unassigned')}</td>
-          <td class="svc-amc-acts">${v.status === 'completed' || v.status === 'cancelled' ? '<span class="prod-muted">Service history</span>' : `<input type="date" class="prod-stage-in" data-resch="${esc(v.id)}" min="${today}" aria-label="New date for ${esc(v.id)}"><button type="button" class="prod-act" data-resch-go="${esc(v.id)}">Reschedule</button>`}</td></tr>`).join('')}</tbody></table></div>` : '<div class="prod-empty">No visits in this queue.</div>';
+          <td>${esc(v.engineer || 'Unassigned')}${!v.engineer && v.recommended ? `<div class="prod-muted">CRM recommends ${esc(v.recommended.name || '')}</div>` : ''}</td>
+          <td class="svc-amc-acts">${v.status === 'completed' || v.status === 'cancelled' ? '<span class="prod-muted">Service history</span>' : `<input type="date" class="prod-stage-in" data-resch="${esc(v.id)}" min="${today}" aria-label="New date for ${esc(v.id)}"><button type="button" class="prod-act" data-resch-go="${esc(v.id)}">Reschedule</button>${(typeof currentUser !== 'undefined' && currentUser && (currentUser.tier === 'service_manager' || currentUser.tier === 'super_admin' || currentUser.role === 'admin')) ? ` <button type="button" class="prod-act" data-reassign-v="${esc(v.id)}" data-first="${v.engineer ? '' : '1'}" data-rec="${v.recommended ? esc(String(v.recommended.id)) : ''}" title="Only a person assigns or moves a visit (21 Dec 2026)">${v.engineer ? 'Reassign' : 'Assign'}</button>` : ''}`}</td></tr>`).join('')}</tbody></table></div>` : '<div class="prod-empty">No visits in this queue.</div>';
     } else {
       body = d.items.length ? `<div class="prod-table-wrap"><table class="prod-table prod-table-flat"><thead><tr><th scope="col">Customer</th><th scope="col">Machine</th><th scope="col">Serial</th><th scope="col">Warranty</th><th scope="col">Order</th></tr></thead><tbody>
         ${d.items.map((m) => `<tr><th scope="row">${esc(m.customer || '—')}<div class="prod-muted">${esc(m.city || '')}</div></th><td>${esc(m.model || '—')}</td><td>${esc(m.serial || '—')}</td>
@@ -265,7 +274,21 @@
     }));
     M.querySelectorAll('[data-amc-req]').forEach((b) => b.addEventListener('click', () => { const id = b.dataset.amcReq; if (typeof window.openQuickCall === 'function') window.openQuickCall(id); else if (typeof window.openLeadActions === 'function') window.openLeadActions(id); }));
     M.querySelectorAll('[data-amccoord]').forEach((b) => b.addEventListener('click', () => { if (typeof window.acdOpenContract === 'function') window.acdOpenContract(b.dataset.amccoord); }));
-    M.querySelectorAll('[data-renew]').forEach((b) => b.addEventListener('click', () => { if (window.confirm('Renew this AMC for a new term on the same approved terms?')) run(`/amc/${encodeURIComponent(b.dataset.renew)}/renew`, { method: 'POST', body: {} }, 'AMC renewed'); }));
+    M.querySelectorAll('[data-renew]').forEach((b) => b.addEventListener('click', () => { if (window.confirm('Prepare the renewal of this AMC on its present terms and send it for approval? It starts after the customer accepts.')) run(`/amc/${encodeURIComponent(b.dataset.renew)}/renew`, { method: 'POST', body: {} }, 'Renewal sent for approval'); }));
+    // 21 Dec 2026 (owner decision C): an overdue visit is never moved automatically; the Service Manager reassigns it here.
+    M.querySelectorAll('[data-reassign-v]').forEach((b) => b.addEventListener('click', async () => {
+      let eng = []; try { eng = ((await api('/service-manager/workload')) || {}).engineers || []; } catch (_) { eng = []; }
+      if (!eng.length) { err('No Service Engineer in your area to choose from.'); return; }
+      if (typeof window.tpFormDialog !== 'function') return;
+      // 21 Dec 2026 (decision 2.11-1): an unassigned visit is assigned here (the CRM's recommendation first; covers all open visits of the contract).
+      const first = b.dataset.first === '1'; const rec = b.dataset.rec;
+      const opts = eng.filter((e) => e.active).map((e) => [String(e.id), `${String(e.id) === rec ? '★ Recommended: ' : ''}${e.name} · ${e.open} open${e.on_leave ? ' · on leave' : ''}`]).sort((x, y) => (y[0] === rec) - (x[0] === rec));
+      const val = await window.tpFormDialog({ title: `${first ? 'Assign' : 'Reassign'} visit ${b.dataset.reassignV}`, confirmLabel: first ? 'Assign' : 'Reassign',
+        fields: [{ name: 'owner_id', label: first ? 'Engineer (for all open visits of this contract)' : 'New engineer', type: 'select', required: true, options: opts },
+          first ? { name: 'reason', label: 'Note (optional)', type: 'textarea', rows: 2, maxlength: 300 } : { name: 'reason', label: 'Why does it move?', type: 'textarea', rows: 2, required: true, minlength: 5, maxlength: 300 }], onSubmit: (x) => x });
+      if (!val || !val.owner_id) return;
+      run(`/amc/visits/${encodeURIComponent(b.dataset.reassignV)}/reassign`, { method: 'PATCH', body: { owner_id: Number(val.owner_id), reason: val.reason } }, first ? 'Engineer assigned' : 'Visit reassigned');
+    }));
     M.querySelectorAll('[data-resch-go]').forEach((b) => b.addEventListener('click', () => {
       const inp = M.querySelector(`[data-resch="${CSS.escape(b.dataset.reschGo)}"]`); if (!inp || !inp.value) { err('Choose the new date.'); return; }
       run(`/amc/visits/${encodeURIComponent(b.dataset.reschGo)}/reschedule`, { method: 'POST', body: { new_date: inp.value, scheduled_date: inp.value, reason: 'Rescheduled from the AMC Desk' } }, 'Visit rescheduled');

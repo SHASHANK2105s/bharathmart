@@ -165,11 +165,24 @@ try {
   const slaLead = insertLead({ product, label: 'sla-breach' });
   const oldOwner = slaLead.owner_id;
   db.prepare("UPDATE leads SET assigned_at = ?, sla_hours = 1, status = 'assigned' WHERE id = ?").run(now() - 2 * 60 * 60 * 1000, slaLead.id);
+  // 21 Dec 2026 (owner rule, audit D5): a missed first-contact deadline moves the enquiry only when the Super Admin switched
+  // "auto_move_on_overdue" on (default off: managers are alerted instead). This check covers the switched-on move.
+  (() => { const r = db.prepare("SELECT value FROM app_settings WHERE key='lead_first_contact_sla_config'").get(); const c = r ? JSON.parse(r.value) : {}; c.auto_move_on_overdue = true;
+    db.prepare("INSERT INTO app_settings(key,value,updated_at) VALUES('lead_first_contact_sla_config',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at").run(JSON.stringify(c), Date.now()); })();
   leads.runSlaBreachSweep();
   const slaAfter = db.prepare('SELECT * FROM leads WHERE id = ?').get(slaLead.id);
-  record('SLA Backup', 'Sales SLA reassignment', 'Another Karnataka Processing specialist, not general', `${nameFor(oldOwner)} → ${nameFor(slaAfter.owner_id)}`, salesSpecialistIds.includes(slaAfter.owner_id) && slaAfter.owner_id !== oldOwner);
-  record('SLA Backup', 'SLA assignment history', 'sla_breach audit entry', String(db.prepare("SELECT COUNT(*) AS count FROM assignment_history WHERE lead_id = ? AND reason = 'sla_breach'").get(slaLead.id).count), db.prepare("SELECT COUNT(*) AS count FROM assignment_history WHERE lead_id = ? AND reason = 'sla_breach'").get(slaLead.id).count === 1);
+  // 23 Dec 2026 (owner, Inside Sales Batch C): the switch was removed; an old saved "on" value is ignored. The enquiry stays
+  // with its engineer and the managers get the suggested Processing specialist in their notice.
+  const suggestion = db.prepare("SELECT details FROM audit_logs WHERE action = 'lead_first_contact_overdue' AND entity_id = ?").get(slaLead.id);
+  const suggested = suggestion ? JSON.parse(suggestion.details || '{}').suggested_owner_id : null;
+  record('SLA Backup', 'Sales SLA: no automatic move', 'Stays with its engineer; the suggestion is another Karnataka Processing specialist', `${nameFor(oldOwner)} → ${nameFor(slaAfter.owner_id)} (suggested ${nameFor(suggested)})`, slaAfter.owner_id === oldOwner && slaAfter.sla_breached === 1 && salesSpecialistIds.includes(suggested) && suggested !== oldOwner);
+  record('SLA Backup', 'SLA assignment history', 'no sla_breach move recorded', String(db.prepare("SELECT COUNT(*) AS count FROM assignment_history WHERE lead_id = ? AND reason = 'sla_breach'").get(slaLead.id).count), db.prepare("SELECT COUNT(*) AS count FROM assignment_history WHERE lead_id = ? AND reason = 'sla_breach'").get(slaLead.id).count === 0);
 
+  // 20 Dec 2026 (owner decision): the Service Manager assigns engineers by default. This suite keeps testing the matching
+  // engine through the Super Admin option "assign automatically" (auto_assign_engineer), which is off in a new CRM.
+  const unassigned = createComplaintRecord({ name: `${runId} manager first`, phone: '8888888886', product, state, complaint: 'AUTOMATED_TEST waits for the manager' }, testUsers['Sales General'].id);
+  record('Service Routing', 'Default rule: the Service Manager assigns', 'No owner, a recommended Karnataka engineer', `owner=${unassigned.row.owner_id} recommended=${nameFor(unassigned.row.recommended_engineer_id)}`, unassigned.ok && unassigned.row.owner_id === null && ids(serviceProcessing).includes(unassigned.row.recommended_engineer_id));
+  db.prepare("INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES ('service_ops_rules', ?, ?)").run(JSON.stringify({ auto_assign_engineer: true }), Date.now());
   const serviceComplaint = createComplaintRecord({ name: `${runId} service`, phone: '8888888888', product, state, complaint: 'AUTOMATED_TEST complaint' }, testUsers['Sales General'].id);
   const serviceIds = ids(serviceProcessing);
   record('Service Routing', 'Karnataka Processing complaint', 'Service Processing A–C; Service General excluded', serviceComplaint.ok ? nameFor(serviceComplaint.row.owner_id) : serviceComplaint.error, serviceComplaint.ok && serviceIds.includes(serviceComplaint.row.owner_id));
@@ -179,7 +192,9 @@ try {
   db.prepare('UPDATE service_complaints SET sla_due_at = ? WHERE id = ?').run(now() - 1000, serviceComplaint.row.id);
   runServiceComplaintSlaSweep();
   const serviceSlaAfter = db.prepare('SELECT * FROM service_complaints WHERE id = ?').get(serviceComplaint.row.id);
-  record('Service Routing', 'Service complaint SLA/overdue backup', 'Another Karnataka Processing service specialist', `${nameFor(serviceSlaBefore)} → ${nameFor(serviceSlaAfter.owner_id)}`, serviceIds.includes(serviceSlaAfter.owner_id) && serviceSlaAfter.owner_id !== serviceSlaBefore);
+  // Owner decision 20 Dec 2026: a missed deadline reminds and escalates, it never moves the complaint to somebody else.
+  record('Service Routing', 'Service complaint deadline missed', 'Same engineer kept, breach recorded, reminder sent', `${nameFor(serviceSlaBefore)} → ${nameFor(serviceSlaAfter.owner_id)}`, serviceIds.includes(serviceSlaBefore) && serviceSlaAfter.owner_id === serviceSlaBefore && !!serviceSlaAfter.sla_breached_at
+    && db.prepare("SELECT COUNT(*) n FROM notifications WHERE user_id = ? AND title LIKE ?").get(serviceSlaBefore, `%overdue: ${serviceSlaAfter.id}`).n === 1);
   record('Product Restriction', 'Service Processing excludes other-product engineer', 'No Service Capping Only owner', serviceComplaint.ok ? nameFor(serviceComplaint.row.owner_id) : serviceComplaint.error, serviceComplaint.ok && serviceComplaint.row.owner_id !== testUsers['Service Capping Only'].id);
 
   // Controlled AMC visit: same service routing function used by actual AMC creation, then the real overdue sweep.
@@ -196,7 +211,9 @@ try {
   record('AMC Routing', 'AMC Processing visit assignment', 'Karnataka Service Processing A–C; not Service General', nameFor(amcOwner.id), serviceIds.includes(amcOwner.id));
   const overdueCount = runVisitOverdueSweep();
   const visitAfter = db.prepare('SELECT * FROM service_visits WHERE id = ?').get(visitId);
-  record('AMC Routing', 'AMC overdue backup', 'Another Karnataka Service Processing specialist', `${nameFor(amcOwner.id)} → ${nameFor(visitAfter.owner_id)} (sweep ${overdueCount})`, serviceIds.includes(visitAfter.owner_id) && visitAfter.owner_id !== amcOwner.id && visitAfter.overdue_reassigned_at != null);
+  // 21 Dec 2026 (owner decision C): an overdue AMC visit is never handed to another engineer automatically; it reminds
+  // and escalates, and the Service Manager reassigns by hand.
+  record('AMC Routing', 'AMC overdue visit keeps its engineer', 'Same engineer; reminders and escalation only', `${nameFor(amcOwner.id)} → ${nameFor(visitAfter.owner_id)} (notices ${overdueCount})`, visitAfter.owner_id === amcOwner.id && overdueCount > 0);
 
   const persistenceUser = testUsers['Sales Processing A'];
   const before = db.prepare('SELECT assigned_products FROM users WHERE id = ?').get(persistenceUser.id).assigned_products;

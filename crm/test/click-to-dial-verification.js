@@ -38,6 +38,8 @@ function createUser(name, email, role, tier, accessScope, state = 'Karnataka', p
     VALUES (?, ?, 'AUTOMATED_TEST_HASH', ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?)
   `).run(name, email, role, tier, accessScope, state, state ? branchForState(state) : null, product, telephonyEnabled, businessMobile, Date.now());
   const id = Number(info.lastInsertRowid);
+  // Since 11 Dec 2026 a Sales Engineer must be checked in before the CRM accepts calls (fixture alignment, 18 Dec 2026).
+  if (tier === 'sales_engineer') tb.checkInToday(db, [id]);
   const token = jwt.sign({ id, email, name, role, tier, access_scope: accessScope, state, branch: branchForState(state) }, JWT_SECRET);
   return { id, name, email, role, tier, access_scope: accessScope, state, token };
 }

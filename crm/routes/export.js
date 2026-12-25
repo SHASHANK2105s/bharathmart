@@ -45,7 +45,34 @@ function toCsv(rows) {
   return lines.join('\n');
 }
 
-function sendCsv(res, filename, rows) {
+// 23 Dec 2026 (Inside Sales audit DEF-IS-03): a download never carries more than the screen would show.
+//  - secrets (customer quotation links, tokens, hashes) never leave the system;
+//  - internal cost and margin columns only for the Super Admin;
+//  - roles without order money (services/money-visibility.js: Inside Sales, Production, Stores, coordinators, Service
+//    Engineer, IT) get every price / amount / payment column removed, as on their screens.
+// Rows are already limited to the user's own scope by each route (visible enquiries, AMC, complaints, dealers...).
+const SECRET_COL = /(^|_)(token|tokens|secret|secrets|password|hash)(_|$)/i;
+const COST_COL = /(^|_)(cost|costs|margin|margins)(_|$)/i;
+function exportSafeRows(rows, user) {
+  if (!Array.isArray(rows)) return rows;
+  const mv = require('../services/money-visibility');
+  const sa = !!user && (user.role === 'admin' || user.tier === 'super_admin');
+  const noMoney = mv.hidesOrderMoney(user);
+  return rows.map((r) => {
+    if (!r || typeof r !== 'object') return r;
+    const out = {};
+    for (const [k, v] of Object.entries(r)) {
+      if (SECRET_COL.test(k)) continue;
+      if (!sa && COST_COL.test(k)) continue;
+      if (noMoney && mv.MONEY_KEY.test(k)) continue;
+      out[k] = v;
+    }
+    return out;
+  });
+}
+
+function sendCsv(res, filename, rows, user) {
+  rows = exportSafeRows(rows, user);
   res.setHeader('Content-Type', 'text/csv');
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
   res.send(toCsv(rows));
@@ -54,40 +81,40 @@ function sendCsv(res, filename, rows) {
 // ---- Scoped CSV Exports ----
 
 router.get(['/leads.csv', '/leads'], requireExportAccess('enquiries_leads'), (req, res) => {
-  const leads = visibleLeadsFilter(db.prepare('SELECT * FROM leads ORDER BY created_at DESC').all(), req.user);
-  sendCsv(res, 'leads.csv', leads);
+  const leads = require('./leads').readVisibleLeads(req.user, 'created_at DESC');
+  sendCsv(res, 'leads.csv', leads, req.user);
 });
 
 router.get(['/orders.csv', '/orders'], requireExportAccess('order_management'), (req, res) => {
-  const leads = visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user);
+  const leads = require('./leads').readVisibleLeads(req.user, 'rowid');
   const leadIds = new Set(leads.map((l) => l.id));
   const orders = db.prepare('SELECT * FROM orders ORDER BY order_date DESC').all()
     .filter((o) => leadIds.has(o.lead_id));
-  sendCsv(res, 'orders.csv', orders);
+  sendCsv(res, 'orders.csv', orders, req.user);
 });
 
 router.get(['/amc.csv', '/amc'], requireExportAccess('amc_management'), (req, res) => {
   const amcs = db.prepare('SELECT * FROM amc ORDER BY expiry_date ASC').all()
     .filter((a) => amcVisible(a, req.user));
-  sendCsv(res, 'amc.csv', amcs);
+  sendCsv(res, 'amc.csv', amcs, req.user);
 });
 
 router.get(['/quotations.csv', '/quotations'], requireExportAccess('quotations'), (req, res) => {
-  const leads = visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user);
+  const leads = require('./leads').readVisibleLeads(req.user, 'rowid');
   const leadIds = new Set(leads.map((l) => l.id));
   const quotations = db.prepare('SELECT * FROM quotations ORDER BY created_at DESC').all()
     .filter((q) => leadIds.has(q.lead_id));
-  sendCsv(res, 'quotations.csv', quotations);
+  sendCsv(res, 'quotations.csv', quotations, req.user);
 });
 
 router.get(['/dealers.csv', '/dealers'], requireExportAccess('dealer_management'), (req, res) => {
   const dealers = db.prepare('SELECT * FROM dealers ORDER BY created_at DESC').all()
     .filter((d) => isDealerVisible(d, req.user));
-  sendCsv(res, 'dealers.csv', dealers);
+  sendCsv(res, 'dealers.csv', dealers, req.user);
 });
 
 router.get(['/payments.csv', '/payments'], requireExportAccess('accounts_payments'), (req, res) => {
-  const leads = visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user);
+  const leads = require('./leads').readVisibleLeads(req.user, 'rowid');
   const leadIds = new Set(leads.map((l) => l.id));
   const payments = db.prepare(`
     SELECT p.*, o.lead_id, o.stage as order_stage
@@ -95,23 +122,23 @@ router.get(['/payments.csv', '/payments'], requireExportAccess('accounts_payment
     JOIN orders o ON o.id = p.order_id
     ORDER BY p.payment_date DESC
   `).all().filter((p) => leadIds.has(p.lead_id));
-  sendCsv(res, 'payments.csv', payments);
+  sendCsv(res, 'payments.csv', payments, req.user);
 });
 
 router.get(['/service-complaints.csv', '/service-complaints'], requireExportAccess('service_tickets'), (req, res) => {
   const complaints = db.prepare('SELECT * FROM service_complaints ORDER BY created_at DESC').all()
     .filter((c) => complaintVisible(c, req.user));
-  sendCsv(res, 'service-complaints.csv', complaints);
+  sendCsv(res, 'service-complaints.csv', complaints, req.user);
 });
 
 router.get(['/campaigns.csv', '/campaigns'], requireExportAccess('digital_marketing'), (req, res) => {
   const campaigns = db.prepare('SELECT * FROM marketing_campaigns ORDER BY created_at DESC').all()
     .filter((c) => campaignVisible(c, req.user));
-  sendCsv(res, 'campaigns.csv', campaigns);
+  sendCsv(res, 'campaigns.csv', campaigns, req.user);
 });
 
 router.get(['/executive-summary.csv', '/executive-summary'], requireExportAccess('dashboards_reports'), (req, res) => {
-  const leads = visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user);
+  const leads = require('./leads').readVisibleLeads(req.user, 'rowid');
   const leadIds = new Set(leads.map((l) => l.id));
   const quotations = db.prepare('SELECT * FROM quotations').all().filter((q) => leadIds.has(q.lead_id));
   const orders = db.prepare('SELECT * FROM orders').all().filter((o) => leadIds.has(o.lead_id));
@@ -141,7 +168,7 @@ router.get(['/executive-summary.csv', '/executive-summary'], requireExportAccess
     { metric: 'Active AMC Contracts', value: amcs.filter((a) => a.status === 'active').length },
   ];
 
-  sendCsv(res, 'executive-summary.csv', summaryRows);
+  sendCsv(res, 'executive-summary.csv', summaryRows, req.user);
 });
 
 // ---- Salesman Panel & Daily Sales Tracker (DSR) CSV & Excel Exports ----
@@ -218,7 +245,7 @@ router.get(['/daily-tracker.csv', '/daily-tracker.xlsx', '/daily-tracker'], requ
     return res.send(buf);
   }
 
-  sendCsv(res, `daily-sales-tracker-${report.filters.date_from}-to-${report.filters.date_to}.csv`, rows);
+  sendCsv(res, `daily-sales-tracker-${report.filters.date_from}-to-${report.filters.date_to}.csv`, rows, req.user);
 });
 
 // ---- Tally ERP / TallyPrime XML Integration ----
@@ -242,7 +269,7 @@ function getScopedOrders(user, query = {}) {
 
   // Role scoping: Admin sees all; other tiers filtered by visible leads
   if (user.role !== 'admin') {
-    const visibleLeadIds = new Set(visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), user).map((l) => l.id));
+    const visibleLeadIds = new Set(require('./leads').readVisibleLeads(user, 'rowid').map((l) => l.id));
     orders = orders.filter((o) => visibleLeadIds.has(o.lead_id));
   }
 
@@ -316,7 +343,7 @@ function getScopedPayments(user, query = {}) {
 
   // Role scoping: Admin sees all; other tiers filtered by visible leads
   if (user.role !== 'admin') {
-    const visibleLeadIds = new Set(visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), user).map((l) => l.id));
+    const visibleLeadIds = new Set(require('./leads').readVisibleLeads(user, 'rowid').map((l) => l.id));
     payments = payments.filter((p) => visibleLeadIds.has(p.lead_id));
   }
 
@@ -480,7 +507,9 @@ router.get('/tally/status', requireExportAccess('accounts_payments', { audit: fa
 });
 
 // 6. POST /api/export/tally/mark-exported (Requires explicit user confirmation)
-router.post('/tally/mark-exported', requireExportAccess('accounts_payments'), (req, res) => {
+// 23 Dec 2026 (DEF-IS-03): marking orders / payments as exported changes records: it needs the Accounts edit right as
+// well as Export (the Export right alone only downloads).
+router.post('/tally/mark-exported', requireExportAccess('accounts_payments'), requireModulePermission('accounts_payments', 'E'), (req, res) => {
   const { order_ids = [], payment_ids = [] } = req.body || {};
   if (!Array.isArray(order_ids) || !Array.isArray(payment_ids)) {
     return res.status(400).json({ error: 'order_ids and payment_ids must be arrays' });

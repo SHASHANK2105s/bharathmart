@@ -44,7 +44,9 @@
     ...Object.entries(EXPORT_FNS).map(([f, m]) => [fn(f), `${m}:X`]),
     ...Object.entries(EXPORT_BUTTONS).map(([sel, m]) => [sel, `${m}:X`]),
     // Enquiries
-    ['#importLeadsBtn, #sheImport', 'enquiries_leads:C'],
+    // 23 Dec 2026 (Inside Sales audit DEF-IS-21): bulk import is a management action on the server (routes/import.js: the
+    // management tiers AND Create on Enquiries); the button is shown only when both are true, so nobody sees a button that fails.
+    ['#importLeadsBtn, #sheImport', () => has('enquiries_leads', 'C') && tierIn(...MGMT)()],
     // The IT Admin looks after the system, not customers (Enquiries is off their menu), so no New Enquiry either.
     ['#newEnquiryBtn, #newEnquiryBtn2, #headerNewEnquiryBtn', () => has('enquiries_leads', 'C') && !tierIn('crm_admin')()],
     ['#assignByStateBtn', tierIn('super_admin')],

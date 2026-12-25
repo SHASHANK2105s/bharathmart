@@ -8,7 +8,7 @@
  *   - State Head: Workforce > Expenses offers Recommend, no Approve; a recommendation is saved and the Super Admin told.
  *   - Sales Director (management): main Expenses screen offers Recommend, no Approve.
  *   - Service Manager: spare-part requests offer Recommend, no Approve.
- *   - Marketing Manager: a requested campaign offers Recommend, no Approve.
+ *   - Marketing Manager: the Review window of a requested paid campaign offers Recommend, no Approve; it stays requested.
  */
 
 const path = require('node:path');
@@ -66,7 +66,7 @@ async function run() {
   db.prepare("INSERT INTO field_expenses (id, user_id, visit_date, category, amount, notes, status, created_at) VALUES ('EXP-RNA-1', ?, ?, 'Travel', 760, 'Bus to customer', 'pending', ?)").run(users.rajesh, day, now);
   try { db.prepare("INSERT INTO spare_parts (id, name, sku, stock_qty, unit_price, created_at) VALUES (901, 'Sealing jaw', 'SJ-901', 5, 1200, ?)").run(now); } catch (_) { }
   try { db.prepare("INSERT INTO spare_part_requests (part_id, qty, requested_by, status, notes, created_at) VALUES (901, 1, ?, 'pending', 'Machine down', ?)").run(users.serviceKA, now); } catch (e) { console.log('spare seed:', e.message); }
-  try { db.prepare("INSERT INTO marketing_campaigns (title, channel, budget, status, requested_by, created_at) VALUES ('Diwali packaging push', 'Google Ads', 50000, 'requested', ?, ?)").run(MKX, now); } catch (e) { console.log('campaign seed:', e.message); }
+  try { db.prepare("INSERT INTO marketing_campaigns (id, title, channel, budget, status, requested_by, created_at) VALUES ('CMP-RNA-1', 'Diwali packaging push', 'Google Ads', 50000, 'requested', ?, ?)").run(MKX, now); } catch (e) { console.log('campaign seed:', e.message); }
   if (db.stageMigrationsPromise) await db.stageMigrationsPromise;
   server = await tb.startTestServer({ env: { SMTP_HOST: '', WA_ACCESS_TOKEN: '' } });
   const port = await tb.findFreePort();
@@ -122,13 +122,24 @@ async function run() {
   try { sv = await waitFor(async () => { const b = await buttonsIn('#svcApprovals'); return b.length ? b : null; }, 'service approvals', 15000); } catch (_) { sv = await buttonsIn('#svcApprovals'); }
   check('Service Manager sees Recommend, not Approve, on a spare-part request', sv.includes('Recommend') && !sv.includes('Approve'), JSON.stringify(sv));
 
-  // Marketing Manager: requested campaign
+  // Marketing Manager: requested campaign. 13 Dec 2026: Campaign Management has one Review button per requested campaign;
+  // the decision is chosen in its window. A paid campaign may be recommended there, never approved.
   await openAs(MKT);
-  await nav('marketing');
-  let mk2 = [];
-  try { mk2 = await waitFor(async () => { const b = await evaluate(`[...document.querySelectorAll('[data-camp-rec], [data-dec]')].filter((b) => b.offsetParent).map((b) => b.textContent.trim())`); return b.length ? b : null; }, 'campaign buttons', 15000); } catch (_) { mk2 = []; }
-  if (!mk2.length) { await evaluate(`(() => { const t = [...document.querySelectorAll('button, [role=tab]')].find((b) => b.offsetParent && /Campaign/.test(b.textContent)); if (t) t.click(); return 1; })()`); try { mk2 = await waitFor(async () => { const b = await evaluate(`[...document.querySelectorAll('[data-camp-rec], [data-dec]')].filter((b) => b.offsetParent).map((b) => b.textContent.trim())`); return b.length ? b : null; }, 'campaign buttons (tab)', 10000); } catch (_) { mk2 = []; } }
-  check('Marketing Manager sees Recommend, not Approve, on a requested campaign', mk2.includes('Recommend') && !mk2.includes('Approve'), JSON.stringify(mk2));
+  await waitFor(() => evaluate(`!!document.querySelector('#shdNav [data-shd-view="mkm>campaigns"]')`), 'marketing menu', 20000);
+  await evaluate(`document.querySelector('#shdNav [data-shd-view="mkm>campaigns"]').click(); true`);
+  await waitFor(() => evaluate(`!![...document.querySelectorAll('[data-crev]')].find((b) => b.offsetParent)`), 'campaign Review button', 20000);
+  const rowButtons = await evaluate(`[...document.querySelector('[data-crev]').closest('tr').querySelectorAll('button')].map((b) => b.textContent.trim())`);
+  await evaluate(`document.querySelector('[data-crev]').click(); true`);
+  await waitFor(() => evaluate(`!!document.querySelector('form.tp-modal [name="decision"]')`), 'review window');
+  const offered = await evaluate(`[...document.querySelectorAll('form.tp-modal [name="decision"] option')].map((o) => [o.value, o.textContent.trim()])`);
+  check('Marketing Manager can recommend a requested paid campaign to the Super Admin; Approve is not offered', offered.some(([v, l]) => v === 'recommend' && /Super Admin/.test(l))
+    && !offered.some(([v, l]) => v === 'approve' || /^Approve/.test(l)) && !rowButtons.some((t) => /Approve|Decide/.test(t)), JSON.stringify({ rowButtons, offered }));
+  await evaluate(`(() => { const f = document.querySelector('form.tp-modal'); f.elements.decision.value = 'recommend'; f.elements.note.value = 'Good festival season plan'; f.requestSubmit(); return true; })()`);
+  await waitFor(() => evaluate(`!document.querySelector('form.tp-modal')`), 'review saved');
+  await new Promise((r) => setTimeout(r, 800));
+  const camp = db.prepare("SELECT * FROM marketing_campaigns WHERE title = 'Diwali packaging push'").get();
+  const cTold = db.prepare("SELECT COUNT(*) n FROM notifications WHERE user_id = ? AND (title LIKE '%Diwali%' OR message LIKE '%Diwali%')").get(users.admin).n;
+  check('the recommended campaign still waits for the Super Admin, who is told', cTold >= 1 && camp.status === 'requested' && !camp.approved_budget && problems.length === 0, JSON.stringify({ status: camp.status, approved: camp.approved_budget, problems }));
 }
 
 run().catch((err) => check('harness execution', false, err.stack || err.message)).finally(async () => {

@@ -113,11 +113,12 @@ async function run() {
       consoleErrors.push(`[${phase}] ${m.params.type}: ${(m.params.args || []).map((a) => a.value || a.description || '').join(' ')}`);
     } else if (m.method === 'Runtime.exceptionThrown') {
       consoleErrors.push(`[${phase}] uncaught: ${m.params.exceptionDetails?.exception?.description || m.params.exceptionDetails?.text}`);
-    } else if (m.method === 'Network.responseReceived' && m.params.response.status >= 400) {
+    } else if (m.method === 'Network.responseReceived' && m.params.response.status >= 400 && m.params.response.status !== 428 /* reason asked and given (decision F) */) {
       failedRequests.push(`[${phase}] ${m.params.response.status} ${m.params.response.url.replace(server.baseUrl, '')}`);
     }
   };
   await cdp('Page.enable'); await cdp('Runtime.enable'); await cdp('Network.enable');
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: tb.changeReasonAnswerScript() }); // answers the real reason window (owner decision F, 21 Dec 2026)
 
   // Super Admin: the panel renders real role codes and module labels.
   phase = 'super_admin';

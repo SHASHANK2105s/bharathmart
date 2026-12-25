@@ -70,7 +70,21 @@ function ThreadCard({
   const [countering, setCountering] = useState(false);
   const [converting, setConverting] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<"ONLINE" | "UPI_DIRECT" | "COD">("ONLINE");
+  const [addressId, setAddressId] = useState("");
+  const [addresses, setAddresses] = useState<Array<{ id: string; label?: string; line1: string; city: string; pincode: string }>>([]);
   const [buyerGstin, setBuyerGstin] = useState("");
+
+  useEffect(() => {
+    if (viewerRole !== "BUYER" || !converting || addresses.length > 0) return;
+    api
+      .get("/addresses")
+      .then((res) => {
+        const list = Array.isArray(res.data) ? res.data : [];
+        setAddresses(list);
+        if (list[0]?.id && !addressId) setAddressId(list[0].id);
+      })
+      .catch(() => undefined);
+  }, [viewerRole, converting, addresses.length, addressId]);
   const [shareUrl, setShareUrl] = useState("");
   const [form, setForm] = useState<CounterForm>({
     ...EMPTY_COUNTER,
@@ -146,6 +160,7 @@ function ThreadCard({
       const res = await api.post(`/quotations/${tip.id}/convert-to-order`, {
         quantity: tip.moq,
         paymentMethod,
+        addressId: addressId || undefined,
         buyerGstin: buyerGstin.trim() ? buyerGstin.trim().toUpperCase() : undefined,
       });
       const payment = res.data?.payment;
@@ -330,7 +345,25 @@ function ThreadCard({
       )}
 
       {converting && tip.status === "ACCEPTED" && viewerRole === "BUYER" && (
-        <form onSubmit={convertToOrder} className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800 grid sm:grid-cols-3 gap-2 items-end">
+        <form onSubmit={convertToOrder} className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800 grid sm:grid-cols-4 gap-2 items-end">
+          <div>
+            <label className="text-[11px] font-semibold block mb-1">Delivery Address</label>
+            <select
+              value={addressId}
+              onChange={(e) => setAddressId(e.target.value)}
+              className="input-glass text-xs w-full"
+            >
+              {addresses.length === 0 ? (
+                <option value="">Default / Profile Address</option>
+              ) : (
+                addresses.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.label || a.city} — {a.line1} ({a.pincode})
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
           <div>
             <label className="text-[11px] font-semibold block mb-1">Payment Method</label>
             <select

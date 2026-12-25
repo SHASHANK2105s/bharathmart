@@ -148,7 +148,7 @@ function invoiceOut(i, nm) {
 
 function billable(u) {
   guard(u);
-  const issued = new Set(db.prepare("SELECT order_id FROM invoices WHERE status = 'issued'").all().map((r) => r.order_id));
+  const issued = new Set(db.prepare("SELECT order_id FROM invoices WHERE status = 'issued' AND COALESCE(source,'') NOT LIKE 'amc:%'").all().map((r) => r.order_id));
   return db.prepare(`SELECT o.*, l.company, l.name AS lead_name, l.state AS lead_state, l.city AS lead_city, l.gst_number AS lead_gstin FROM orders o LEFT JOIN leads l ON l.id = o.lead_id
     WHERE o.confirmation_status = 'confirmed' ORDER BY o.order_date DESC`).all()
     .filter((o) => !issued.has(o.id) && orderVisible(o, u))
@@ -165,7 +165,7 @@ function issueInvoice(u, body = {}) {
   const o = db.prepare('SELECT o.*, l.company, l.name AS lead_name, l.state AS lead_state, l.city AS lead_city, l.gst_number AS lead_gstin FROM orders o LEFT JOIN leads l ON l.id = o.lead_id WHERE o.id = ?').get(String(body.order_id || ''));
   if (!o || !orderVisible(o, u)) fail(404, 'Order not found');
   if (o.confirmation_status !== 'confirmed') fail(409, 'Only a confirmed order can be invoiced');
-  if (db.prepare("SELECT id FROM invoices WHERE order_id = ? AND status = 'issued'").get(o.id)) fail(409, 'This order already has an invoice. Cancel it first to reissue.');
+  if (db.prepare("SELECT id FROM invoices WHERE order_id = ? AND status = 'issued' AND COALESCE(source,'') NOT LIKE 'amc:%'").get(o.id)) fail(409, 'This order already has an invoice. Cancel it first to reissue.');
   const b = invoiceBasis(o);
   if (!b) fail(409, 'This order has no GST breakdown (taxable value and GST rate) on the order or its quotation, so it cannot be invoiced from the CRM', 'NO_GST_BASIS');
   const hsn = txt(body.hsn_sac, 8) || b.hsn_from_price_list || '';
@@ -190,6 +190,49 @@ function issueInvoice(u, body = {}) {
   }).immediate();
   const inv = db.prepare('SELECT * FROM invoices WHERE id = ?').get(id);
   audit(u, 'invoice_issued', 'order', o.id, { invoice_no: inv.invoice_no, total: inv.total, source: b.source });
+  return invoiceOut(inv, names());
+}
+// 21 Dec 2026 (owner decision 2.11-4): a tax invoice for one AMC instalment (services/amc-payments.js), in the same series,
+// with the same seller settings and GST split as the machine invoice. The CRM does not decide the tax: Accounts gives the
+// SAC code, the GST rate and whether the AMC amount already includes GST. One issued invoice per instalment
+// (source 'amc:<instalment id>'); cancelling it (cancelInvoice) allows a new one. It is paid when Accounts confirms the instalment.
+function issueAmcInvoice(u, pay, body = {}) {
+  guardEdit(u);
+  const seller = getSettings();
+  if (!seller.complete) fail(409, `Complete the billing settings first: ${seller.missing.join(', ')}`, 'BILLING_SETTINGS_INCOMPLETE');
+  const a = db.prepare('SELECT a.*, l.company, l.name AS lead_name, l.state AS lead_state, l.city AS lead_city, l.gst_number AS lead_gstin FROM amc a LEFT JOIN leads l ON l.id = a.lead_id WHERE a.id = ?').get(pay.amc_id);
+  if (!a) fail(404, 'AMC contract not found');
+  if (!a.order_id) fail(409, 'This AMC has no order to invoice against');
+  const source = `amc:${pay.id}`;
+  const dup = db.prepare("SELECT invoice_no FROM invoices WHERE source = ? AND status = 'issued'").get(source);
+  if (dup) fail(409, `This instalment already has invoice ${dup.invoice_no}. Cancel it first to reissue.`, 'DUPLICATE_INVOICE');
+  const hsn = txt(body.hsn_sac, 8); if (!HSN.test(hsn)) fail(400, 'Enter the SAC code (4 to 8 digits)');
+  const pct = Number(body.gst_pct);
+  if (body.gst_pct === undefined || body.gst_pct === null || body.gst_pct === '' || !Number.isFinite(pct) || pct < 0 || pct > 40) fail(400, 'Enter the GST rate (%) that applies to this AMC');
+  const basis = body.value_basis; if (!['excl_gst', 'incl_gst'].includes(basis)) fail(400, 'Say whether the AMC amount includes GST or not');
+  const amount = r2(pay.amount); if (!(amount > 0)) fail(409, 'This instalment has no amount');
+  const taxable = basis === 'incl_gst' ? r2(amount / (1 + pct / 100)) : amount;
+  const gst = basis === 'incl_gst' ? r2(amount - taxable) : r2(taxable * pct / 100);
+  const custGstin = txt(body.customer_gstin, 15).toUpperCase() || (a.lead_gstin || '');
+  if (custGstin && !GSTIN.test(custGstin)) fail(400, 'Customer GSTIN must be 15 characters');
+  const date = dateMs(body.invoice_date) || Date.now();
+  if (Number.isNaN(date)) fail(400, 'Invoice date is not valid');
+  if (date > Date.now() + DAY) fail(400, 'The invoice date cannot be in the future');
+  const pos = txt(body.place_of_supply, 60) || a.lead_state || '';
+  if (!pos) fail(400, 'Enter the place of supply (customer state)');
+  const intra = pos.toLowerCase() === String(seller.state).toLowerCase();
+  const cgst = intra ? r2(gst / 2) : 0; const sgst = intra ? r2(gst - cgst) : 0; const igst = intra ? 0 : gst;
+  const fy = fyOf(date);
+  const id = db.transaction(() => {
+    if (db.prepare("SELECT id FROM invoices WHERE source = ? AND status = 'issued'").get(source)) fail(409, 'This instalment already has an invoice', 'DUPLICATE_INVOICE');
+    const seq = (db.prepare('SELECT MAX(seq) AS m FROM invoices WHERE fy = ?').get(fy).m || 0) + 1;
+    const no = `${seller.invoice_prefix}/${fy}/${String(seq).padStart(4, '0')}`;
+    return db.prepare(`INSERT INTO invoices (invoice_no, fy, seq, order_id, lead_id, invoice_date, customer_name, customer_gstin, customer_city, customer_state, place_of_supply, supply_type, description, hsn_sac, quantity, taxable, gst_pct, cgst, sgst, igst, total, source, seller_json, status, created_by, created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'issued',?,?)`).run(no, fy, seq, a.order_id, a.lead_id, date, a.company || a.lead_name || a.lead_id, custGstin || null, a.lead_city || null, a.lead_state || null, pos, intra ? 'intra_state' : 'inter_state',
+      `Annual maintenance contract ${a.id}, instalment ${pay.period_no} of ${pay.periods}${a.item ? ` (${txt(a.item, 80)})` : ''}`, hsn, 1, taxable, pct, cgst, sgst, igst, r2(taxable + gst), source, JSON.stringify(seller), u.id, Date.now()).lastInsertRowid;
+  }).immediate();
+  const inv = db.prepare('SELECT * FROM invoices WHERE id = ?').get(id);
+  audit(u, 'invoice_issued', 'order', a.order_id, { invoice_no: inv.invoice_no, total: inv.total, source, amc_id: a.id, instalment: pay.period_no, gst_pct: pct, value_basis: basis });
   return invoiceOut(inv, names());
 }
 function cancelInvoice(u, id, body = {}) {
@@ -422,7 +465,7 @@ function reportCsv(u, kind, q) {
 
 module.exports = {
   invoiceHtml,
-  ensureSchema, getSettings, saveSettings, billable, listInvoices, issueInvoice, cancelInvoice, printInvoice,
+  ensureSchema, getSettings, saveSettings, billable, listInvoices, issueInvoice, issueAmcInvoice, cancelInvoice, printInvoice,
   listAdjustments, requestCreditNote, decideCreditNote, requestRefund, decideRefund, payables, addBill, payBill, reports, reportCsv, mayUse,
   sellerGstinProblem, // also used by the quotation letterhead (services/quotation-letterhead.js)
 };

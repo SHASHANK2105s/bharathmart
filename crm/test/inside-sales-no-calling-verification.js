@@ -69,8 +69,9 @@ async function run() {
   check('no call rows were created for the enquiry by Inside Sales', db.prepare("SELECT COUNT(*) n FROM lead_actions WHERE lead_id=? AND user_id=? AND type='call'").get(lead?.id, inside).n === 0
     && db.prepare("SELECT COUNT(*) n FROM lead_activity_events WHERE lead_id=? AND user_id=? AND event_type IN ('contact_attempted','customer_responded')").get(lead?.id, inside).n === 0);
 
+  // 18 Dec 2026 (owner decision D2): the stage moves by itself when the Sales Engineer logs the call.
   const seStage = await api('PATCH', `/leads/${lead?.id}`, users.seKA, { status: 'contacted' });
-  check('the Sales Engineer can still move the stage after calling', seStage.status === 200, `${seStage.status} ${JSON.stringify(seStage.body || {}).slice(0, 120)}`);
+  check('the Sales Engineer cannot move the stage by hand either', seStage.status === 403 && seStage.body?.code === 'STAGE_FOLLOWS_ACTIVITY', `${seStage.status} ${JSON.stringify(seStage.body || {}).slice(0, 120)}`);
   const seCreated = await api('POST', '/leads', users.seKA, { ...base, phone: '9822200004', disposition: 'interested' });
   check('a Sales Engineer may still save a call outcome while recording an enquiry', seCreated.status === 201, `${seCreated.status} ${JSON.stringify(seCreated.body || {}).slice(0, 160)}`);
 }

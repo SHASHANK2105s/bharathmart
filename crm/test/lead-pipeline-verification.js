@@ -171,7 +171,7 @@ async function run() {
   p = cur('ENQ-PIPE-7');
   check('then the customer answers: Contacted', p.current === 'contacted', p.current);
   mkLead('ENQ-PIPE-8', { status: 'contacted', first_contacted_at: now - 5 * DAY, disposition: 'wrong_number' });
-  check('wrong number: next step says find the right number', /right number/.test(cur('ENQ-PIPE-8').next || ''), cur('ENQ-PIPE-8').next);
+  check('wrong number: next step says Inside Sales is checking it, no calling meanwhile', /Inside Sales is checking the number/.test(cur('ENQ-PIPE-8').next || ''), cur('ENQ-PIPE-8').next);
 
   mkLead('ENQ-PIPE-9', { status: 'quoted', first_contacted_at: now - 1 * DAY });
   mkQuote('QT-PIPE-9', 'ENQ-PIPE-9', { created_at: now - 4 * DAY });

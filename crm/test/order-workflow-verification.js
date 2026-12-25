@@ -67,7 +67,7 @@ function writeReport() {
     port = await tb.findFreePort(); baseUrl = `http://127.0.0.1:${port}`;
     child = spawn(process.execPath, ['server.js'], { cwd: root, env: { ...process.env, TEST_DB_PATH: dbPath, PORT: String(port), NODE_ENV: 'test', SMTP_HOST: '', WA_ACCESS_TOKEN: '' }, stdio: ['ignore', 'pipe', 'pipe'] });
     child.stdout.on('data', () => {}); child.stderr.on('data', () => {});
-    await new Promise((resolve, reject) => { const started = Date.now(); const check = () => request('GET', '/api/orders').then((r) => r.status === 401 ? resolve() : Date.now() - started > 30000 ? reject(new Error('server not ready')) : setTimeout(check, 100)).catch(() => Date.now() - started > 30000 ? reject(new Error('server not ready')) : setTimeout(check, 100)); check(); });
+    await new Promise((resolve, reject) => { const started = Date.now(); const check = () => request('GET', '/api/orders').then((r) => r.status === 401 ? resolve() : Date.now() - started > 10000 ? reject(new Error('server not ready')) : setTimeout(check, 100)).catch(() => Date.now() - started > 10000 ? reject(new Error('server not ready')) : setTimeout(check, 100)); check(); });
     let response = await request('POST', `/api/quotations/${quoteId}/win`, null, sales);
     const orderId = response.body.order_id;
     test('Accepted quotation creates order', response.status === 200 && !!orderId, 'one order', `${response.status}/${orderId}`);

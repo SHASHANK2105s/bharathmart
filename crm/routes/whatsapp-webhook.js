@@ -24,12 +24,16 @@ const { getPointValue } = require('./settings');
 const { audit } = require('./audit-log');
 const { updateMessageDeliveryStatus, recordCustomerResponse, setCustomerOptOut } = require('../services/client-reminders');
 const { requireWhatsAppSignature } = require('../services/whatsapp-signature');
-const { ingestLeadRecord } = require('./webhook');
+const { ingestWithAttribution } = require('./webhook');
 const { classifyEnquiry } = require('../services/lead-classifier');
+const { requireAuth, requirePasswordChanged, requireTier } = require('../middleware/auth');
 
 const router = express.Router();
 
-const WA_VERIFY_TOKEN = process.env.WA_VERIFY_TOKEN || 'technopac-wa-verify-token';
+// 23 Dec 2026 (DEF-IS-18): no built-in verify token on a real server. Without WA_VERIFY_TOKEN the Meta handshake is
+// refused (a known default would let anyone subscribe a webhook); only the automated test server keeps the old value.
+const WA_VERIFY_TOKEN = process.env.WA_VERIFY_TOKEN || (process.env.NODE_ENV === 'test' ? 'technopac-wa-verify-token' : '');
+const { safeEqual } = require('../services/secret-compare');
 
 /**
  * Extracts incoming messages from either standard Meta Cloud API payload
@@ -118,7 +122,11 @@ router.get('/', (req, res) => {
   const token = req.query['hub.verify_token'];
   const challenge = req.query['hub.challenge'];
 
-  if (mode === 'subscribe' && token === WA_VERIFY_TOKEN) {
+  if (!WA_VERIFY_TOKEN) {
+    console.warn('[whatsapp-webhook] Verification refused: WA_VERIFY_TOKEN is not configured');
+    return res.status(503).send('WhatsApp verify token is not configured');
+  }
+  if (mode === 'subscribe' && safeEqual(token, WA_VERIFY_TOKEN)) {
     console.log('[whatsapp-webhook] Meta webhook verified successfully');
     return res.status(200).send(challenge);
   }
@@ -137,6 +145,9 @@ router.get('/', (req, res) => {
  * behaves exactly as it did before (and the server logs a one-time warning).
  */
 router.post('/', requireWhatsAppSignature, async (req, res) => {
+  // 23 Dec 2026 (Inside Sales Batch D): a delivery that passed Meta's signature check proves the connection; an unsigned
+  // delivery (signature check off on a test server) proves nothing.
+  try { if (require('../services/whatsapp-signature').getSignatureCheckStatus().signature_check) require('../services/integration-health').record('whatsapp', true, 'signed event received from WhatsApp'); } catch (_) { /* optional */ }
   // 1. Process delivery / read status updates from Meta
   const statusUpdates = extractStatusUpdates(req.body);
   if (statusUpdates.length > 0) {
@@ -284,6 +295,17 @@ router.post('/', requireWhatsAppSignature, async (req, res) => {
           LEFT JOIN users u ON u.id = sc.owner_id
           WHERE sc.id = ?
         `).get(matchSc[1].toUpperCase());
+        // 20 Dec 2026 (privacy): only the customer of that ticket gets its status - the sender's number must be the ticket's
+        // number or the number of the enquiry the ticket belongs to. Anyone else gets the same answer as an unknown ticket.
+        const from10 = rawFrom.replace(/\D/g, '').slice(-10);
+        const ticket10 = sc ? String(sc.phone || '').replace(/\D/g, '').slice(-10) : '';
+        const own = !!sc && from10.length === 10 && (ticket10 === from10 || (!!sc.lead_id && db.prepare('SELECT phone FROM leads WHERE id = ?').all(sc.lead_id)
+          .some((l) => String(l.phone || '').replace(/\D/g, '').slice(-10) === from10)));
+        if (!own) {
+          sc = null;
+          actionTaken = 'service_status_refused';
+          replyText = 'No service request was found with this ticket number for your WhatsApp number. Please write from the number used for the request, or call our service desk.';
+        }
       } else if (lead) {
         sc = db.prepare(`
           SELECT sc.*, u.name as engineer_name 
@@ -321,6 +343,7 @@ router.post('/', requireWhatsAppSignature, async (req, res) => {
             SET rating = ?, comment = ?, status = 'submitted', submitted_at = ? 
             WHERE id = ?
           `).run(score, text, now, fbRequest.id);
+          require('../services/service-support').onFeedback(fbRequest, score, text);
 
           // Award reward points for positive 4 or 5 star ratings
           if (score >= 4) {
@@ -370,10 +393,16 @@ router.post('/', requireWhatsAppSignature, async (req, res) => {
           city: classified.extractedCity || null,
           product: classified.product || null,
           category: classified.category,
+          // DEF-IS-28: a click-to-WhatsApp ad sends its referral (ad id, ad URL, click id); kept as attribution evidence.
+          ...(msg.referral && typeof msg.referral === 'object' ? {
+            ad_id: msg.referral.source_type === 'ad' ? (msg.referral.source_id || undefined) : undefined,
+            landing_page: msg.referral.source_url || undefined,
+            fbclid: msg.referral.ctwa_clid || undefined,
+          } : {}),
           notes: `[Inbound WhatsApp Message]\nFrom: ${rawFrom}\nMessage: ${text}\nClassification: ${classified.intent} (${classified.confidence} confidence)\nReason: ${classified.reason}`,
         };
 
-        const ingestion = ingestLeadRecord(leadPayload);
+        const ingestion = ingestWithAttribution(leadPayload);
         if (ingestion && ingestion.lead_id) {
           matchedLeadId = ingestion.lead_id;
         } else if (ingestion && !ingestion.ok) {
@@ -414,7 +443,8 @@ router.post('/', requireWhatsAppSignature, async (req, res) => {
 /**
  * GET /api/webhook/whatsapp/history — Audit history of inbound WhatsApp interactions
  */
-router.get('/history', (req, res) => {
+// 20 Dec 2026 (privacy): this router is mounted before the login check (Meta calls it), so the history needs its own.
+router.get('/history', requireAuth, requirePasswordChanged, requireTier('super_admin'), (req, res) => {
   const rows = db.prepare(`
     SELECT w.*, l.name as lead_name, l.company as lead_company 
     FROM whatsapp_inbound_messages w

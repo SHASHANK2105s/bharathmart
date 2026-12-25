@@ -121,7 +121,7 @@
   /* ---------------------------------------------------------------- render */
   const pill = (txt, cls, ic) => `<span class="she-pill ${cls}">${ic || ''}${esc(txt)}</span>`;
   const stagePill = (label) => { const k = stageKey(label); return pill(label, STAGE[k].cls, k === 'lost' ? '✕ ' : k === 'won' ? '' : ''); };
-  const SLA = { overdue: ['Overdue', 'she-pr-high'], due_today: ['Due Today', 'she-pr-medium'], on_track: ['On Track', 'she-pr-low'], responded: ['Responded', 'she-st-won'] };
+  const SLA = { overdue: ['Overdue', 'she-pr-high'], due_today: ['Due Today', 'she-pr-medium'], on_track: ['On Track', 'she-pr-low'], responded: ['Responded', 'she-st-won'], paused: ['Paused: number check', 'she-pr-low'] };
   const slaPill = (k) => (k && SLA[k] ? pill(SLA[k][0], SLA[k][1]) : '<span class="she-muted">—</span>');
   const nextCell = (x) => {
     if (!x.next_action && !x.next_followup) return '—';

@@ -93,6 +93,9 @@ function getConfig() {
     unknown_state_role: raw && NATIONAL_ROLES.includes(raw.unknown_state_role) ? raw.unknown_state_role : DEFAULT.unknown_state_role,
     technical_role: raw && NATIONAL_ROLES.includes(raw.technical_role) ? raw.technical_role : DEFAULT.technical_role,
     rules, types: TYPES, roles: ROLES.map((id) => ({ id, label: ROLE_LABEL[id], state_specific: STATE_ROLES.includes(id) })),
+    // 23 Dec 2026 (Inside Sales Batch D, DEF-IS-32): first-contact overdue is escalated by its own ladder
+    // (services/lead-first-contact-sla.js); its rule here is never used, so it is not editable here.
+    own_ladder: { first_contact_overdue: 'SLA, Reminders & Escalation (first-contact ladder)' },
   };
 }
 function validateConfig(input) {
@@ -101,6 +104,10 @@ function validateConfig(input) {
   if (input.technical_role && !NATIONAL_ROLES.includes(input.technical_role)) return 'The technical recipient must be a company-wide role.';
   for (const [t, r] of Object.entries(input.rules)) {
     if (!TYPES[t]) return `Unknown exception type: ${t}`;
+    if (t === 'first_contact_overdue') {
+      if (JSON.stringify(normRule(r, DEFAULT_RULES[t])) !== JSON.stringify(getConfig().rules[t])) return 'First contact overdue is escalated by the first-contact ladder. Change it in SLA, Reminders & Escalation.';
+      continue;
+    }
     if (typeof r.enabled !== 'boolean') return `${TYPES[t]}: choose on or off.`;
     for (const k of ['deadline_minutes', 'reminder_minutes']) if (!Number.isInteger(Number(r[k])) || Number(r[k]) < 0 || Number(r[k]) > 43200) return `${TYPES[t]}: times must be whole minutes from 0 to 43200.`;
     if (Number(r.reminder_minutes) > 0 && Number(r.reminder_minutes) > Number(r.deadline_minutes) && Number(r.deadline_minutes) > 0) return `${TYPES[t]}: the reminder must come before the deadline.`;
@@ -147,7 +154,7 @@ function detect(now = Date.now()) {
       .forEach((l) => push('possible_duplicate', 'lead', l.id, l.id, l.state, l.created_at, `${l.id}: possible duplicate of ${l.duplicate_of || 'an open enquiry'}, not assigned`));
   }
   if (has('lead_location_verifications')) {
-    db.prepare(`SELECT v.id, v.lead_id, v.created_at, COALESCE(l.state, v.original_state) AS state FROM lead_location_verifications v JOIN leads l ON l.id = v.lead_id WHERE v.status = 'pending' AND ${OPEN_LEAD}`).all()
+    db.prepare(`SELECT v.id, v.lead_id, v.created_at, COALESCE(l.state, v.original_state) AS state FROM lead_location_verifications v JOIN leads l ON l.id = v.lead_id WHERE v.status IN ('pending', 'follow_up_requested') AND ${OPEN_LEAD}`).all() // 23 Dec 2026 (DEF-IS-11): a follow-up request is still unresolved
       .forEach((v) => push('location_verification', 'location_verification', v.id, v.lead_id, v.state, v.created_at, `${v.lead_id}: city or state to verify`));
   }
   if (has('enquiry_capture_failures')) {
@@ -184,7 +191,7 @@ function detect(now = Date.now()) {
     if (has('lead_first_contact_sla_cycles')) {
       const listed = new Set(out.filter((x) => x.type === 'first_contact_overdue').map((x) => x.entity_id));
       db.prepare(`SELECT l.id, l.state, c.deadline_at FROM lead_first_contact_sla_cycles c JOIN leads l ON l.id = c.lead_id AND l.owner_id = c.owner_id AND l.assigned_at = c.assigned_at
-        WHERE c.status = 'overdue' AND LOWER(COALESCE(l.status,'new')) NOT IN ('won','lost')`).all()
+        WHERE c.status = 'overdue' AND COALESCE(l.disposition,'') <> 'wrong_number' AND LOWER(COALESCE(l.status,'new')) NOT IN ('won','lost')`).all()
         .forEach((l) => { if (!listed.has(String(l.id))) push('first_contact_overdue', 'lead', l.id, l.id, l.state, l.deadline_at, `${l.id}: the Sales Engineer has not reached the customer`, { existing_level1: true }); });
     }
   }
@@ -228,7 +235,21 @@ function recipientsFor(esc, roles, cfg) {
   if (!ids.size) { route = `${route}_fallback`; usersOf('super_admin').forEach((id) => ids.add(id)); }
   return { ids: [...ids], route };
 }
+// 17 Dec 2026 (Inside Sales end-to-end check): service and AMC requests belong to the Support / AMC Coordinator panels
+// (12 Dec), so their "not yet handled" reminders and alerts go to that coordinator, not to Inside Sales, who cannot see them.
+function coordinatorTeam(esc) {
+  const id = String(esc.entity_id || '');
+  const tier = id.startsWith('svc:') ? 'support' : id.startsWith('amc:') ? 'amc_coordinator' : null;
+  if (!tier) return null;
+  const inState = esc.state ? db.prepare("SELECT id FROM users WHERE tier = ? AND is_active = 1 AND lower(trim(COALESCE(state,''))) = lower(trim(?))").all(tier, String(esc.state)).map((u) => u.id) : [];
+  if (inState.length) return inState;
+  const national = db.prepare("SELECT id FROM users WHERE tier = ? AND is_active = 1 AND access_scope = 'all_india'").all(tier).map((u) => u.id);
+  if (national.length) return national;
+  return db.prepare("SELECT id FROM users WHERE tier = 'super_admin' AND is_active = 1").all().map((u) => u.id);
+}
+const shownId = (esc) => esc.lead_id || String(esc.entity_id || '').replace(/^(svc|amc):/, '');
 function teamFor(esc) {
+  const coordinators = coordinatorTeam(esc); if (coordinators) return coordinators;
   // Reminder: the team that resolves the exception (Inside Sales of the state; every Inside Sales user for unknown state).
   let ids = esc.state ? usersOf('inside_sales', esc.state) : [];
   if (!ids.length) ids = db.prepare("SELECT id FROM users WHERE tier = 'inside_sales' AND is_active = 1").all().map((u) => u.id);
@@ -246,7 +267,7 @@ function alertDesk(esc, kind) {
     const label = TYPES[esc.exception_type] || esc.exception_type;
     const type = kind === 'unresolved' ? 'is_escalation_unresolved' : 'is_exception_alert';
     teamFor(esc).forEach((uid) => insertNotification(type, 0, { entity_id: `is-exc:${esc.id}:${esc.exception_type}:${kind}:${uid}`, lead_id: esc.lead_id || null, user_id: uid,
-      title: kind === 'unresolved' ? `Still unresolved at the top level: ${label}` : `${label}: ${esc.lead_id || esc.entity_id}`,
+      title: kind === 'unresolved' ? `Still unresolved at the top level: ${label}` : `${label}: ${shownId(esc)}`,
       message: `${esc.summary}.${kind === 'unresolved' ? ' It has reached the final escalation level.' : ' Open the queue to resolve it.'}` }));
   } catch (_) { /* a desk alert must never stop the sweep */ }
 }

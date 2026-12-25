@@ -87,7 +87,9 @@ async function run() {
   r = await call('POST', '/leads', users.rajesh, enquiry({ name: 'Wrong Number Final', phone: '9876511111' }));
   const W = r.body.id;
   r = await call('POST', `/leads/${W}/call-log`, users.rajesh, { direction: 'Outgoing', disposition: 'wrong_number', remarks: 'Different person answered' });
-  check('3.2 Wrong number is saved; the enquiry stays open with owner and phone', r.status < 300 && db.prepare('SELECT status, owner_id, phone FROM leads WHERE id=?').get(W).status === 'contacted', String(r.status));
+  // 18 Dec 2026 (owner decision D4): a wrong number is not a contact, so the stage stays where it was (not Contacted).
+  { const w = db.prepare('SELECT status, owner_id, phone, disposition FROM leads WHERE id=?').get(W);
+    check('3.2 Wrong number is saved; the enquiry stays open with owner and phone', r.status < 300 && !['contacted', 'lost', 'won'].includes(w.status) && w.disposition === 'wrong_number' && Number(w.owner_id) === Number(users.rajesh) && w.phone === '9876511111', `${r.status} ${JSON.stringify(w)}`); }
   r = await call('GET', '/enquiry-desk?queue=number', isUser);
   check('3.2 It appears in the Inside Sales "Number to verify" queue', r.status === 200 && r.body.counts.number >= 1 && (r.body.items || []).some((x) => x.id === W && x.phone === '9876511111'), JSON.stringify((r.body || {}).counts || {}));
   // The queue is open work: an enquiry created long before today still shows (the desk's default period is today).

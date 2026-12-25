@@ -112,6 +112,36 @@
   .sf-queue { padding: 10px; }
 }
 
+/* Today's plan (18 Dec 2026, Batch 4): se-day-plan-ui.js */
+#sfPlan { margin-bottom: 16px; }
+.dp { background: #fff; border: 1px solid var(--sf-line); border-radius: 12px; padding: 14px; }
+.dp h2 { margin: 0; font-size: 20px; color: var(--sf-navy); } .dp-head p { margin: 4px 0 8px; color: #24324a; }
+.dp-list { list-style: none; margin: 0; padding: 0; }
+.dp-row { display: grid; grid-template-columns: 84px 1fr auto; gap: 12px; align-items: center; padding: 10px 6px; border-top: 1px solid var(--sf-line); }
+.dp-row.now { background: var(--sf-blue-bg); border-radius: 10px; border-top-color: transparent; }
+.dp-time { font-weight: 700; color: var(--sf-navy); white-space: nowrap; }
+.dp-main b { color: var(--sf-navy); } .dp-main small { color: var(--sf-muted); } .dp-what { display: block; color: #24324a; font-size: 14px; margin: 2px 0 4px; }
+.dp-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.dp-tag { font-size: 12px; font-weight: 700; border-radius: 6px; padding: 2px 7px; background: var(--sf-blue-bg); color: var(--sf-blue); }
+.dp-row.now .dp-tag { background: #fff; }
+.dp-tag.late { background: var(--sf-red-bg); color: var(--sf-red); } .dp-tag.grey { background: var(--sf-grey-bg); color: var(--sf-grey); }
+.dp-acts { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; justify-content: flex-end; max-width: 360px; }
+.dp-link { background: none; border: 0; color: var(--sf-blue); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; min-height: 40px; padding: 6px 4px; }
+.dp-link:hover { text-decoration: underline; } .dp-link:focus-visible { outline: 3px solid #8fb4f5; outline-offset: 2px; border-radius: 6px; }
+.dp-note { color: var(--sf-muted); font-size: 14px; margin: 8px 0 0; }
+.dp-wait { margin-top: 8px; } .dp-wait summary { cursor: pointer; font-weight: 600; color: var(--sf-navy); min-height: 36px; padding: 6px 0; } .dp-wait ul { margin: 4px 0 0; padding-left: 18px; font-size: 14px; }
+.dp-over { position: fixed; inset: 0; background: rgba(15, 23, 42, .55); z-index: 10050; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.dp-box { background: #fff; border-radius: 14px; padding: 20px; width: 100%; max-width: 620px; max-height: 88vh; overflow: auto; font-size: 15px; line-height: 1.5; }
+.dp-box h3 { margin: 0 0 8px; font-size: 20px; color: var(--sf-navy); } .dp-box label { display: block; font-weight: 600; margin: 12px 0 4px; }
+.dp-box textarea { font: inherit; width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid #c5cedd; border-radius: 8px; }
+.dp-foot { display: flex; justify-content: flex-end; margin-top: 14px; }
+.dp-figs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 10px 0; } .dp-figs div { background: var(--sf-bg); border-radius: 10px; padding: 8px; display: flex; flex-direction: column-reverse; justify-content: flex-end; }
+.dp-figs dt { font-size: 12px; color: var(--sf-muted); } .dp-figs dd { margin: 0; font-size: 22px; font-weight: 700; color: var(--sf-navy); }
+@media (max-width: 700px) {
+  .dp-row { grid-template-columns: 1fr; gap: 6px; } .dp-acts { justify-content: flex-start; max-width: none; } .dp-acts .sf-btn { flex: 1 1 100%; }
+  .dp-figs { grid-template-columns: repeat(2, 1fr); }
+}
+
 /* My Day: the 11 action cards + work queue replace the greeting block's 3 tiles and "Call next" list
    (same data, now one place). The greeting, "Start calling", monthly targets and "More detail" stay. */
 #view-dashboard.sf-has-board #seToday .set-tiles,
@@ -129,3 +159,45 @@
 @media (min-width: 1280px) { #view-dashboard.sf-has-board .sf-cards { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 /* Phone bottom bar: "Calls & Follow-ups" is too long for a quarter of a 360px bar; show "Calls". */
 @media (max-width: 768px) { body.se-workspace .slds-rail-label .sf-long { display: none; } }
+
+/* ---- 19 Dec 2026 (owner: "still confusing, looks clumsy"): one calm look for the Sales Engineer's screens -------------
+   One blue for "do this", outlines for everything else, small cards, full page width. Looks only: no function changes. */
+.shell.se-workspace .sf-btn:not(.sf-btn-ghost) { background: #1d4ed8; min-height: 38px; }
+.shell.se-workspace .sf-btn:not(.sf-btn-ghost):hover { background: #1a43bd; }
+.shell.se-workspace .sf-btn-ghost { border-color: #c5d3ea; color: #1d4ed8; min-height: 38px; }
+.shell.se-workspace .sf-tab.on { background: #1d4ed8; border-color: #1d4ed8; }
+.shell.se-workspace .sf-cards { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.shell.se-workspace .sf-card { min-height: 60px; padding: 10px 14px 10px 12px; gap: 10px; border-color: #e1e8f2; box-shadow: none; background: #fff; }
+.shell.se-workspace .sf-card-ico { width: 22px; font-size: 18px; color: #64748b; } .shell.se-workspace .sf-card-ico svg { width: 19px; height: 19px; }
+.shell.se-workspace .sf-card-txt { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; }
+.shell.se-workspace .sf-card-label { font-size: 13px; line-height: 1.25; color: #33415c; } .shell.se-workspace .sf-card-n { font-size: 22px; line-height: 1; font-variant-numeric: tabular-nums; }
+.shell.se-workspace .sf-card-go { display: none; }
+.shell.se-workspace .sf-card.t-red:not(.zero) { background: #fff6f5; border-color: #f6cfca; } .shell.se-workspace .sf-card.t-amber:not(.zero) { background: #fffaf0; border-color: #f0dcae; }
+.shell.se-workspace .sf-card.zero .sf-card-n, .shell.se-workspace .sf-card.zero .sf-card-label { color: #66748a; } .shell.se-workspace .sf-card.zero .sf-card-n { font-weight: 600; }
+.shell.se-workspace .sf-card:hover { border-color: #1d4ed8; background: #f6f9ff; }
+@media (max-width: 1240px) { .shell.se-workspace .sf-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 900px) { .shell.se-workspace .sf-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } }
+/* Today's plan: the next customer has the only filled button; names, times and buttons line up in columns. */
+.shell.se-workspace .dp, .shell.se-workspace .sf-queue { padding: 16px 18px; border-color: #e1e8f2; }
+.shell.se-workspace .dp-row:not(.now) .sf-btn, .shell.se-workspace .sf-tr .sf-btn:not(.sf-btn-ghost) { background: #fff; color: #1d4ed8; border: 1px solid #c5d3ea; }
+.shell.se-workspace .dp-row:not(.now) .sf-btn:hover, .shell.se-workspace .sf-tr .sf-btn:not(.sf-btn-ghost):hover { background: #eef4ff; }
+@media (min-width: 701px) {
+  .shell.se-workspace .dp-row { grid-template-columns: 76px minmax(0, 1fr) auto; padding: 10px 12px; }
+  .shell.se-workspace .dp-acts { display: grid; grid-template-columns: 196px 62px 86px; justify-items: end; gap: 0 10px; max-width: none; }
+  .shell.se-workspace .dp-acts .sf-btn { width: 100%; } .shell.se-workspace .dp-acts [data-dp-move="first"] { grid-column: 2; } .shell.se-workspace .dp-acts [data-dp-move="later"] { grid-column: 3; } .shell.se-workspace .dp-acts [data-dp-move="auto"] { grid-column: 2 / 4; }
+}
+/* 19 Dec 2026: the calmer 38 px buttons are for desktop only; on a phone every button stays a full finger target (42 px). */
+/* (The :not() selector matches the specificity of the 38 px desktop rule above; without it filled buttons stayed 38 px.) */
+@media (max-width: 700px) { .shell.se-workspace .sf-btn, .shell.se-workspace .sf-btn:not(.sf-btn-ghost), .shell.se-workspace .sf-btn-ghost { min-height: 42px; } }
+/* Calls & Follow-ups: same blue, Call and Open on one line. */
+.shell.se-workspace .cf-primary, .shell.se-workspace .cf-start:not([disabled]), .shell.se-workspace .cf-tab.on { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
+@media (min-width: 1200px) {
+  .shell.se-workspace .cf-acts { white-space: nowrap; width: auto; } .shell.se-workspace .cf-acts .cf-btn { display: inline-flex; width: auto; padding: 6px 11px; } .shell.se-workspace .cf-acts .cf-btn + .cf-btn { margin: 0 0 0 6px; }
+}
+/* Every page uses the same width as My Day. */
+.shell.se-workspace .pp-wrap { max-width: none; }
+.shell.se-workspace .slds-action-grid:has(#dsrKpiLeads) { grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)) !important; }
+.shell.se-workspace .slds-global-header { gap: 12px; }
+/* Customer window: help lines start where the headings start, and quiet text is one size. */
+.qq-ws .qq-ws-panes .qq-hint:not(.ok):not(.warn) { padding-left: 0; padding-right: 0; }
+.qq-ws .qq-ws-panes .qq-empty { font-size: 13px; color: #5b677a; margin: 4px 0; }

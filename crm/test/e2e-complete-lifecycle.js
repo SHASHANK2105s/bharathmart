@@ -149,6 +149,12 @@ async function run() {
     const marketerUser = { id: insertUser.run('Sub Marketer', 'mkt@tp.com', 'staff', 'sub_marketer', 'all_india', 'Karnataka', 'Karnataka', null, null, now).lastInsertRowid, name: 'Sub Marketer', role: 'staff', tier: 'sub_marketer', access_scope: 'all_india' };
 
     assert('2.1 Users created across all tiers without constraint violations', !!salesRepKA.id && !!serviceEngKA.id, true, true);
+    // 21 Dec 2026 (historical failure investigated): since the owner-approved 10 Dec rule an enquiry goes only to a Sales
+    // Engineer with VERIFIED coverage of its state and city, and since 11 Dec field staff must be checked in before they
+    // change anything. This older fixture predates both, so assignment returned 400 and every later step failed in a
+    // chain. The rep gets the same verified coverage and check-in every current suite gives its engineers.
+    require('../services/sales-engineer-coverage').validateAndSave(salesRepKA.id, { states: [{ state: 'Karnataka', all_cities: true }], product_families: [], all_products: true });
+    tb.checkInToday(db, [salesRepKA.id, serviceEngKA.id]);
 
     console.log('\n=== STEP 3: FULL UNBROKEN END-TO-END BUSINESS LIFECYCLE ===');
 
@@ -377,7 +383,7 @@ async function run() {
     assert('3.10.1b Service Manager / Super Admin assigns the engineer (200)', svcAssignRes.status === 200, 200, svcAssignRes.status);
 
     const schedVisitRes = await request('POST', `/api/service-complaints/${complaintId}/visit/schedule`, {
-      visit_scheduled_date: new Date().toISOString().slice(0, 10),
+      visit_scheduled_date: new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10), // today in India (the server's rule), also after midnight IST
     }, serviceEngKA);
     assert('3.10.2 Complaint service visit scheduled (200)', schedVisitRes.status === 200, 200, schedVisitRes.status);
 
@@ -402,6 +408,7 @@ async function run() {
     // 3.11 AMC Contract Lifecycle
     console.log('--- 3.11 AMC Contract & Preventive Visits ---');
     const amcRes = await request('POST', '/api/amc', {
+      accepted_how: 'signed_copy', accepted_ref: 'TEST-SIGNED-1', // D8, 21 Dec 2026
       order_id: orderId,
       start_date: new Date().toISOString().slice(0, 10),
       duration_months: 12,

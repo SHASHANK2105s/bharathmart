@@ -459,10 +459,13 @@ function invoiceRows(u, q = {}) {
   const pendByOrder = new Map(db.prepare("SELECT order_id, COALESCE(SUM(amount),0) AS t FROM payment_reports WHERE status = 'pending' GROUP BY order_id").all().map((r) => [r.order_id, r2(r.t)]));
   const cn = new Map(db.prepare("SELECT invoice_id, COALESCE(SUM(total),0) AS t FROM credit_notes WHERE status = 'approved' GROUP BY invoice_id").all().map((r) => [r.invoice_id, r2(r.t)]));
   const dn = new Map(db.prepare("SELECT ref_id, COALESCE(SUM(total),0) AS t FROM fin_debit_notes WHERE against = 'invoice' AND status = 'approved' GROUP BY ref_id").all().map((r) => [r.ref_id, r2(r.t)]));
+  // 21 Dec 2026 (2.11): an AMC instalment invoice is paid when Accounts confirms that instalment, never by the machine order's payments.
+  let amcPaid = new Map(); try { amcPaid = new Map(db.prepare("SELECT id, decided_at FROM amc_payments WHERE status = 'received'").all().map((p) => [`amc:${p.id}`, p.decided_at])); } catch (_) { amcPaid = new Map(); }
   return rows.filter((i) => inScope(u, i.customer_state || i.lead_state, i.lead_branch)).map((i) => {
     const credited = cn.get(i.id) || 0; const debited = dn.get(i.id) || 0;
     const net = r2(i.total - credited + debited);
-    const pay = payByOrder.get(i.order_id) || { sum: 0, last: null };
+    const isAmc = String(i.source || '').startsWith('amc:');
+    const pay = isAmc ? (amcPaid.has(i.source) ? { sum: net, last: amcPaid.get(i.source) } : { sum: 0, last: null }) : (payByOrder.get(i.order_id) || { sum: 0, last: null });
     const received = i.status === 'issued' ? r2(Math.min(net, pay.sum)) : 0;
     const outstanding = i.status === 'issued' ? r2(Math.max(0, net - received)) : 0;
     const due = i.due_date || (i.invoice_date + s.credit_days * DAY);
@@ -471,7 +474,7 @@ function invoiceRows(u, q = {}) {
     const bucket = outstanding <= 0.005 ? null : overdue <= 0 ? 'not_due' : overdue <= 30 ? '1_30' : overdue <= 60 ? '31_60' : overdue <= 90 ? '61_90' : '90_plus';
     return { id: i.id, invoice_no: i.invoice_no, order_id: i.order_id, lead_id: i.lead_id, customer: i.customer_name, customer_gstin: i.customer_gstin, state: i.customer_state || i.lead_state, branch: i.lead_branch || null,
       invoice_date: i.invoice_date, due_date: due, description: i.description, quantity: i.quantity, taxable: i.taxable, gst_pct: i.gst_pct, cgst: i.cgst, sgst: i.sgst, igst: i.igst, total: i.total,
-      credited, debited, net_amount: net, received, outstanding, awaiting_verification: pendByOrder.get(i.order_id) || 0, days_overdue: overdue, bucket, status, invoice_status: i.status,
+      credited, debited, net_amount: net, received, outstanding, awaiting_verification: isAmc ? 0 : pendByOrder.get(i.order_id) || 0, days_overdue: overdue, bucket, status, invoice_status: i.status,
       last_payment_date: pay.last, collection_status: i.collection_status || null, sales_contact: has(u, 'view_invoices') ? nm.get(i.owner_id) || null : null, owner_id: i.owner_id };
   }).filter((r) => matchText(r.customer, q.customer) && (!q.state || low(r.state) === low(q.state)) && (!q.branch || low(r.branch) === low(q.branch))
     && (!q.status || r.status === q.status || (q.status === 'open' && r.outstanding > 0.005)) && (!q.bucket || r.bucket === q.bucket));
@@ -497,6 +500,18 @@ function generateInvoice(u, body = {}) {
   db.prepare('UPDATE invoices SET due_date = ? WHERE id = ?').run(dueMs, inv.id);
   ring([...holders('record_receipts', u.id), o.owner_id], `inv:${inv.id}`, `New invoice ${inv.invoice_no}`, `${inv.customer_name}: ₹${r2(inv.total).toLocaleString('en-IN')}, due ${istDay(dueMs)}.`, o.lead_id);
   return invoiceRows(u, {}).find((r) => r.id === inv.id);
+}
+// 21 Dec 2026 (owner decision 2.11-4): invoice one AMC instalment (services/amc-payments.js -> accounts-books.issueAmcInvoice).
+function generateAmcInvoice(u, paymentId, body = {}) {
+  need(u, 'create_invoices');
+  if (!books.mayUse(u)) fail(403, 'Invoices are issued by the Accounts team');
+  const pay = require('./amc-payments').row(paymentId); if (!pay) fail(404, 'AMC instalment not found');
+  let inv;
+  try { inv = books.issueAmcInvoice(u, pay, body); } catch (e) { if (e.code && !e.extra) e.extra = { code: e.code }; throw e; } // keep the reason code in the answer
+  const due = dateMs(pay.due_date) || inv.invoice_date;
+  db.prepare('UPDATE invoices SET due_date = ? WHERE id = ?').run(Math.max(due, inv.invoice_date), inv.id);
+  db.prepare('UPDATE amc_payments SET invoice_id = ? WHERE id = ?').run(inv.id, pay.id);
+  return invoiceRows(u, {}).find((r) => r.id === inv.id) || inv;
 }
 function setDueDate(u, id, body = {}) {
   need(u, 'create_invoices');
@@ -1456,7 +1471,7 @@ function runFinanceSweep(now = Date.now()) {
 module.exports = {
   decideItem, // 12 Dec 2026: the supplier advance (finance-v2.js) uses the same approval limits as a supplier payment
 
-  ensure, RIGHTS, TXN_TYPES, REPORTS, rightsFor, has, mayUse, assertRight, assertAnyRight, directPayAllowed, settingsView, saveSettings, rules, saveRule,
+  ensure, RIGHTS, TXN_TYPES, REPORTS, rightsFor, has, mayUse, generateAmcInvoice, assertRight, assertAnyRight, directPayAllowed, settingsView, saveSettings, rules, saveRule,
   dashboard, invoices, generateInvoice, setDueDate, receivables, addCollectionNote, receipts, recordReceipt, verifyReceipt, verifyOtherReport, advances,
   supplierBills, recordBill, verifyBill, forwardBill, decideBill, supplierPayments, prepareRequest, decideRequest, executeRequest, requestBank,
   adjustments, requestCreditNote, decideCreditNote, requestDebitNote, decideDebitNote, requestRefund, decideRefund,

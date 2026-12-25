@@ -11,7 +11,11 @@ const CORRECTION_SOURCES = new Set(['inside_sales_desk','phone','whatsapp','emai
 const fail = (status, message) => ({ status, body: { error: message } });
 const norm = (v) => String(v == null ? '' : v).trim();
 
+// 17 Dec 2026: the reason / source lists are managed in Dropdown lists (IT Administrator); built-in codes are the fallback.
+function activeOption(list,fallback){try{const v=require('./dropdown-lists').activeValues(list);if(v.length)return new Set(v);}catch(_){}return fallback;}
+let schemaReady=false;
 function ensureSchema() {
+  if (schemaReady) return;
   const leadCols = db.prepare('PRAGMA table_info(leads)').all().map((r)=>r.name);
   const additions = [
     ['details_missing','INTEGER NOT NULL DEFAULT 0'],
@@ -44,6 +48,7 @@ function ensureSchema() {
       updated_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_lead_location_verify_status ON lead_location_verifications(status,created_at);
+    CREATE INDEX IF NOT EXISTS idx_lead_location_verify_created ON lead_location_verifications(created_at); -- 24 Dec 2026 (NEW-IS-03): the queue is read newest first
     CREATE UNIQUE INDEX IF NOT EXISTS idx_lead_location_one_open ON lead_location_verifications(lead_id) WHERE status IN ('pending','follow_up_requested');
     CREATE TABLE IF NOT EXISTS lead_customer_corrections (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -83,6 +88,7 @@ function ensureSchema() {
     );
     CREATE UNIQUE INDEX IF NOT EXISTS idx_lead_assignment_exception_open ON lead_assignment_exceptions(lead_id) WHERE status='open';
   `);
+  schemaReady=true;
 }
 
 function canManage(user) { return !!user && (user.role === 'admin' || ALLOWED_TIERS.has(user.tier)); }
@@ -97,10 +103,15 @@ function syncLocationTasks(leads) {
   ensureSchema(); const now=Date.now(); const create=db.prepare(`INSERT INTO lead_location_verifications
     (lead_id,original_city,original_state,original_pincode,observed_city,observed_state,observed_pincode,suggested_city,suggested_state,suggested_district,suggested_source,reason_code,reason,status,created_at,updated_at)
     VALUES(?,?,?,?,?,?,?,?,?,?,?, ?,?,'pending',?,?)`);
-  const open=db.prepare("SELECT * FROM lead_location_verifications WHERE lead_id=? AND status IN ('pending','follow_up_requested')");
-  const current=db.prepare('SELECT * FROM lead_location_verifications WHERE lead_id=? ORDER BY id DESC LIMIT 1');
+  // The open review and the latest review of every enquiry, read once for the whole list (this ran two queries per enquiry).
+  const open=new Map(); const current=new Map();
+  for (const r of db.prepare('SELECT * FROM lead_location_verifications ORDER BY id').all()) {
+    current.set(r.lead_id,r); if (['pending','follow_up_requested'].includes(r.status) && !open.has(r.lead_id)) open.set(r.lead_id,r);
+  }
+  const inspected=new Map(); // enquiries of the same place get the same answer
+  const inspectPlace=(l)=>{ const k=JSON.stringify([l.city,l.state,l.pincode]); if(!inspected.has(k)) inspected.set(k,inspectLead(l)); return { ...inspected.get(k) }; };
   for (const lead of leads) {
-    const assessment=inspectLead(lead); const active=open.get(lead.id); const last=current.get(lead.id);
+    const assessment=inspectPlace(lead); const active=open.get(lead.id); const last=current.get(lead.id);
     // 13 Dec 2026 (startup automation brief s4, s19): a verified state without a city is not a location problem when the
     // enquiry is already assigned or the state-level fallback is on - the Sales Engineer collects the city.
     if (!assessment.verified && assessment.reason_code==='missing_city' && (lead.owner_id || require('./assignment-policy').stateFallbackEnabled())) assessment.verified=true;
@@ -122,11 +133,11 @@ function syncLocationTasks(leads) {
 }
 function listLocationQueue(user, q = {}) {
   ensureSchema(); const leads=require('../routes/leads');
-  const rows=leads.visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(),user);
+  const rows=leads.readVisibleLeads(user, 'rowid');
   syncLocationTasks(rows);
   const visible=new Set(rows.map((l)=>l.id));
   const status=['pending','follow_up_requested','verified','superseded','all'].includes(q.status) ? q.status : 'pending';
-  const all=db.prepare(`SELECT v.*,l.name,l.company,l.created_at AS received_at,l.phone FROM lead_location_verifications v JOIN leads l ON l.id=v.lead_id ORDER BY v.created_at DESC LIMIT 5000`).all();
+  const all=db.prepare(`SELECT v.*,l.name,l.company,l.created_at AS received_at,l.phone FROM lead_location_verifications v JOIN leads l ON l.id=v.lead_id ORDER BY v.created_at DESC,v.id ASC LIMIT 5000`).all();
   const items=all.filter((r)=>visible.has(r.lead_id)
     && (status==='all'||r.status===status)
     && (!q.state || String(r.observed_state||'').toLowerCase()===String(q.state).toLowerCase())
@@ -145,15 +156,21 @@ function verifyLocation(id, input, user) {
   const state=require('../routes/settings').canonicalState(input.state); const city=locations.resolveCity(input.city,state);
   if (!city) return fail(400,'Choose a city from the verified list for the selected state.');
   const reason=String(input.reason||'').trim(); if (reason.length<5) return fail(400,'Enter why this location was confirmed or corrected (at least 5 characters).');
-  const lead=visible.lead; const now=Date.now(); const { branchForState }=require('../routes/settings');
+  return applyLocation(row,visible.lead,state,city,reason,user.id);
+}
+
+// Saves a verified location and retries assignment. Used by Inside Sales (verifyLocation) and by the automatic PIN fix
+// (runLocationAutoFix, actorId null = the CRM).
+function applyLocation(row,lead,state,city,reason,actorId,{ automatic=false }={}) {
+  const now=Date.now(); const { branchForState }=require('../routes/settings');
   const branch=db.prepare('SELECT id,branch_name FROM branches WHERE state=? AND is_active=1').get(state);
   const tx=db.transaction(()=>{
     db.prepare('UPDATE leads SET city=?,state=?,branch=COALESCE(?,branch),branch_id=COALESCE(?,branch_id) WHERE id=?')
       .run(city,state,branchForState(state),branch ? branch.id : null,lead.id);
     db.prepare(`UPDATE lead_location_verifications SET status='verified',verified_city=?,verified_state=?,verified_by=?,verified_at=?,verification_reason=?,updated_at=? WHERE id=?`)
-      .run(city,state,user.id,now,reason,now,row.id);
+      .run(city,state,actorId,now,reason,now,row.id);
   }); tx();
-  audit(user.id,'lead_location_verified','lead',lead.id,{ verification_id:Number(row.id),before:{city:lead.city||null,state:lead.state||null,pincode:lead.pincode||null},after:{city,state,pincode:lead.pincode||null},reason });
+  audit(actorId,automatic?'lead_location_auto_corrected':'lead_location_verified','lead',lead.id,{ verification_id:Number(row.id),before:{city:lead.city||null,state:lead.state||null,pincode:lead.pincode||null},after:{city,state,pincode:lead.pincode||null},reason,method:automatic?'automatic':'manual' });
   let exception=null;
   if (lead.owner_id) {
     const owner=db.prepare('SELECT id,tier,is_active FROM users WHERE id=?').get(lead.owner_id);
@@ -172,11 +189,56 @@ function verifyLocation(id, input, user) {
   // the shared locked assignment path - no extra manual assignment step.
   let assigned=null;
   if (!lead.owner_id && String(lead.request_type||'sales')==='sales' && Number(lead.duplicate_hold||0)!==1) {
-    try { const out=require('./lead-assignment').assignExisting(lead.id,{ actorId:user.id,method:'auto',historyReason:'initial_assign',reassignmentType:'AUTO',requireUnassigned:true });
+    try { const out=require('./lead-assignment').assignExisting(lead.id,{ actorId:actorId,method:'auto',historyReason:'initial_assign',reassignmentType:'AUTO',requireUnassigned:true });
       if (out && out.assigned) assigned={ owner_id:out.employee.id, owner:out.employee.name }; } catch (_) { /* stays in Unassigned with its reason */ }
   }
   if (assigned) return { status:200,body:{ ok:true,lead_id:lead.id,city,state,assignment_exception:null,assigned,message:`Location saved and verified. Assigned automatically to ${assigned.owner}.` } };
   return { status:200,body:{ ok:true,lead_id:lead.id,city,state,assignment_exception:exception,message:exception?'Location saved. The current owner may not cover it; a manager has been notified. No reassignment was made.':'Location saved and marked verified. The current owner was not changed.' } };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 18 Dec 2026 (owner-approved automation): the CRM fixes a location by itself ONLY when the customer's PIN code points to
+// one verified place AND what was typed agrees with it (a close misspelling of that same city, a blank city, or a
+// missing state). A contradiction (other state, other city, unknown or ambiguous place) still goes to Inside Sales.
+// Off with app setting inside_sales_location_auto_fix = '0'.
+function editDistance(a,b){const m=a.length,n=b.length;if(!m)return n;if(!n)return m;let prev=Array.from({length:n+1},(_,j)=>j);
+  for(let i=1;i<=m;i++){const cur=[i];for(let j=1;j<=n;j++)cur[j]=Math.min(prev[j]+1,cur[j-1]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));prev=cur;}return prev[n];}
+function closeSpelling(typed,verified){
+  const places=require('./india-places'); const a=places.key(typed||''); const b=places.key(verified||'');
+  if(!a||!b) return false; if(a===b) return true;
+  const d=editDistance(a,b); return d<=Math.max(1,Math.floor(Math.max(a.length,b.length)*0.25)) && a[0]===b[0];
+}
+function autoFixEnabled(){ try{ const r=db.prepare("SELECT value FROM app_settings WHERE key='inside_sales_location_auto_fix'").get(); return !r || String(r.value)!=='0'; }catch(_){ return true; } }
+/** Returns { city, state } when the PIN code settles the location without guessing, else null. */
+function autoFixFor(lead,assessment){
+  const a=assessment||inspectLead(lead); const sug=a && a.suggested;
+  if(!a || a.verified || !sug || sug.source!=='verified PIN mapping' || !lead.pincode) return null;
+  const pin=locations.pinMatch(lead.pincode); if(!pin || pin.city!==sug.city || pin.state!==sug.state) return null;
+  const typedCity=norm(lead.city); const typedState=norm(lead.state);
+  const canonical=typedState ? require('../routes/settings').canonicalState(typedState) : null;
+  if(typedState && canonical!==pin.state) return null;                    // the state typed contradicts the PIN
+  if(a.reason_code==='missing_city_state' && !typedCity && !typedState) return { city:pin.city,state:pin.state };
+  if(a.reason_code==='city_needs_confirmation' && typedCity && closeSpelling(typedCity,pin.city)) return { city:pin.city,state:pin.state };
+  if(!typedState && typedCity && closeSpelling(typedCity,pin.city)) return { city:pin.city,state:pin.state };
+  return null;
+}
+/** Background job: checks open enquiries' locations and applies the safe PIN fixes. */
+function runLocationAutoFix({ now=Date.now(), days=30 }={}) {
+  ensureSchema(); if(!autoFixEnabled()) return { checked:0, fixed:[] };
+  const leads=db.prepare(`SELECT * FROM leads WHERE (owner_id IS NULL OR created_at>=?) AND lower(COALESCE(status,'')) NOT IN ('won','lost','invalid','closed')`).all(now-days*86400000);
+  syncLocationTasks(leads);
+  const rows=db.prepare("SELECT * FROM lead_location_verifications WHERE status='pending' ORDER BY id").all();
+  const fixed=[];
+  for(const row of rows){
+    const lead=db.prepare('SELECT * FROM leads WHERE id=?').get(row.lead_id); if(!lead) continue;
+    const fix=autoFixFor(lead); if(!fix) continue;
+    const city=locations.resolveCity(fix.city,fix.state); if(!city) continue;
+    const typed=[lead.city,lead.state].filter(Boolean).join(', ')||'blank';
+    const reason=`Corrected automatically: PIN code ${lead.pincode} confirms ${city}, ${fix.state} (typed: ${typed}).`;
+    try{ const out=applyLocation(row,lead,fix.state,city,reason,null,{ automatic:true }); fixed.push({ lead_id:lead.id, city, state:fix.state, assigned:out.body && out.body.assigned || null }); }
+    catch(err){ console.error('[location auto-fix]',lead.id,err.message); }
+  }
+  return { checked:rows.length, fixed };
 }
 
 function notifyAssignmentException(exception,lead,state,city) {
@@ -207,7 +269,7 @@ function correctCustomerDetails(leadId,input,user) {
   const keys=Object.keys(changes);const allowed=new Set(['name','phone','email','company']);
   if(!keys.length||keys.some((k)=>!allowed.has(k)))return fail(400,'Only name, phone, email and company can be changed here. Location uses Verify Location.');
   const reason=String(input.reason||'').trim();if(reason.length<5)return fail(400,'Enter a correction reason of at least 5 characters.');
-  const source=String(input.source||'').trim();if(!CORRECTION_SOURCES.has(source))return fail(400,'Choose where the corrected customer information came from.');
+  const source=String(input.source||'').trim();if(!activeOption('correction_sources',CORRECTION_SOURCES).has(source))return fail(400,'Choose where the corrected customer information came from.');
   const values={};
   for(const key of keys){
     const value=changes[key]==null?'':String(changes[key]);
@@ -237,7 +299,7 @@ function markInvalid(leadId,input,user) {
   const visible=visibleLead(leadId,user);if(visible.error)return visible.error;const lead=visible.lead;
   if(Number(lead.details_missing)===1)return fail(409,'Missing customer details are not a reason to mark an enquiry invalid. Complete or verify the details first.');
   const code=String(input.reason_code||'');const reason=String(input.reason||'').trim();
-  if(!INVALID_REASONS.has(code))return fail(400,'Choose a valid reason for marking this enquiry invalid.');
+  if(!activeOption('invalid_reasons',INVALID_REASONS).has(code))return fail(400,'Choose a valid reason for marking this enquiry invalid.');
   if(reason.length<5)return fail(400,'Explain why this enquiry is invalid (at least 5 characters).');
   if(code==='duplicate_after_review'&&!db.prepare("SELECT 1 FROM lead_duplicate_flags WHERE status='duplicate' AND (lead_id=? OR matched_lead_id=?) LIMIT 1").get(lead.id,lead.id))return fail(409,'Review and confirm the duplicate first before using this reason.');
   const latest=latestInvalidEvent(lead.id);if(latest&&latest.event==='marked_invalid')return fail(409,'This enquiry is already marked invalid.');
@@ -257,12 +319,13 @@ function restoreInvalid(leadId,reason,user) {
   return {status:200,body:{ok:true,status:'restored',message:'Invalid flag removed. The enquiry remains in the CRM with its history.'}};
 }
 function listInvalid(user) {
-  ensureSchema();const leads=require('../routes/leads');const visible=leads.visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(),user);const ids=new Set(visible.map((l)=>l.id));
+  ensureSchema();const leads=require('../routes/leads');const visible=leads.readVisibleLeads(user, 'rowid');const ids=new Set(visible.map((l)=>l.id));
   const rows=db.prepare(`SELECT e.*,l.name,l.company,l.phone,l.city,l.state,l.status AS sales_status,u.name AS flagged_by_name
     FROM lead_invalid_enquiry_events e JOIN leads l ON l.id=e.lead_id LEFT JOIN users u ON u.id=e.actor_id
     WHERE e.id=(SELECT MAX(e2.id) FROM lead_invalid_enquiry_events e2 WHERE e2.lead_id=e.lead_id) AND e.event='marked_invalid'
     ORDER BY e.created_at DESC LIMIT 1000`).all();
-  return rows.filter((r)=>ids.has(r.lead_id)).map((r)=>({...r,customer:r.company||r.name||r.lead_id}));
+  let lab=(c)=>c;try{const dd=require('./dropdown-lists');lab=(c)=>dd.labelFor('invalid_reasons',c);}catch(_){}
+  return rows.filter((r)=>ids.has(r.lead_id)).map((r)=>({...r,reason_label:r.reason_code?lab(r.reason_code):null,customer:r.company||r.name||r.lead_id}));
 }
 function listAssignmentExceptions(user) {
   ensureSchema();const leads=require('../routes/leads');
@@ -294,11 +357,17 @@ function history(leadId,user) {
  * lead_customer_corrections + audit) or confirms the number is right. Both lift the flag and give the engineer a call
  * due now. An unverified number simply stays in the queue; the existing configurable escalation engine
  * (services/exception-escalation.js, type number_to_verify) escalates it. Nothing is closed, deleted or marked lost. */
+const istDay=(ms)=>new Date(ms+5.5*3600000).toISOString().slice(0,10);
 function resumeCalling(lead,user,note,how) {
   const now=Date.now();
+  // 18 Dec 2026 (D4): the first-contact clock goes on with the time that was left; a missed deadline stays missed.
+  const clock=require('./lead-first-contact-sla').resumeAfterNumberCheck(lead.id,user.id,now);
   db.prepare("UPDATE leads SET disposition=NULL, disposition_updated_at=?, callback_at=? WHERE id=? AND disposition='wrong_number'").run(now,now,lead.id);
+  // 18 Dec 2026: a follow-up already set for a later day hid the "call is due now" on My Day; it moves to now (payment calls keep their date).
+  db.prepare(`UPDATE tasks SET due_date=?, due_at=?, updated_at=? WHERE lead_id=? AND owner_id=? AND status IN ('open','scheduled','overdue')
+    AND type!='Payment Follow-up Call' AND (due_at>? OR (due_at IS NULL AND due_date>?))`).run(istDay(now),now,now,lead.id,lead.owner_id,now,istDay(now));
   try{require('./lead-activity').recordLeadActivity({leadId:lead.id,eventType:'number_verified',userId:user.id,channel:'Desk',notes:note,metadata:{how}});}catch(_){}
-  audit(user.id,'lead_number_verified','lead',lead.id,{how,note,phone:db.prepare('SELECT phone FROM leads WHERE id=?').get(lead.id).phone});
+  audit(user.id,'lead_number_verified','lead',lead.id,{how,note,returned_to_owner_id:lead.owner_id||null,first_contact:clock,phone:db.prepare('SELECT phone FROM leads WHERE id=?').get(lead.id).phone});
   if(lead.owner_id){try{require('../routes/notifications').insertNotification('lead_number_verified',0,{entity_id:`${lead.id}:number:${now}`,lead_id:lead.id,user_id:lead.owner_id,
     title:`Enquiry ${lead.id}: number ${how==='corrected'?'corrected':'confirmed'}`,message:`Inside Sales has ${how==='corrected'?'corrected':'confirmed'} the customer's phone number. The call is due now.`});}catch(_){}}
   return true;
@@ -308,7 +377,7 @@ function confirmNumber(leadId,input,user) {
   const visible=visibleLead(leadId,user);if(visible.error)return visible.error;const lead=visible.lead;
   if(lead.disposition!=='wrong_number')return fail(409,'This enquiry is not waiting for number verification.');
   const reason=String(input.reason||'').trim();if(reason.length<5)return fail(400,'Write how the number was confirmed (at least 5 characters).');
-  const source=String(input.source||'').trim();if(!CORRECTION_SOURCES.has(source))return fail(400,'Choose where the confirmation came from.');
+  const source=String(input.source||'').trim();if(!activeOption('correction_sources',CORRECTION_SOURCES).has(source))return fail(400,'Choose where the confirmation came from.');
   resumeCalling(lead,user,`Number confirmed by ${user.name||'Inside Sales'} (${source}): ${reason}`,'confirmed');
   return {status:200,body:{ok:true,lead_id:lead.id,message:'Number confirmed. The Sales Engineer has been told to call again.'}};
 }
@@ -317,8 +386,15 @@ function listNumberToVerify(user) {
   const rows=db.prepare(`SELECT l.*,u.name AS owner_name,(SELECT MAX(a.created_at) FROM lead_actions a WHERE a.lead_id=l.id AND a.disposition='wrong_number') AS flagged_at,
       (SELECT un.name FROM lead_actions a JOIN users un ON un.id=a.user_id WHERE a.lead_id=l.id AND a.disposition='wrong_number' ORDER BY a.created_at DESC LIMIT 1) AS flagged_by_name
     FROM leads l LEFT JOIN users u ON u.id=l.owner_id WHERE l.disposition='wrong_number' AND COALESCE(l.status,'new') NOT IN ('won','lost')`).all();
-  return leads.visibleLeadsFilter(rows,user).map((l)=>({id:l.id,lead_id:l.id,created_at:Number(l.flagged_at||l.disposition_updated_at||l.created_at)||0,customer:l.company||l.name||l.id,contact:l.company&&l.name&&l.company!==l.name?l.name:null,
+  // D4: this check has its own deadline and escalation (exception rule "Wrong number to verify", set by the Super Admin).
+  let esc=new Map();let rule=null;
+  try{const ee=require('./exception-escalation');ee.ensureSchema();rule=ee.getConfig().rules.number_to_verify;
+    esc=new Map(db.prepare("SELECT entity_id,deadline_at,level FROM exception_escalations WHERE exception_type='number_to_verify' AND status='open'").all().map((e)=>[String(e.entity_id),e]));}catch(_){}
+  const verifyBy=(l)=>{const e=esc.get(String(l.id));const since=Number(l.disposition_updated_at||l.flagged_at||l.created_at)||0;return e?Number(e.deadline_at):rule&&rule.enabled&&since?since+rule.deadline_minutes*60000:null;};
+  const first=require('./lead-first-contact-sla').facts(rows.map((l)=>l.id));
+  return leads.visibleLeadsFilter(rows,user).map((l)=>({id:l.id,verify_by:verifyBy(l),verify_overdue:!!(verifyBy(l)&&verifyBy(l)<Date.now()),escalation_level:esc.get(String(l.id))?Number(esc.get(String(l.id)).level)||0:0,
+    first_contact_paused:!!(first.get(String(l.id))||{}).paused,first_contact_remaining_ms:(first.get(String(l.id))||{}).remaining_ms||0,first_contact_was_overdue:(first.get(String(l.id))||{}).status==='overdue',lead_id:l.id,created_at:Number(l.flagged_at||l.disposition_updated_at||l.created_at)||0,enquiry_received_at:Number(l.created_at)||null,first_contact_pause_limit_reached:!!(first.get(String(l.id))||{}).pause_limit_reached,customer:l.company||l.name||l.id,contact:l.company&&l.name&&l.company!==l.name?l.name:null,
     phone:l.phone||null,email:l.email||null,source:l.source||null,source_detail:l.source_detail||null,state:l.state||null,city:l.city||null,product:l.product||null,status:l.status,owner_id:l.owner_id||null,assigned_to:l.owner_name||null,flagged_by:l.flagged_by_name||null}));
 }
 
-module.exports={confirmNumber,listNumberToVerify,resumeCalling,ensureSchema,canManage,inspectLead,listLocationQueue,verifyLocation,requestLocationFollowUp,correctCustomerDetails,markInvalid,restoreInvalid,listInvalid,listAssignmentExceptions,resolveAssignmentException,history,INVALID_REASONS,CORRECTION_SOURCES};
+module.exports={confirmNumber,listNumberToVerify,resumeCalling,ensureSchema,canManage,inspectLead,listLocationQueue,verifyLocation,autoFixFor,runLocationAutoFix,requestLocationFollowUp,correctCustomerDetails,markInvalid,restoreInvalid,listInvalid,listAssignmentExceptions,resolveAssignmentException,history,INVALID_REASONS,CORRECTION_SOURCES};

@@ -97,7 +97,7 @@ router.post('/failed-captures/:id/retry', routerAccess, requireModulePermission(
       return { ok: Boolean(emailResult.success), httpStatus: emailResult.success ? 200 : 400, lead_id: emailResult.lead_id || null,
         duplicate: emailResult.action === 'skipped_duplicate' || emailResult.action === 'lead_updated_duplicate', error: emailResult.error };
     }
-    return require('./webhook').ingestLeadRecord(payload);
+    return require('./webhook').ingestWithAttribution(payload); // DEF-IS-28: attribution kept on a manual retry
   });
   res.status(result.status).json(result);
 });
@@ -107,7 +107,7 @@ router.post('/failed-captures/:id/verify-location', routerAccess, requireModuleP
   const row = failures.list({ status: 'all', limit: 5000 }).find((f) => Number(f.id) === Number(req.params.id));
   if (!row || !failureVisible(row, req.user)) return res.status(404).json({ error: 'Failed capture not found' });
   if (row.source === 'Email') return res.status(409).json({ error: 'E-mail captures are retried from the mailbox. Add the enquiry manually if the location is known.' });
-  const result = failures.verifyLocationAndRetry(req.params.id, req.body || {}, req.user, (payload) => require('./webhook').ingestLeadRecord(payload));
+  const result = failures.verifyLocationAndRetry(req.params.id, req.body || {}, req.user, (payload) => require('./webhook').ingestWithAttribution(payload));
   res.status(result.status).json(result);
 });
 router.post('/failed-captures/:id/dismiss', routerAccess, requireModulePermission('enquiries_leads', 'E'), (req, res) => {
@@ -209,6 +209,7 @@ const ext = (res, fn, what, code = 200) => {
 const csvOut = (res, fn) => { try { const o = fn(); res.setHeader('Content-Type', 'text/csv; charset=utf-8'); res.setHeader('Content-Disposition', `attachment; filename="${o.filename}"`); res.send(o.csv); } catch (e) { if (e.status) return res.status(e.status).json({ error: e.message }); console.error('[panel]', e.message); res.status(500).json({ error: 'Could not export the report' }); } };
   const isp = () => require('../services/inside-sales-panel');
   router.get('/panel/dashboard', routerAccess, requireModulePermission('enquiries_leads', 'V'), (req, res) => ext(res, () => isp().dashboard(req.user, req.query), 'load the dashboard'));
+  router.get('/panel/action-queue', routerAccess, requireModulePermission('enquiries_leads', 'V'), (req, res) => ext(res, () => isp().actionQueue(req.user, req.query), 'load the Action Queue'));
   router.get('/panel/assignments', routerAccess, requireModulePermission('enquiries_leads', 'V'), (req, res) => ext(res, () => isp().assignments(req.user, req.query), 'load the assignment history'));
   router.get('/panel/followups', routerAccess, requireModulePermission('enquiries_leads', 'V'), (req, res) => ext(res, () => isp().followups(req.user, req.query), 'load the follow-ups'));
   router.post('/panel/followups/:leadId/remind', routerAccess, requireModulePermission('enquiries_leads', 'V'), (req, res) => ext(res, () => isp().remind(req.user, req.params.leadId, req.body || {}), 'send the reminder'));

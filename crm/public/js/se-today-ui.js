@@ -68,7 +68,7 @@
     let box = $('seToday');
     if (!box) { box = document.createElement('section'); box.id = 'seToday'; box.className = 'set'; box.setAttribute('aria-label', 'Today'); view.insertBefore(box, view.firstChild); }
     const calls = nextCalls(w); let overdue = (w.overdue_calls || []).length + (w.overdue_followups || []).length;
-    let due = calls.filter((c) => c.why.tone !== 'new').length; let total = calls.length; let dueCustomers = due;
+    let due = calls.filter((c) => c.why.tone !== 'new').length; let total = calls.length; let dueCustomers = due; let skipNote = '';
     // Same figures as My Day (18 Nov 2026 end-to-end check: Home said "11 to call, 8 overdue" while My Day said 19 / 15):
     // count from the one shared My Day list when it is available.
     try {
@@ -76,6 +76,7 @@
         // 13 Dec 2026 (D3): per customer, the one shared rule (app.js seCallSummary) - the same figures as My Day and
         // Calls & Follow-ups. "due" = customers to call now (callable), "overdue" includes missed first contacts.
         const sum = window.seCallSummary(); due = sum.to_call; dueCustomers = sum.to_call; overdue = sum.overdue;
+        skipNote = typeof window.seSkippedText === 'function' ? window.seSkippedText(sum.skipped.map((x) => x.reason)) : '';
         total = window.buildMyDayItems().filter((t) => isTaskActive(t)).length;
       }
     } catch (_) { /* keep the my-work figures */ }
@@ -90,8 +91,8 @@
       <div class="set-hero">
         <div><p class="set-date">${esc(new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' }))}</p>
           <h1>${esc(greet)}${first ? `, ${esc(first)}` : ''}</h1>
-          <p class="set-sub">${due ? `${num(due)} customer${due === 1 ? '' : 's'} to call now${overdue ? `, <b>${num(overdue)} overdue</b>` : ''}.` : (w.new_leads || []).length ? `No call-backs due. ${num((w.new_leads || []).length)} new enquir${(w.new_leads || []).length === 1 ? 'y is' : 'ies are'} waiting for a first call.` : 'You are all caught up.'}</p></div>
-        <button type="button" class="btn btn-primary set-start" data-focus="calls">${due ? `Start calling · ${num(dueCustomers)} customer${dueCustomers === 1 ? '' : 's'}` : 'Open My Day'}</button>
+          <p class="set-sub">${due ? `${num(due)} customer${due === 1 ? '' : 's'} to call now${overdue ? `, <b>${num(overdue)} overdue</b>` : ''}.${skipNote ? ` <small>(${esc(skipNote)})</small>` : ''}` : (w.new_leads || []).length ? `No call-backs due. ${num((w.new_leads || []).length)} new enquir${(w.new_leads || []).length === 1 ? 'y is' : 'ies are'} waiting for a first call.` : 'You are all caught up.'}</p></div>
+        <button type="button" class="btn btn-primary set-start" ${due ? 'data-start-calls' : 'data-focus="calls"'}>${due ? `Start calling · ${num(dueCustomers)} customer${dueCustomers === 1 ? '' : 's'}` : 'Open My Day'}</button>
       </div>
       <div class="set-tiles">
         ${tile(due, 'Calls to make', overdue ? `<b class="late">${num(overdue)} overdue</b>` : 'none overdue', 'calls', overdue ? 'warn' : '')}
@@ -105,7 +106,7 @@
             <span class="av" aria-hidden="true">${esc(String(lead.name || '?').trim().charAt(0).toUpperCase())}</span>
             <span class="who"><b>${esc(lead.name || 'Customer')}</b><small>${esc([lead.company && lead.company !== lead.name ? lead.company : '', lead.product].filter(Boolean).join(' · '))}</small></span>
             <span class="why ${why.tone}">${esc(why.text)}</span>
-            <button type="button" class="btn btn-primary btn-sm" data-call="${esc(lead.id)}">Log call</button></li>`).join('')}</ul>`
+            <button type="button" class="btn btn-primary btn-sm" data-call="${esc(lead.id)}">Open</button></li>`).join('')}</ul>`
           : '<p class="set-empty">No calls waiting. New enquiries appear here as soon as they are assigned to you.</p>'}
         </section>
         <section class="set-card"><header><h3>This month</h3></header>
@@ -132,6 +133,8 @@
       go(b.dataset.go);
     }; });
     box.querySelectorAll('[data-focus]').forEach((b) => { b.onclick = () => { if (typeof window.openSeMyDayFocus === 'function') window.openSeMyDayFocus(b.dataset.focus); else go('tasks'); }; });
+    // 18 Dec 2026 (Batch 1, B7): one press starts the calls.
+    box.querySelectorAll('[data-start-calls]').forEach((b) => { b.onclick = async () => { if (!(window.seCallsPage && window.seCallsPage.openAndRun)) { go('tasks'); return; } b.disabled = true; try { await window.seCallsPage.openAndRun(); } finally { b.disabled = false; } }; });
     box.querySelectorAll('[data-call]').forEach((b) => { b.onclick = () => { if (typeof window.openQuickCall === 'function') window.openQuickCall(b.dataset.call); else if (typeof window.openEnquiry === 'function') window.openEnquiry(b.dataset.call); }; });
     box.querySelector('.set-more').onclick = () => { showMore = !showMore; try { sessionStorage.setItem('tp.seTodayMore', showMore ? '1' : '0'); } catch (_) { /* ignore */ } render(); };
   }

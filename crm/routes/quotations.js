@@ -366,20 +366,29 @@ function getEffectiveApproverAuthorityPct(user, context) {
   return { max_discount_pct: maxPct, own_policy: ownPolicy, delegated_from: delegatedFrom };
 }
 
+// 22 Dec 2026 (performance): the quotation list read, narrowed to quotations of enquiries in the user's area. The
+// visible-enquiry filter below it still decides every row, exactly as before; this only stops reading the whole company.
+const QUOTE_LIST_SQL = `
+    SELECT q.*, l.name as lead_name, l.company, l.product as lead_product, l.state as lead_state, l.branch as lead_branch,
+      (SELECT MAX(s.created_at) FROM quotation_sends s WHERE s.quotation_id = q.id AND s.delivery_status IN ('sent', 'shared_manually')) as last_sent_at
+    FROM quotations q
+    LEFT JOIN leads l ON l.id = q.lead_id`;
+function readQuotationRows(user) {
+  const { leadScopeSql, readVisibleLeads } = require('./leads');
+  const n = leadScopeSql(user);
+  const rows = n ? db.prepare(`${QUOTE_LIST_SQL}\n    WHERE q.lead_id IN (SELECT id FROM leads WHERE ${n.where})\n    ORDER BY q.created_at DESC, q.rowid`).all(...n.params)
+    : db.prepare(`${QUOTE_LIST_SQL}\n    ORDER BY q.created_at DESC, q.rowid`).all(); // same-time quotations in a fixed order (it was left to chance)
+  const visibleLeads = readVisibleLeads(user, 'rowid');
+  return { rows, visibleLeads };
+}
+
 // Previously unscoped — any authenticated user (including a Service Engineer, who must never
 // see sales pricing) could fetch every quotation company-wide.
 router.get('/', (req, res) => {
   if (!checkModulePermission(req.user, 'quotations', 'V')) {
     return res.status(403).json({ error: 'Your role tier is not permitted to perform this action' });
   }
-  let rows = db.prepare(`
-    SELECT q.*, l.name as lead_name, l.company, l.product as lead_product, l.state as lead_state, l.branch as lead_branch,
-      (SELECT MAX(s.created_at) FROM quotation_sends s WHERE s.quotation_id = q.id AND s.delivery_status IN ('sent', 'shared_manually')) as last_sent_at
-    FROM quotations q
-    LEFT JOIN leads l ON l.id = q.lead_id
-    ORDER BY q.created_at DESC
-  `).all();
-  const visibleLeads = visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user);
+  const { rows: listRows, visibleLeads } = readQuotationRows(req.user); let rows = listRows;
   const visibleLeadIds = new Set(visibleLeads.map((l) => l.id));
   const leadById = new Map(visibleLeads.map((l) => [l.id, l]));
   const { isStandardDeal } = require('../services/standard-deal');
@@ -458,9 +467,17 @@ function proformaFor(quotationId) {
       sent_at: pi.sent_at || null, sent_via: pi.sent_via || null, sent_by: sentBy.name || '', pdf_url: `/api/proforma-invoices/${encodeURIComponent(pi.id)}/pdf` };
   } catch (_) { return null; }
 }
+// 19 Dec 2026 (X3/X4): quotation documents carry prices. Roles without order money (services/money-visibility.js) do not
+// open them; the AMC Coordinator keeps AMC quotations (AMC commercial information).
+function quotePricesHidden(q, user) {
+  const mv = require('../services/money-visibility'); if (!mv.hidesOrderMoney(user)) return false;
+  return !(user.tier === 'amc_coordinator' && /amc/i.test(String(q.transaction_type || '')));
+}
 router.get('/customer-pos', requireModulePermission('quotations', 'V'), (req, res) => {
   // 1 Dec 2026 (Service Engineer role sheet): no quotation values / sales information for the service field team.
   if (['service_engineer'].includes(req.user.tier)) return res.status(403).json({ error: 'Customer POs are not part of the Service Engineer role' });
+  // 19 Dec 2026 (X3/X4): customer POs carry order values - not for Production, Stores, the coordinators or IT.
+  if (require('../services/money-visibility').hidesOrderMoney(req.user)) return res.status(403).json({ error: 'Customer POs carry order values and are not available to your role', code: 'MONEY_RESTRICTED' });
   ensureCustomerPo();
   const rows = db.prepare(`SELECT q.*, l.name AS lead_name, l.company AS lead_company, l.phone AS lead_phone, l.owner_id AS lead_owner_id, u.name AS owner_name, a.name AS approver_name
     FROM quotations q JOIN leads l ON l.id = q.lead_id LEFT JOIN users u ON u.id = l.owner_id LEFT JOIN users a ON a.id = q.approved_by
@@ -495,6 +512,8 @@ router.get('/customer-pos', requireModulePermission('quotations', 'V'), (req, re
   res.json({ items, counts: { waiting: n((i) => i.status === 'waiting'), received: n((i) => i.status === 'received'), mismatch: n((i) => i.po && i.po.match && i.po.match.ok === false), missing_amount: n((i) => i.po && i.po.amount == null), issues_open: n((i) => i.issue && i.issue.status === 'open') }, channels: PO_CHANNELS, issue_types: require('./po-issues').PO_ISSUE_TYPES, can_decide_issues: req.user.role === 'admin' || ['super_admin', 'state_head'].includes(req.user.tier) });
 });
 router.get('/customer-po-file/:hid', requireModulePermission('quotations', 'V'), (req, res) => {
+  // 23 Dec 2026 (DEF-IS-02): the PO file and its history carry order values: same rule as the list.
+  if (require('../services/money-visibility').hidesOrderMoney(req.user)) return res.status(403).json({ error: 'Customer POs carry order values and are not available to your role', code: 'MONEY_RESTRICTED' });
   ensureCustomerPo();
   const h = db.prepare('SELECT * FROM customer_po_history WHERE id = ?').get(req.params.hid);
   if (!h || !h.file) return res.status(404).json({ error: 'Not found' });
@@ -504,6 +523,7 @@ router.get('/customer-po-file/:hid', requireModulePermission('quotations', 'V'),
   res.download(fp, h.file);
 });
 router.get('/:id/customer-po-history', requireModulePermission('quotations', 'V'), (req, res) => {
+  if (require('../services/money-visibility').hidesOrderMoney(req.user)) return res.status(403).json({ error: 'Customer POs carry order values and are not available to your role', code: 'MONEY_RESTRICTED' });
   ensureCustomerPo();
   const q = db.prepare('SELECT * FROM quotations WHERE id = ?').get(req.params.id);
   if (!q || !quotationVisible(db.prepare('SELECT * FROM leads WHERE id = ?').get(q.lead_id), req.user)) return res.status(404).json({ error: 'Not found' });
@@ -2077,6 +2097,8 @@ function convertQuotationToOrder({ quotationId, body, user, file, files }) {
   }
 
   db.prepare("UPDATE quotations SET status = 'won' WHERE id = ?").run(q.id);
+  { const wl = db.prepare('SELECT id, status FROM leads WHERE id = ?').get(q.lead_id); // D2 (18 Dec 2026): every stage change is audited
+    if (wl && wl.status !== 'won') require('./leads').auditStage(user, wl, 'won', `Order confirmed from quotation ${q.id}`, 'order'); }
   db.prepare("UPDATE leads SET status = 'won' WHERE id = ?").run(q.lead_id);
   const oid = nextOId();
 
@@ -2255,7 +2277,7 @@ router.post('/:id/share-link', requireModulePermission('quotations', 'E'), (req,
 /** Call-back time after a quotation is sent: the requested time when it is in the next 60 days, else the Super Admin's
  * rule (Setup > Sales rules > Quotation follow-up; default 11:00 IST the next day). A same-day time that has already
  * passed (or is under 30 minutes away) moves to the next day. */
-function quotationFollowUpAt(requested, now = Date.now()) {
+function quotationFollowUpAt(requested, now = Date.now(), ownerId = null) {
   const ts = typeof requested === 'number' ? requested : (requested ? new Date(String(requested)).getTime() : NaN);
   if (Number.isFinite(ts) && ts > now && ts <= now + 60 * 24 * 3600 * 1000) return ts;
   let rule = { callback_after_days: 1, callback_time: '11:00' };
@@ -2265,6 +2287,8 @@ function quotationFollowUpAt(requested, now = Date.now()) {
   const at = (days) => { const d = new Date(now + IST + days * DAY); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), hh, mm) - IST; };
   let t = at(rule.callback_after_days);
   if (t <= now + 30 * 60 * 1000) t = at(rule.callback_after_days + 1);
+  // 18 Dec 2026 (Batch 1, B14): a date the CRM sets by itself is a working day of the person who will call.
+  try { t = require('../services/working-days').toWorkingDay(t, ownerId); } catch (_) { /* keep the date */ }
   return t;
 }
 
@@ -2335,10 +2359,16 @@ async function sendQuotation({ quotationId, body, user }) {
 
   const message = `Your quotation ${q.id} for ${q.item || 'your requirement'} (₹${q.amount}) from Technopac${q.valid_till ? `, valid till ${q.valid_till}` : ''}.${viewLink ? `\nView Proposal Online: ${viewLink}` : ''}`;
   const manualShare = body && (body.delivery === 'manual' || body.manual === true);
-  const manualNote = manualShare && body.note ? String(body.note).trim().slice(0, 500) : null;
+  // 19 Dec 2026 (services/share-status.js): WhatsApp / the mail app opened on the employee's device is only "Sharing
+  // initiated". It is recorded, but it does not move the quotation to Sent or book the follow-up; the employee confirms
+  // afterwards (delivery 'manual' = "I sent it"), or a provider send does.
+  const appOpened = !manualShare && body && body.delivery === 'app_opened';
+  const manualNote = (manualShare || appOpened) && body.note ? String(body.note).trim().slice(0, 500) : null;
   let result;
   if (manualShare) {
     result = { sent: false, mode: 'manual', shared_manually: true };
+  } else if (appOpened) {
+    result = { sent: false, mode: 'app_opened' };
   } else if (channel === 'WhatsApp') {
     const whatsappMessage = message;
     // WhatsApp Cloud API (4 Nov 2026): the PDF goes as a document; with WA_TEMPLATE_QUOTATION set, as an approved
@@ -2357,7 +2387,7 @@ async function sendQuotation({ quotationId, body, user }) {
   }
 
   const now = Date.now();
-  const deliveryStatus = manualShare ? 'shared_manually' : (result?.sent ? 'sent' : (result?.error ? 'failed' : 'not_sent'));
+  const deliveryStatus = manualShare ? 'shared_manually' : appOpened ? 'sharing_initiated' : (result?.sent ? 'sent' : (result?.error ? 'failed' : 'not_sent'));
   const deliveryMode = result?.mode || 'log';
   const info = db.prepare('INSERT INTO quotation_sends (quotation_id, channel, sent_by, created_at, delivery_status, delivery_mode) VALUES (?,?,?,?,?,?)')
     .run(q.id, channel, user.id, now, deliveryStatus, deliveryMode);
@@ -2386,10 +2416,14 @@ async function sendQuotation({ quotationId, body, user }) {
   if (result?.sent || manualShare) {
     // Every quotation sent has a call-back on the owner's My Day (owner, 30 Oct 2026): the time the engineer picked
     // (body.follow_up_at, within 60 days), otherwise 11:00 the next day. It is the enquiry's one open follow-up task.
-    followUpAt = quotationFollowUpAt(body && body.follow_up_at, now);
+    followUpAt = quotationFollowUpAt(body && body.follow_up_at, now, lead && lead.owner_id);
     db.prepare("UPDATE quotations SET sent_via = ?, status = ?, next_followup_at = ?, updated_at = ? WHERE id = ?")
       .run(channel, isFirstSend ? 'sent' : q.status, followUpAt, now, q.id);
-    if (isFirstSend) db.prepare("UPDATE leads SET status = 'quoted' WHERE id = ? AND status NOT IN ('won','lost')").run(q.lead_id);
+    if (isFirstSend) {
+      const ql = db.prepare('SELECT id, status FROM leads WHERE id = ?').get(q.lead_id);
+      const moved = db.prepare("UPDATE leads SET status = 'quoted' WHERE id = ? AND status NOT IN ('won','lost','quoted')").run(q.lead_id).changes;
+      if (moved && ql) require('./leads').auditStage(user || null, ql, 'quoted', `Quotation ${q.id} sent to the customer`, 'quotation');
+    }
     if (lead && lead.owner_id) notifyQuotationEvent({ ...q, sent_via: channel }, 'sent', lead.owner_id);
     if (lead && lead.owner_id && !['won', 'lost'].includes(lead.status)) {
       try {
@@ -2414,6 +2448,7 @@ async function sendQuotation({ quotationId, body, user }) {
   audit(user.id, (result?.sent || manualShare) ? 'quotation_sent' : 'quotation_send_attempted', 'quotation', q.id, {
     channel,
     shared_manually: !!manualShare,
+    app_opened: !!appOpened,
     note: manualNote,
     delivery_status: deliveryStatus,
     delivery_mode: deliveryMode,
@@ -2438,6 +2473,7 @@ router.post('/:id/send', requireModulePermission('quotations', 'E'), async (req,
 router.get('/:id/pdf', requireModulePermission('quotations', 'V'), async (req, res) => {
   const q = db.prepare('SELECT * FROM quotations WHERE id = ?').get(req.params.id);
   if (!q) return res.status(404).json({ error: 'Quotation not found' });
+  if (quotePricesHidden(q, req.user)) return res.status(403).json({ error: 'The quotation document carries prices and is not available to your role', code: 'MONEY_RESTRICTED' });
   const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(q.lead_id);
   if (!quotationVisible(lead, req.user)) {
     return res.status(403).json({ error: 'This quotation is outside your access scope' });
@@ -2529,6 +2565,7 @@ router.get('/:id/files', requireModulePermission('quotations', 'V'), (req, res) 
 
 router.get('/:id/files/:fileId/download', requireModulePermission('quotations', 'V'), (req, res) => {
   const q = db.prepare('SELECT * FROM quotations WHERE id = ?').get(req.params.id);
+  if (q && quotePricesHidden(q, req.user)) return res.status(403).json({ error: 'Quotation files are not available to your role', code: 'MONEY_RESTRICTED' });
   if (!q || !quotationVisible(db.prepare('SELECT * FROM leads WHERE id = ?').get(q.lead_id), req.user)) return res.status(404).end();
   const row = db.prepare('SELECT * FROM quotation_files WHERE id = ? AND quotation_id = ?').get(req.params.fileId, req.params.id);
   if (!row) return res.status(404).end();
@@ -2585,4 +2622,6 @@ module.exports.runQuotationExpirySweep = function runQuotationExpirySweep() {
   return expired;
 };
 
-module.exports.quotationFollowUpAt = quotationFollowUpAt; // tests (quotation follow-up rules, 19 Nov 2026)
+module.exports.quotationFollowUpAt = quotationFollowUpAt;
+module.exports.effectiveApproverTier = effectiveApproverTier; // the workspace's guided next step (18 Dec 2026) // tests (quotation follow-up rules, 19 Nov 2026)
+module.exports.readQuotationRows = readQuotationRows; // 22 Dec 2026: compared with the full read by test/lead-scope-read-verification.js

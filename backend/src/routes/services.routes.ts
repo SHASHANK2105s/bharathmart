@@ -10,6 +10,7 @@ import { executeOrderRefund } from "../utils/refundHelper";
 import { toPaise } from "../utils/money";
 import { recordImmutableLedgerEntry } from "../services/ledger.service";
 import { isCrmSyncEnabled, syncServiceBookingToCrm } from "../utils/crmBridge";
+import { checkTechnicianAvailability, validateListingAvailability } from "../services/serviceScheduling";
 
 const router = Router();
 
@@ -842,6 +843,11 @@ router.post("/bookings", requireAuth, async (req: AuthedRequest, res, next) => {
       if (!ord) return res.status(403).json({ error: "Linked order not found for your account" });
     }
 
+    const availCheck = validateListingAvailability(listing.availabilityJson, data.preferredDate, data.timeSlot);
+    if (!availCheck.ok) {
+      return res.status(409).json({ error: availCheck.error });
+    }
+
     const slaPolicy = await prisma.serviceSlaPolicy.findFirst({
       where: { categoryId: listing.categoryId, isActive: true },
     });
@@ -992,11 +998,15 @@ router.patch("/bookings/:id/reschedule", requireAuth, async (req: AuthedRequest,
     const provider = await resolveProviderForUser(req.user!.id);
     const booking = await prisma.serviceBooking.findUnique({
       where: { id: req.params.id },
-      include: { provider: true, workOrder: true },
+      include: { provider: true, workOrder: true, serviceListing: { select: { availabilityJson: true } } },
     });
     if (!booking) return res.status(404).json({ error: "Booking not found" });
     if (booking.buyerId !== req.user!.id && booking.providerId !== provider?.id && !isAdminLike(req.user!.role)) {
       return res.status(403).json({ error: "Forbidden" });
+    }
+    const availCheck = validateListingAvailability(booking.serviceListing?.availabilityJson, body.preferredDate, body.timeSlot);
+    if (!availCheck.ok) {
+      return res.status(409).json({ error: availCheck.error });
     }
     if (["CANCELLED", "DISPUTED"].includes(booking.status) || booking.workOrder?.status === "SETTLED") {
       return res.status(400).json({ error: "Cannot reschedule closed or cancelled booking" });
@@ -1370,6 +1380,14 @@ router.patch("/work-orders/:id/status", requireAuth, async (req: AuthedRequest, 
       if (!targetTech) {
         return res.status(403).json({ error: "Technician does not belong to this service provider" });
       }
+      if (!isAdmin) {
+        const slotCheck = await checkTechnicianAvailability({
+          technicianId: targetTech.id,
+          scheduledAt: data.scheduledAt || wo.scheduledAt || new Date(),
+          excludeWorkOrderId: wo.id,
+        });
+        if (!slotCheck.ok) return res.status(409).json({ error: slotCheck.error });
+      }
     }
 
     const now = new Date();
@@ -1557,6 +1575,26 @@ router.post("/work-orders/:id/pay", requireAuth, async (req: AuthedRequest, res,
   }
 });
 
+// Sponsored service impression/click tracker
+router.post("/listings/:id/sponsored-event", optionalAuth, async (req, res, next) => {
+  try {
+    const body = z.object({ event: z.enum(["IMPRESSION", "CLICK"]) }).parse(req.body || {});
+    const now = new Date();
+    const boost = await prisma.sponsoredServiceBoost.findFirst({
+      where: { serviceListingId: req.params.id, status: "ACTIVE", endAt: { gt: now } },
+      orderBy: { createdAt: "desc" },
+    });
+    if (!boost) return res.json({ tracked: false });
+    await prisma.sponsoredServiceBoost.update({
+      where: { id: boost.id },
+      data: body.event === "IMPRESSION" ? { impressions: { increment: 1 } } : { clicks: { increment: 1 } },
+    });
+    res.json({ tracked: true, boostId: boost.id });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // ============================================================================
 // 6. AMC RECURRING CONTRACTS & SERVICE REVIEWS
 // ============================================================================
@@ -1606,22 +1644,43 @@ router.post("/amc-contracts", requireAuth, async (req: AuthedRequest, res, next)
     const nextServiceDate = new Date(startsAt);
     nextServiceDate.setMonth(nextServiceDate.getMonth() + (body.frequency === "MONTHLY" ? 1 : body.frequency === "QUARTERLY" ? 3 : body.frequency === "HALF_YEARLY" ? 6 : 12));
 
-    const created = await prisma.serviceAmcContract.create({
-      data: {
-        contractNumber: `AMC-${Date.now().toString(36).toUpperCase()}`,
-        buyerId: req.user!.id,
-        providerId: provider.id,
-        serviceListingId: body.serviceListingId ?? null,
-        linkedProductId: body.linkedProductId ?? null,
-        linkedOrderId: body.linkedOrderId ?? null,
-        machineSerial: body.machineSerial ?? null,
-        frequency: body.frequency,
-        startsAt,
-        endsAt,
-        nextServiceDate,
-        contractValue: body.contractValue,
-        warrantyCoverage: body.warrantyCoverage ?? "Periodic preventive visits + priority breakdown dispatch",
-      },
+    const created = await prisma.$transaction(async (tx) => {
+      const amc = await tx.serviceAmcContract.create({
+        data: {
+          contractNumber: `AMC-${Date.now().toString(36).toUpperCase()}`,
+          buyerId: req.user!.id,
+          providerId: provider.id,
+          serviceListingId: body.serviceListingId ?? null,
+          linkedProductId: body.linkedProductId ?? null,
+          linkedOrderId: body.linkedOrderId ?? null,
+          machineSerial: body.machineSerial ?? null,
+          frequency: body.frequency,
+          startsAt,
+          endsAt,
+          nextServiceDate,
+          contractValue: body.contractValue,
+          warrantyCoverage: body.warrantyCoverage ?? "Periodic preventive visits + priority breakdown dispatch",
+        },
+      });
+      const valPaise = toPaise(body.contractValue);
+      if (valPaise > 0) {
+        const commPaise = Math.round(valPaise * 0.08);
+        const payoutPaise = Math.max(0, valPaise - commPaise);
+        await recordImmutableLedgerEntry(tx, {
+          entryGroupId: `amc_create_${amc.id}`,
+          entryType: "SELLER_PAYABLE",
+          direction: "CREDIT",
+          amountPaise: payoutPaise,
+          idempotencyKey: `amc_payable_${amc.id}`,
+          referenceType: "ServiceAmcContract",
+          referenceId: amc.id,
+          buyerId: req.user!.id,
+          sellerId: provider.sellerProfileId ?? undefined,
+          actorId: req.user!.id,
+          description: `AMC Contract ${amc.contractNumber} provider receivable`,
+        });
+      }
+      return amc;
     });
     res.status(201).json(created);
   } catch (err) {

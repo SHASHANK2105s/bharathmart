@@ -7,7 +7,7 @@
  *      Super Admin is notified; a too-short answer and another Sales Engineer are refused; it cannot be resubmitted twice
  *   R4 "Approve with my changes": the Super Admin approves at a lower discount; a new version is made and approved
  *   R5 in the browser, the review window shows the PDF and the machine lines; "Escalate" is hidden for the Super Admin
- *   R6 in the browser, the Sales Engineer sees "Sent back by the Super Admin" with the note and resubmits from the panel
+ *   R6 in the browser, the Sales Engineer sees "Sent back by the approver" (wording since SE Batch 1: State / Branch Heads approve too) with the note and resubmits from the panel
  *   R7 no console errors
  *   R8 nothing to decide: view only
  *   R9 the Super Admin edits prices / adds a machine in the table and presses the one Submit button
@@ -136,7 +136,7 @@ async function run() {
   const banner = await waitFor(() => evaluate(`(() => { const c = document.querySelector('#qqQuotes [data-q="${id2}"] .qq-returned'); return c ? c.innerText : ''; })()`), 'banner', 15000).catch(() => '');
   await evaluate(`(() => { const c = document.querySelector('#qqQuotes [data-q="${id2}"]'); c.querySelector('.qq-ret-t').value = 'Installation is included in the machine price'; c.querySelector('[data-resubmit]').click(); return true; })()`);
   const resub = await waitFor(() => db.prepare('SELECT approval_status s FROM quotations WHERE id = ?').get(id2).s === 'pending', 'resubmitted from the panel', 10000).catch(() => false);
-  check('R6 the Sales Engineer sees "Sent back by the Super Admin" with the note and resubmits from the panel', /Sent back by the Super Admin/.test(banner) && /installation charges/.test(banner) && resub, `banner="${banner.slice(0, 120)}" resub=${resub}`);
+  check('R6 the Sales Engineer sees "Sent back by the approver" with the note and resubmits from the panel', /Sent back by the approver/.test(banner) && /installation charges/.test(banner) && resub, `banner="${banner.slice(0, 120)}" resub=${resub}`);
   // ---- R9: the Super Admin edits a pending quotation in the window: changes the price, adds a machine, saves.
   db.prepare(`INSERT INTO product_price_list (product_code, product_name, category, base_selling_price, gst_pct, is_active, created_at)
     VALUES ('RV-CAP-1', 'Review Capping Machine', 'Packaging Machinery', 300000, 18, 1, ?)`).run(Date.now());

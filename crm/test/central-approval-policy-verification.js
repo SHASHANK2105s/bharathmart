@@ -42,6 +42,9 @@ const addUser = (tier, email) => Number(db.prepare(`INSERT INTO users (name,emai
     const newQuote = (id) => db.prepare(`INSERT INTO quotations (id, lead_id, item, amount, total_amount, status, sent_via, created_by, created_at, updated_at, approval_status, required_approver_tier, current_approver_tier, discount_pct)
       VALUES (?, 'ENQ-CA-1', 'Machine', '100000', 100000, 'draft', 'Email', ?, ?, ?, 'pending', 'branch_head', 'branch_head', 5)`).run(id, se, now, now);
     newQuote('QT-CA-1'); newQuote('QT-CA-2');
+    // These two quotations stand for requests outside the salesman discount rule (no approval_rule). The one-time 1 Dec
+    // start-up move of pending salesman quotations to the State Head is marked done so it does not re-route them.
+    db.prepare("INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES ('sdr_pending_moved_v2', '{}', ?)").run(now);
     server = await tb.startTestServer({ env: { SMTP_HOST: '', WA_ACCESS_TOKEN: '' } });
 
     const tries = [];

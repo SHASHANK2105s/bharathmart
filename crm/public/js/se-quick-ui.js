@@ -96,6 +96,7 @@
     amc: [['Renewal', ['amc_renew', 'amc_quote', 'amc_later', 'amc_no']], ['Service & spares', ['amc_spares', 'amc_service']], ['Later', ['followup', 'callback']]],
     not_connected: [['Try again', ['rnr', 'busy_callback', 'switched_off', 'not_reachable', 'nc_followup']], ['Number problem', ['wrong_number']]],
   };
+  const GROUP_TONE = { Later: 'later', 'Try again': 'later', 'Needs attention': 'warn', 'Needs work': 'warn', 'Number problem': 'warn', 'Something else': 'later', Other: 'later' };
   const FOLLOW_KEYS = new Set(['followup', 'nc_followup']);
   // What the Save button does next, said on the button (30 Nov 2026).
   const SAVE_LABEL = { quote: 'Save and prepare the quotation', cost_high: 'Save objection and continue to quotation', visit: 'Book the appointment', requirement: 'Save call and requirement',
@@ -121,6 +122,8 @@
   const tomorrowIso = () => { const d = new Date(); d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   // A call-back is required unless the call ends the enquiry (lost, wrong number) or leads to a quotation / visit.
   // "Interested" also needs a call-back (owner's rule: no open enquiry without a next step).
+  // 18 Dec 2026 (owner): after an unanswered call the CRM sets the next try inside office hours when no time is chosen.
+  const AUTO_TRY = new Set(['rnr', 'busy_callback', 'switched_off', 'not_reachable']);
   const NEEDS_CALLBACK = new Set(['po_awaited', 'payment_delayed', 'design_pending', 'design_changes', 'amc_later', 'followup', 'nc_followup', 'tech_specs', 'disconnected', 'payment_promised', 'interested', 'will_buy_later', 'cost_high', 'callback', 'not_responding', 'rnr', 'busy_callback', 'switched_off', 'not_reachable']);
   const OUTCOMES_KEYS = new Set([...DISPOSITION_LIST.connected, ...DISPOSITION_LIST.not_connected, ...PAYMENT_LIST, ...AMC_LIST, ...QUOTE_LIST, ...DESIGN_LIST, ['order_confirmed']].map(([k]) => k));
   const WHEN = ['Immediately', 'Within a month', 'In 1-3 months', 'Later / just exploring'];
@@ -136,11 +139,10 @@
     if (existing && !base.includes(existing)) {
       base.push(existing);
     }
-    return base.map((r) => {
-      const selected = (existing && r === existing)
-        || (!existing && o === 'already_purchased' && r === 'Bought from another supplier');
-      return `<option ${selected ? 'selected' : ''}>${esc(r)}</option>`;
-    }).join('');
+    // 18 Dec 2026 (Batch 1, B4): nothing is chosen in advance for "Not interested"; the engineer picks the real reason.
+    // "Already purchased" is itself the reason, so that one line stays filled in.
+    const auto = o === 'already_purchased' ? base.find((r) => r === 'Bought from another supplier') : '';
+    return `<option value=""${auto ? '' : ' selected'}>Choose a reason…</option>` + base.map((r) => `<option value="${esc(r)}"${r === auto ? ' selected' : ''}>${esc(r)}</option>`).join('');
   }
 
   // Owner request (9 Dec 2026): make existing customer requirements and sent quotes clear before the salesman logs a call.
@@ -234,7 +236,22 @@
   // only where the next call IS the outcome (call back later, disconnected, follow-up, not reachable, payment promise).
   // For these outcomes the CRM sets it (days ahead, 11 am) and shows one line with "Change".
   const AUTO_NEXT = { interested: 2, cost_high: 1, tech_specs: 2 };
-  const autoNextDate = (o) => { const d = new Date(); d.setDate(d.getDate() + (AUTO_NEXT[o] || 1)); d.setHours(11, 0, 0, 0); return d; };
+  // 18 Dec 2026 (Batch 1, B14): a date the CRM sets by itself never falls on the employee's weekly off or a holiday
+  // (GET /api/leads/working-days; Sunday is the rule until the calendar has loaded).
+  let daysOff = null; let daysOffAt = 0;
+  function loadDaysOff() {
+    if (Date.now() - daysOffAt < 3600e3 || typeof api !== 'function') return; daysOffAt = Date.now();
+    api('/leads/working-days').then((d) => { daysOff = new Set((d && d.off) || []); refreshAutoDate(); }).catch(() => { daysOffAt = 0; });
+  }
+  const isOff = (d) => { const k = localInput(d).slice(0, 10); return daysOff && daysOff.size ? daysOff.has(k) : d.getDay() === 0; };
+  const toWorkingDay = (d) => { for (let i = 0; i < 14 && isOff(d); i += 1) d.setDate(d.getDate() + 1); return d; };
+  // 18 Dec 2026 (Batch 4): "Follow up later" (and "Interested") while a quotation is open uses the next quotation follow-up day (day 5, 10 ... after sending).
+  const quoteDay = (o) => (['interested', 'followup'].includes(o) && st.quoteNext && st.quoteNext.at ? st.quoteNext : null);
+  const autoSet = (o) => !!AUTO_NEXT[o] || !!quoteDay(o); // the CRM sets the next call for this result; "Change" opens the date boxes
+  const autoNextDate = (o) => { if (quoteDay(o)) return new Date(Number(st.quoteNext.at)); const d = new Date(); d.setDate(d.getDate() + (AUTO_NEXT[o] || 1)); d.setHours(11, 0, 0, 0); return toWorkingDay(d); };
+  const showAutoDate = () => { const t = $('qqCbAutoTxt'); const v = cbValue(); if (t && v) t.textContent = new Date(v).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) + (quoteDay(st.outcome) && v === st.autoCb ? ` (day ${st.quoteNext.day} after the quotation)` : ''); };
+  function setAutoDate(o) { setCb(autoNextDate(o)); st.autoCb = cbValue(); }
+  function refreshAutoDate() { if (autoSet(st.outcome) && $('qqCbDate') && st.autoCb && cbValue() === st.autoCb) { setAutoDate(st.outcome); showAutoDate(); } }
   const quick = {
     '10m': () => new Date(Date.now() + 600e3), '30m': () => new Date(Date.now() + 1800e3),
     d2: () => { const d = new Date(); d.setDate(d.getDate() + 2); d.setHours(10, 0, 0, 0); return d; },
@@ -267,11 +284,12 @@
     // close (or "Close without saving") closes. Closing from code (window.closeQuickCall, after a save) never asks.
     const byPerson = !!(e && typeof e === 'object' && e.type);
     const callOpen = st.callStatus && !st.callSaved;
-    if (byPerson && o && !o.hidden && isSalesEngineer() && st.lead && (callOpen || st.reqDirty) && !st.saving && !st.closeArmed) {
+    if (byPerson && o && !o.hidden && isSalesEngineer() && st.lead && (callOpen || st.reqDirty || st.actDirty) && !st.saving && !st.closeArmed) {
       st.closeArmed = true;
       say(callOpen && st.reqDirty ? 'The call and the requirement changes are not saved yet. Save them, or close again to leave without saving.'
         : callOpen ? 'This call is not saved yet. Press Save, or close again to leave without saving.'
-          : 'The requirement changes are not saved yet. Press “Save requirement”, or close again to leave without saving.', 'warn');
+          : st.reqDirty ? 'The requirement changes are not saved yet. Press “Save requirement”, or close again to leave without saving.'
+            : 'The meeting or note you are writing is not saved yet. Press Save in History, or close again to leave without saving.', 'warn');
       const m = $('qqMsg'); if (m && !m.querySelector('[data-close-anyway]')) {
         m.insertAdjacentHTML('beforeend', ' <button type="button" class="qq-link" data-close-anyway="1">Close without saving</button>');
         m.querySelector('[data-close-anyway]').onclick = (ev) => close(ev);
@@ -289,10 +307,12 @@
     // the call card - from every button that opens it (Customer POs "Open customer", list "Update" buttons...).
     const mayCall = window._myPanels && typeof window._myPanels.calling === 'boolean' ? window._myPanels.calling
       : !!(typeof currentUser !== 'undefined' && currentUser && ['sales_engineer', 'inside_sales', 'service_engineer', 'support', 'amc_coordinator'].includes(currentUser.tier));
-    if (!mayCall) { if (typeof window.openLeadActions === 'function' && leadId && !/^\+?\d[\d\s-]{6,}$/.test(String(leadId))) window.openLeadActions(leadId); return; }
+    if (!mayCall) { const full = window.openLeadActionsFull || window.openLeadActions; if (typeof full === 'function' && leadId && !/^\+?\d[\d\s-]{6,}$/.test(String(leadId))) full(leadId); return; }
     const o = root(); o.hidden = false; document.body.classList.add('qq-open');
     $('qqBody').innerHTML = '<div class="qq-loading">Loading…</div>';
-    Object.assign(st, { earlierCall: false, earlierAt: '', closeArmed: false, reqDirty: false, context: opts.context || null, contextNote: opts.contextNote || '', wsTab: opts.tab || null, histFilter: 'all', hist: null, saveNext: false, saving: false, lead: null, branches: null, branchFrom: null, branchId: null, locData: null, locLink: false, showCall: false, extra: [], showAll: false, review: false, techSent: '', pickOpen: false, pickStep: 'tiles', pickFocus: false, callSaved: false, visitWho: '', facWaSent: false, fuHow: 'Call', fuWhy: '', fuHot: false, ncWaSent: false, lines: [{ code: '', qty: 1 }], outcome: OUTCOMES_KEYS.has(opts.outcome) ? opts.outcome : null, callStatus: statusOf(opts.outcome), limit: null, quotes: [], technicalData: null, technicalDataUnavailable: false, contextTechOpen: false, highlight: null, note: opts.note || '', contacts: [], editContact: null });
+    Object.assign(st, { earlierCall: false, earlierAt: '', closeArmed: false, reqDirty: false, context: opts.context || null, contextNote: opts.contextNote || '', wsTab: opts.tab || null, histFilter: 'all', hist: null, saveNext: false, saving: false, lead: null, branches: null, branchFrom: null, branchId: null, locData: null, locLink: false, showCall: false, extra: [], showAll: false, review: false, techSent: '', pickOpen: false, pickStep: 'tiles', pickFocus: false, callSaved: false, visitWho: '', facWaSent: false, fuHow: 'Call', fuWhy: '', fuHot: false, ncWaSent: false, lines: [{ code: '', qty: 1 }], outcome: OUTCOMES_KEYS.has(opts.outcome) ? opts.outcome : null, callStatus: statusOf(opts.outcome), limit: null, quotes: [], technicalData: null, technicalDataUnavailable: false, contextTechOpen: false, highlight: null, note: opts.note || '', contacts: [], editContact: null, next: null, cust: null, docs: null, actOpen: false, actDirty: false, opts });
+    // 18 Dec 2026 (Batch 2): the guided next step loads with the customer (Sales Engineer only; never blocks the window).
+    const nextP = isSalesEngineer() ? api(`/leads/${encodeURIComponent(leadId)}/next-action`).catch((e) => ({ failed: true, error: (e && e.message) || '' })) : Promise.resolve(null);
     try {
       const [lead, catalog, letter, quotes, tel, people, score, lossCfg, outCfg, technicalRead] = await Promise.all([
         api(`/leads/${encodeURIComponent(leadId)}`),
@@ -326,6 +346,8 @@
       // opts.phoneOnly: the dialer could not place the call (no provider, or not switched on for me): dial from the phone.
       st.liveDialer = !opts.phoneOnly && !!(tel && tel.configured && tel.mode !== 'simulation');
       if (isSalesEngineer()) st.showCall = true; // the workspace always offers the call; payments sit in the Sales tab
+      st.next = await nextP; st.quoteNext = null;
+      if (isSalesEngineer() && st.quotes.some((q) => ['sent', 'viewed'].includes(q.status))) st.quoteNext = await api(`/se-workboard/quotation-call/${encodeURIComponent(st.lead.id)}`).then((r) => r && r.next).catch(() => null); // failed: the usual date boxes
       render(); limitHint();
       if (st.note) say(st.note, 'ok');
     } catch (e) {
@@ -422,6 +444,7 @@
   }
   // Redraw the path after a call is saved or a quotation is made / shared (the stage moves on by itself).
   async function refreshPath() {
+    refreshNext();
     const box = $('qqPath'); if (!box || !st.lead) return;
     try {
       const l = await api(`/leads/${encodeURIComponent(st.lead.id)}`); const fresh = l.lead || l;
@@ -438,6 +461,8 @@
     const blocked = typeof isAgentBlocked === 'function' && isAgentBlocked();
     if (blocked && isSalesEngineer()) return `<div class="qq-phone"><span>${esc(typeof maskPhone === 'function' ? maskPhone(l.phone) : '••••')}</span><span class="qq-req">You are not checked in today, so calling is locked.</span><button type="button" class="btn btn-ghost btn-sm" id="qqCheckIn">Check in now</button></div>`;
     if (blocked) return `<div class="qq-phone"><span>${esc(typeof maskPhone === 'function' ? maskPhone(l.phone) : '••••')}</span><span class="qq-req">Set your status to Active to call</span></div>`;
+    // 18 Dec 2026 (D4): no Call button at all while Inside Sales checks a number marked wrong.
+    if (l.disposition === 'wrong_number') return `<div class="qq-phone qq-phone-held"><span>${esc(l.phone)}</span><span class="qq-req">Being verified by Inside Sales. Do not call or WhatsApp.</span></div>`;
     const digits = String(l.phone).replace(/\D/g, '');
     // 1 Dec 2026 (owner: "easy for a less educated person"): one big green Call button with the number on it.
     const callBtn = st.liveDialer
@@ -474,7 +499,7 @@
   }
   function wireContacts() {
     const box = $('qqContacts'); if (!box) return;
-    const redraw = () => { const k = keep(); render(); restore(k); totals(); limitHint(); };
+    const redraw = () => { const k = keep(); render(); restore(k); showAutoDate(); totals(); limitHint(); };
     const add = $('qqCtAdd'); if (add) add.onclick = () => { st.editContact = 'new'; redraw(); $('qqCtName').focus(); };
     const cancel = $('qqCtCancel'); if (cancel) cancel.onclick = () => { st.editContact = null; redraw(); };
     box.querySelectorAll('[data-ct-edit]').forEach((b) => { b.onclick = () => { st.editContact = Number(b.dataset.ctEdit); redraw(); $('qqCtName').focus(); }; });
@@ -522,7 +547,7 @@
       <div class="qq-lastcall" id="qqLastCall" hidden></div>
       <div id="qqPay">${payHtml(l.pipeline)}</div>
       <div class="qq-section" id="qqCallSection">
-        <h3>${st.callStatus ? '1. How did the call go?' : `<span class="qq-stepnum">Step 1 of ${isSalesEngineer() ? 3 : 2}</span> After the call, tap one`}</h3>
+        <h3>${st.callStatus ? '1. How did the call go?' : `${isSalesEngineer() ? 'After the call: did the customer pick up?' : '<span class="qq-stepnum">Step 1 of 2</span> After the call, tap one'}`}</h3>
         <div class="qq-result-box qq-has-chips">
           <div class="qq-chips-wrap">
             <div><p class="qq-step-h">Did the customer pick up?</p><div class="qq-chips" role="group" aria-label="Call status">${CALL_STATUS.filter(([k]) => !st.callStatus || st.callStatus === k).map(([k]) => `<button type="button" class="qq-chip ${k === 'not_connected' ? 'qq-big-no' : 'good qq-big-yes'}${st.callStatus ? '' : ' qq-bigchoice'}" data-chip-status="${k}" aria-pressed="${st.callStatus === k}">${st.callStatus ? (k === 'connected' ? '✅ Picked up' : '❌ Did not pick up') : (k === 'connected' ? '<span class="qq-bc-ic" aria-hidden="true">✅</span><b>Customer picked up</b><small>We talked</small>' : '<span class="qq-bc-ic" aria-hidden="true">❌</span><b>Did not pick up</b><small>No answer, busy or switched off</small>')}</button>`).join('')}${st.callStatus ? '<button type="button" class="qq-change" data-chip-change="status">Change</button>' : ''}</div></div>
@@ -573,19 +598,19 @@
           ${st.visitWho === 'factory' && st.letterhead && st.letterhead.factory_address ? `<p class="qq-hint">Our address: ${esc(st.letterhead.factory_address)}</p>` : ''}
           <button type="button" class="btn btn-ghost btn-sm" id="qqFacWa">${st.visitWho === 'branch' ? 'Send the office location on WhatsApp' : 'Send our factory address on WhatsApp'}</button>` : ''}
         </div>
-        <div class="qq-field" id="qqLossBox" ${LOST.has(o) ? '' : 'hidden'}>
-          <label for="qqLoss">Reason</label>
+        <div class="qq-field" id="qqLossBox" data-for="${esc(o || '')}" ${LOST.has(o) ? '' : 'hidden'}>
+          <label for="qqLoss">Reason <span class="qq-req">required</span></label>
           <select id="qqLoss">${lossOptionsHtml(o, st.lead)}</select>
         </div>
         <div class="qq-field" id="qqPriceObjectionBox" ${o === 'cost_high' ? '' : 'hidden'}>
-          <p class="qq-step-h">Price objection details <span class="qq-hint">The existing quote stays unchanged. After saving, continue below to propose a customer price through the existing quotation approval process.</span></p>
+          <p class="qq-hint qq-obj-note">The sent quotation stays as it is. After saving you can propose a new price; it goes for approval in the usual way.</p>
           <label for="qqObjQuote">Related quotation <small>(optional)</small></label>
-          <select id="qqObjQuote"><option value="">No quotation selected</option>${(st.quotes||[]).map(q=>`<option value="${esc(q.id)}">${esc(q.id)} · ₹${esc(q.amount||q.total||'')} · ${esc(q.status||'')}</option>`).join('')}</select>
+          <select id="qqObjQuote"><option value="">No quotation selected</option>${(st.quotes||[]).map(q=>`<option value="${esc(q.id)}" ${(st.quotes||[]).length===1?'selected':''}>${esc(q.id)} · ₹${esc(Number(q.amount||q.total||0).toLocaleString('en-IN'))} · ${esc(q.status||'')}</option>`).join('')}</select>
           <div class="qq-visit-grid">
-            <label>Customer's budget / expected price (₹)<input type="number" min="0" step="1" id="qqObjBudget" placeholder="Leave blank if not known"></label>
-            <label>Discount requested (%)<input type="number" min="0" max="100" step="0.1" id="qqObjDiscount" placeholder="Leave blank if not stated"></label>
+            <label>Expected price (₹)<input type="number" min="0" step="1" id="qqObjBudget" placeholder="If known"></label>
+            <label>Discount requested (%)<input type="number" min="0" max="100" step="0.1" id="qqObjDiscount" placeholder="If stated"></label>
             <label>Competitor (optional)<input id="qqObjCompetitor" maxlength="120" placeholder="Company / machine name"></label>
-            <label>Competitor price (₹)<input type="number" min="0" step="1" id="qqObjCompetitorPrice" placeholder="Leave blank if not shared"></label>
+            <label>Competitor price (₹)<input type="number" min="0" step="1" id="qqObjCompetitorPrice" placeholder="If shared"></label>
           </div>
           <label for="qqObjReason">Why does the customer feel the price is high? <span class="qq-req">required</span></label>
           <textarea id="qqObjReason" rows="2" maxlength="800" placeholder="Customer's reason in their own words"></textarea>
@@ -625,11 +650,11 @@
           <textarea id="qqResponseRemarks" rows="2" maxlength="1000" placeholder="Customer's reason, concern or decision-maker"></textarea>
         </details>
         <div class="qq-callback" id="qqCallbackBox" ${o && o !== 'wrong_number' && o !== 'language' && (FOLLOW_KEYS.has(o) || NEEDS_CALLBACK.has(o)) ? '' : 'hidden'}>
-          <label for="qqCbDate">${o === 'payment_promised' ? 'Customer will pay on <span class="qq-req">required</span> (you get a reminder call that day)' : FOLLOW_KEYS.has(o) ? 'Follow-up date and time <span class="qq-req">required</span> (it goes on your My Day and the bell reminds you)' : AUTO_NEXT[o] && !st.cbOpen ? 'Next call <small>(set for you, change it if needed)</small>' : NEEDS_CALLBACK.has(o) ? 'Reschedule the call: call back on <span class="qq-req">required</span>' : (o === 'visit' ? 'Reminder call before the visit (optional)' : 'Next follow-up call (optional)')}</label>
-          ${AUTO_NEXT[o] && !st.cbOpen ? `<div class="qq-cb-auto"><span>📞 Next call: <b id="qqCbAutoTxt"></b></span><button type="button" class="qq-link" id="qqCbChange">Change</button></div>` : ''}
-          <div class="${AUTO_NEXT[o] && !st.cbOpen ? 'qq-off' : ''}">${existingCallback()}</div>
-          <div class="qq-quick${AUTO_NEXT[o] && !st.cbOpen ? ' qq-off' : ''}">${(o === 'payment_promised' ? [['tomorrow', 'Tomorrow'], ['d3', 'In 3 days'], ['week', 'In a week'], ['monthend', 'Month end']] : o === 'disconnected' ? [['10m', 'In 10 minutes'], ['30m', 'In 30 minutes'], ['1h', 'In 1 hour'], ['evening', 'This evening 5 pm']] : FOLLOW_KEYS.has(o) ? [['tomorrow', 'Tomorrow 10 am'], ['d2', 'In 2 days'], ['week', 'Next week'], ['month', 'In a month']] : [['1h', 'In 1 hour'], ['3h', 'In 3 hours'], ['evening', 'This evening 5 pm'], ['tomorrow', 'Tomorrow 10 am']]).map(([k, t]) => `<button type="button" class="qq-qbtn" data-quick="${k}">${t}</button>`).join('')}</div>
-          <div class="qq-cb-grid${AUTO_NEXT[o] && !st.cbOpen ? ' qq-off' : ''}">
+          <label for="qqCbDate">${o === 'payment_promised' ? 'Customer will pay on <span class="qq-req">required</span> (you get a reminder call that day)' : FOLLOW_KEYS.has(o) && !(autoSet(o) && !st.cbOpen) ? 'Follow-up date and time <span class="qq-req">required</span> (it goes on your My Day and the bell reminds you)' : autoSet(o) && !st.cbOpen ? 'Next call <small>(set for you, change it if needed)</small>' : AUTO_TRY.has(o) ? 'Next try <small>(optional: leave it empty and the CRM sets it inside office hours)</small>' : NEEDS_CALLBACK.has(o) ? 'Reschedule the call: call back on <span class="qq-req">required</span>' : (o === 'visit' ? 'Reminder call before the visit (optional)' : 'Next follow-up call (optional)')}</label>
+          ${autoSet(o) && !st.cbOpen ? `<div class="qq-cb-auto"><span>📞 Next call: <b id="qqCbAutoTxt"></b></span><button type="button" class="qq-link" id="qqCbChange">Change</button></div>` : ''}
+          <div class="${autoSet(o) && !st.cbOpen ? 'qq-off' : ''}">${existingCallback()}</div>
+          <div class="qq-quick${autoSet(o) && !st.cbOpen ? ' qq-off' : ''}">${(o === 'payment_promised' ? [['tomorrow', 'Tomorrow'], ['d3', 'In 3 days'], ['week', 'In a week'], ['monthend', 'Month end']] : o === 'disconnected' ? [['10m', 'In 10 minutes'], ['30m', 'In 30 minutes'], ['1h', 'In 1 hour'], ['evening', 'This evening 5 pm']] : FOLLOW_KEYS.has(o) ? [['tomorrow', 'Tomorrow 10 am'], ['d2', 'In 2 days'], ['week', 'Next week'], ['month', 'In a month']] : [['1h', 'In 1 hour'], ['3h', 'In 3 hours'], ['evening', 'This evening 5 pm'], ['tomorrow', 'Tomorrow 10 am']]).map(([k, t]) => `<button type="button" class="qq-qbtn" data-quick="${k}">${t}</button>`).join('')}</div>
+          <div class="qq-cb-grid${autoSet(o) && !st.cbOpen ? ' qq-off' : ''}">
             <label>Date<input type="date" id="qqCbDate" min="${localInput(new Date()).slice(0, 10)}" aria-label="Call-back date"></label>
             <label>Time<input type="time" id="qqCbTime" step="300" aria-label="Call-back time"></label>
           </div>
@@ -724,7 +749,334 @@
   // MOVED into the tabs (same ids), so every check, save and endpoint is unchanged: the call is still POST
   // /api/leads/:id/call-log with the same disposition keys. The outcome chooser shows inline in the Call tab (no window on
   // top of the card). Other calling roles (Service Engineer, Support, AMC coordinator) keep the card as it was.
-  const WS_TABS = [['call', 'Call & follow-up'], ['req', 'Requirements'], ['sales', 'Sales'], ['hist', 'History']];
+  // 18 Dec 2026 (Batch 2, D1 approved): ONE customer window for the Sales Engineer. The older customer card and the full
+  // enquiry window are retired for this role; what only they had (customer details and corrections, other enquiries of
+  // the same customer, AMC contracts, service complaints, documents, reminders, meetings / visits / notes) is here.
+  const WS_TABS = [['call', 'Call'], ['req', 'Requirement'], ['sales', 'Sales'], ['cust', 'Customer'], ['docs', 'Documents'], ['hist', 'History']];
+  const when = (ms) => (ms ? new Date(Number(ms)).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '');
+
+  // ---- Guided next step (Batch 2): what happened, what to do now, what the CRM does, who, when, waiting for whom ----
+  // From GET /api/leads/:id/next-action (services/next-action.js, the same rules as My Day and Calls & Follow-ups).
+  // The primary button opens the right form; "Other things you can do" keeps every other valid action one tap away.
+  const NEXT_OTHERS = [['call', 'Call'], ['requirement', 'Requirement'], ['quote', 'Quotation'], ['payment', 'Payments'], ['visit', 'Book a visit'],
+    ['aftersales', 'Service, AMC or spares'], ['resources', 'Brochure & catalogue'], ['doc', 'Add a document'], ['note', 'Record a meeting or note'], ['history', 'History']];
+  function nextHtml() {
+    const n = st.next;
+    if (!n || n.enabled === false) return '';
+    if (n.failed) return '<section class="qq-next qq-next-off" id="qqNext" aria-label="Next step"><p><b>Next step not available just now.</b> Everything else in this window works. <button type="button" class="qq-link" data-next-retry="1">Try again</button></p></section>';
+    const now = n.now || {}; const mineNow = n.responsible && n.responsible.who === 'you';
+    const auto = (n.auto || []).length ? `<ul>${n.auto.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : '<span class="qq-next-muted">Nothing automatic for this step.</span>';
+    const row = (k, html) => `<div class="qq-next-row"><dt>${esc(k)}</dt><dd>${html}</dd></div>`;
+    const others = new Set(n.others || []); ['visit', 'aftersales', 'doc', 'note'].forEach((k) => others.add(k)); if (window.tpResources) others.add('resources'); others.delete(now.action);
+    if (!hasOrder()) others.delete('payment');
+    return `<section class="qq-next${mineNow ? '' : ' qq-next-wait-mode'}" id="qqNext" aria-label="Next step">
+      <div class="qq-next-main"><div><span class="qq-next-k">${mineNow ? 'Do now' : 'Next step'}</span><p class="qq-next-now" id="qqNextNow">${esc(now.text || '')}</p></div>
+        ${now.action ? `<button type="button" class="btn ${mineNow ? 'btn-primary' : 'btn-ghost'} qq-next-go" id="qqNextGo" data-next-go="${esc(now.action)}">${esc(now.button || 'Open')}</button>` : ''}</div>
+      ${n.waiting ? `<p class="qq-next-waiting" role="note">⏳ ${esc(n.waiting.label)}${n.waiting.since ? ` (since ${esc(when(n.waiting.since))})` : ''}. You are waiting for <b>${esc(n.waiting.team)}</b>.</p>` : ''}
+      <details class="qq-next-more" id="qqNextMore"${st.nextMoreOpen ? ' open' : ''}><summary>More options</summary>
+        <div class="qq-next-others" role="group" aria-label="Other things you can do"><span>Other things you can do:</span>
+        ${NEXT_OTHERS.filter(([k]) => others.has(k)).map(([k, t]) => `<button type="button" class="qq-qbtn" data-next-go="${k}">${esc(t)}</button>`).join('')}</div>
+        <dl class="qq-next-grid">
+        ${row('What happened', esc((n.happened && n.happened.text) || '—'))}
+        ${row('Who acts next', esc((n.responsible && n.responsible.label) || 'You'))}
+        ${row('When', n.due ? `<span class="${n.due.overdue ? 'qq-next-late' : ''}">${esc(n.due.label)}</span>` : '<span class="qq-next-muted">No date needed</span>')}
+        ${row('The CRM does by itself', auto)}
+      </dl></details>
+    </section>`;
+  }
+  function goNext(k) {
+    const show = (id) => { const el = typeof id === 'string' ? $(id) : id; if (el) { el.scrollIntoView({ block: 'start' }); } return el; };
+    if (k === 'call') {
+      wsShow('call'); const d = $('qqDial');
+      if (d && d.offsetParent && !d.closest('[inert]')) d.click(); else show($('qqPick') || 'qqCallSection');
+    } else if (k === 'requirement') wsShow('req');
+    else if (k === 'quote') { wsShow('sales'); show('qqQuoteSection'); const m = document.querySelector('#qqQuoteSection .qq-machine'); if (m) m.focus(); }
+    else if (k === 'quotes') { wsShow('sales'); show('qqQuotes'); }
+    else if (k === 'design') { wsShow('sales'); setTimeout(() => show('sfWsDesign'), 60); }
+    else if (k === 'payment') { wsShow('sales'); show(document.querySelector('#qqWsPane-sales .qq-ws-paysum') || $('qqPay')); }
+    else if (k === 'visit') { wsShow('sales'); const box = $('qqFvBox'); if (box && box.hidden && $('qqFvOpen')) $('qqFvOpen').click(); show('qqFieldSection'); }
+    else if (k === 'aftersales' || k === 'email') { wsShow('cust'); show(k === 'email' ? 'qqWsDetails' : 'qqWsAfter'); }
+    else if (k === 'doc') { wsShow('docs'); const fi = $('qqDocFile'); if (fi) fi.focus(); }
+    else if (k === 'resources') { wsShow('docs'); const r = $('qqRes'); if (r) r.scrollIntoView({ block: 'start' }); }
+    else if (k === 'note') { wsShow('hist'); st.actOpen = true; paintActivityForm(); const t = $('qqActNotes'); if (t) t.focus(); }
+    else if (k === 'history') wsShow('hist');
+  }
+  function wireNext() {
+    document.querySelectorAll('#qqNext [data-next-go]').forEach((b) => { b.onclick = () => { const d = $('qqNextMore'); if (d && d.contains(b)) d.open = false; goNext(b.dataset.nextGo); }; });
+    // One Call button (19 Dec 2026): while the green Call button is in the header, "Call the customer" is not shown twice.
+    const go = $('qqNextGo'); const dial = document.querySelector('.qq-ws-acts #qqDial');
+    if (go) go.classList.toggle('qq-next-dup', go.dataset.nextGo === 'call' && !!dial && !dial.closest('[hidden]'));
+    const r = document.querySelector('#qqNext [data-next-retry]'); if (r) r.onclick = () => refreshNext();
+    const m = $('qqNextMore'); if (m) m.ontoggle = () => { st.nextMoreOpen = m.open; };
+  }
+  // After anything is saved in the window: work the next step out again (the server decides; nothing is guessed here).
+  async function refreshNext() {
+    if (!isSalesEngineer() || !st.lead) return;
+    const id = st.lead.id;
+    let n; try { n = await api(`/leads/${encodeURIComponent(id)}/next-action`); } catch (e) { n = { failed: true, error: (e && e.message) || '' }; }
+    if (!st.lead || st.lead.id !== id) return;
+    st.next = n; const old = $('qqNext'); const html = nextHtml();
+    if (old && html) { old.outerHTML = html; wireNext(); } else if (old) old.remove();
+    else if (html) { const tabs = document.querySelector('#qqBody .qq-ws-tabs'); if (tabs) { tabs.insertAdjacentHTML('beforebegin', html); wireNext(); } }
+  }
+  window.quickCallRefreshNext = refreshNext;
+
+  // ---- Customer tab (Batch 2): details and corrections, reminders, same customer elsewhere, after-sales -------------
+  const MACHINES = ['Auto Pouch Packing Machine', 'Filling Machine', 'Labeling Machine', 'Capping Machine', 'Carton Sealer', 'Shrink Wrap Machine', 'Not Sure / Need Guidance', 'Others — Machine Not Listed'];
+  // Why this enquiry came to this engineer, in words (same wording as the short card for the other calling roles).
+  const BASIS = { state_fallback: 'State-Level Fallback (city not provided)', all_cities: 'All Cities coverage (city not provided)', 'city:general': 'General Machine Enquiry',
+    'state_fallback:general': 'General Machine Enquiry · State-Level Fallback', 'all_cities:general': 'General Machine Enquiry · All Cities' };
+  const MREQ = { not_sure: 'Machine requirement: Not Sure / Need Guidance', others: 'Machine requirement: Others — Machine Not Listed' };
+  function custPaneHtml() {
+    const l = st.lead; const fact = (k, v) => (v ? `<dt>${esc(k)}</dt><dd>${v}</dd>` : '');
+    const addr = [l.area, l.city, l.state, l.pincode ? `PIN ${l.pincode}` : ''].filter(Boolean).map(esc).join(', ');
+    const remState = Number(l.opted_out) ? 'opted_out' : Number(l.reminders_paused) ? 'paused' : 'active';
+    return `<section class="qq-section" id="qqWsDetails"><h3>Customer details</h3>
+        <dl class="qq-ws-facts">
+          ${fact('Contact person', Number(l.name_missing) === 1 ? '<span class="enq-mreq" data-name-fact>Customer name not provided</span>' : esc(l.name || ''))}${fact('Company', esc(l.company || ''))}${fact('Phone', esc(l.phone || ''))}
+          ${fact('E-mail', l.email ? `<a href="mailto:${esc(l.email)}">${esc(l.email)}</a>` : '<span class="qq-next-muted">Not given</span>')}
+          ${fact('Address', `<span data-city-fact>${addr}${l.city ? '' : ' <span class="enq-mreq">City: Not provided</span>'}</span>`)}
+          ${fact('Machine asked about', esc([l.machine_type_label || l.product, l.machine_description && l.machine_description !== l.product ? `“${l.machine_description}”` : ''].filter(Boolean).join(' · ') || '—') + (MREQ[l.machine_requirement] ? ` <span class="enq-mreq" data-mreq>${esc(MREQ[l.machine_requirement])}</span>` : ''))}
+          ${fact('Enquiry', esc([l.id, l.source, l.created_at ? `received ${when(l.created_at)}` : ''].filter(Boolean).join(' · ')))}
+          ${fact('Given to you', l.assigned_at ? esc(when(l.assigned_at)) : '')}
+          ${fact('Assigned by', BASIS[l.assignment_basis] ? `<span class="enq-mreq is-info" data-basis-fact>${esc(BASIS[l.assignment_basis])}</span>` : '')}
+          ${fact('Coverage', l.coverage_mismatch ? `<span class="enq-mreq" data-coverage-fact>${esc(l.coverage_mismatch)}</span>` : '')}
+          ${fact('Notes', l.notes ? esc(String(l.notes).slice(0, 300)) : '')}
+          ${Number(l.is_export) ? fact('Export', esc(l.country || 'Yes')) : ''}
+        </dl>
+        <details class="qq-ws-fold" id="qqWsUpd"><summary>Correct the customer details</summary>
+          <form id="qqWsUpdF" class="qq-ws-form" novalidate>
+            ${Number(l.name_missing) === 1 ? '<label>Customer name<input name="name" maxlength="120" autocomplete="off"></label>' : ''}
+            <label>Company<input name="company" maxlength="160" value="${esc(l.company || '')}"></label>
+            <label>City<input name="city" maxlength="60" value="${esc(l.city || '')}" placeholder="City the customer is in"></label>
+            <label>Machine<select name="product"><option value="">Keep: ${esc(l.product || 'not set')}</option>${MACHINES.map((m) => `<option>${esc(m)}</option>`).join('')}</select></label>
+            <label>Machine in the customer's words<input name="machine_description" maxlength="500" value="${esc(l.machine_description || '')}"></label>
+            <label class="qq-fu-hot"><input type="checkbox" name="is_export" ${Number(l.is_export) ? 'checked' : ''}> Customer is outside India (export)</label>
+            <label>Country (for export)<input name="country" maxlength="60" value="${esc(l.country || '')}"></label>
+            <div class="qq-actions"><button type="submit" class="btn btn-primary btn-sm">Save details</button></div>
+            <p class="qq-hint">A new city may change which Sales Engineer covers the customer; your manager is told, the enquiry is not moved.</p>
+          </form></details>
+      </section>
+      <section class="qq-section" id="qqWsRem"><h3>Automatic reminders to this customer</h3>
+        <p class="qq-hint">The CRM sends this customer automatic reminders (for example about a quotation). Pause them if the customer asked you to.</p>
+        <p><b>${remState === 'opted_out' ? 'Stopped by the customer (they replied STOP). They cannot be restarted from here.' : remState === 'paused' ? 'Paused' : 'On'}</b>
+        ${remState === 'opted_out' ? '' : ` <button type="button" class="btn btn-ghost btn-sm" id="qqWsRemBtn">${remState === 'paused' ? 'Turn reminders back on' : 'Pause reminders'}</button>`}</p>
+      </section>
+      <section class="qq-section" id="qqWsSame"><h3>Same customer elsewhere</h3><div id="qqWsSameBody"><p class="qq-hint">Loading…</p></div></section>
+      <section class="qq-section" id="qqWsAfter"><h3>Service, AMC and spare parts</h3>
+        <p class="qq-hint">Choose what the customer needs. Each goes to the team that handles it; you see their reference at once.</p>
+        <div class="qq-ws-after-acts">
+          <button type="button" class="btn btn-ghost btn-sm" data-ws-svc="1">Machine problem or service visit <small>→ Service desk</small></button>
+          <button type="button" class="btn btn-ghost btn-sm" data-ref="amc">AMC (maintenance contract) <small>→ AMC Coordinator</small></button>
+          <button type="button" class="btn btn-ghost btn-sm" data-ref="spares">Spare parts to buy <small>→ Stores</small></button>
+        </div>
+        <form class="qq-ws-form" id="qqWsRefF" hidden><label><span id="qqWsRefTitle">Requirement</span> <small>(optional)</small><textarea name="requirement" rows="2" maxlength="1000" placeholder="What the customer asked for, if known"></textarea></label>
+          <div class="qq-actions"><button type="submit" class="btn btn-primary btn-sm">Send</button> <button type="button" class="qq-link" id="qqWsRefCancel">Cancel</button></div></form>
+        <div id="qqWsAfterHist"><p class="qq-hint">Loading AMC contracts and service complaints…</p></div>
+      </section>`;
+  }
+  async function loadCust() {
+    const l = st.lead; if (!l || !$('qqWsSameBody')) return;
+    const id = l.id; const enc = encodeURIComponent(id);
+    if (!st.cust || st.cust.leadId !== id) {
+      const [h, comp] = await Promise.all([api(`/leads/${enc}/customer-history`).catch((e) => ({ error: e.message })), api(`/service-complaints?lead_id=${enc}`).catch(() => null)]);
+      st.cust = { leadId: id, h, comp };
+    }
+    if (!st.lead || st.lead.id !== id) return;
+    const { h, comp } = st.cust;
+    const same = $('qqWsSameBody');
+    if (same) {
+      if (!h || h.error) same.innerHTML = `<p class="qq-msg warn">${esc((h && h.error) || 'Could not load.')} <button type="button" class="qq-link" id="qqWsSameRetry">Try again</button></p>`;
+      else {
+        const rel = (h.related || []);
+        same.innerHTML = `<p class="qq-hint">Other enquiries with the same phone number or GST number. They are never merged.</p>
+          ${rel.length ? `<ul class="qq-ws-list">${rel.map((r) => r.restricted ? `<li><b>${esc(r.id)}</b> <span class="qq-hint">handled by the ${esc(r.branch || r.state || 'another')} branch (outside your access)</span></li>`
+            : `<li><button type="button" class="qq-link" data-ws-open="${esc(r.id)}">${esc(r.id)}</button> ${esc(r.company || r.name || '')} · ${esc(String(r.status || '').replace(/_/g, ' '))}${r.owner_name ? ` · ${esc(r.owner_name)}` : ''} <small>(${esc(r.quotations)} quotations, ${esc(r.orders)} orders, ${esc(r.service_complaints)} service)</small></li>`).join('')}</ul>`
+            : '<p class="qq-empty">No other enquiries from this customer.</p>'}
+          ${(h.flags || []).length ? `<p class="qq-hint">Possible duplicates: ${h.flags.map((x) => `${esc(x.other_lead_id)} (${esc(String(x.status).replace('_', ' '))})`).join(', ')}. Inside Sales reviews these.</p>` : ''}
+          <form class="qq-ws-form qq-ws-inline" id="qqWsGstF"><label>GST number<input name="gst" maxlength="15" value="${esc(h.gst_number || '')}" placeholder="15-character GSTIN" style="text-transform:uppercase"></label><button type="submit" class="btn btn-ghost btn-sm">Save GST</button></form>`;
+      }
+    }
+    const after = $('qqWsAfterHist');
+    if (after) {
+      const amc = ((typeof cache !== 'undefined' && cache && cache.amc) || []).filter((a) => a.lead_id === id);
+      const comps = Array.isArray(comp) ? comp : [];
+      const open = comps.filter((c) => !['resolved', 'closed'].includes(c.status));
+      after.innerHTML = `<h4>AMC contracts</h4>${amc.length ? `<ul class="qq-ws-list">${amc.map((a) => `<li><b>${esc(a.id)}</b> ${esc(a.item || '')} · ends ${esc(a.expiry_date || '—')}${a.renewed_from_id ? ` · renewal of ${esc(a.renewed_from_id)}` : ''}</li>`).join('')}</ul>` : '<p class="qq-empty">No AMC contract.</p>'}
+        <h4>Service complaints</h4>${comp == null ? '<p class="qq-hint">Service complaints could not be loaded.</p>' : comps.length ? `<p class="qq-hint">${open.length ? `${open.length} open` : 'All resolved'}</p><ul class="qq-ws-list">${comps.slice(0, 8).map((c) => `<li><b>${esc(c.id)}</b> ${esc(String(c.status || '').replace(/_/g, ' '))} · ${esc(String(c.complaint || '').slice(0, 120))}${c.owner_name ? ` · ${esc(c.owner_name)}` : ''}</li>`).join('')}</ul>` : '<p class="qq-empty">No service complaints.</p>'}`;
+    }
+    wireCust();
+  }
+  function wireCust() {
+    const l = st.lead; const enc = encodeURIComponent(l.id);
+    const retry = $('qqWsSameRetry'); if (retry) retry.onclick = () => { st.cust = null; loadCust(); };
+    document.querySelectorAll('#qqWsPane-cust [data-ws-open]').forEach((b) => { b.onclick = () => {
+      if ((st.callStatus && !st.callSaved) || st.reqDirty || st.actDirty) { say('Save or close this customer first: there is unsaved work here.', 'warn'); return; }
+      openQuickCall(b.dataset.wsOpen, { tab: 'cust' }); }; });
+    const gf = $('qqWsGstF'); if (gf) gf.onsubmit = async (e) => {
+      e.preventDefault(); const btn = gf.querySelector('button'); btn.disabled = true;
+      try { const r = await api(`/leads/${enc}/gst`, { method: 'PATCH', body: { gst_number: gf.elements.gst.value.trim() } }); st.cust = null; await loadCust(); say(r.new_duplicate_flags ? `GST saved. ${r.new_duplicate_flags} possible duplicate(s) sent to Inside Sales to review.` : 'GST saved.', 'ok'); }
+      catch (er) { say(`${er.message || 'GST not saved.'} What you typed is kept: try again.`, 'error'); } finally { btn.disabled = false; }
+    };
+  }
+  function wireCustStatic() {
+    const l = st.lead; const enc = encodeURIComponent(l.id);
+    const uf = $('qqWsUpdF'); if (uf) uf.onsubmit = async (e) => {
+      e.preventDefault(); const f = uf.elements; const body = {}; const btn = uf.querySelector('[type=submit]');
+      if (f.product.value) body.product = f.product.value;
+      if (f.machine_description.value.trim() !== String(l.machine_description || '')) body.machine_description = f.machine_description.value.trim();
+      if (f.city.value.trim() && f.city.value.trim() !== String(l.city || '')) body.city = f.city.value.trim();
+      if (f.name && f.name.value.trim()) body.name = f.name.value.trim();
+      if (f.company.value.trim() !== String(l.company || '')) body.company = f.company.value.trim();
+      const exp = f.is_export.checked ? 1 : 0; const country = f.country.value.trim();
+      const expChanged = exp !== (Number(l.is_export) ? 1 : 0) || (exp && country !== String(l.country || ''));
+      if (!Object.keys(body).length && !expChanged) { say('Nothing changed.', 'warn'); return; }
+      btn.disabled = true; let note = '';
+      try {
+        if (Object.keys(body).length) { const r = await api(`/leads/${enc}/requirement-update`, { method: 'POST', body }); if (r && r.coverage_mismatch) note = ` Note: ${r.coverage_mismatch}`; }
+        if (expChanged) await api(`/leads/${enc}/export`, { method: 'PATCH', body: { is_export: exp, country: country || null } });
+        const fresh = await api(`/leads/${enc}`); Object.assign(st.lead, fresh.lead || fresh); st.cust = null;
+        rerender(); wsShow('cust'); say(`Details saved.${note}`, 'ok'); refreshNext();
+      } catch (er) { say(`${er.message || 'Not saved.'} What you typed is kept: correct it and save again.`, 'error'); }
+      finally { const b2 = uf.querySelector('[type=submit]'); if (b2) b2.disabled = false; }
+    };
+    const rb = $('qqWsRemBtn'); if (rb) rb.onclick = async () => {
+      const willPause = !Number(l.reminders_paused); rb.disabled = true;
+      try { const r = await api(`/leads/${enc}/reminders-pause`, { method: 'PATCH', body: { paused: willPause } }); l.reminders_paused = r.reminders_paused ? 1 : 0;
+        const c = ((typeof cache !== 'undefined' && cache && cache.leads) || []).find((x) => x.id === l.id); if (c) c.reminders_paused = l.reminders_paused;
+        rerender(); wsShow('cust'); say(willPause ? 'Automatic reminders to this customer are paused.' : 'Automatic reminders to this customer are on again.', 'ok'); }
+      catch (er) { say(er.message || 'Could not change the reminders.', 'error'); rb.disabled = false; }
+    };
+    const svc = document.querySelector('#qqWsAfter [data-ws-svc]'); if (svc) svc.onclick = () => { const s = $('qqServiceSection'); const o = $('qqServiceOpen'); if (o && $('qqServiceBox') && $('qqServiceBox').hidden) o.click(); if (s) s.scrollIntoView({ block: 'start' }); const t = $('qqSvcText'); if (t) t.focus(); };
+    const rf = $('qqWsRefF'); let refType = null;
+    document.querySelectorAll('#qqWsAfter [data-ref]').forEach((b) => { b.onclick = () => { refType = b.dataset.ref; rf.hidden = false; $('qqWsRefTitle').textContent = refType === 'amc' ? 'What AMC does the customer want?' : 'Which spare parts?'; rf.querySelector('textarea').focus(); }; });
+    const rc = $('qqWsRefCancel'); if (rc) rc.onclick = () => { rf.hidden = true; };
+    if (rf) rf.onsubmit = async (e) => {
+      e.preventDefault(); const btn = rf.querySelector('[type=submit]'); btn.disabled = true;
+      try { const r = await api(`/leads/${enc}/referral`, { method: 'POST', body: { type: refType, requirement: rf.elements.requirement.value.trim() } });
+        rf.elements.requirement.value = ''; rf.hidden = true;
+        say(`${r.duplicate ? 'Already sent earlier' : 'Sent'}: ${r.reference} → ${r.routed_to}${r.status ? ` (${r.status})` : ''}. They contact the customer.`, 'ok'); st.hist = null; refreshNext(); }
+      catch (er) { say(`${er.message || 'Not sent.'} What you typed is kept: try again.`, 'error'); } finally { btn.disabled = false; }
+    };
+  }
+
+  // ---- Documents tab (Batch 2): every file of this enquiry in one place, and the upload --------------------------
+  const DOC_KINDS = ['Customer purchase order (PO)', 'Drawing or specification', 'Photo of the site or product', 'Payment proof', 'Other'];
+  function docsPaneHtml() {
+    // 19 Dec 2026: Brochures & resources (common component public/js/resource-library-ui.js) above the enquiry's files.
+    return `${window.tpResources ? '<section class="qq-section rlib" id="qqRes" aria-label="Brochures and resources"></section>' : ''}<section class="qq-section"><h3>Documents</h3>
+      <p class="qq-hint">Quotations, purchase orders, payment proofs and files added by other teams appear here by themselves.</p>
+      <form class="qq-ws-form qq-ws-upload" id="qqDocF"><label>File<input type="file" id="qqDocFile"></label>
+        <label>What is it?<select id="qqDocCat">${DOC_KINDS.map((k) => `<option>${esc(k)}</option>`).join('')}</select></label>
+        <div class="qq-actions"><button type="submit" class="btn btn-primary btn-sm" id="qqDocUp">Upload</button></div>
+        <small class="qq-hint" id="qqDocPolicy"></small></form>
+      <div id="qqDocList"><p class="qq-hint">Loading…</p></div></section>`;
+  }
+  async function loadDocs(force) {
+    const box = $('qqDocList'); if (!box || !st.lead) return;
+    const id = st.lead.id;
+    if (force || !st.docs || st.docs.leadId !== id) {
+      try { st.docs = { leadId: id, data: await api(`/leads/${encodeURIComponent(id)}/documents`) }; }
+      catch (e) { box.innerHTML = `<p class="qq-msg warn">${esc(e.message || 'Could not load the documents.')} <button type="button" class="qq-link" id="qqDocRetry">Try again</button></p>`; $('qqDocRetry').onclick = () => loadDocs(true); return; }
+    }
+    if (!st.lead || st.lead.id !== id || !$('qqDocList')) return;
+    const d = st.docs.data || {};
+    const pol = $('qqDocPolicy'); if (pol && d.upload_policy) pol.textContent = `Allowed: ${d.upload_policy.allowed_extensions.join(', ')}. Up to ${Math.round(d.upload_policy.max_file_bytes / 1048576)} MB.`;
+    const groups = (d.groups || []).filter((g) => (g.files || []).length);
+    const list = $('qqDocList');
+    list.innerHTML = groups.length ? groups.map((g) => `<div class="qq-ws-docgrp"><h4>${esc(g.label)} <small>(${g.files.length})</small></h4>
+        <ul class="qq-ws-list">${g.files.map((f) => `<li><a href="${esc(f.download_url)}" target="_blank" rel="noopener">${esc(f.name)}</a> <small>${esc([f.uploaded_by_name, f.created_at ? when(f.created_at) : ''].filter(Boolean).join(' · '))}</small>
+          ${g.editable ? ` <button type="button" class="qq-link" data-doc-del="${esc(f.id)}" aria-label="Delete ${esc(f.name)}">Delete</button>` : ''}</li>`).join('')}</ul></div>`).join('')
+      : '<p class="qq-empty">No documents yet.</p>';
+    const tab = $('qqWsTab-docs'); const n = Number(d.total_files) || 0;
+    // The count follows every upload and delete (it used to stay at the first number).
+    if (tab) { const old = tab.querySelector('.qq-ws-badge'); if (old) old.remove(); if (n) tab.insertAdjacentHTML('beforeend', `<span class="qq-ws-badge" aria-label="${n} files">${n}</span>`); }
+    list.querySelectorAll('[data-doc-del]').forEach((b) => { b.onclick = async () => {
+      if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Press again to delete'; return; }
+      b.disabled = true;
+      try { await api(`/leads/${encodeURIComponent(id)}/documents/${encodeURIComponent(b.dataset.docDel)}`, { method: 'DELETE' }); say('Document deleted.', 'ok'); loadDocs(true); }
+      catch (e) { say(e.message || 'Could not delete the document.', 'error'); b.disabled = false; }
+    }; });
+  }
+  function wireDocs() {
+    const f = $('qqDocF'); if (!f) return;
+    f.onsubmit = async (e) => {
+      e.preventDefault(); const file = $('qqDocFile').files[0]; const btn = $('qqDocUp');
+      if (!file) { say('Choose a file first.', 'warn'); return; }
+      const form = new FormData(); form.append('file', file); form.append('category', $('qqDocCat').value);
+      btn.disabled = true; btn.textContent = 'Uploading…';
+      try { await api(`/leads/${encodeURIComponent(st.lead.id)}/documents`, { method: 'POST', body: form }); $('qqDocFile').value = ''; say(`Uploaded: ${file.name}.`, 'ok'); loadDocs(true); }
+      catch (er) { say(`${er.message || 'Upload failed.'} The file is still chosen: try again.`, 'error'); }
+      finally { btn.disabled = false; btn.textContent = 'Upload'; }
+    };
+  }
+
+  // ---- History tab (Batch 2): record a meeting, visit, e-mail, WhatsApp or note (calls are saved in the Call tab) ---
+  const ACT_TYPES = [['meeting', 'Meeting in person'], ['online_meeting', 'Online meeting'], ['visit', 'Field visit (your location is saved)'], ['email', 'E-mail'], ['whatsapp', 'WhatsApp message'], ['other', 'Other discussion'], ['note', 'Internal note (the customer never sees it)']];
+  const ACT_RESP = [['', 'Not recorded'], ['interested', 'Interested – wants to go ahead'], ['wants_quotation', 'Wants a quotation'], ['price_too_high', 'Price is too high'], ['technical_clarification', 'Needs a technical answer'], ['wants_demo', 'Wants a demonstration'], ['wants_site_visit', 'Wants a site visit'], ['needs_time', 'Needs time to decide'], ['management_discussion', 'Will discuss with their management'], ['not_interested', 'Not interested'], ['callback_requested', 'Asked to be called back'], ['other', 'Other']];
+  // The detail fields of the full enquiry window's activity form (same server fields), folded away as optional.
+  const ACT_MORE = [['purpose', 'purpose', 'Purpose of the discussion', 'e.g. Pricing discussion'], ['customer_requirements', 'customer_requirements', 'Customer requirements', 'e.g. 100 g pouch, 50 packs a minute'],
+    ['customer_questions', 'customer_questions', 'Customer questions', 'e.g. Can it run on three-phase power?'], ['objections', 'objections', 'Objections or concerns', 'e.g. Budget approval pending'],
+    ['agreed_next_steps', 'agreed_next_steps', 'Agreed next steps', 'e.g. Send the updated specification']];
+  const ACT_RESP_NEXT = { interested: 'Plan the next discussion', wants_quotation: 'Prepare quotation', price_too_high: 'Review price objection', technical_clarification: 'Answer technical question', wants_demo: 'Schedule a demonstration', wants_site_visit: 'Schedule a site visit', needs_time: 'Call back after the customer decides', management_discussion: 'Call after management discussion', not_interested: 'Close as lost with reason', unable_to_contact: 'Try contacting again', callback_requested: 'Call back at the requested time', other: 'Complete the next step in the remarks' };
+  const ACT_NEEDS_DATE = new Set(['price_too_high', 'technical_clarification', 'wants_demo', 'wants_site_visit', 'needs_time', 'management_discussion', 'callback_requested', 'other']);
+  function paintActivityForm() {
+    const box = $('qqActBox'); if (!box) return;
+    if (!st.actOpen) { box.innerHTML = '<button type="button" class="btn btn-ghost btn-sm" id="qqActOpen">+ Record a meeting, visit, e-mail or note</button>'; $('qqActOpen').onclick = () => { st.actOpen = true; paintActivityForm(); const t = $('qqActNotes'); if (t) t.focus(); }; return; }
+    const blocked = typeof isAgentBlocked === 'function' && isAgentBlocked();
+    if (blocked) { box.innerHTML = '<p class="qq-ws-locked">You are not checked in (or you are on a break), so nothing can be recorded now. Check in first.</p>'; return; }
+    const keep = st.actDraft || {};
+    box.innerHTML = `<form class="qq-ws-form" id="qqActF" novalidate>
+      <label>What was it?<select id="qqActType">${ACT_TYPES.map(([k, t]) => `<option value="${k}"${keep.type === k ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+      <label id="qqActDirL"${keep.type === 'note' ? ' hidden' : ''}>Who started it?<select id="qqActDir"><option value="outgoing">I contacted the customer</option><option value="incoming"${keep.dir === 'incoming' ? ' selected' : ''}>The customer contacted us</option></select></label>
+      <label>When<input type="datetime-local" id="qqActAt" value="${esc(keep.at || localInput(new Date()))}" max="${esc(localInput(new Date(Date.now() + 60000)))}"></label>
+      <label>Who did you speak with?<input id="qqActWho" maxlength="100" value="${esc(keep.who != null ? keep.who : (st.lead.name || ''))}"></label>
+      <label>What was discussed? <span class="qq-req">required</span><textarea id="qqActNotes" rows="3" maxlength="2000" placeholder="The important points">${esc(keep.notes || '')}</textarea></label>
+      <details class="qq-ws-fold" id="qqActDecide"${keep.resp || keep.rem || keep.next ? ' open' : ''}><summary>Customer's decision and next date <small>(optional)</small></summary>
+        <label>What did the customer decide?<select id="qqActResp">${ACT_RESP.map(([k, t]) => `<option value="${k}"${keep.resp === k ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+        <label>Reason or remarks<textarea id="qqActRemarks" rows="2" maxlength="1000">${esc(keep.rem || '')}</textarea></label>
+        <label>Next follow-up<input type="datetime-local" id="qqActNext" min="${esc(localInput(new Date()))}" value="${esc(keep.next || '')}"></label>
+      </details>
+      <details class="qq-ws-fold" id="qqActMore"${ACT_MORE.some(([k]) => keep[k]) ? ' open' : ''}><summary>More details: purpose, requirements, questions, objections <small>(optional)</small></summary>
+        ${ACT_MORE.map(([k, , label, ph]) => `<label>${esc(label)}<textarea id="qqAct_${k}" rows="2" maxlength="1000" placeholder="${esc(ph)}">${esc(keep[k] || '')}</textarea></label>`).join('')}
+      </details>
+      <label>Attachment <small>(optional)</small><input type="file" id="qqActFile" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt"></label>
+      <div class="qq-actions"><button type="submit" class="btn btn-primary btn-sm" id="qqActSave">Save</button> <button type="button" class="qq-link" id="qqActCancel">Cancel</button></div></form>`;
+    const f = $('qqActF');
+    // Everything typed is kept while the engineer moves between tabs (the form is repainted when History opens again).
+    const draft = () => { st.actDraft = { type: $('qqActType').value, dir: $('qqActDir').value, at: $('qqActAt').value, who: $('qqActWho').value, notes: $('qqActNotes').value,
+      resp: $('qqActResp').value, rem: $('qqActRemarks').value, next: $('qqActNext').value, ...Object.fromEntries(ACT_MORE.map(([k]) => [k, $(`qqAct_${k}`).value])) }; };
+    f.addEventListener('input', () => { st.actDirty = true; st.closeArmed = false; draft(); });
+    f.addEventListener('change', () => { $('qqActDirL').hidden = $('qqActType').value === 'note'; draft(); });
+    $('qqActCancel').onclick = () => { st.actOpen = false; st.actDirty = false; st.actDraft = null; paintActivityForm(); };
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const type = $('qqActType').value; const notes = $('qqActNotes').value.trim(); const resp = $('qqActResp').value; const rem = $('qqActRemarks').value.trim(); const nextAt = $('qqActNext').value;
+      if (notes.length < 3) { say('Write what was discussed (a few words are enough).', 'error'); $('qqActNotes').focus(); return; }
+      if ((resp === 'other' || resp === 'not_interested') && rem.length < 3) { say('Add the customer\'s reason for this decision.', 'error'); f.querySelector('details').open = true; $('qqActRemarks').focus(); return; }
+      const more = Object.fromEntries(ACT_MORE.map(([k]) => [k, $(`qqAct_${k}`).value.trim()]));
+      if (resp === 'technical_clarification' && rem.length < 3 && more.customer_questions.length < 3) { say('Write the technical question the customer asked (in remarks or under More details).', 'error'); f.querySelector('#qqActDecide').open = true; $('qqActRemarks').focus(); return; }
+      if (resp === 'price_too_high' && rem.length < 3 && more.objections.length < 3) { say('Write why the customer feels the price is too high.', 'error'); f.querySelector('#qqActDecide').open = true; $('qqActRemarks').focus(); return; }
+      if (ACT_NEEDS_DATE.has(resp) && !nextAt) { say('Choose the date of the next follow-up for this decision.', 'error'); f.querySelector('details').open = true; $('qqActNext').focus(); return; }
+      const btn = $('qqActSave'); if (btn.disabled) return; btn.disabled = true; btn.textContent = 'Saving…';
+      const send = async (loc) => {
+        const form = new FormData(); form.append('type', type); form.append('notes', notes); form.append('direction', type === 'note' ? 'outgoing' : $('qqActDir').value);
+        ACT_MORE.forEach(([k, field]) => { if (more[k]) form.append(field, more[k]); });
+        if (resp && ACT_RESP_NEXT[resp]) form.append('response_next_action', ACT_RESP_NEXT[resp]);
+        const at = $('qqActAt').value; if (at) form.append('communication_at', at);
+        const who = $('qqActWho').value.trim(); if (who) form.append('contact_name', who);
+        if (resp) form.append('customer_response', resp); if (rem) form.append('response_remarks', rem); if (nextAt) form.append('next_followup_at', nextAt);
+        const file = $('qqActFile').files[0]; if (file) form.append('photo', file);
+        if (loc && loc.lat != null) { form.append('gps_lat', loc.lat); form.append('gps_lng', loc.lng); }
+        try {
+          await api(`/leads/${encodeURIComponent(st.lead.id)}/actions`, { method: 'POST', body: form });
+          st.actOpen = false; st.actDirty = false; st.actDraft = null; st.hist = null; paintActivityForm(); wsLoadHistory(); refreshNext();
+          say(`${(ACT_TYPES.find(([k]) => k === type) || [null, 'Activity'])[1].replace(/ \(.*\)$/, '')} saved. It is in the history below.`, 'ok');
+        } catch (er) { say(`${er.message || 'Not saved.'} What you typed is kept: try again.`, 'error'); const b2 = $('qqActSave'); if (b2) { b2.disabled = false; b2.textContent = 'Save'; } }
+      };
+      if (type === 'visit' && typeof withGps === 'function') withGps(send); else send({});
+    };
+  }
   function wsReqNoteHtml() {
     const done = hasSavedCustomerRequirement() || (window.ReqStep && window.ReqStep.filled && window.ReqStep.filled(`qq:${st.lead.id}`));
     return `<div class="qq-ws-reqnote ${done ? 'ok' : 'todo'}" role="note"><span>${done ? '✓ The customer requirement is on file.' : st.outcome === 'quote'
@@ -739,16 +1091,27 @@
       b.setAttribute('aria-selected', String(t === k)); b.tabIndex = t === k ? 0 : -1; p.hidden = t !== k;
     });
     const panes = $('qqWsPanes'); if (panes) panes.scrollTop = 0;
-    if (k === 'hist') wsLoadHistory();
+    if (k === 'hist') { wsLoadHistory(); paintActivityForm(); }
+    if (k === 'cust') loadCust();
+    if (k === 'docs') { loadDocs(); mountRes(); }
+  }
+  function mountRes() {
+    const el = $('qqRes'); if (!el || !st.lead || !window.tpResources) return;
+    if (el.dataset.lead === st.lead.id && el.childElementCount) return; // already shown for this customer
+    el.dataset.lead = st.lead.id;
+    window.tpResources.mount(el, { leadId: st.lead.id, say, onChange: () => { st.hist = null; refreshNext(); } });
+    // 21 Dec 2026 (D7): the enquiry's demonstrations under the shared documents.
+    if (window.tpDemos) { let dm = $('qqDemos'); if (!dm) { dm = document.createElement('div'); dm.id = 'qqDemos'; el.after(dm); } window.tpDemos.mount(dm, { leadId: st.lead.id }); }
   }
   // After the call is saved: the next place to work. Returns true when the workspace stays open.
   function wsAfterSave(o, failed, reqLater) {
+    refreshNext();
     if (reqLater || o === 'requirement') { wsShow('req'); say(reqLater ? 'Call saved. Now enter the customer requirement here and press “Save requirement”.' : 'Call and requirement saved.', 'ok'); return true; }
     if (o === 'quote' || o === 'cost_high') { wsShow('sales'); const q = $('qqQuoteSection'); if (q) q.scrollIntoView({ block: 'start' }); return true; }
     if (failed) return false;
     // AMC / spares next step (brief §4.4 / §4.6): the existing request flows, not a new AMC workflow.
     if (o === 'amc_spares' || o === 'amc_service') {
-      wsShow('sales'); const open = $('qqServiceOpen'); if (open && $('qqServiceBox') && $('qqServiceBox').hidden) open.click();
+      wsShow('cust'); const open = $('qqServiceOpen'); if (open && $('qqServiceBox') && $('qqServiceBox').hidden) open.click();
       const t = $('qqSvcType'); if (t) t.value = o === 'amc_spares' ? 'spare' : 'service';
       const s = $('qqServiceSection'); if (s) s.scrollIntoView({ block: 'start' });
       say(`Call saved. Next: raise the ${o === 'amc_spares' ? 'spare-part' : 'service'} request below; it goes to the Service team.`, 'ok'); return true;
@@ -767,16 +1130,36 @@
         ${cell('Still to collect', collect, 'outstanding − awaiting verification', collect ? 'due' : 'ok')}</div>
       <p class="qq-hint">You report a payment the customer made; Accounts verifies it before it counts as received.</p></section>`;
   }
+  // Orders of this enquiry (Batch 2): same read-only approval chips as the full enquiry window, plus its
+  // "Technical handoff" form (openOrderTechnicalHandoff in app.js). Approve / reject stays with Production.
+  const WS_APPROVALS = [['technical_questionnaire', 'Questionnaire'], ['machine_approval', 'Machine'], ['layout_approval', 'Layout'], ['utility_confirmation', 'Utilities'],
+    ['drawing_approval', 'Drawing'], ['customer_signoff', 'Customer sign-off'], ['engineering_freeze', 'Engineering freeze']];
+  function wsOrders() { const id = st.lead && st.lead.id; return ((typeof cache !== 'undefined' && cache && cache.orders) || []).filter((o) => o.lead_id === id); }
+  function wsOrdersHtml() {
+    const rows = wsOrders(); if (!rows.length) return '';
+    const handoff = typeof window.openOrderTechnicalHandoff === 'function';
+    return `<section class="qq-section qq-ws-orders" id="qqWsOrders"><h3>Orders</h3>
+      <p class="qq-hint">Production approves each technical step; you see where the order stands and can fill the technical handoff.</p>
+      <ul class="qq-ws-list">${rows.map((o) => `<li data-ws-order="${esc(o.id)}"><b>${esc(o.id)}</b> ${esc(o.item || '')} · ${inr(o.amount)} · ${esc(o.stage || '')}
+        ${handoff ? ` <button type="button" class="btn btn-ghost btn-sm" data-ws-handoff="${esc(o.id)}">Technical handoff</button>` : ''}
+        <div class="qq-ws-chips" data-ws-appr="${esc(o.id)}"><small class="qq-hint">Loading the technical approval steps…</small></div></li>`).join('')}</ul></section>`;
+  }
+  function wireWsOrders() {
+    document.querySelectorAll('#qqWsOrders [data-ws-handoff]').forEach((b) => { b.onclick = () => window.openOrderTechnicalHandoff(b.dataset.wsHandoff); });
+    document.querySelectorAll('#qqWsOrders [data-ws-appr]').forEach(async (el) => {
+      let a; try { a = await api(`/orders/${encodeURIComponent(el.dataset.wsAppr)}/approvals`); } catch (_) { el.innerHTML = '<small class="qq-hint">The technical approval steps could not be loaded.</small>'; return; }
+      if (!el.isConnected) return;
+      el.innerHTML = `${a.production_ready ? '<span class="qq-apr ok">Production ready</span>' : ''}${WS_APPROVALS.map(([k, label]) => { const s = (a[k] && a[k].status) || 'pending';
+        return `<span class="qq-apr ${s === 'approved' ? 'ok' : s === 'rejected' ? 'bad' : 'wait'}">${esc(label)}: ${esc(s.replace(/_/g, ' '))}</span>`; }).join('')}`;
+    });
+  }
   function wsContextHtml() {
     const l = st.lead || {};
     const amc = st.context === 'amc' ? `<div class="qq-ws-ctx amc" role="note"><b>AMC task</b><span>${esc(st.contextNote || 'AMC follow-up for this customer')}</span>
       <button type="button" class="qq-link" data-ws-nav="amcspares">Open AMC &amp; spares</button></div>` : '';
-    const reqDone = hasSavedCustomerRequirement();
-    const live = (st.quotes || []).filter((q) => !['lost', 'expired', 'rejected'].includes(q.status));
+    // The Requirement and Sales tabs already carry their own mark and count, so they are not repeated here (19 Dec 2026).
     const chips = `<div class="qq-ws-onfile" aria-label="What is on file">
-      <button type="button" class="qq-ws-chip ${reqDone ? 'ok' : 'todo'}" data-ws-go="req">Requirement: ${reqDone ? 'on file' : 'not entered'}</button>
-      <button type="button" class="qq-ws-chip ${live.length ? 'ok' : ''}" data-ws-go="sales">Quotations: ${live.length}</button>
-      ${hasOrder() ? `<button type="button" class="qq-ws-chip ${cardMode() === 'payment' ? 'due' : 'ok'}" data-ws-go="sales">${cardMode() === 'payment' ? 'Payment due' : 'Fully paid'}</button>` : ''}
+      ${hasOrder() && !/payment due|paid/i.test((l.pipeline && l.pipeline.stage_name) || '') ? `<button type="button" class="qq-ws-chip ${cardMode() === 'payment' ? 'due' : 'ok'}" data-ws-go="sales">${cardMode() === 'payment' ? 'Payment due' : 'Fully paid'}</button>` : ''}
       ${l.callback_at ? `<span class="qq-ws-chip">Next call: ${esc(new Date(Number(l.callback_at)).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}</span>` : ''}</div>`;
     return `<div class="qq-ws-ctxwrap">${amc}${chips}</div>`;
   }
@@ -790,13 +1173,13 @@
     // Header: stage + temperature chips, Call and WhatsApp side by side.
     const l = st.lead; const p = l.pipeline || {};
     const temp = st.score && st.score.band ? { hot: 'Hot', warm: 'Warm', cold: 'Cold' }[st.score.band] : '';
-    head.insertAdjacentHTML('beforeend', `<div class="qq-ws-meta"><span class="qq-ws-stage">${esc(p.stage_name || l.status || '')}</span>${temp ? `<span class="qq-ws-temp ${esc(st.score.band)}">${esc(temp)}</span>` : ''}</div>`);
+    head.querySelector('h2').insertAdjacentHTML('afterend', `<div class="qq-ws-meta"><span class="qq-ws-stage">${esc(p.stage_name || l.status || '')}</span>${temp ? `<span class="qq-ws-temp ${esc(st.score.band)}" title="${esc(`Score ${st.score.score}${(st.score.reasons || []).length ? `: ${st.score.reasons.join('; ')}` : ''}`)}">${esc(temp)}</span>` : ''}</div>`);
     const phone = body.querySelector('.qq-phone');
     const acts = document.createElement('div'); acts.className = 'qq-ws-acts'; head.appendChild(acts);
     if (phone) acts.appendChild(phone);
     const blocked = typeof isAgentBlocked === 'function' && isAgentBlocked();
     const ph = String(l.phone || '').replace(/\D/g, '').replace(/^0+/, '');
-    if (ph && !blocked) acts.insertAdjacentHTML('beforeend', `<a class="btn btn-ghost btn-sm qq-ws-wa" href="https://wa.me/${ph.length === 10 ? `91${ph}` : ph}" target="_blank" rel="noopener" aria-label="WhatsApp ${esc(l.name || 'the customer')}">WhatsApp</a>`);
+    if (ph && !blocked && l.disposition !== 'wrong_number') acts.insertAdjacentHTML('beforeend', `<a class="btn btn-ghost btn-sm qq-ws-wa" href="https://wa.me/${ph.length === 10 ? `91${ph}` : ph}" target="_blank" rel="noopener" aria-label="WhatsApp ${esc(l.name || 'the customer')}">WhatsApp</a>`);
     const ci = $('qqCheckIn');
     if (ci) ci.onclick = async () => {
       ci.disabled = true;
@@ -813,6 +1196,7 @@
     const panes = document.createElement('div'); panes.className = 'qq-ws-panes'; panes.id = 'qqWsPanes';
     panes.innerHTML = WS_TABS.map(([k]) => `<section class="qq-ws-pane" role="tabpanel" id="qqWsPane-${k}" aria-labelledby="qqWsTab-${k}" tabindex="0" hidden></section>`).join('');
     head.after(tabs); tabs.after(panes);
+    const nh = nextHtml(); if (nh) { tabs.insertAdjacentHTML('beforebegin', nh); wireNext(); }
     const msg = $('qqMsg'); if (msg) tabs.after(msg);
     const P = (k) => $(`qqWsPane-${k}`);
     const mv = (k, ...ids) => ids.forEach((id) => { const el = $(id); if (el) P(k).appendChild(el); });
@@ -820,7 +1204,9 @@
     P('call').insertAdjacentHTML('beforeend', wsContextHtml());
     mv('call', 'qqLastCall', 'qqCallSection');
     const pick = $('qqPick'); const back = $('qqPickBack'); if (back) back.remove();
-    if (pick) { pick.removeAttribute('aria-modal'); pick.setAttribute('role', 'region'); pick.classList.add('qq-pick-inline'); $('qqCallSection').after(pick); }
+    if (pick) { pick.removeAttribute('aria-modal'); pick.setAttribute('role', 'region'); pick.classList.add('qq-pick-inline'); $('qqCallSection').after(pick); $('qqCallSection').classList.add('qq-flow-on'); }
+    // Step 3 asks for what the CRM needs first (the date), then the remarks, then the optional decision.
+    const cbBox = $('qqCallbackBox'); const rem = $('qqRemarks') && $('qqRemarks').closest('.qq-field'); if (cbBox && rem) rem.before(cbBox);
     // While the outcome list is open below, the card above shows no second "choose" button and no Save (one action at a time).
     if (pick && st.pickStep !== 'details') $('qqCallSection').querySelectorAll('.qq-save-bar, [data-pick-open]').forEach((el) => { el.hidden = true; });
     const saveBar = body.querySelector('.qq-save-bar');
@@ -880,7 +1266,7 @@
         if (window.ReqStep && window.ReqStep.sync) window.ReqStep.sync(key, $('qqReq'));
         if (!window.ReqStep || !window.ReqStep.filled(key)) return say('Fill at least the product type, pack size, output or the model the customer asked for.', 'error');
         b.disabled = true;
-        try { await window.ReqStep.save(key, st.lead.id); st.reqDirty = false; await refreshTechnicalSnapshot(); st.reqSheetFor = null; await loadReqLine(); rerender(); say('Requirement saved. A quotation and a sales visit can now use it.', 'ok'); }
+        try { await window.ReqStep.save(key, st.lead.id); st.reqDirty = false; await refreshTechnicalSnapshot(); st.reqSheetFor = null; await loadReqLine(); rerender(); say('Requirement saved. A quotation and a sales visit can now use it.', 'ok'); refreshNext(); }
         catch (e) { say(e.message || 'Could not save the requirement. What you entered is kept: try again.', 'error'); }
         finally { const b2 = $('qqWsReqSave'); if (b2) b2.disabled = false; }
       };
@@ -889,7 +1275,9 @@
     P('sales').insertAdjacentHTML('beforeend', '<div class="qq-ws-head"><h3>Sales stage</h3></div>');
     mv('sales', 'qqPath');
     P('sales').insertAdjacentHTML('beforeend', wsPaySummaryHtml());
-    mv('sales', 'qqPay', 'qqQuotes', 'qqQuoteSection', 'qqFieldSection', 'qqLoc', 'qqServiceSection');
+    mv('sales', 'qqPay', 'qqQuotes', 'qqQuoteSection', 'qqFieldSection', 'qqLoc');
+    // Orders (Batch 2): what the full enquiry window showed - technical approval progress and the technical handoff
+    { const oh = wsOrdersHtml(); const qs = $('qqQuotes'); if (oh && qs) { qs.insertAdjacentHTML('afterend', oh); wireWsOrders(); } }
     ['qqQuotes', 'qqQuoteSection', 'qqFieldSection', 'qqServiceSection'].forEach((id) => { const el = $(id); if (el) el.classList.remove('qq-off'); });
     P('sales').querySelectorAll('h3').forEach((h) => { h.textContent = h.textContent.replace(/^\s*\d+\.\s*/, ''); });
     P('sales').querySelectorAll('[data-pay-order]').forEach((b) => { if (/Record payment/.test(b.textContent)) b.textContent = 'Report payment'; });
@@ -897,8 +1285,16 @@
     P('sales').querySelectorAll('.qq-pay-state, .qq-path-info, .qq-path-next').forEach((el) => {
       el.childNodes.forEach((n) => { if (n.nodeType === 3) n.textContent = n.textContent.replace(/ received/g, ' verified').replace(/press "Record payment"/g, 'press "Report payment"'); });
     });
+    // Customer (Batch 2): details, reminders, same customer elsewhere, service / AMC / spares (the service form moves here)
+    P('cust').innerHTML = custPaneHtml();
+    const svcSec = $('qqServiceSection'); if (svcSec) { svcSec.classList.remove('qq-off'); const h = svcSec.querySelector('h3'); if (h) h.textContent = 'Machine problem or service visit'; $('qqWsAfterHist').before(svcSec); }
+    const svcOpen = $('qqServiceOpen'); if (svcOpen) svcOpen.hidden = true;
+    const svcBox = $('qqServiceBox'); if (svcBox && svcSec) { svcSec.hidden = svcBox.hidden; const ob = $('qqServiceOpen'); if (ob) { const oc = ob.onclick; ob.onclick = (ev) => { svcSec.hidden = false; if (oc) oc.call(ob, ev); }; } }
+    wireCustStatic();
+    // Documents (Batch 2)
+    P('docs').innerHTML = docsPaneHtml(); wireDocs(); loadDocs(); // the Documents count is right as soon as the window opens (it is loaded once per customer)
     // History
-    P('hist').innerHTML = '<div class="qq-ws-head"><h3>History</h3></div><div id="qqWsHist"><p class="qq-hint">Loading the history…</p></div>';
+    P('hist').innerHTML = '<div class="qq-ws-head"><h3>History</h3></div><div id="qqActBox" class="qq-ws-actbox"></div><div id="qqWsHist"><p class="qq-hint">Loading the history…</p></div>';
     // Wiring
     tabs.querySelectorAll('[data-ws-tab]').forEach((b) => { b.onclick = () => wsShow(b.dataset.wsTab); });
     tabs.onkeydown = (e) => {
@@ -910,9 +1306,58 @@
     body.querySelectorAll('[data-ws-go]').forEach((b) => { b.onclick = () => wsShow(b.dataset.wsGo); });
     body.querySelectorAll('[data-ws-nav]').forEach((b) => { b.onclick = () => { close(); const n = document.querySelector(`#seNavList .nav-item[data-view="${b.dataset.wsNav}"]`) || document.querySelector(`.nav-item[data-view="${b.dataset.wsNav}"]`); if (n) n.click(); }; });
     // Context-aware opening: a new enquiry / call opens on the call; a payment task on Sales; an explicit tab wins.
-    const first = st.wsTab || (st.context === 'payment' || st.context === 'quote' ? 'sales' : 'call');
+    const nextTab = st.next && !st.next.failed && st.next.enabled !== false && st.next.now ? st.next.now.tab : null;
+    const first = st.wsTab || (st.callStatus ? 'call' : null) || (st.context === 'payment' || st.context === 'quote' ? 'sales' : null) || nextTab || 'call';
     st.hist = st.hist && st.hist.leadId === st.lead.id ? st.hist : null;
     wsShow(first);
+    wsDealer();
+  }
+  // ---- Dealer requests (23 Dec 2026, dealer brief F) -------------------------------------------------------------------
+  // When the enquiry came from (or is shared with) a dealer: what the dealer is waiting for sits on top of the workspace
+  // (reply in place, or prepare the quotation), the dealer's quotation requests are listed on the Sales tab and the
+  // conversation is in History. GET /api/dealer-admin/lead/:id; replies use the existing POST /api/dealer-admin/messages,
+  // which still checks that this person answers that message. Loaded once per customer, again after a minute or a reply.
+  async function dealerView(id, fresh) {
+    const c = st.dealerView;
+    if (!fresh && c && c.leadId === id && Date.now() - c.at < 60000) return c.data;
+    const data = await api(`/dealer-admin/lead/${encodeURIComponent(id)}`).catch(() => null);
+    st.dealerView = { leadId: id, at: Date.now(), data }; return data;
+  }
+  async function wsDealer(fresh) {
+    if (!st.lead) return; const id = st.lead.id;
+    const v = await dealerView(id, fresh);
+    if (!st.lead || st.lead.id !== id) return;
+    const tabs = document.querySelector('#qqBody .qq-ws-tabs'); const sales = $('qqWsPane-sales');
+    const old = $('qqDealerCard'); if (old) old.remove(); const oldQ = $('qqWsDealerQuotes'); if (oldQ) oldQ.remove();
+    if (!v || !v.linked || !tabs) return;
+    const openQ = v.quote_requests.filter((r) => r.open);
+    const since = (ms) => (ms ? ` · since ${esc(when(ms))}` : '');
+    if (v.pending.length || openQ.length) {
+      tabs.insertAdjacentHTML('beforebegin', `<section class="qq-dealer" id="qqDealerCard" aria-label="Dealer requests waiting" role="region">
+        <div class="qq-dealer-h"><b>${v.pending.length + openQ.length === 1 ? 'A dealer is waiting for you' : `Dealers are waiting for you (${v.pending.length + openQ.length})`}</b></div>
+        ${openQ.map((r) => `<div class="qq-dealer-row"><div><b>${esc(r.dealer)}</b> asked for a quotation${since(r.requested_at)}${r.notes ? `<div class="qq-hint">${esc(r.notes)}</div>` : ''}<div class="qq-hint">${esc(r.label)}</div></div>
+          <button type="button" class="btn btn-primary btn-sm" data-dlr-quote="${esc(r.id)}">Prepare quotation</button></div>`).join('')}
+        ${v.pending.map((m) => `<div class="qq-dealer-row"><div><b>${esc(m.dealer)}</b> · ${esc(m.kind_label)}${m.entity_type !== 'enquiry' ? ` on ${esc(m.entity_type)} ${esc(m.entity_id)}` : ''}${since(m.created_at)}<div class="qq-dealer-msg">${esc(m.body || '')}</div>
+          ${m.can_reply ? `<div class="qq-dealer-reply" hidden data-dlr-box="${m.id}"><label class="qq-hint" for="qqDlrTxt${m.id}">Your reply to ${esc(m.dealer)}</label><textarea id="qqDlrTxt${m.id}" rows="2" maxlength="2000"></textarea>
+            <button type="button" class="btn btn-primary btn-sm" data-dlr-send="${m.id}">Send reply</button> <span class="qq-hint" role="status" data-dlr-st="${m.id}"></span></div>` : '<div class="qq-hint">Answered by another team.</div>'}</div>
+          ${m.can_reply ? `<button type="button" class="btn btn-ghost btn-sm" data-dlr-reply="${m.id}">Reply</button>` : ''}</div>`).join('')}
+      </section>`);
+    }
+    if (sales && v.quote_requests.length) {
+      sales.insertAdjacentHTML('afterbegin', `<div class="qq-ws-head" id="qqWsDealerQuotes"><h3>Dealer quotation requests</h3>${v.quote_requests.map((r) => `<p class="qq-dealer-line"><b>${esc(r.id)}</b> · ${esc(r.dealer)} · ${esc(r.label)}${since(r.requested_at)}${r.notes ? `<br><span class="qq-hint">${esc(r.notes)}</span>` : ''}</p>`).join('')}</div>`);
+    }
+    const card = $('qqDealerCard'); if (!card) return;
+    card.querySelectorAll('[data-dlr-quote]').forEach((b) => { b.onclick = () => goNext('quote'); });
+    card.querySelectorAll('[data-dlr-reply]').forEach((b) => { b.onclick = () => { const box = card.querySelector(`[data-dlr-box="${b.dataset.dlrReply}"]`); if (box) { box.hidden = false; b.hidden = true; const t = box.querySelector('textarea'); if (t) t.focus(); } }; });
+    card.querySelectorAll('[data-dlr-send]').forEach((b) => {
+      b.onclick = async () => {
+        const mid = b.dataset.dlrSend; const t = $(`qqDlrTxt${mid}`); const out = card.querySelector(`[data-dlr-st="${mid}"]`);
+        const text = String((t && t.value) || '').trim(); if (text.length < 2) { if (out) out.textContent = 'Write the reply first.'; return; }
+        b.disabled = true; if (out) out.textContent = 'Sending…';
+        try { await api('/dealer-admin/messages', { method: 'POST', body: { parent_id: Number(mid), body: text } }); st.hist = null; await wsDealer(true); if (st.wsTab === 'hist') wsLoadHistory(); }
+        catch (e) { b.disabled = false; if (out) out.textContent = (e && e.message) || 'Could not send the reply.'; }
+      };
+    });
   }
   // History: one timeline from the existing records (calls and messages, quotations, orders and payments, visits,
   // activity events). Read-only; nothing is recorded by opening it.
@@ -922,21 +1367,75 @@
     if (!st.hist || st.hist.leadId !== id) {
       st.hist = { leadId: id, items: null };
       const enc = encodeURIComponent(id);
-      const [calls, act, fv] = await Promise.all([
-        api(`/leads/${enc}/calls`).catch(() => null), api(`/leads/${enc}/activity`).catch(() => null), api(`/leads/${enc}/factory-visits`).catch(() => null)]);
+      const [calls, acts, act, fv, dv] = await Promise.all([
+        api(`/leads/${enc}/calls`).catch(() => null), api(`/leads/${enc}/actions`).catch(() => null), api(`/leads/${enc}/activity`).catch(() => null), api(`/leads/${enc}/factory-visits`).catch(() => null),
+        dealerView(id)]);
       if (!st.lead || st.lead.id !== id) return;
       const items = [];
-      ((calls && calls.calls) || []).forEach((c) => items.push({ at: Number(c.created_at), kind: c.type === 'visit' || c.type === 'meeting' ? 'visits' : 'calls',
+      // Batch 2: every recorded activity (online meetings, other discussions and internal notes too) with all its details;
+      // the calls list is only used for the call-outcome names. If the full list fails, the calls list is shown as before.
+      const outcome = new Map(((calls && calls.calls) || []).map((c) => [String(c.id), c.outcome]));
+      if (Array.isArray(acts)) acts.forEach((a) => items.push(histActItem(a, outcome.get(String(a.id)))));
+      else ((calls && calls.calls) || []).forEach((c) => items.push({ at: Number(c.created_at), kind: c.type === 'visit' || c.type === 'meeting' ? 'visits' : 'calls',
         title: `${c.type === 'whatsapp' ? 'WhatsApp' : c.type === 'email' ? 'E-mail' : c.type === 'visit' ? 'Visit' : c.type === 'meeting' ? 'Meeting' : 'Call'}${c.outcome ? ` · ${c.outcome}` : ''}`, sub: c.notes || '', by: c.by_name || '' }));
-      (st.quotes || []).forEach((q) => items.push({ at: Number(q.created_at), kind: 'quotes', title: `Quotation ${q.id} · ${String(q.status || '').replace(/_/g, ' ')}${q.approval_status && q.approval_status !== 'none' ? ` · approval ${String(q.approval_status).replace(/_/g, ' ')}` : ''}`, sub: q.amount ? `Amount ${q.amount}` : '', by: '' }));
+      (st.quotes || []).forEach((q) => items.push({ at: Number(q.created_at), kind: 'quotes', title: `Quotation ${q.id} · ${String(q.status || '').replace(/_/g, ' ')}${q.approval_status && q.approval_status !== 'none' ? ` · approval ${String(q.approval_status).replace(/_/g, ' ')}` : ''}`, sub: q.amount ? `Amount ${inr(q.amount)}` : '', by: '' }));
       (((st.lead.pipeline || {}).payment || {}).orders || []).forEach((o) => items.push({ at: Number(o.last_paid_at) || 0, undated: !Number(o.last_paid_at), kind: 'orders', title: `Order ${o.id} · ${o.stage || ''}`, sub: o.payable > 0 ? `${inr(o.received)} verified of ${inr(o.payable)}${o.awaiting > 0 ? ` · ${inr(o.awaiting)} awaiting verification` : ''}` : '', by: '' }));
       ((fv && (fv.visits || fv.factory_visits)) || []).forEach((v) => items.push({ at: Number(v.created_at) || Date.parse(v.visit_date) || 0, kind: 'visits', title: `${v.place === 'branch' ? 'Office visit' : 'Factory visit'} · ${v.visit_date || ''} ${v.status ? `· ${v.status}` : ''}`, sub: v.purpose || '', by: '' }));
       const SKIP = new Set(['viewed', 'contact_attempted']); // a view is not history; a contact attempt is the call above
-      ((act && act.events) || []).filter((e) => !SKIP.has(e.event_type)).forEach((e) => items.push({ at: Number(e.created_at), kind: 'other', title: String(e.event_type || 'Activity').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()), sub: e.notes || '', by: e.user_name || '' }));
+      const DUP = new Set(['customer_responded', 'follow_up_scheduled', 'contact_attempted']); // already shown in the call / meeting entry
+      const actTimes = items.filter((x) => x.kind === 'calls' || x.kind === 'visits' || x.kind === 'other').map((x) => x.at);
+      ((act && act.events) || []).filter((e) => !SKIP.has(e.event_type) && !(DUP.has(e.event_type) && actTimes.some((t) => Math.abs(Number(e.created_at) - t) < 3 * 60000))).forEach((e) => items.push({ at: Number(e.created_at), kind: 'other', title: String(e.event_type || 'Activity').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()), sub: e.notes || '', by: e.user_name || '' }));
+      // 23 Dec 2026 (dealer brief F): the conversation with the dealer on this enquiry, its quotations and orders.
+      ((dv && dv.history) || []).forEach((m) => items.push({ at: Number(m.created_at), kind: 'other', title: `${m.from_dealer ? `Dealer ${m.dealer}` : `${m.author} to dealer ${m.dealer}`} · ${m.kind_label}`, sub: `${m.body || ''}${m.entity_type !== 'enquiry' ? ` (${m.entity_type} ${m.entity_id})` : ''}` }));
+      ((dv && dv.quote_requests) || []).forEach((r) => items.push({ at: Number(r.requested_at), kind: 'quotes', title: `Dealer ${r.dealer} asked for a quotation · ${r.label}`, sub: r.notes || '' }));
       st.hist.items = items.filter((x) => x.at > 0 || x.undated).sort((a, b) => (b.at || 0) - (a.at || 0));
-      st.hist.failed = !calls && !act;
+      st.hist.failed = !calls && !acts && !act;
     }
     wsPaintHistory();
+  }
+  const HIST_TYPE = { call: 'Call', whatsapp: 'WhatsApp', email: 'E-mail', visit: 'Visit', meeting: 'Meeting', online_meeting: 'Online meeting', other: 'Other discussion', note: 'Internal note', resource_shared: 'Brochure / resource shared' };
+  function histActItem(a, outcomeLabel) {
+    const kind = ['call', 'whatsapp', 'email'].includes(a.type) ? 'calls' : ['visit', 'meeting', 'online_meeting'].includes(a.type) ? 'visits' : 'other';
+    const det = [['Spoke with', a.contact_name], ['Purpose', a.purpose], ['Requirements', a.customer_requirements], ['Questions', a.customer_questions], ['Objections', a.objections], ['Agreed next steps', a.agreed_next_steps],
+      ['Next follow-up', a.next_followup_at ? new Date(Number(a.next_followup_at) || a.next_followup_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '']].filter(([, v]) => v);
+    const respLabel = a.customer_response ? ((ACT_RESP.find(([k]) => k === a.customer_response) || [])[1] || String(a.customer_response).replace(/_/g, ' ')) : '';
+    return { at: Number(a.communication_at) || Number(a.created_at), kind, title: `${HIST_TYPE[a.type] || String(a.type || 'Activity').replace(/_/g, ' ')}${a.direction === 'incoming' ? ' (the customer contacted us)' : ''}${outcomeLabel ? ` · ${outcomeLabel}` : ''}`,
+      sub: a.notes || '', by: a.user_name || '', det,
+      resp: a.customer_response ? { id: a.id, key: a.customer_response, label: respLabel, status: a.response_status || 'recorded', remarks: a.response_remarks || '', note: a.response_status_note || '', who: a.response_assignee_name || '' } : null };
+  }
+  const RESP_STATUS = { awaiting_action: 'waiting for you', in_progress: 'in progress', resolved: 'done', recorded: 'recorded' };
+  function histRespHtml(r) {
+    if (!r) return '';
+    const open = ['awaiting_action', 'in_progress'].includes(r.status);
+    const go = r.key === 'wants_quotation' ? ['quote', 'Prepare the quotation'] : ['wants_demo', 'wants_site_visit'].includes(r.key) ? ['visit', 'Book the visit'] : r.key === 'price_too_high' ? ['quotes', 'Review the price'] : null;
+    return `<div class="qq-ws-resp"><b>Customer's decision:</b> ${esc(r.label)} · <span>${esc(RESP_STATUS[r.status] || r.status)}</span>${r.remarks ? `<div>${esc(r.remarks)}</div>` : ''}${r.note ? `<div>Note: ${esc(r.note)}</div>` : ''}${r.who ? `<div>Assigned to ${esc(r.who)}</div>` : ''}
+      ${open ? `<div class="qq-ws-resp-acts">${r.status === 'awaiting_action' ? `<button type="button" class="btn btn-ghost btn-sm" data-resp-st="${esc(r.id)}:in_progress">Mark in progress</button>` : ''}<button type="button" class="btn btn-ghost btn-sm" data-resp-done="${esc(r.id)}">Mark done</button>${go ? `<button type="button" class="btn btn-primary btn-sm" data-resp-go="${go[0]}">${esc(go[1])}</button>` : ''}</div>` : ''}</div>`;
+  }
+  function wireHistResp(box) {
+    box.querySelectorAll('[data-resp-st]').forEach((b) => { b.onclick = async () => {
+      const [aid, status] = b.dataset.respSt.split(':'); b.disabled = true;
+      try { await api(`/leads/${encodeURIComponent(st.lead.id)}/actions/${encodeURIComponent(aid)}/response-status`, { method: 'PATCH', body: { response_status: status, objection_status: status === 'resolved' ? 'resolved' : undefined } });
+        st.hist = null; await wsLoadHistory(); refreshNext(); say(status === 'resolved' ? 'Marked done.' : 'Marked in progress.', 'ok'); }
+      catch (er) { b.disabled = false; say(er.message || 'Could not change it. Try again.', 'error'); }
+    }; });
+    box.querySelectorAll('[data-resp-go]').forEach((b) => { b.onclick = () => goNext(b.dataset.respGo); });
+    // 19 Dec 2026 (Batch 2 follow-up): "Mark done" records what was done, so the decision's history says how it ended.
+    box.querySelectorAll('[data-resp-done]').forEach((b) => { b.onclick = () => {
+      const wrap = b.closest('.qq-ws-resp'); if (!wrap || wrap.querySelector('.qq-ws-resp-note')) return;
+      const aid = b.dataset.respDone;
+      wrap.insertAdjacentHTML('beforeend', `<form class="qq-ws-resp-note"><label>What was done? <input type="text" maxlength="300" required minlength="3" placeholder="e.g. sent the revised price; the customer agreed"></label>
+        <div class="qq-ws-resp-acts"><button type="submit" class="btn btn-primary btn-sm">Save as done</button><button type="button" class="btn btn-ghost btn-sm" data-resp-cancel>Cancel</button></div></form>`);
+      const f = wrap.querySelector('.qq-ws-resp-note'); const inp = f.querySelector('input'); inp.focus();
+      f.querySelector('[data-resp-cancel]').onclick = () => f.remove();
+      f.onsubmit = async (e) => {
+        e.preventDefault(); const note = inp.value.trim();
+        if (note.length < 3) { say('Write a few words about what was done.', 'warn'); inp.focus(); return; }
+        const btn = f.querySelector('button[type=submit]'); btn.disabled = true;
+        try { await api(`/leads/${encodeURIComponent(st.lead.id)}/actions/${encodeURIComponent(aid)}/response-status`, { method: 'PATCH', body: { response_status: 'resolved', objection_status: 'resolved', note } });
+          st.hist = null; await wsLoadHistory(); refreshNext(); say('Marked done, with your note.', 'ok'); }
+        catch (er) { btn.disabled = false; say(er.message || 'Could not save it. Your note is kept: try again.', 'error'); }
+      };
+    }; });
   }
   function wsPaintHistory() {
     const box = $('qqWsHist'); if (!box || !st.hist || !st.hist.items) return;
@@ -945,8 +1444,9 @@
     const when = (ms) => new Date(ms).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
     box.innerHTML = `<div class="qq-ws-filters" role="group" aria-label="Filter the history">${F.map(([k, t]) => `<button type="button" class="qq-qbtn${f === k ? ' on' : ''}" aria-pressed="${f === k}" data-hist-f="${k}">${esc(t)}</button>`).join('')}</div>
       ${st.hist.failed ? '<p class="qq-msg warn">Part of the history could not be loaded. Try again later.</p>' : ''}
-      ${list.length ? `<ol class="qq-ws-tl">${list.map((x) => `<li class="k-${x.kind}"><time>${x.at ? esc(when(x.at)) : 'No payment yet'}</time><b>${esc(x.title)}</b>${x.sub ? `<p>${esc(String(x.sub).slice(0, 400))}</p>` : ''}${x.by ? `<small>by ${esc(x.by)}</small>` : ''}</li>`).join('')}</ol>` : '<p class="qq-empty">Nothing recorded here yet.</p>'}`;
+      ${list.length ? `<ol class="qq-ws-tl">${list.map((x) => `<li class="k-${x.kind}"><time>${x.at ? esc(when(x.at)) : 'No payment yet'}</time><b>${esc(x.title)}</b>${x.sub ? `<p>${esc(String(x.sub).slice(0, 400))}</p>` : ''}${(x.det || []).length ? `<dl class="qq-ws-det">${x.det.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(String(v).slice(0, 300))}</dd>`).join('')}</dl>` : ''}${histRespHtml(x.resp)}${x.by ? `<small>by ${esc(x.by)}</small>` : ''}</li>`).join('')}</ol>` : '<p class="qq-empty">Nothing recorded here yet.</p>'}`;
     box.querySelectorAll('[data-hist-f]').forEach((b) => { b.onclick = () => { st.histFilter = b.dataset.histF; wsPaintHistory(); }; });
+    wireHistResp(box);
   }
 
   // ---- Simple first screen (1 Dec 2026, owner: "the call log is clumsy and hard for a less educated person") ---------
@@ -1004,13 +1504,20 @@
     const placed = new Set(groups.flatMap(([, keys]) => keys)); const rest = avail.map(([k]) => k).filter((k) => !placed.has(k));
     if (rest.length) groups.push(['Other', rest]);
     const l = st.lead || {}; const who = esc(l.name || 'the customer');
+    const se = isSalesEngineer(); const asked = st.callStatus === 'connected' ? (payMode() ? 'What did the customer say?' : 'What did the customer want?') : 'What happened?';
+    // 19 Dec 2026 (owner: "call dispositions look clumsy"): for the Sales Engineer one trail replaces the summary box, the
+    // "You spoke to..." line and the two "Change" links. Every finished step in the trail is a button that goes back to it.
+    const trail = (step) => `<ol class="qq-flow" aria-label="Steps of this call">
+        <li class="done"><button type="button" data-pick-back="status" title="Change">${st.callStatus === 'connected' ? '✓ Picked up' : '✕ Did not pick up'}</button></li>
+        <li class="${step === 2 ? 'cur' : 'done'}"${step === 2 ? ' aria-current="step"' : ''}>${step === 2 ? '<span>Result</span>' : `<button type="button" data-pick-back="tiles" title="Change">✓ ${esc(has.get(st.outcome))}</button>`}</li>
+        <li class="${step === 3 ? 'cur' : ''}"${step === 3 ? ' aria-current="step"' : ''}><span>Details and save</span></li></ol>`;
     // Step 2 (30 Nov 2026, owner: "must not roll back"): the chosen outcome's fields and Save stay in this window.
     if (st.pickStep === 'details' && st.outcome && has.has(st.outcome)) {
       return `<div class="qq-pick-back" id="qqPickBack"></div>
       <div class="qq-pick qq-pick-2" id="qqPick" role="dialog" aria-modal="true" aria-labelledby="qqPickTitle">
         <div class="qq-pick-head">
           <button type="button" class="qq-back" data-pick-back="tiles" title="Back to the list of outcomes (Alt + ←)" aria-label="Back to the list of outcomes">← Back</button>
-          <div class="qq-pick-title"><p class="qq-pick-kicker">${st.callStatus === 'connected' ? '✓ You spoke to ' + who : '✕ Could not reach ' + who} · ${isSalesEngineer() ? 'step 3 of 3' : 'step 2 of 2'}</p>
+          <div class="qq-pick-title">${se ? trail(3) : `<p class="qq-pick-kicker">${st.callStatus === 'connected' ? '✓ You spoke to ' + who : '✕ Could not reach ' + who} · step 2 of 2</p>`}
             <h3 id="qqPickTitle">${esc(has.get(st.outcome))}</h3></div>
           <button type="button" class="qq-x" data-pick-close="1" aria-label="Close">×</button>
         </div>
@@ -1022,12 +1529,12 @@
       <div class="qq-pick" id="qqPick" role="dialog" aria-modal="true" aria-labelledby="qqPickTitle">
         <div class="qq-pick-head">
           <button type="button" class="qq-back" data-pick-back="status" title="Back to: did the customer pick up? (Alt + ←)" aria-label="Back to: did the customer pick up?">← Back</button>
-          <div class="qq-pick-title"><p class="qq-pick-kicker">${st.callStatus === 'connected' ? '✓ You spoke to ' + who : '✕ Could not reach ' + who} · ${isSalesEngineer() ? 'step 2 of 3' : 'step 1 of 2'}</p>
-            <h3 id="qqPickTitle">${st.callStatus === 'connected' ? (payMode() ? 'What did the customer say?' : 'What did the customer want?') : 'What happened?'}</h3></div>
+          <div class="qq-pick-title">${se ? trail(2) : `<p class="qq-pick-kicker">${st.callStatus === 'connected' ? '✓ You spoke to ' + who : '✕ Could not reach ' + who} · step 1 of 2</p>`}
+            <h3 id="qqPickTitle">${asked}</h3></div>
           <button type="button" class="qq-x" data-pick-close="1" aria-label="Close">×</button>
         </div>
-        ${groups.filter(([, keys]) => keys.length).map(([g, keys]) => `<p class="qq-pick-g">${esc(g)}</p>
-          <div class="qq-pick-grid">${keys.map((k) => { const locked = k === 'visit' && isSalesEngineer() && !hasSavedCustomerRequirement(); return `<button type="button" class="qq-pick-tile ${CHIP_TONE[k] || ''}${st.outcome === k ? ' on' : ''}" data-chip-disp="${k}" aria-pressed="${st.outcome === k}" ${locked ? 'disabled title="Record the customer requirement before booking a field visit"' : ''}><span class="qq-tile-ic" aria-hidden="true">${OUT_ICON[k] || '•'}</span><b>${esc(has.get(k))}</b><small>${esc(locked ? 'Record requirements first' : NEXT_STEP[k] || '')}</small></button>`; }).join('')}</div>`).join('')}
+        ${groups.filter(([, keys]) => keys.length).map(([g, keys]) => `<div class="qq-pick-row" data-tone="${GROUP_TONE[g] || 'go'}"><p class="qq-pick-g">${esc(g)}</p>
+          <div class="qq-pick-grid">${keys.map((k) => { const locked = k === 'visit' && isSalesEngineer() && !hasSavedCustomerRequirement(); return `<button type="button" class="qq-pick-tile ${CHIP_TONE[k] || ''}${st.outcome === k ? ' on' : ''}" data-chip-disp="${k}" aria-pressed="${st.outcome === k}" ${locked ? 'disabled title="Record the customer requirement before booking a field visit"' : ''}><span class="qq-tile-ic" aria-hidden="true">${OUT_ICON[k] || '•'}</span><b>${esc(has.get(k))}</b><small>${esc(locked ? 'Record requirements first' : NEXT_STEP[k] || '')}</small></button>`; }).join('')}</div></div>`).join('')}
         ${isSalesEngineer() && !hasSavedCustomerRequirement() && has.has('visit') ? `<p class="qq-hint" role="note">${esc(visitGateHint())} Save the “Shared requirement” first; field visit booking will then unlock.</p>` : ''}
 
       </div>`;
@@ -1251,6 +1758,7 @@
       if (sec) {
         [...sec.children].forEach((c) => { if (c.tagName !== 'H3') c.classList.add('qq-off'); });
         const label = (shownOutcomes(st.callStatus).find(([k]) => k === o) || [])[1] || '';
+        sec.classList.add('qq-saved-only');
         sec.insertAdjacentHTML('beforeend', `<div class="qq-saved" role="status"><span>✓ Call saved${label ? ` · ${esc(label)}` : ''}</span><button type="button" class="qq-link" id="qqNewCall">Log another call</button></div>`);
         $('qqNewCall').onclick = () => { st.callSaved = false; st.callStatus = ''; st.outcome = null; st.extra = []; st.showAll = false; rerender(); };
       }
@@ -1286,23 +1794,28 @@
     return `<p class="qq-hint qq-existing" id="qqExistingCb">${at < Date.now() ? 'A call-back was due' : 'Call-back already set for'} <b>${esc(when)}</b>. Saving a new time replaces it (one call-back per customer).</p>`;
   }
 
-  function keep() { return { fac: $('qqFacDate') ? { d: $('qqFacDate').value, t: $('qqFacTime').value, p: $('qqFacPurpose').value, c: $('qqFacCount').value, n: $('qqFacNames').value, s: $('qqFacSample').checked } : null, techM: $('qqTechMachine')?.value || '', techA: $('qqTechAsk')?.value || '', lang: $('qqLang')?.value || '', langNote: $('qqLangNote')?.value || '', vDate: $('qqVisitDate')?.value, vTime: $('qqVisitTime')?.value, vPurpose: $('qqVisitPurpose')?.value, need: $('qqNeed')?.value || '', when: $('qqWhen')?.value, cbD: $('qqCbDate')?.value || '', cbT: $('qqCbTime')?.value || '', remarks: $('qqRemarks')?.value || '', customerResponse:$('qqCustomerResponse')?.value||st.customerResponse||'', responseRemarks:$('qqResponseRemarks')?.value||'', reason: $('qqReason')?.value || '',
+  function keep() { return { autoCb: st.autoCb || '', loss: $('qqLoss')?.value || '', lossFor: $('qqLossBox')?.dataset.for || '', fac: $('qqFacDate') ? { d: $('qqFacDate').value, t: $('qqFacTime').value, p: $('qqFacPurpose').value, c: $('qqFacCount').value, n: $('qqFacNames').value, s: $('qqFacSample').checked } : null, techM: $('qqTechMachine')?.value || '', techA: $('qqTechAsk')?.value || '', lang: $('qqLang')?.value || '', langNote: $('qqLangNote')?.value || '', vDate: $('qqVisitDate')?.value, vTime: $('qqVisitTime')?.value, vPurpose: $('qqVisitPurpose')?.value, need: $('qqNeed')?.value || '', when: $('qqWhen')?.value, cbD: $('qqCbDate')?.value || '', cbT: $('qqCbTime')?.value || '', remarks: $('qqRemarks')?.value || '', customerResponse:$('qqCustomerResponse')?.value||st.customerResponse||'', responseRemarks:$('qqResponseRemarks')?.value||'', reason: $('qqReason')?.value || '',
     priceObj: { quote:$('qqObjQuote')?.value||'', budget:$('qqObjBudget')?.value||'', discount:$('qqObjDiscount')?.value||'', competitor:$('qqObjCompetitor')?.value||'', competitorPrice:$('qqObjCompetitorPrice')?.value||'', reason:$('qqObjReason')?.value||'', observation:$('qqObjObservation')?.value||'', attachment:$('qqObjAttachment')?.files?.[0]||null },
     fv: $('qqFvBox') && !$('qqFvBox').hidden ? { role: $('qqFvRole').value, date: $('qqFvDate').value, time: $('qqFvTime').value, purpose: $('qqFvPurpose').value, loc: $('qqFvLoc').value, note: $('qqFvNote').value, who: $('qqFvWho').value } : null, fvDone: $('qqFvResult')?.innerHTML || '' }; }
   function restore(k) {
     if ($('qqVisitDate') && k.vDate) $('qqVisitDate').value = k.vDate; if ($('qqVisitTime') && k.vTime) $('qqVisitTime').value = k.vTime; if ($('qqVisitPurpose') && k.vPurpose) $('qqVisitPurpose').value = k.vPurpose;
     if ($('qqNeed')) $('qqNeed').value = k.need; if ($('qqWhen') && k.when) $('qqWhen').value = k.when;
-    if ($('qqCbDate')) $('qqCbDate').value = k.cbD; if ($('qqCbTime')) $('qqCbTime').value = k.cbT; if ($('qqRemarks')) $('qqRemarks').value = k.remarks;
+    // 18 Dec 2026 (Batch 1, B1): an empty old date must never wipe the date the CRM has just set, and a date the CRM set
+    // for one outcome is not carried to another as if the engineer had chosen it.
+    const typed = k.cbD && k.cbT && `${k.cbD}T${k.cbT}` !== k.autoCb;
+    if ($('qqCbDate') && (typed || !autoSet(st.outcome))) { const own = typed || (k.cbD && !k.cbT) || (!k.cbD && k.cbT); $('qqCbDate').value = own ? k.cbD : ''; $('qqCbTime').value = own ? k.cbT : ''; }
+    if ($('qqRemarks')) $('qqRemarks').value = k.remarks;
     if ($('qqCustomerResponse')) $('qqCustomerResponse').value = k.customerResponse || ''; if ($('qqResponseRemarks')) $('qqResponseRemarks').value = k.responseRemarks || '';
     if (k.fv) { $('qqFvBox').hidden = false; $('qqFvRole').value = k.fv.role; $('qqFvPurpose').innerHTML = fieldPurposes(k.fv.role); $('qqFvDate').value = k.fv.date; $('qqFvTime').value = k.fv.time; $('qqFvPurpose').value = k.fv.purpose; $('qqFvLoc').value = k.fv.loc; $('qqFvNote').value = k.fv.note; $('qqFvWho').value = k.fv.who || ''; }
     if (k.fvDone) $('qqFvResult').innerHTML = k.fvDone;
     if (k.fac && $('qqFacDate')) { $('qqFacDate').value = k.fac.d; $('qqFacTime').value = k.fac.t; $('qqFacPurpose').value = k.fac.p; $('qqFacCount').value = k.fac.c; $('qqFacNames').value = k.fac.n; $('qqFacSample').checked = k.fac.s; }
+    if ($('qqLoss') && k.loss && k.lossFor === st.outcome) $('qqLoss').value = k.loss;
     $('qqReason').value = k.reason || '';
     if ($('qqTechMachine') && k.techM) $('qqTechMachine').value = k.techM; if ($('qqTechAsk')) $('qqTechAsk').value = k.techA || '';
     if ($('qqLang') && k.lang) $('qqLang').value = k.lang; if ($('qqLangNote')) $('qqLangNote').value = k.langNote || '';
     if (k.priceObj) { if($('qqObjQuote')) $('qqObjQuote').value=k.priceObj.quote; if($('qqObjBudget')) $('qqObjBudget').value=k.priceObj.budget; if($('qqObjDiscount')) $('qqObjDiscount').value=k.priceObj.discount; if($('qqObjCompetitor')) $('qqObjCompetitor').value=k.priceObj.competitor; if($('qqObjCompetitorPrice')) $('qqObjCompetitorPrice').value=k.priceObj.competitorPrice; if($('qqObjReason')) $('qqObjReason').value=k.priceObj.reason; if($('qqObjObservation')) $('qqObjObservation').value=k.priceObj.observation; if(k.priceObj.attachment && $('qqObjAttachment')) { const dt=new DataTransfer(); dt.items.add(k.priceObj.attachment); $('qqObjAttachment').files=dt.files; } }
   }
-  function rerender() { const k = keep(); render(); restore(k); totals(); limitHint(); }
+  function rerender() { const k = keep(); render(); restore(k); showAutoDate(); totals(); limitHint(); }
 
   function wire() {
     const b = $('qqBody');
@@ -1349,7 +1862,7 @@
     });
     $('qqDisp').addEventListener('change', (e) => {
       st.outcome = e.target.value || null; st.extra = []; st.showAll = false; st.cbOpen = false; rerender();
-      if (NEEDS_INFO.has(st.outcome)) $('qqNeed').focus(); else if (NEEDS_CALLBACK.has(st.outcome) && !cbValue()) $('qqCbDate').focus();
+      if (NEEDS_INFO.has(st.outcome)) $('qqNeed').focus(); else if (NEEDS_CALLBACK.has(st.outcome) && !AUTO_TRY.has(st.outcome) && !cbValue()) $('qqCbDate').focus();
     });
     const customerResponseSel = $('qqCustomerResponse');
     if (customerResponseSel) customerResponseSel.addEventListener('change', () => {
@@ -1371,10 +1884,9 @@
     }));
     b.querySelectorAll('[data-quick]').forEach((q) => q.addEventListener('click', () => setCb(quick[q.dataset.quick]())));
     wireTechLang(); wirePick(); loadLoc(); loadReqLine(); loadLastCall();
-    if (AUTO_NEXT[st.outcome] && $('qqCbDate')) {
-      if (!cbValue()) setCb(autoNextDate(st.outcome));
-      const showAuto = () => { const t = $('qqCbAutoTxt'); const v = cbValue(); if (t && v) t.textContent = new Date(v).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }); };
-      showAuto();
+    if (autoSet(st.outcome) && $('qqCbDate')) {
+      loadDaysOff(); if (!cbValue()) setAutoDate(st.outcome);
+      showAutoDate();
       const ch = $('qqCbChange'); if (ch) ch.onclick = () => { st.cbOpen = true; rerender(); const d = $('qqCbDate'); if (d) d.focus(); };
     }
     b.querySelectorAll('[data-visit-who]').forEach((x) => { x.onclick = () => { st.visitWho = x.dataset.visitWho; rerender(); const f = $(st.visitWho === 'salesman' ? 'qqVisitDate' : st.visitWho === 'branch' ? 'qqFacBranch' : 'qqFacDate'); if (f) f.focus(); }; });
@@ -1480,7 +1992,7 @@
           ${r.place ? `<span>Customer place: ${esc([r.place.city, r.place.state, r.place.pincode].filter(Boolean).join(', '))}</span>` : ''}
           ${loc ? `<a href="https://maps.google.com/?q=${loc.lat},${loc.lng}" target="_blank" rel="noopener">Customer on the map</a>` : ''}</div>`;
         $('qqFvBox').hidden = true; $('qqFvNote').value = '';
-        say(`Field visit assigned to ${a.name}.`, 'ok');
+        say(`Field visit assigned to ${a.name}.`, 'ok'); refreshNext();
         refreshPath(); // the stage bar shows "Site visit · booked" at once
         if (typeof toast === 'function') toast(`Visit assigned to ${a.name}`, 'ok');
         if (r.customer_message && typeof window.showCustomerMessage === 'function') window.showCustomerMessage(r.customer_message);
@@ -1607,8 +2119,9 @@
     if (branchVisit && !branchPick) { const s2 = $('qqFacBranch'); if (s2) s2.focus(); return say('Choose the office / branch the customer will visit.', 'error'); }
     const visitDate = salesVisit ? $('qqVisitDate').value : factoryVisit ? $('qqFacDate').value : '';
     if (o === 'visit' && (!visitDate || visitDate < localInput(new Date()).slice(0, 10))) { const f = $(salesVisit ? 'qqVisitDate' : 'qqFacDate'); if (f) f.focus(); return say('Choose the visit date (today or later).', 'error'); }
-    if (NEEDS_CALLBACK.has(o) && !cbVal) { $('qqCbDate').focus(); return say('Choose when to call back: date and time.', 'error'); }
+    if (NEEDS_CALLBACK.has(o) && !AUTO_TRY.has(o) && !cbVal) { $('qqCbDate').focus(); return say('Choose when to call back: date and time.', 'error'); }
     if (cbVal && new Date(cbVal).getTime() <= Date.now()) return say('The call-back time must be in the future.', 'error');
+    if (LOST.has(o) && !$('qqLoss').value) { $('qqLoss').focus(); return say('Choose the reason why this enquiry is lost.', 'error'); }
     const notes = $('qqRemarks').value.trim();
     const customerResponse = $('qqCustomerResponse')?.value || '';
     const responseRemarks = $('qqResponseRemarks')?.value.trim() || '';
@@ -1683,7 +2196,8 @@
           visitMsg += await appointmentMail('salesman', visitDate, $('qqVisitTime').value, $('qqVisitPurpose').value, '');
         } catch (ve) { visitMsg = ` The call is saved, but the visit could not be booked: ${ve.message}`; }
       }
-      const when = cbVal ? ` Call-back on ${new Date(cbVal).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })} - it will be on top of My Day then.` : '';
+      const tryAt = logged && logged.next_try_at && !cbVal ? new Date(logged.next_try_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+      const when = tryAt ? ` Not answered, so the enquiry stays at its stage (contact status: ${(logged.contact_status && logged.contact_status.label) || 'Attempted - awaiting response'}). The CRM set the next try for ${tryAt} - it will be on top of My Day then.` : cbVal ? ` Call-back on ${new Date(cbVal).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })} - it will be on top of My Day then.` : logged && logged.quotation_call ? ` The CRM set the next quotation follow-up for ${new Date(Number(logged.quotation_call.at)).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })} (day ${logged.quotation_call.day} after sending).` : '';
       const failed = visitMsg.includes('could not');
       // No-answer rule (17 Nov 2026): the server may hand the enquiry to another salesman or close it; say so plainly.
       const na = (logged && logged.no_answer) || {};
@@ -2035,8 +2549,9 @@
       paintContext();
       $('qqQuotes').innerHTML = quotesHtml(); wireQuotes();
       if (made.approval_status === 'pending') { st.review = false; $('qqReason').value = ''; }
-      const sentTo = made.effective_approver_tier === 'state_head' || made.required_approver_tier === 'state_head' ? 'State Head' : 'Super Admin';
+      const sentTo = TIER_LABEL[made.effective_approver_tier || made.required_approver_tier] || approverLabel();
       say(made.approval_status === 'pending' ? `Sent to the ${sentTo}. You get a notification when they approve or change it (see Quotations → Price requests); then share it from the list below.` : 'Quotation ready. Share it from the list below.', 'ok');
+      refreshNext();
       st.lines.forEach((l) => { l.ask = ''; });
       $('qqQuotes').scrollIntoView({ behavior: 'smooth', block: 'start' });
       refreshPath(); if (typeof refresh === 'function') refresh().catch(() => {}); else if (typeof loadAll === 'function') loadAll().catch(() => {}); // reload and redraw My Day / lists
@@ -2049,7 +2564,7 @@
       return `Waiting for approval${tier ? ` by the ${TIER_LABEL[tier] || tier}` : ''}`;
     }
     if (q.approval_status === 'rejected') return 'Price not approved - prepare a new quotation';
-    if (q.approval_status === 'clarification_requested') return 'Sent back by the Super Admin - see the note above';
+    if (q.approval_status === 'clarification_requested') return 'Sent back by the approver - see the note above';
     if (st.letterhead && !st.letterhead.complete) return 'Company letterhead incomplete (Super Admin: Setup > Quotation letterhead)';
     return null;
   }
@@ -2087,9 +2602,9 @@
       const block = shareBlock(q);
       return `<div class="qq-result ${block ? 'blocked' : 'ready'} ${st.highlight === q.id ? 'new' : ''}" data-q="${esc(q.id)}">
         <div class="qq-result-top"><b>${esc(q.id)}</b><span>${inr(q.total_amount || q.amount)}</span></div>
-        ${q.approval_status === 'clarification_requested' ? `<div class="qq-returned" role="status"><b>Sent back by the Super Admin</b>${q.approval_reason ? `<div>${esc(q.approval_reason)}</div>` : ''}
+        ${q.approval_status === 'clarification_requested' ? `<div class="qq-returned" role="status"><b>Sent back by the approver</b>${q.approval_reason ? `<div>${esc(q.approval_reason)}</div>` : ''}
           <label class="qq-ret-l" for="qqRet_${esc(q.id)}">Your answer (if nothing needs to change)</label><textarea id="qqRet_${esc(q.id)}" class="qq-ret-t" rows="2" maxlength="1000" placeholder="e.g. Customer confirmed the PO value; please approve"></textarea>
-          <div class="qq-ret-b"><button type="button" class="btn btn-primary btn-sm" data-resubmit="1">Resubmit with this answer</button><span>or change the price below and it goes back to the Super Admin.</span></div></div>` : ''}
+          <div class="qq-ret-b"><button type="button" class="btn btn-primary btn-sm" data-resubmit="1">Resubmit with this answer</button><span>or change the price below and it goes back for approval.</span></div></div>` : ''}
         ${approvedNote(q)}
         <div class="qq-result-state">${stateLabel(q)}${q.created_at ? ` <span class="qq-date">${esc(new Date(Number(q.created_at)).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }))}</span>` : ''}</div>
         <div class="qq-share">
@@ -2097,6 +2612,7 @@
           <button type="button" class="btn btn-primary btn-sm" data-share="whatsapp" ${block || ['expired', 'rejected', 'lost'].includes(q.status) ? 'disabled' : ''}>WhatsApp</button>
           <button type="button" class="btn btn-ghost btn-sm" data-share="email" ${block ? 'disabled' : ''}>Email</button>
           <button type="button" class="btn btn-ghost btn-sm" data-share="copy" ${block ? 'disabled' : ''}>Copy link</button>
+          ${typeof window.openQuoteDocuments === 'function' ? '<button type="button" class="btn btn-ghost btn-sm" data-qdocs="1" title="Attached files and the send history of this quotation">Documents</button>' : ''}
         </div>
         ${(() => { if (!window.seWorkflow) return '';
           const acts = `${q.approval_status !== 'pending' && !['won', 'rejected', 'expired'].includes(q.status) ? '<button type="button" class="btn btn-ghost btn-sm" data-act="better">Customer wants a better price</button>' : ''}${!block && ['sent', 'viewed', 'accepted', 'won'].includes(q.status) ? '<button type="button" class="btn btn-outline btn-sm" data-act="pi">Proforma invoice</button>' : ''}`;
@@ -2126,6 +2642,7 @@
     };
     document.querySelectorAll('#qqQuotes [data-q]').forEach((card) => {
       card.querySelectorAll('[data-share]').forEach((b) => { b.onclick = () => share(card.dataset.q, b.dataset.share); });
+      const qd = card.querySelector('[data-qdocs]'); if (qd) qd.onclick = () => window.openQuoteDocuments(card.dataset.q);
       // Price negotiation and proforma invoice (public/js/se-workflow-ui.js).
       const q = st.quotes.find((x) => x.id === card.dataset.q);
       const refresh = async () => { try { const all = await api('/quotations'); st.quotes = (Array.isArray(all) ? all : []).filter((x) => x.lead_id === st.lead.id); paintContext(); $('qqQuotes').innerHTML = quotesHtml(); wireQuotes(); } catch (_) { /* keep the list */ } };
@@ -2133,9 +2650,9 @@
       const rs = card.querySelector('[data-resubmit]');
       if (rs) rs.onclick = async () => {
         const t = card.querySelector('.qq-ret-t'); const note = (t && t.value || '').trim();
-        if (note.length < 5) { if (t) t.focus(); return say('Write your answer for the Super Admin (at least a few words).', 'error'); }
+        if (note.length < 5) { if (t) t.focus(); return say('Write your answer for the approver (at least a few words).', 'error'); }
         rs.disabled = true;
-        try { await api(`/quotations/${encodeURIComponent(q.id)}/resubmit`, { method: 'POST', body: { note } }); say(`${q.id} sent back to the Super Admin for the decision.`, 'ok'); await refresh(); }
+        try { await api(`/quotations/${encodeURIComponent(q.id)}/resubmit`, { method: 'POST', body: { note } }); say(`${q.id} sent back to the approver for the decision.`, 'ok'); await refresh(); }
         catch (e) { rs.disabled = false; say(e.message || 'Could not resubmit.', 'error'); }
       };
       card.querySelectorAll('[data-act]').forEach((b) => { b.onclick = () => (b.dataset.act === 'better' ? window.seWorkflow.askBetterPrice(q, st.lead, refresh) : window.seWorkflow.openProforma(q, st.lead, refresh)); });
@@ -2158,7 +2675,27 @@
         const url = `mailto:${encodeURIComponent(l.email || '')}?subject=${encodeURIComponent(`Quotation ${id}`)}&body=${encodeURIComponent(text)}`;
         if (pop) pop.location.href = url; else window.location.href = url;
       }
-      const sent = await api(`/quotations/${encodeURIComponent(id)}/send`, { method: 'POST', body: { channel: kind === 'whatsapp' ? 'WhatsApp' : 'Email', delivery: 'manual', note: 'Shared from Quick Call & Quote', follow_up_at: followUpAt(st.followUp) } });
+      // 19 Dec 2026: opening WhatsApp / the mail app is only "Sharing initiated" (services/share-status.js). The engineer
+      // confirms they pressed Send; only then is the quotation Sent and the call-back booked.
+      const chan = kind === 'whatsapp' ? 'WhatsApp' : 'Email';
+      await api(`/quotations/${encodeURIComponent(id)}/send`, { method: 'POST', body: { channel: chan, delivery: 'app_opened', note: 'Opened from the customer window' } });
+      askSent(id, chan, async () => {
+        const sent = await api(`/quotations/${encodeURIComponent(id)}/send`, { method: 'POST', body: { channel: chan, delivery: 'manual', note: `The engineer confirmed they sent it (${chan} opened from the customer window)`, follow_up_at: followUpAt(st.followUp) } });
+        afterQuoteSent(q, id, kind, sent);
+      });
+    } catch (e) { if (pop) pop.close(); say(e.message || 'Could not share the quotation.', 'error'); }
+  }
+  function askSent(id, chan, onYes) {
+    const box = $('qqQuotes'); if (!box) return;
+    const old = $('qqShareAsk'); if (old) old.remove();
+    box.insertAdjacentHTML('afterbegin', `<div class="qq-share-ask" id="qqShareAsk" role="alert"><b>${esc(chan)} opened for quotation ${esc(id)}.</b> Did you press Send in ${esc(chan)}? It is recorded as <i>Sharing initiated</i> until you confirm.
+      <div class="qq-share-ask-acts"><button type="button" class="btn btn-primary btn-sm" data-sa="yes">Yes, I sent it</button><button type="button" class="btn btn-ghost btn-sm" data-sa="no">Not sent</button></div></div>`);
+    const ask = $('qqShareAsk');
+    ask.querySelector('[data-sa="yes"]').onclick = async (ev) => { ev.target.disabled = true; try { await onYes(); } catch (er) { ev.target.disabled = false; say(er.message || 'Could not record it. Try again.', 'error'); } };
+    ask.querySelector('[data-sa="no"]').onclick = () => { ask.remove(); say(`Recorded as not sent. Quotation ${id} stays not sent; share it again when you are ready.`, 'ok'); };
+  }
+  function afterQuoteSent(q, id, kind, sent) {
+    try {
       const confirmedSent = sent && ['sent', 'shared_manually'].includes(sent.delivery_status);
       if (confirmedSent) {
         q.status = q.status === 'draft' ? 'sent' : q.status;
@@ -2167,9 +2704,9 @@
       }
       $('qqQuotes').innerHTML = quotesHtml(); wireQuotes(); paintContext();
       const when = sent && sent.follow_up_at ? new Date(sent.follow_up_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
-      say(confirmedSent ? `${kind === 'whatsapp' ? 'WhatsApp' : 'Email'} opened with the quotation link. Recorded as sent.${when ? ` Call-back on My Day: ${when}.` : ''}` : `The ${kind === 'whatsapp' ? 'WhatsApp' : 'email'} action did not confirm a send. The quotation is still marked as not sent.`, confirmedSent ? 'ok' : 'error');
+      say(confirmedSent ? `Quotation ${id}: sent (confirmed by you on ${kind === 'whatsapp' ? 'WhatsApp' : 'e-mail'}).${when ? ` Call-back on My Day: ${when}.` : ''}` : `The ${kind === 'whatsapp' ? 'WhatsApp' : 'email'} send was not confirmed. The quotation is still marked as not sent.`, confirmedSent ? 'ok' : 'error');
       refreshPath(); if (typeof refresh === 'function') refresh().catch(() => {}); else if (typeof loadAll === 'function') loadAll().catch(() => {}); // reload and redraw My Day / lists
-    } catch (e) { if (pop) pop.close(); say(e.message || 'Could not share the quotation.', 'error'); }
+    } catch (e) { say(e.message || 'Could not record the quotation as sent.', 'error'); }
   }
 
   // ---- Call-back reminder: when one of my call-backs comes due, a note pops up with an Update button.

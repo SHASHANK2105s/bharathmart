@@ -289,19 +289,19 @@ router.post("/match-suppliers", async (req, res, next) => {
   }
 });
 
-router.post("/events", requireAuth, async (req: AuthedRequest, res, next) => {
+router.post("/events", optionalAuth, async (req: AuthedRequest, res, next) => {
   try {
     const event = eventSchema.parse(req.body);
     await prisma.aiInteractionEvent.create({
       data: {
-        userId: req.user!.id,
+        userId: req.user?.id ?? null,
         type: event.type,
         query: event.query,
         productId: event.productId,
         metadata: event.metadata as any,
       },
     });
-    res.status(201).json({ ok: true });
+    res.status(201).json({ ok: true, anonymous: !req.user });
   } catch (err) {
     next(err);
   }

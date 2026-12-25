@@ -70,10 +70,14 @@ function attach(leads) {
       if (ids.has(q.lead_id)) quote.set(q.lead_id, q);
     }
   } catch (_) { /* older database without the price list: product text only */ }
+  // 24 Dec 2026 (NEW-IS-03): detect() is a pure function of its texts (no stateful regexes), so its answer is
+  // remembered for each distinct combination within this call - thousands of enquiries share a few products.
+  const seen = new Map();
+  const detectOnce = (...t) => { const k = JSON.stringify(t); if (!seen.has(k)) seen.set(k, detect(...t)); return seen.get(k); };
   return leads.map((l) => {
     const manual = l.machine_type && LABEL[l.machine_type] ? l.machine_type : null;
     const q = quote.get(l.id);
-    const auto = detect(q && q.product_name, q && q.item, q && q.category, q && q.product_category, l.product) || OTHER;
+    const auto = detectOnce(q && q.product_name, q && q.item, q && q.category, q && q.product_category, l.product) || OTHER;
     const code = manual || auto;
     return Object.assign(l, { machine_type: code, machine_type_label: LABEL[code], machine_type_auto: !manual, machine_type_detected: auto });
   });

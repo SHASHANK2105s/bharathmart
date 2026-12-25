@@ -168,7 +168,9 @@ async function run() {
   await cdp('Page.navigate', { url: `${baseUrl}/` });
   await waitFor(() => evaluate('!!document.getElementById("userBox")?.innerText.trim()'), 'CRM page load');
   await waitFor(() => evaluate('typeof isAgentBlocked === "function" && !isAgentBlocked()'), 'active Sales Engineer session');
-  await evaluate(`openLeadActions('${leadId}')`);
+  // 18 Dec 2026 (Batch 2): a Sales Engineer now records these in the customer workspace History (se-workspace-browser.test.js);
+  // this suite keeps checking the full enquiry window's form, which managers still use.
+  await evaluate(`(window.openLeadActionsFull || openLeadActions)('${leadId}')`);
   await waitFor(() => evaluate('document.getElementById("modalLeadActions")?.classList.contains("active")'), 'Lead Actions modal');
 
   check('Call, WhatsApp, email, meetings, visit and other discussion options are present', await evaluate(`(() => {

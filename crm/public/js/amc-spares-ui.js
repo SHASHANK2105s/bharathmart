@@ -34,17 +34,18 @@
     const cov = Object.entries(d.coverage || {}); const bill = Object.entries(d.billing || {});
     const hint = kind === 'new' && x.order_value ? `Usual: 8–12% of the machine price = ${inr(x.suggested_low)} – ${inr(x.suggested_high)} a year` : (kind === 'renew' && x.value ? `Current: ${inr(x.value)} a year` : '');
     return `<form class="cpo-form" data-amcform="${esc(kind)}" data-id="${esc(kind === 'new' ? x.order_id : x.id)}">
-      <p class="cpo-form-h">${kind === 'new' ? 'Record the AMC' : 'Renew the AMC'} <small>${esc(x.customer)} · ${esc(x.machine || '')}</small></p>
+      <p class="cpo-form-h">${kind === 'new' ? 'Record the AMC' : 'Ask for the renewal'} <small>${esc(x.customer)} · ${esc(x.machine || '')}</small></p>
       <label>Coverage<span class="rq-chips">${cov.map(([k, l]) => `<button type="button" class="rq-chip${(f.coverage || x.coverage || 'non_comprehensive') === k ? ' on' : ''}" data-cov="${esc(k)}">${esc(l)}</button>`).join('')}</span></label>
       <div class="cpo-grid">
         <label>Start date<input type="date" name="start_date" value="${esc(f.start_date || (kind === 'new' ? iso(x.installed_at) : iso(x.expiry)))}"></label>
-        <label>Term<select name="duration_months">${[12, 24, 36].map((m) => `<option value="${m}" ${String(f.duration_months || 12) === String(m) ? 'selected' : ''}>${m} months</option>`).join('')}</select></label>
-        <label>Preventive visits a year<select name="visits_per_year">${[2, 3, 4, 6, 12].map((v) => `<option value="${v}" ${String(f.visits_per_year || 4) === String(v) ? 'selected' : ''}>${v} visits</option>`).join('')}</select></label>
+        <label>Term<select name="duration_months">${[12, 24, 36].map((m) => `<option value="${m}" ${String(f.duration_months || x.duration_months || 12) === String(m) ? 'selected' : ''}>${m} months</option>`).join('')}</select></label>
+        <label>Preventive visits a year<select name="visits_per_year">${[2, 3, 4, 6, 12].map((v) => `<option value="${v}" ${String(f.visits_per_year || x.visits_per_year || 4) === String(v) ? 'selected' : ''}>${v} visits</option>`).join('')}</select></label>
         <label>Annual value (₹)<input type="number" name="amc_value" min="0" step="500" value="${esc(f.amc_value != null ? f.amc_value : (kind === 'renew' && x.value ? x.value : (x.suggested_low || '')))}">${hint ? `<small>${esc(hint)}</small>` : ''}</label>
         <label>Billing<select name="billing">${bill.map(([k, l]) => `<option value="${esc(k)}" ${(f.billing || x.billing || 'yearly_advance') === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
       </div>
       <label>Note<input name="notes" maxlength="300" placeholder="e.g. includes 2 operator trainings; spares at 10% discount"></label>
-      <div class="cpo-acts"><button type="submit" class="btn btn-primary btn-sm" ${st.busy ? 'disabled' : ''}>${st.busy ? 'Saving…' : kind === 'new' ? 'Save AMC and schedule visits' : 'Renew and schedule visits'}</button>
+      <label><input type="checkbox" name="payment_before_visit" value="1" ${(f.payment_before_visit != null ? f.payment_before_visit : x.payment_before_visit) ? 'checked' : ''}> Payment before the maintenance visit (contract term; used only when the Super Admin turns the payment hold on)</label>
+      <div class="cpo-acts"><button type="submit" class="btn btn-primary btn-sm" ${st.busy ? 'disabled' : ''}>${st.busy ? 'Saving…' : kind === 'new' ? 'Save AMC' : 'Send renewal request'}</button>
         <button type="button" class="btn btn-ghost btn-sm" data-amc="cancel">Cancel</button>${f.error ? `<span class="cpo-bad" role="alert">${esc(f.error)}</span>` : ''}</div></form>`;
   }
   function callForm(x) {
@@ -71,7 +72,7 @@
         <div><dt>Value</dt><dd>${c.value != null ? `<b>${inr(c.value)}</b> a year${c.billing ? ` · ${esc((d.billing || {})[c.billing] || c.billing)}` : ''}` : '<span class="pp-mute">not recorded</span>'}</dd></div>
         <div><dt>Term</dt><dd>${esc(day(c.start))} – ${esc(day(c.expiry))}</dd></div>
         <div><dt>Service visits</dt><dd>${c.visits_done} of ${c.visits_total} done${c.next_visit ? ` · next ${esc(day(c.next_visit))}` : ''}</dd></div></dl>
-      ${renewOpen ? amcForm('renew', c) : callOpen ? callForm(c) : `<div class="pp-acts">${c.state !== 'active' ? `<button type="button" class="btn btn-primary btn-sm" data-amc="renew" data-id="${esc(c.id)}">Renew</button>` : `<button type="button" class="btn btn-ghost btn-sm" data-amc="renew" data-id="${esc(c.id)}">Renew early</button>`}
+      ${renewOpen ? amcForm('renew', c) : callOpen ? callForm(c) : `<div class="pp-acts">${c.state !== 'active' ? `<button type="button" class="btn btn-primary btn-sm" data-amc="renew" data-id="${esc(c.id)}">Ask for renewal</button>` : `<button type="button" class="btn btn-ghost btn-sm" data-amc="renew" data-id="${esc(c.id)}">Ask for early renewal</button>`}
         <button type="button" class="btn btn-ghost btn-sm" data-amc="call" data-id="${esc(c.id)}">Log renewal call</button>
         ${c.phone && c.state !== 'active' ? `<button type="button" class="btn btn-ghost btn-sm" data-amc="remind" data-id="${esc(c.id)}">Send renewal reminder</button>` : ''}
         <button type="button" class="pp-link" data-amc="open" data-lead="${esc(c.lead_id)}">Open customer</button></div>`}</article>`;
@@ -158,13 +159,14 @@
     st.busy = true; render();
     try {
       let made = null;
-      if (kind === 'new') made = await api('/amc', { method: 'POST', body: { order_id: id, start_date: v.start_date, duration_months: Number(v.duration_months), visits_per_year: Number(v.visits_per_year), amc_value: v.amc_value, coverage: st.form.coverage || 'non_comprehensive', billing: v.billing, notes: v.notes } });
-      else if (kind === 'renew') made = await api(`/amc/${encodeURIComponent(id)}/renew`, { method: 'POST', body: { start_date: v.start_date, duration_months: Number(v.duration_months), visits_per_year: Number(v.visits_per_year), amc_value: v.amc_value, coverage: st.form.coverage || x.coverage, billing: v.billing, notes: v.notes } });
+      if (kind === 'new') made = await window.tpCreateAmc({ order_id: id, start_date: v.start_date, duration_months: Number(v.duration_months), visits_per_year: Number(v.visits_per_year), amc_value: v.amc_value, coverage: st.form.coverage || 'non_comprehensive', billing: v.billing, notes: v.notes, payment_before_visit: v.payment_before_visit ? 1 : 0 });
+      else if (kind === 'renew') made = await api(`/amc/${encodeURIComponent(id)}/renew`, { method: 'POST', body: { start_date: v.start_date, duration_months: Number(v.duration_months), visits_per_year: Number(v.visits_per_year), amc_value: v.amc_value, coverage: st.form.coverage || x.coverage, billing: v.billing, notes: v.notes, payment_before_visit: v.payment_before_visit ? 1 : 0 } });
       else await api(`/amc/${encodeURIComponent(id)}/renewal-disposition`, { method: 'PATCH', body: { disposition: v.disposition, callback_at: v.callback_at ? new Date(v.callback_at).toISOString() : undefined, remarks: v.remarks } });
+      if (kind === 'new' && !made) { st.busy = false; render(); return; } // the approver closed the acceptance box
       st.busy = false; st.form = null; st.newPick = null;
       if (made && made.id) await sendToCustomer(`/amc/${encodeURIComponent(made.id)}/send-customer`, `AMC ${made.id} for ${x.customer || 'the customer'}`);
-      st.msg = kind === 'call' ? 'Renewal call saved.' : '';
-      if (kind !== 'call') st.filter = 'active';
+      st.msg = kind === 'call' ? 'Renewal call saved.' : (made && made.stage === 'requested' ? (kind === 'renew' ? 'Renewal request sent to the AMC desk. They prepare it; the new term' : 'Request sent to the AMC desk. They prepare the contract; it') + ' starts after approval and the customer\'s acceptance.' : made && made.stage === 'prepared' ? 'Contract prepared and sent for approval; it activates after the customer accepts.' : ''); // 21 Dec 2026 (D8)
+      if (kind !== 'call' && !(made && made.stage)) st.filter = 'active';
       await load();
     } catch (e) { st.busy = false; st.form.error = e.message || 'Could not save.'; render(); }
   }

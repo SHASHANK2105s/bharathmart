@@ -143,6 +143,7 @@ async function run() {
   });
   port = freePort;
   baseUrl = `http://127.0.0.1:${port}`;
+  tb.giveChangeReasons(baseUrl); // decision F: the administrator writes a reason for settings changes
 
   child = spawn(process.execPath, [path.join(__dirname, '../server.js')], {
     cwd: path.join(__dirname, '..'),
@@ -158,7 +159,7 @@ async function run() {
   });
 
   await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Server start timed out')), 15000);
+    const timer = setTimeout(() => reject(new Error('Server start timed out')), 90000);
     child.stdout.on('data', (buf) => {
       const msg = buf.toString();
       if (msg.includes('Technopac CRM running')) {

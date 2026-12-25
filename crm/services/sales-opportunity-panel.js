@@ -192,7 +192,10 @@ function saveClassification(user, leadId, body = {}) {
       .run(lead.id, lead.owner_id || user.id, JSON.stringify(qualification), old ? now : now, now);
     db.prepare(`INSERT INTO sales_workflow_events(lead_id,actor_id,action,previous_stage,new_stage,reason,data_json,created_at) VALUES(?,?,?,?,?,?,?,?)`)
       .run(lead.id, user.id, 'lead_classified', old?.stage || 'qualification', old?.stage || 'qualification', reason, JSON.stringify({ classification }), now);
-    if (classification === 'not_interested') db.prepare(`UPDATE leads SET status='lost',loss_reason=? WHERE id=?`).run(reason, lead.id);
+    if (classification === 'not_interested') {
+      db.prepare(`UPDATE leads SET status='lost',loss_reason=? WHERE id=?`).run(reason, lead.id);
+      if (lead.status !== 'lost') { leadsRoute.auditStage(user, lead, 'lost', reason, 'classification'); leadsRoute.closeOpenFollowUps(lead.id, user.id, 'Enquiry closed: not interested'); }
+    }
     audit(user.id, 'sales_opportunity_lead_classified', 'lead', lead.id, { previous: parse(old?.qualification_json, {})?.customer_interest || null, classification, reason });
   })();
   return workflow.getCase(lead.id);

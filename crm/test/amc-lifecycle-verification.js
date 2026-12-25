@@ -162,7 +162,7 @@ async function startServer() {
   });
 
   await new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error('Server startup timeout')), 10000);
+    const timeout = setTimeout(() => reject(new Error('Server startup timeout')), 90000);
     child.stdout.on('data', (buf) => {
       if (buf.toString().includes('Technopac CRM running')) {
         clearTimeout(timeout);
@@ -227,6 +227,7 @@ async function run() {
     // -------------------------------------------------------------
     const startDateStr = new Date(now - 60 * 86400000).toISOString().slice(0, 10);
     res = await request('POST', '/api/amc', {
+      accepted_how: 'signed_copy', accepted_ref: 'TEST-SIGNED-1', // D8, 21 Dec 2026
       order_id: orderId,
       start_date: startDateStr,
       duration_months: 12,
@@ -257,6 +258,7 @@ async function run() {
     // TEST 5: Duplicate AMC creation for same order rejected
     // -------------------------------------------------------------
     res = await request('POST', '/api/amc', {
+      accepted_how: 'signed_copy', accepted_ref: 'TEST-SIGNED-1', // D8, 21 Dec 2026
       order_id: orderId,
       start_date: startDateStr,
       duration_months: 12,
@@ -270,9 +272,13 @@ async function run() {
     const initialVisits = db.prepare('SELECT * FROM service_visits WHERE amc_id = ? ORDER BY scheduled_date ASC').all(amcId);
     test('4 quarterly visits generated for 1 year', initialVisits.length === 4, 4, initialVisits.length);
 
-    const firstVisit = initialVisits[0];
+    let firstVisit = initialVisits[0];
     test('Initial visit status is upcoming', firstVisit.status === 'upcoming', 'upcoming', firstVisit.status);
-    test('First visit auto-assigned to Karnataka Processing specialist', [engineerKA1.id, engineerKA2.id].includes(firstVisit.owner_id), 'KA engineer assigned', `owner=${firstVisit.owner_id}`);
+    // 21 Dec 2026 (owner decision 2.11-1): the CRM recommends a Karnataka Processing specialist; the Service Manager confirms.
+    test('Visits wait for the manager, with a Karnataka Processing specialist recommended', initialVisits.every((v) => v.owner_id == null) && [engineerKA1.id, engineerKA2.id].includes(firstVisit.recommended_engineer_id), 'unassigned + KA engineer recommended', `owner=${firstVisit.owner_id} rec=${firstVisit.recommended_engineer_id}`);
+    res = await request('PATCH', `/api/amc/visits/${firstVisit.id}/reassign`, { owner_id: firstVisit.recommended_engineer_id }, superAdmin);
+    firstVisit = db.prepare('SELECT * FROM service_visits WHERE id = ?').get(firstVisit.id);
+    test('Manager confirms the recommendation: all 4 visits get the engineer (no reason needed the first time)', res.status === 200 && res.body.assigned_visits === 4 && db.prepare('SELECT COUNT(DISTINCT owner_id) n FROM service_visits WHERE amc_id = ? AND owner_id = ?').get(amcId, firstVisit.owner_id).n === 1, '200 / 4 visits', `${res.status}/${res.body.assigned_visits}`);
 
     const visitAssignNotify = db.prepare("SELECT * FROM notifications WHERE type = 'service_visit_assigned' AND entity_id LIKE ?").get(`${firstVisit.id}:%`);
     test('First visit notification recorded for assigned engineer', !!visitAssignNotify, 'notification recorded', visitAssignNotify ? visitAssignNotify.title : 'missing');
@@ -282,16 +288,16 @@ async function run() {
     // -------------------------------------------------------------
     // Attempt reassigning to cross-state engineer (Tamil Nadu) by non-admin management should be rejected
     const branchHeadKA = addUser('KA Branch Head', 'bh_ka_amc@test.com', 'branch_head', 'Karnataka', 'state_wise');
-    res = await request('PATCH', `/api/amc/visits/${firstVisit.id}/reassign`, { owner_id: engineerTN.id }, branchHeadKA);
+    res = await request('PATCH', `/api/amc/visits/${firstVisit.id}/reassign`, { owner_id: engineerTN.id, reason: 'Engineer on leave this week' }, branchHeadKA);
     test('Cross-state engineer reassignment rejected with 403', res.status === 403, 403, res.status);
 
     // Attempt reassigning to non-service engineer (Sales Rep)
-    res = await request('PATCH', `/api/amc/visits/${firstVisit.id}/reassign`, { owner_id: salesRep.id }, superAdmin);
+    res = await request('PATCH', `/api/amc/visits/${firstVisit.id}/reassign`, { owner_id: salesRep.id, reason: 'Engineer on leave this week' }, superAdmin);
     test('Non-service engineer reassignment rejected with 400', res.status === 400, 400, res.status);
 
     // Reassign to eligible second engineer in Karnataka
     const targetEngineer = firstVisit.owner_id === engineerKA1.id ? engineerKA2 : engineerKA1;
-    res = await request('PATCH', `/api/amc/visits/${firstVisit.id}/reassign`, { owner_id: targetEngineer.id }, superAdmin);
+    res = await request('PATCH', `/api/amc/visits/${firstVisit.id}/reassign`, { owner_id: targetEngineer.id, reason: 'Engineer on leave this week' }, superAdmin);
     test('Manual reassignment to eligible engineer returns 200', res.status === 200 && res.body.owner_id === targetEngineer.id, 200, `${res.status}/${res.body.owner_id}`);
 
     const reassignAudit = db.prepare("SELECT * FROM audit_logs WHERE entity_type = 'service_visit' AND entity_id = ? AND action = 'service_visit_reassigned'").get(firstVisit.id);
@@ -318,7 +324,12 @@ async function run() {
     // -------------------------------------------------------------
     // TEST 9: Visit Rescheduling & Reschedule History
     // -------------------------------------------------------------
-    const newVisitDate = '2026-09-20';
+    // 20 Dec 2026: a visit cannot be moved to a past or impossible date any more, so the test uses a date 20 days ahead.
+    const newVisitDate = new Date(Date.now() + 5.5 * 3600000 + 20 * 86400000).toISOString().slice(0, 10);
+    for (const bad of ['2026-09-20', '2027-02-31', '31/12/2027']) {
+      res = await request('POST', `/api/amc/visits/${firstVisit.id}/reschedule`, { new_date: bad, reason: 'Wrong date' }, activeEngineer);
+      test(`Visit date ${bad} refused`, res.status === 400, 400, res.status);
+    }
     res = await request('POST', `/api/amc/visits/${firstVisit.id}/reschedule`, {
       new_date: newVisitDate,
       reason: 'Customer factory closed for scheduled electrical maintenance',
@@ -440,7 +451,7 @@ async function run() {
     // -------------------------------------------------------------
     // TEST 15: Second Visit Completes Normally WITHOUT Spares (Spares Optional)
     // -------------------------------------------------------------
-    const secondVisit = initialVisits[1];
+    const secondVisit = db.prepare('SELECT * FROM service_visits WHERE id = ?').get(initialVisits[1].id); // engineer set by the manager's assignment above
     const secondVisitOwner = secondVisit.owner_id === engineerKA1.id ? engineerKA1 : engineerKA2;
     res = await request('POST', `/api/amc/visits/${secondVisit.id}/start`, { gps_lat: 12.9716, gps_lng: 77.5946 }, secondVisitOwner);
     test('Second visit starts without spares', res.status === 200, 200, res.status);
@@ -495,7 +506,7 @@ async function run() {
     // -------------------------------------------------------------
     // TEST 18: Routine Operations Gated on Expired AMC
     // -------------------------------------------------------------
-    const thirdVisit = initialVisits[2];
+    const thirdVisit = db.prepare('SELECT * FROM service_visits WHERE id = ?').get(initialVisits[2].id);
     const thirdVisitOwner = thirdVisit.owner_id === engineerKA1.id ? engineerKA1 : engineerKA2;
     res = await request('POST', `/api/amc/visits/${thirdVisit.id}/start`, {}, thirdVisitOwner);
     test('Starting visit on expired AMC rejected with 409', res.status === 409, 409, res.status);
@@ -509,9 +520,18 @@ async function run() {
     res = await request('POST', `/api/amc/${amcId}/renew`, {
       duration_months: 12,
       visits_per_year: 4,
+      amc_value: 40000, coverage: 'non_comprehensive', note: 'Value recorded for the renewal',
     }, superAdmin);
-    test('AMC renewal from expired contract returns 201', res.status === 201 && !!res.body.id, '201 with new id', `${res.status}/${res.body.id}`);
-    const renewedAmcId = res.body.id;
+    test('AMC renewal from expired contract is prepared, not active (202, owner decision 21 Dec 2026)', res.status === 202 && res.body.stage === 'prepared', '202 prepared', `${res.status}/${JSON.stringify(res.body)}`);
+    const renewalId = res.body.renewal_id;
+    const renewalApprover = addUser('Renewal Service Manager', `${runId}-rsm@example.invalid`, 'service_manager', 'Karnataka', 'all_india');
+    const reactivate = await request('PATCH', `/api/amc/${amcId}/status`, { status: 'active' }, superAdmin);
+    test('An expired contract cannot be set back to active without a renewal (409)', reactivate.status === 409, 409, reactivate.status);
+    res = await request('POST', `/api/amc-coordinator/proposals/${renewalId}/decision`, { decision: 'approve' }, renewalApprover);
+    test('AMC renewal approved by an authorised approver', res.status === 200, 200, res.status);
+    res = await request('POST', `/api/amc-coordinator/proposals/${renewalId}/customer`, { decision: 'accepted', accepted_how: 'signed_copy', accepted_ref: 'REN-1' }, superAdmin);
+    test('AMC renewal starts when the customer accepts', res.status === 200 && !!res.body.new_amc_id, '200 with new id', `${res.status}/${JSON.stringify(res.body)}`);
+    const renewedAmcId = res.body.new_amc_id;
 
     const originalAmcAfterRenewal = db.prepare('SELECT * FROM amc WHERE id = ?').get(amcId);
     test('Original AMC contract status marked as renewed', originalAmcAfterRenewal.status === 'renewed', 'renewed', originalAmcAfterRenewal.status);

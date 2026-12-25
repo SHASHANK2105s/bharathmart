@@ -110,7 +110,8 @@ async function run() {
   await openAs(IS);
   await openEnquiries();
   // 12 Dec 2026 (three-panel brief §5): Service complaints / AMC requests tiles moved out of Inside Sales -> 14 tiles.
-  await waitFor(() => evaluate(`document.querySelectorAll('#deskKpis .desk-kpi:not(.desk-skel)').length >= 14`), 'enquiry desk', 25000);
+  // 23 Dec 2026 (Inside Sales Batch C, DEF-IS-19): the retired "missing details" tile is hidden while it is empty -> 13 here.
+  await waitFor(() => evaluate(`document.querySelectorAll('#deskKpis .desk-kpi:not(.desk-skel)').length >= 13`), 'enquiry desk', 25000);
   check('desk: a "Request type to confirm" tile is shown with its count', await evaluate(`/Request type to confirm/.test(document.querySelector('#deskKpis [data-queue="routing"]')?.textContent || '') && /1/.test(document.querySelector('#deskKpis [data-queue="routing"] .desk-kpi-v')?.textContent || '')`));
   await openQueue('duplicates', `!!document.querySelector('#deskMain [data-dupres="${held.lead_id}"]')`);
   const dupInfo = await evaluate(`(() => { const row = document.querySelector('#deskMain [data-dupres="${held.lead_id}"]').closest('tr'); return {
@@ -169,7 +170,7 @@ async function run() {
   const p2 = ingest({ name: 'Ravi Foods', phone: '9845011111', source: 'WhatsApp', product: 'Pouch Packing Machine', state: 'Karnataka', city: 'Bengaluru', notes: 'Third message from WhatsApp' });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await openAs(IS); await openEnquiries();
-  await waitFor(() => evaluate(`document.querySelectorAll('#deskKpis .desk-kpi:not(.desk-skel)').length >= 14`), 'enquiry desk (390)', 25000);
+  await waitFor(() => evaluate(`document.querySelectorAll('#deskKpis .desk-kpi:not(.desk-skel)').length >= 13`), 'enquiry desk (390)', 25000);
   await openQueue('duplicates', `!!document.querySelector('#deskMain [data-dupres="${p2.lead_id}"]')`);
   const w = await evaluate(`({ vw: window.innerWidth, doc: document.documentElement.scrollWidth, right: Math.round(document.getElementById('deskRoot').getBoundingClientRect().right) })`);
   check('phone 390: the duplicates queue fits the screen', w.doc <= w.vw + 1 && w.right <= w.vw, JSON.stringify(w));
@@ -205,8 +206,10 @@ async function run() {
   await shot('corrections-sa-routing-1366.png');
 
   await page('exceptions', '#sacEscF');
-  const escInfo = await evaluate(`({ rules: document.querySelectorAll('#sacEscF details.scc-esc-rule').length, open: /Open escalations \\(1\\)/.test(document.getElementById('sacRoot').textContent) })`);
-  check('Super Admin: Exception Management shows the ten escalation rules (11 Dec: + Wrong number to verify) and the open escalation', escInfo.rules === 10 && escInfo.open, JSON.stringify(escInfo));
+  const escInfo = await evaluate(`({ rules: document.querySelectorAll('#sacEscF details.scc-esc-rule').length, ownLadder: !!document.querySelector('#sacRoot [data-own-ladder]'), open: /Open escalations \\(1\\)/.test(document.getElementById('sacRoot').textContent) })`);
+  // 23 Dec 2026 (Inside Sales Batch D, DEF-IS-32): "First contact overdue" is escalated by its own first-contact ladder, so
+  // its rule is not edited here (a note links to SLA, Reminders & Escalation): 9 editable rules of the ten types.
+  check('Super Admin: Exception Management shows the nine editable escalation rules, the first-contact ladder note and the open escalation', escInfo.rules === 9 && escInfo.ownLadder && escInfo.open, JSON.stringify(escInfo));
   await evaluate(`(() => { const f = document.getElementById('sacEscF'); f.querySelector('[data-dl="possible_duplicate"]').value = '90'; f.requestSubmit(); return true; })()`);
   await answerReason('Duplicates should be decided within 90 minutes');
   await waitFor(() => require('../services/exception-escalation').getConfig().rules.possible_duplicate.deadline_minutes === 90, 'escalation rule saved', 10000);

@@ -458,8 +458,11 @@ router.post('/check-out', handleSelfieUpload, (req, res) => {
 
     db.prepare(`UPDATE users SET availability_status = 'Not Checked In', break_ended_at = ? WHERE id = ?`).run(checkOutAt, userId);
     audit(req.user.id, 'check_out', 'attendance', userId, { work_date: workDate, check_out_at: checkOutAt });
+    // 18 Dec 2026 (Sales Engineer Batch 4, B12): the day summary fills itself at check-out (Sales Engineers only, else null).
+    const daySummary = require('../services/se-day-plan').onCheckOut(userId);
 
     res.json(withUserName({
+      day_summary: daySummary,
       ...row,
       check_out_at: checkOutAt,
       check_out_lat: checkOutLat,
@@ -561,7 +564,7 @@ router.post('/break-end', (req, res) => {
 });
 
 // POST /api/attendance/status — Universal presence & break switcher
-// Handles Active, In Meeting, Tea Break, Lunch Break, Inactive/Offline with auto-checkin resilience
+// Handles Active, In Meeting, Tea Break, Lunch Break, Inactive/Offline for a day that has been checked in (no auto check-in)
 router.post('/status', (req, res) => {
   const userId = req.user.id;
   const rawStatus = String((req.body && req.body.status) || 'Active').trim();
@@ -589,13 +592,25 @@ router.post('/status', (req, res) => {
     targetMode = 'active';
   }
 
-  // Ensure attendance record exists for today (auto-checkin if not yet created)
-  let att = db.prepare('SELECT * FROM attendance WHERE user_id = ? AND work_date = ?').get(userId, today);
+  // 23 Dec 2026 (DEF-IS-08): this switcher no longer creates a checked-in day (it used to insert a 'checked_in' row
+  // with no GPS / selfie, which let anyone - including a locked Inside Sales employee - skip check-in) and no longer
+  // turns a checked-out day back into checked-in (that left check_out_at set). Starting or resuming the day goes
+  // through POST /attendance/check-in, which records location/selfie and resumes a checked-out day properly.
+  // Going Inactive only changes the availability label.
+  const workDate = require('../services/attendance-day').workDateFor(userId); // same day rule as check-in (overnight shifts)
+  const att = db.prepare('SELECT * FROM attendance WHERE user_id = ? AND work_date = ?').get(userId, workDate)
+    || (workDate !== today ? db.prepare('SELECT * FROM attendance WHERE user_id = ? AND work_date = ?').get(userId, today) : null);
+  if (targetMode === 'inactive') {
+    db.prepare('UPDATE users SET availability_status = ?, break_ended_at = ?, break_type = NULL WHERE id = ?')
+      .run('Inactive', now, userId);
+    audit(userId, 'status_inactive', 'attendance', userId, { status: 'Inactive' });
+    return res.json({ ok: true, status: 'Inactive', break_type: null });
+  }
   if (!att) {
-    db.prepare(`INSERT INTO attendance (user_id, work_date, check_in_at, check_in_lat, check_in_lng, check_out_at, check_out_lat, check_out_lng, status, created_at, breaks)
-      VALUES (?, ?, ?, NULL, NULL, NULL, NULL, NULL, 'checked_in', ?, '[]')`)
-      .run(userId, today, now, now);
-    att = db.prepare('SELECT * FROM attendance WHERE user_id = ? AND work_date = ?').get(userId, today);
+    return res.status(409).json({ error: 'Check in first: use Check in (location and selfie) to start your work day.', code: 'CHECK_IN_REQUIRED' });
+  }
+  if (att.status === 'checked_out' || att.check_out_at) {
+    return res.status(409).json({ error: 'You have checked out for today. Use Check in again to resume your day.', code: 'CHECKED_OUT' });
   }
 
   let breaks = JSON.parse(att.breaks || '[]');
@@ -642,12 +657,6 @@ router.post('/status', (req, res) => {
     return res.json({ ok: true, status: 'In Meeting', break_type: null });
   }
 
-  if (targetMode === 'inactive') {
-    db.prepare('UPDATE users SET availability_status = ?, break_ended_at = ?, break_type = NULL WHERE id = ?')
-      .run('Inactive', now, userId);
-    audit(userId, 'status_inactive', 'attendance', userId, { status: 'Inactive' });
-    return res.json({ ok: true, status: 'Inactive', break_type: null });
-  }
 });
 
 // Live location (4 Nov 2026, services/live-location.js): off until the Super Admin switches it on; the person agrees once;

@@ -1,5 +1,10 @@
 'use strict';
 
+// 20 Dec 2026: throwaway database; the code under test saves to or reads from the CRM database.
+const tb = require('./_bootstrap');
+tb.setup({ name: 'indiamart-poller-health-unit', isolate: true });
+tb.initIsolatedDb();
+
 const { getWorkerStatuses, runTrackedSweep } = require('../services/system-status');
 const results = [];
 

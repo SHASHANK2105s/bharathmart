@@ -244,6 +244,25 @@
         catch (err) { e.target.disabled = false; box.insertAdjacentText('beforeend', ` ${err.message || 'Could not send'}`); }
       };
     })();
+    // 21 Dec 2026 (audit D3): enquiries the CRM proposes to close after unanswered calls - the State Head decides.
+    (async () => {
+      if (!['state_head', 'super_admin'].includes((me() || {}).tier)) return;
+      let cr; try { cr = await api('/close-requests'); } catch (_) { return; }
+      if (!cr || !cr.requests || !cr.requests.length) return;
+      const sec = document.createElement('div');
+      sec.innerHTML = card('shdCloseT', 'alert', 'amber', `Close requests (${num(cr.requests.length)})`, `${table(['Customer', 'Engineer', 'Unanswered calls', 'Requested', 'Decision'], cr.requests.map((x) => `<tr><th scope="row"><button type="button" class="shd-link" data-lead="${esc(x.id)}">${esc(x.company || x.name || x.id)}</button></th><td>${esc(x.owner_name || '—')}</td><td>${num(x.close_proposed_count || x.no_connect_count)}</td><td>${esc(fmtMs(x.close_proposed_at))}</td><td><button type="button" class="shd-btn-view" data-crq="${esc(x.id)}" data-dec="close">Close</button> <button type="button" class="shd-btn-view" data-crq="${esc(x.id)}" data-dec="keep">Keep open</button></td></tr>`).join(''))}<p class="shd-note">The customer did not answer the set number of calls in a row. Nothing is closed until you decide.</p>`, { cls: 'shd-card-amber' });
+      body.insertBefore(sec, body.firstChild);
+      sec.querySelectorAll('[data-lead]').forEach((b) => b.addEventListener('click', () => { if (typeof openLeadActions === 'function') openLeadActions(b.dataset.lead); }));
+      sec.querySelectorAll('[data-crq]').forEach((b) => b.addEventListener('click', async () => {
+        const close = b.dataset.dec === 'close';
+        const v = typeof window.tpFormDialog === 'function' ? await window.tpFormDialog({ title: close ? 'Close this enquiry as not reachable?' : 'Keep this enquiry open?', confirmLabel: close ? 'Close enquiry' : 'Keep open',
+          fields: [{ name: 'reason', label: 'Reason', type: 'textarea', rows: 2, required: true, minlength: 5, maxlength: 500 }], onSubmit: (x) => x }) : { reason: window.prompt('Reason (at least 5 characters)') || '' };
+        if (!v) return;
+        b.disabled = true;
+        try { await api(`/close-requests/${encodeURIComponent(b.dataset.crq)}`, { method: 'POST', body: { decision: b.dataset.dec, reason: v.reason } }); b.closest('tr').remove(); }
+        catch (err) { b.disabled = false; msg(err.message || 'Could not save', 'error'); }
+      }));
+    })();
     // 3 Dec 2026 (State Head QA): every card and pipeline stage opens its records for the same period.
     const kr = rangeFor(state.preset);
     const STAGE_TAB = { New: 'new', Contacted: 'contacted', 'Site visit': 'visit', Quoted: 'quoted', Negotiation: 'negotiation', Won: 'won', Lost: 'lost' };

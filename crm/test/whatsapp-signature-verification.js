@@ -304,7 +304,8 @@ async function main() {
     leads: db.prepare('SELECT COUNT(*) c FROM leads').get().c,
     quotations: db.prepare('SELECT COUNT(*) c FROM quotations').get().c,
     inbound: db.prepare('SELECT COUNT(*) c FROM whatsapp_inbound_messages').get().c,
-    settings: db.prepare('SELECT COUNT(*) c FROM app_settings').get().c,
+    // first_contact_ladder_since is the CRM's own first-contact marker (written by the app, 13 Dec 2026), not suite data.
+    settings: db.prepare("SELECT COUNT(*) c FROM app_settings WHERE key != 'first_contact_ladder_since'").get().c,
   };
   const stragglers = db.prepare('SELECT id, name, phone, source FROM leads').all();
   console.log('\nScratch DB rows after cleanup:', JSON.stringify(leftovers));
@@ -312,7 +313,7 @@ async function main() {
   check('Scratch DB is clean after the suite (leads)', leftovers.leads === 0, String(leftovers.leads));
   check('Scratch DB is clean after the suite (quotations)', leftovers.quotations === 0, String(leftovers.quotations));
   check('Scratch DB is clean after the suite (inbound messages)', leftovers.inbound === 0, String(leftovers.inbound));
-  check('Scratch DB is clean after the suite (settings)', leftovers.settings === 0, String(leftovers.settings));
+  check('Scratch DB is clean after the suite (settings)', leftovers.settings === 0, `${leftovers.settings} ${JSON.stringify(db.prepare('SELECT key FROM app_settings').all().map((r) => r.key))}`);
 
   server.close();
   try {

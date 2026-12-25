@@ -120,7 +120,7 @@ async function clean() {
       leadRow.email === 'ramesh.patel@patelfoods.in' &&
       leadRow.company === 'Patel Foods Pvt Ltd' &&
       leadRow.state === 'Karnataka' &&
-      leadRow.city === 'Bangalore' &&
+      leadRow.city === 'Bengaluru' && // the CRM stores the verified spelling of "Bangalore" (verified city list, 11 Dec 2026)
       leadRow.product === 'Auto Pouch Packing Machine' &&
       leadRow.notes === phoneEnquiryPayload.notes;
 

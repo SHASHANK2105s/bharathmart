@@ -180,7 +180,7 @@
     document.getElementById('ttBody').innerHTML = `
       <div class="tt-kpis">
         ${kpi({ icon: '👥', tone: 'blue', label: 'Assigned Leads', value: num(t.assigned_leads_period), foot: delta(t.assigned_leads_period, pv('assigned_leads_period')), extra: `<div class="tt-kpi-sub">${num(t.assigned_leads_total)} open in total</div>` })}
-        ${kpi({ icon: '📞', tone: 'green', label: 'Calls Logged', value: num(t.daily_calls_count), foot: delta(t.daily_calls_count, pv('daily_calls_count')), extra: `<div class="tt-kpi-sub">${num(t.whatsapp_count)} WhatsApp</div>` })}
+        ${kpi({ icon: '📞', tone: 'green', label: 'Calls Logged', value: num(t.daily_calls_count), foot: delta(t.daily_calls_count, pv('daily_calls_count')), extra: `<div class="tt-kpi-sub">${num(t.whatsapp_count)} WhatsApp</div><div class="tt-kpi-sub" data-tt-contact="1">${num(t.call_attempts)} call attempts · ${num(t.successful_contacts)} reached · ${num(t.unique_customers_contacted)} customers · ${num(t.pending_callbacks)} call-backs pending</div>` })}
         ${kpi({ icon: '📍', tone: 'violet', label: 'Customer Visits', value: num(t.customer_visits_count), foot: delta(t.customer_visits_count, pv('customer_visits_count')) })}
         ${kpi({ icon: '⚠', tone: 'red', label: 'Overdue Follow-ups', value: num(t.followups_overdue), foot: `<span class="tt-delta tt-flat">Open now, past due date</span>` })}
         ${kpi({ icon: '📄', tone: 'amber', label: 'Quotations Sent', value: num(t.quotations_count), foot: delta(t.quotations_count, pv('quotations_count')), extra: `<div class="tt-kpi-sub">${inrShort(t.quotations_value)}</div>` })}
@@ -249,7 +249,7 @@
     const rows = reps.map((r, i) => { const s = statusOf(r); return `<tr>
       <td>${i + 1}</td>
       <th scope="row"><button type="button" class="tt-person" data-view-person="${esc(r.user_id)}" data-name="${esc(r.user_name)}">${esc(r.user_name)}</button></th>
-      <td>${num(r.assigned_leads_period)}</td><td>${num(r.daily_calls_count)}</td><td>${num(r.whatsapp_count)}</td><td>${num(r.customer_visits_count)}</td>
+      <td>${num(r.assigned_leads_period)}</td><td>${num(r.daily_calls_count)}<span class="tt-muted" data-tt-contact-row="${esc(r.user_id)}">${num(r.call_attempts)} tries · ${num(r.successful_contacts)} reached · ${num(r.unique_customers_contacted)} customers · ${num(r.pending_callbacks)} call-backs open</span></td><td>${num(r.whatsapp_count)}</td><td>${num(r.customer_visits_count)}</td>
       <td>${num(r.quotations_count)}</td><td>${num(r.orders_won_count)}</td>
       <td class="tt-last">${r.last_activity_at ? `${esc(when(r.last_activity_at))}<span class="tt-muted">${esc(r.last_activity_text || '')}</span>` : '<span class="tt-muted-inline">No activity yet</span>'}</td>
       <td><span class="tt-status-pill ${s.cls}"><span aria-hidden="true">${s.icon}</span> ${esc(s.label)}</span></td>

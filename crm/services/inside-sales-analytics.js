@@ -11,7 +11,10 @@ const start = (s) => Date.parse(`${s}T00:00:00Z`) - IST;
 const end = (s) => start(s) + DAY - 1;
 const norm = (s) => String(s || '').trim().toLowerCase();
 const open = (l) => !['won','lost'].includes(norm(l.status));
-const sourceName = (s) => { const t=String(s||'').trim();return t?t.replace(/[_-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase()).replace(/^Indiamart$/i,'IndiaMART').replace(/^Justdial$/i,'JustDial'):'Not recorded'; };
+const sourceNameNow = (s) => { const t=String(s||'').trim();return t?t.replace(/[_-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase()).replace(/^Indiamart$/i,'IndiaMART').replace(/^Justdial$/i,'JustDial'):'Not recorded'; };
+// 24 Dec 2026 (NEW-IS-03): pure function of the text, called for every enquiry - answers remembered (bounded).
+const sourceNames = new Map();
+const sourceName = (s) => { const k = `${typeof s}:${s}`; let v = sourceNames.get(k); if (v === undefined) { if (sourceNames.size > 2000) sourceNames.clear(); v = sourceNameNow(s); sourceNames.set(k, v); } return v; };
 
 function filtersFor(user, q = {}) {
   if (!user || (!TIER_OK.has(user.tier) && user.role !== 'admin')) fail(403, 'The enquiry desk is not available to this role.');
@@ -34,6 +37,12 @@ function filtersFor(user, q = {}) {
     f.city=cities.find(x=>norm(x)===norm(f.city));
   }
   return f;
+}
+// 23 Dec 2026 (Inside Sales Batch C, DEF-IS-20): ONE rule for "waiting for assignment", used by the desk's Unassigned
+// queue, the dashboard, Reports and the daily summary. An open sales enquiry with no engineer, not held as a possible
+// duplicate, not a Service / AMC / to-confirm request and not an older record held for missing details (own queue).
+function waitingForAssignment(l) {
+  return open(l) && !l.owner_id && Number(l.details_missing) !== 1 && Number(l.duplicate_hold) !== 1 && (!l.request_type || norm(l.request_type) === 'sales');
 }
 function categoryOf(l) {
   const text=`${l.source||''} ${l.product||''}`.toLowerCase();
@@ -82,7 +91,7 @@ function build(user,q={}) {
   require('./inside-sales-corrections').ensureSchema();
   require('./lead-duplicates').ensureSchema();
   require('./lead-first-contact-sla').ensureSchema();
-  const visible=require('../routes/leads').visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(),user);
+  const visible=require('../routes/leads').readVisibleLeads(user, 'rowid');
   const attached=require('./machine-type').attach(visible);
   const leads=filterLeads(attached,f);
   const currentLeads=filterLeads(attached,{...f,owner_id:null,fromMs:0,toMs:Date.now()});
@@ -91,10 +100,11 @@ function build(user,q={}) {
   const now=Date.now();
   const isOverdueFC=require('./lead-first-contact-sla').overdueRule(now); // 13 Dec 2026: same rule as the desk and Follow-up Monitoring
   const kpis={total_enquiries:leads.length,new_today:leads.filter(l=>Number(l.created_at)>=start(new Date(now+IST).toISOString().slice(0,10))&&Number(l.created_at)<=end(new Date(now+IST).toISOString().slice(0,10))).length,
-    automatically_assigned:leads.filter(l=>Number(l.assigned_at||0)>=f.fromMs&&Number(l.assigned_at||0)<=f.toMs&&String(l.assignment_method||'').toLowerCase()!=='manual'&&l.owner_id).length,
-    waiting_for_assignment:leads.filter(l=>open(l)&&!l.owner_id).length,
-    needs_attention:leads.filter(l=>open(l)&&(Number(l.details_missing)===1||isOverdueFC(l))).length,
-    first_contact_overdue:leads.filter(l=>open(l)&&isOverdueFC(l)).length};
+    // All open work, whatever its received date (same basis as the desk queues); other filters apply. An engineer filter
+    // leaves nothing waiting (a waiting enquiry has no engineer), as on the desk.
+    waiting_for_assignment:f.owner_id?0:currentLeads.filter(waitingForAssignment).length,
+    needs_attention:currentLeads.filter(l=>open(l)&&isOverdueFC(l)&&(!f.owner_id||Number(l.owner_id)===f.owner_id)).length,
+    first_contact_overdue:currentLeads.filter(l=>open(l)&&isOverdueFC(l)&&(!f.owner_id||Number(l.owner_id)===f.owner_id)).length};
   const captures=require('./enquiry-capture-failures').list({status:'all',limit:5000});
   const failures=captures.filter(r=>{
     if(Number(r.created_at)<f.fromMs||Number(r.created_at)>f.toMs||f.owner_id)return false;
@@ -121,7 +131,14 @@ function build(user,q={}) {
   const assigned=currentLeads.filter(l=>l.owner_id&&(!f.owner_id||Number(l.owner_id)===f.owner_id));
   const assignments={};for(const l of assigned){const key=String(l.owner_id);assignments[key]={employee_id:Number(l.owner_id),employee:users.get(Number(l.owner_id))||`Employee ${key}`,assigned:0,open:0,automatic:0,manual:0};if(open(l))assignments[key].open++;}
   const historyRows=db.prepare('SELECT lead_id,new_owner_id,method,created_at FROM assignment_history WHERE new_owner_id IS NOT NULL').all().filter(h=>currentIds.has(String(h.lead_id))&&(!f.owner_id||Number(h.new_owner_id)===f.owner_id)&&Number(h.created_at)>=f.fromMs&&Number(h.created_at)<=f.toMs);
-  kpis.automatically_assigned=historyRows.filter(h=>String(h.method).toLowerCase()!=='manual').length;
+  // 23 Dec 2026 (DEF-IS-20): distinct enquiries and assignment events are separate figures. Each enquiry is classified
+  // once, by its latest assignment in the period (a manual reassignment replaces the earlier automatic one); the old code
+  // replaced the distinct figure with the event count, so one enquiry moved twice was counted twice.
+  const latestInPeriod=new Map();for(const h of historyRows.slice().sort((a,b)=>Number(a.created_at)-Number(b.created_at)))latestInPeriod.set(String(h.lead_id),h);
+  const autoEnquiries=[...latestInPeriod.values()].filter(h=>String(h.method).toLowerCase()!=='manual').length;
+  const manualEnquiries=latestInPeriod.size-autoEnquiries;
+  kpis.automatically_assigned=autoEnquiries;kpis.manually_assigned=manualEnquiries;kpis.assigned_enquiries=latestInPeriod.size;
+  kpis.automatic_assignment_events=historyRows.filter(h=>String(h.method).toLowerCase()!=='manual').length;kpis.assignment_events=historyRows.length;
   for(const h of historyRows){const key=String(h.new_owner_id);const row=assignments[key]||(assignments[key]={employee_id:Number(h.new_owner_id),employee:users.get(Number(h.new_owner_id))||`Employee ${key}`,assigned:0,open:0,automatic:0,manual:0});row.assigned++;if(String(h.method).toLowerCase()==='manual')row.manual++;else row.automatic++;}
   // 13 Dec 2026 (reports redesign): 'assigned' counts assignment events; 'enquiries' counts distinct enquiries, so an enquiry moved
   // several times is one enquiry with several events and never inflates the engineer's figure.
@@ -150,10 +167,10 @@ function build(user,q={}) {
   const allStatuses=['new','assigned','contacted','quoted','won','lost'];
   const products=[...new Set(attached.map(l=>l.machine_type_label||l.product).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
   return {filters:{from:f.from,to:f.to,source:f.source,state:f.state,city:f.city,product:f.product,owner_id:f.owner_id,status:f.status,category:f.category},options:{sources:sourceOptions,states:options.states,cities_by_state:options.cities_by_state,engineers,statuses:allStatuses,products,categories:['sales','service','amc']},kpis,
-    reports:{enquiries:{total:leads.length,by_machine:machineCounts(leads),by_source:source,by_state:states,by_city:cities,by_status:statuses},assignments:{by_engineer:Object.values(assignments),unassigned:leads.filter(l=>open(l)&&!l.owner_id).length,automatic:historyRows.filter(h=>String(h.method).toLowerCase()!=='manual').length,manual:historyRows.filter(h=>String(h.method).toLowerCase()==='manual').length,events:historyRows.length,distinct_enquiries:new Set(historyRows.map(h=>String(h.lead_id))).size,rules:ruleCounts(currentIds,f)},sla,
+    reports:{enquiries:{total:leads.length,trend:(()=>{const t=[];for(let ms=f.fromMs,i=0;ms<=f.toMs&&i<400;ms+=DAY,i++)t.push({date:new Date(ms+IST).toISOString().slice(0,10),count:0});const ix=new Map(t.map((x,i)=>[x.date,i]));leads.forEach(l=>{const i=ix.get(new Date(Number(l.created_at||0)+IST).toISOString().slice(0,10));if(i!=null)t[i].count++;});return t;})(),funnel:[['Received',leads.length],['Assigned',leads.filter(l=>l.owner_id).length],['Contacted',leads.filter(l=>l.owner_id&&(l.first_contacted_at||l.disposition)).length],['Quoted',leads.filter(l=>['quoted','won'].includes(norm(l.status))||!!l.quotation_id).length],['Won',leads.filter(l=>norm(l.status)==='won').length]].map(([stage,count])=>({stage,count})),by_machine:machineCounts(leads),by_source:source,by_state:states,by_city:cities,by_status:statuses},assignments:{by_engineer:Object.values(assignments),unassigned:kpis.waiting_for_assignment,automatic:historyRows.filter(h=>String(h.method).toLowerCase()!=='manual').length,manual:historyRows.filter(h=>String(h.method).toLowerCase()==='manual').length,automatic_enquiries:autoEnquiries,manual_enquiries:manualEnquiries,events:historyRows.length,distinct_enquiries:new Set(historyRows.map(h=>String(h.lead_id))).size,rules:ruleCounts(currentIds,f)},sla,
       failed_captures:{total:failures.length,by_reason:failByReason,retry_attempts:failures.reduce((s,x)=>s+Number(x.attempts||0),0),recovered:failures.filter(x=>x.status==='resolved').length,pending:openFails.length,items:failures.map(({id,source,status,attempts,failure_reason,created_at,resolved_at})=>({id,source,status,attempts,failure_reason,created_at,resolved_at}))},
       duplicate_verification:{possible_duplicates:duplicates.filter(x=>x.status==='open').length,reviewed_duplicates:duplicates.filter(x=>x.status!=='open').length,location_pending:locationPendingInPeriod,corrected_customer_details:customerCorrections.length},
       service_amc:{service_complaints:service.length,service_pending:service.filter(x=>!['resolved','closed'].includes(norm(x.status))).length,service_routed:service.filter(x=>x.owner_id).length,service_overdue:service.filter(x=>!['resolved','closed'].includes(norm(x.status))&&Number(x.sla_due_at||0)>0&&Number(x.sla_due_at)<now).length,amc_requests:amc.length,amc_pending:amc.filter(x=>norm(x.status)==='pending').length,amc_routed:amc.filter(x=>!['pending','declined','rejected'].includes(norm(x.status))).length,
         ...(user.tier === 'inside_sales' && user.role !== 'admin' ? {} : { service_items:service.map(x=>({id:x.id,customer:x.company||x.name||x.id,state:x.state,city:x.city,status:x.status,created_at:x.created_at,owner_id:x.owner_id})),amc_items:amc.map(x=>{const l=visible.find(y=>String(y.id)===String(x.lead_id));return{id:x.id,lead_id:x.lead_id,customer:l?.company||l?.name||x.lead_id,state:x.state||l?.state,status:x.status,created_at:x.created_at,order_id:x.order_id};}) })}}};
 }
-module.exports={filtersFor,filterLeads,categoryOf,build};
+module.exports={filtersFor,filterLeads,categoryOf,build,waitingForAssignment};

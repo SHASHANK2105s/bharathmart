@@ -138,13 +138,27 @@ async function run() {
     { allowed: () => call('GET', `/api/orders/${oid}/po/download`, { uid: SE, raw: true }),
       refused: () => call('GET', `/api/orders/${oid}/po/download`, { uid: OTHER, raw: true }) });
 
+  // 19 Dec 2026: since the customer PO review (services/order-release.js) an order is confirmed only with the PO number, date,
+  // value and document. "Confirm the order" (/win) takes number + file; the PO date and value are recorded the way the CRM asks
+  // for them (Customer PO screen), with the quotation's value so no PO issue is raised.
+  const qRow = db.prepare('SELECT total_amount, net_amount, amount FROM quotations WHERE id = ?').get(q.body.id) || {};
+  const poValue = Number(qRow.total_amount) || Number(qRow.net_amount) || Number(String(qRow.amount || '').replace(/[^0-9.]/g, ''));
+  const poForm = new FormData(); [['po_number', 'PO-UD-1'], ['po_date', today()], ['po_amount', String(poValue)], ['channel', 'Email']].forEach(([k, v]) => poForm.append(k, v));
+  const poRec = await call('POST', `/api/quotations/${q.body.id}/customer-po`, { form: poForm, uid: SE });
+  check('Setup: the PO date and value are recorded on the order (Customer PO)', poRec.status < 300, `${poRec.status} ${JSON.stringify(poRec.body).slice(0, 160)}`);
+
   // ---------- Order approval file, dispatch document ----------
   await uploadCase('Order approval file', pdfFile('layout'), `order-approvals/${oid}/layout_approval/`,
     (f) => call('POST', `/api/orders/${oid}/approvals/layout_approval/files`, { form: formOf({}, 'file', f), uid: ADMIN }),
     { allowed: (u) => call('GET', `/api/orders/${oid}/approvals/layout_approval/files/${u.body.id}/download`, { uid: ADMIN, raw: true }),
       refused: (u) => call('GET', `/api/orders/${oid}/approvals/layout_approval/files/${u.body.id}/download`, { uid: OTHER, raw: true }) });
   require('./_bootstrap').givePaymentPlan(oid); // D1 (13 Dec 2026): confirmation needs a payment plan
-  await call('POST', `/api/orders/${oid}/confirm`, { body: {}, uid: ADMIN });
+  const early = pdfFile('dispatch-early');
+  const er = await call('PATCH', `/api/orders/${oid}/dispatch`, { form: formOf({ dispatch_reference: 'LR-EARLY', dispatch_carrier: 'Test' }, 'dispatch_file', early), uid: ADMIN });
+  check('Dispatch refused before confirmation leaves no uploaded file behind (19 Dec 2026)', er.status === 409 && landedIn(early.content).length === 0, `status=${er.status} landed=${JSON.stringify(landedIn(early.content))}`);
+  // 19 Dec 2026: the confirmation is a precondition of the dispatch case below; a refusal is now reported here, with its reason.
+  const conf = await call('POST', `/api/orders/${oid}/confirm`, { body: {}, uid: ADMIN });
+  check('Setup: the order is confirmed before the dispatch document case', conf.status === 200, `${conf.status} ${JSON.stringify(conf.body).slice(0, 200)}`);
   for (const it of ['technical_questionnaire', 'machine_approval', 'layout_approval', 'utility_confirmation', 'drawing_approval', 'customer_signoff', 'engineering_freeze']) {
     await call('PATCH', `/api/orders/${oid}/approvals/${it}`, { body: { status: 'approved', notes: 'ok' }, uid: ADMIN });
   }
@@ -158,6 +172,10 @@ async function run() {
       refused: () => call('GET', `/api/orders/${oid}/dispatch/download`, { uid: OTHER, raw: true }) });
 
   // ---------- Payment proof ----------
+  // 19 Dec 2026: a bank-transfer payment report needs an active company bank account for Accounts to match it (Finance rule,
+  // services/collections.js). Same fictional fixture account as collections-verification.js.
+  require('../services/finance-panel').ensure();
+  db.prepare("INSERT INTO fin_bank_accounts (label, bank_name, account_no, ifsc, status, created_by, created_at) VALUES ('Upload test', 'Test Bank', '998877660001', 'TEST0001234', 'active', ?, ?)").run(users.accounts, Date.now());
   await uploadCase('Payment proof', pngFile('proof'), `payment-proofs/${oid}/`,
     (f) => call('POST', `/api/collections/orders/${oid}/payments`, { form: formOf({ amount: 1000, payment_method: 'NEFT', reference_number: 'UTR-UD-1', payment_date: today() }, 'proof', f), uid: SE }),
     { allowed: (u) => call('GET', `/api/collections/reports/${u.body.report_id}/proof`, { uid: SE, raw: true }),
@@ -190,7 +208,7 @@ async function run() {
       refused: () => { const r = db.prepare('SELECT check_in_photo FROM attendance WHERE user_id = ? ORDER BY rowid DESC LIMIT 1').get(SE_SAME_STATE); return call('GET', `/uploads/selfies/${path.basename(r.check_in_photo)}`, { uid: OTHER, raw: true }); } });
 
   // ---------- AMC contract file ----------
-  const amc = await call('POST', '/api/amc', { body: { order_id: oid, start_date: today(), duration_months: 12, visits_per_year: 4 }, uid: ADMIN });
+  const amc = await call('POST', '/api/amc', { body: { accepted_how: 'signed_copy', accepted_ref: 'TEST-SIGNED-1', order_id: oid, start_date: today(), duration_months: 12, visits_per_year: 4 }, uid: ADMIN });
   await uploadCase('AMC contract file', pdfFile('amc'), `amc/${amc.body && amc.body.id}/`,
     (f) => call('POST', `/api/amc/${amc.body.id}/files`, { form: formOf({}, 'file', f), uid: ADMIN }),
     { allowed: (u) => call('GET', `/api/amc/${amc.body.id}/files/${u.body.id}/download`, { uid: ADMIN, raw: true }),

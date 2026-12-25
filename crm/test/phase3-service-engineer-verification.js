@@ -24,10 +24,12 @@ const http = require('http');
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const db = require('../db');
 
-const PORT = 5000;
-const BASE_URL = `http://localhost:${PORT}`;
+// 20 Dec 2026: own throwaway database and server (it used to write to the development server on port 5000).
+const fixture = require('./_service-engineer-fixture')('phase3-service-engineer');
+const { db } = fixture;
+const ENGINEER_ID = fixture.engineerId;
+let BASE_URL = '';
 
 function request(method, path, body = null, cookie = null) {
   return new Promise((resolve, reject) => {
@@ -61,6 +63,7 @@ async function login(email, password) {
 const SAMPLE_SIGNATURE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAACXBIWXMAAAsTAAALEwEAmpwYAAAAMklEQVR4nO3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOBnAx+8AAEZp4iFAAAAAElFTkSuQmCC';
 
 async function runTests() {
+  BASE_URL = await fixture.start();
   console.log('================================================================');
   console.log('TECHNOPAC CRM — SERVICE ENGINEER PHASE 3 VERIFICATION SUITE');
   console.log('================================================================\n');
@@ -97,20 +100,20 @@ async function runTests() {
 
   db.prepare(`
     INSERT INTO orders (id, quote_id, lead_id, item, amount, stage, order_date, payment_status, confirmation_status, production_status, dispatch_status, installation_status, installation_engineer_id, installation_scheduled_date, updated_at)
-    VALUES (?, null, 'ENQ-0001', 'Phase 3 Rotary Packaging Machine', '1250000', 'Installation', ?, 'received', 'confirmed', 'completed', 'dispatched', 'scheduled', 20, ?, ?)
+    VALUES (?, null, 'ENQ-0001', 'Phase 3 Rotary Packaging Machine', '1250000', 'Installation', ?, 'received', 'confirmed', 'completed', 'dispatched', 'scheduled', ${ENGINEER_ID}, ?, ?)
   `).run(testOrderId, now, installDate, now);
 
   // Setup test complaint with machine for Spares (GAP-07)
   const testComplaintId = `SC-P3-${uniqueSuffix}`;
   db.prepare(`
     INSERT INTO service_complaints (id, name, phone, state, city, machine_id, machine_serial_number, product, complaint, priority, status, owner_id, logged_by, created_at, updated_at)
-    VALUES (?, 'Phase 3 Agro Packaging Unit', '9876543210', 'Karnataka', 'Bengaluru', 'MCH-0001', 'TP-PK-2025-001', 'Rotary Packing Machine', 'Motor speed sensor failure', 'high', 'in_progress', 20, 20, ?, ?)
+    VALUES (?, 'Phase 3 Agro Packaging Unit', '9876543210', 'Karnataka', 'Bengaluru', 'MCH-0001', 'TP-PK-2025-001', 'Rotary Packing Machine', 'Motor speed sensor failure', 'high', 'in_progress', ${ENGINEER_ID}, ${ENGINEER_ID}, ?, ?)
   `).run(testComplaintId, now, now);
 
   const testVisitId = `SV-P3-${uniqueSuffix}`;
   db.prepare(`
     INSERT INTO service_visits (id, service_complaint_id, machine_id, lead_id, item, scheduled_date, owner_id, status, created_at, updated_at)
-    VALUES (?, ?, 'MCH-0001', 'ENQ-0001', 'Rotary Packing Machine', '2026-10-10', 20, 'in_progress', ?, ?)
+    VALUES (?, ?, 'MCH-0001', 'ENQ-0001', 'Rotary Packing Machine', '2026-10-10', ${ENGINEER_ID}, 'in_progress', ?, ?)
   `).run(testVisitId, testComplaintId, now, now);
 
   // Ensure spare part exists
@@ -273,8 +276,11 @@ async function runTests() {
     assert(match.customer_name != null, 'customer_name must be joined');
   });
 
-  await test('Branch Head approves spare part request', async () => {
-    const res = await request('PATCH', `/api/spares/requests/${testSpareReqId}`, { status: 'approved' }, bhCookie);
+  // Spare requests are decided by Stores (and the Super Admin); a Branch Head only supervises.
+  await test('Branch Head cannot decide a spare part request; the Super Admin approves it', async () => {
+    const no = await request('PATCH', `/api/spares/requests/${testSpareReqId}`, { status: 'approved' }, bhCookie);
+    assert.strictEqual(no.status, 403);
+    const res = await request('PATCH', `/api/spares/requests/${testSpareReqId}`, { status: 'approved' }, saCookie);
     assert.strictEqual(res.status, 200);
     assert.strictEqual(res.body.status, 'approved');
   });
@@ -311,7 +317,7 @@ async function runTests() {
   if (failed > 0) process.exit(1);
 }
 
-runTests().catch(err => {
+runTests().then(() => process.exit(0)).catch(err => {
   console.error('Test suite failed:', err);
   process.exit(1);
 });

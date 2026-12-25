@@ -119,6 +119,14 @@ function isUnrestricted(user) {
  *          `branchIds === null` means "no restriction" and is only ever true for `kind:'all'`.
  */
 function resolveBranchScope(user) {
+  if (!user) return computeBranchScope(user);
+  // Lists ask this once per record; the answer is kept until the database changes (db/statement-cache.js). The key holds
+  // every field of the user that the rule reads. Callers read the scope and never modify it.
+  const key = JSON.stringify(['scope', user.id, user.role, user.tier, user.access_scope, user.state, user.branch, user.branch_id, user.dealer_id, user._panel_id]);
+  return db.memo(key, () => computeBranchScope(user));
+}
+
+function computeBranchScope(user) {
   const baseScope = resolveSingleBranchScope(user, user && user.access_scope);
   if (!user || !user._panel_id || user.role === 'admin' || user.tier === 'super_admin') return baseScope;
 
@@ -403,5 +411,6 @@ module.exports = {
   userPredicateFromScope,
   scopeLabel,
   rowInScope,
+  rowInResolvedScope,
   isUnrestricted,
 };

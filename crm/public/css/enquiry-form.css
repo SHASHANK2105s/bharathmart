@@ -133,3 +133,27 @@
 #modalEnquiry .enq-eng-row.is-na .enq-eng-st { color: #b45309; }
 #modalEnquiry .enq-eng-row.is-on .enq-eng-st { color: #1d4ed8; font-weight: 600; }
 #modalEnquiry .enq-eng-none { margin: 0; padding: 10px 12px; font-size: 13px; color: #5b6576; }
+/* 23 Dec 2026, Inside Sales Batch C (DEF-IS-30/31):
+   - one scroll area for the whole form (no separate scrollbars for the middle and the Assignment column);
+   - the manual-assignment fields appear only when "Assign to a Specific Sales Engineer" is chosen;
+   - "Machine in the customer's words" appears only for Others / Not Sure (the [hidden] attribute wins);
+   - Phone and E-mail are each optional on their own: at least one of them is needed (hint under Phone). */
+#modalEnquiry .enq-new-body { overflow-y: auto; align-items: start; scroll-padding-top: 8px; }
+#modalEnquiry .enq-steps { position: sticky; top: 0; overflow: visible; }
+#modalEnquiry .enq-new-main { overflow: visible; }
+#modalEnquiry .enq-assign { overflow: visible; align-self: start; }
+#modalEnquiry .enq-assign .field.enq-manual.is-off { display: none; }
+#modalEnquiry #f_machine_desc_wrap[hidden] { display: none !important; }
+#modalEnquiry .enq-opt { font-weight: 400; color: #475569; }
+@media (max-width: 900px) {
+  #modalEnquiry .enq-new-head { padding: 12px 14px; gap: 12px; }
+  #modalEnquiry .enq-new-badge { width: 38px; height: 38px; }
+  #modalEnquiry .enq-new-titles h2 { font-size: 19px; }
+  #modalEnquiry .enq-new-titles p { font-size: 13px; }
+  #modalEnquiry .enq-new-main { padding: 10px; }
+  #modalEnquiry .enq-sec { padding: 14px; }
+}
+/* phones with the bottom menu: keep Cancel / Save as Draft / Create above it */
+@media (max-width: 768px) {
+  body.shd-nav #modalEnquiry.enq-new.overlay { bottom: 56px; inset: var(--enq-top, 0) 0 56px 0; }
+}

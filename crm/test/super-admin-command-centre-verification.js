@@ -92,6 +92,7 @@ function quote(id, leadId, extra = {}) {
     db.prepare("INSERT INTO spare_part_requests (part_id, qty, requested_by, status, created_at) VALUES ('SP-CC', 2, ?, 'pending', ?)").run(SE, now - DAY);
     db.prepare("INSERT INTO commercial_exceptions (type, order_id, amount, requested_terms, justification, status, requested_by, requested_at) VALUES ('credit_terms', 'O-NEW', 90000, '60 days', 'Repeat customer', 'pending', ?, ?)").run(BH, now - 4 * DAY);
 
+    tb.checkInToday(db, [SE]); // 18 Dec 2026: calls need a check-in since 11 Dec (test setup only)
     server = await tb.startTestServer();
     const from = istDay(now - 29 * DAY);
 

@@ -737,6 +737,7 @@ function reportCsv(user, q = {}) {
 
 /** Hourly: once a day per job, tell the Production team (and the project manager) about late jobs and late stages. */
 function runDelaySweep() {
+  require('./production-panel').ensureSchema(); // 21 Dec 2026: the job may run before the Production screen created its tables (fresh database)
   ensureSchema();
   const { insertNotification } = require('../routes/notifications');
   const now = Date.now(); const day = new Date().toISOString().slice(0, 10); let n = 0;

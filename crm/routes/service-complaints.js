@@ -5,14 +5,12 @@ const multer = require('multer');
 const db = require('../db');
 const { requireAuth, requireTier } = require('../middleware/auth');
 const {
-  visibleLeadsFilter, pickLeastLoadedStaff, markAssigned, MANAGEMENT_TIERS, managementScopeAllows,
+  visibleLeadsFilter, markAssigned, MANAGEMENT_TIERS, managementScopeAllows,
   stateServiceStaffIds,
 } = require('./leads');
-const { canonicalState, branchForState, getServiceComplaintSlaHours, getServiceAssignmentRules } = require('./settings');
+const { canonicalState, branchForState, getServiceAssignmentRules } = require('./settings');
 const {
-  notifyServiceComplaintAssigned, notifyServiceComplaintReassigned, notifyServiceComplaintResolved,
-  notifyServiceComplaintVisitScheduled, notifyServiceComplaintVisitRescheduled, notifyServiceComplaintClosed,
-  notifyServiceComplaintSlaExhausted, notifyServiceComplaintUnassigned,
+  notifyServiceComplaintAssigned, notifyServiceComplaintResolved, notifyServiceComplaintClosed, notifyServiceComplaintUnassigned,
 } = require('./notifications');
 const { audit } = require('./audit-log');
 const { requestFeedback } = require('./feedback');
@@ -54,8 +52,14 @@ function nextComplaintId() {
 
 // Read visibility: in-scope management, assigned owner, logger, service specialists in same state/product team,
 // or a sales representative whose own customer/lead this complaint belongs to.
-function complaintVisible(row, user) {
+function complaintVisible(row, user, opts = {}) {
   if (!checkModulePermission(user, 'service_tickets', 'V')) return false;
+  // 20 Dec 2026: a complaint whose state is not known yet belongs to every coordinator (or only the Super Admin, by setting).
+  // 21 Dec 2026 (owner decision B): only through the Location verification queue (opts.location, services/service-ops-core.js
+  // locationOnly / locationView), which shows a coordinator of another state just what is needed to find the location.
+  if (!row.state && user.tier === 'support' && policy().getRules().unplaced_to === 'coordinators') {
+    return !!(opts.location || user.access_scope === 'all_india' || !user.state || Number(row.logged_by) === Number(user.id));
+  }
   if (row.lead_id) {
     const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(row.lead_id);
     if (lead && visibleLeadsFilter([lead], user).length > 0) return true;
@@ -72,7 +76,7 @@ function complaintMutable(row, user) {
   if (!checkModulePermission(user, 'service_tickets', 'E') && !checkModulePermission(user, 'service_tickets', 'C')) return false;
   if (['sales_engineer', 'accounts', 'production', 'sub_marketer'].includes(user.tier)) return false;
   if (user.tier === 'service_engineer' && row.owner_id === user.id) return true;
-  if (user.tier === 'support') return user.access_scope === 'all_india' || !user.state || user.state === row.state;
+  if (user.tier === 'support') return user.access_scope === 'all_india' || !user.state || user.state === row.state || (!row.state && policy().getRules().unplaced_to === 'coordinators' && Number(row.logged_by) === Number(user.id));
   return managementScopeAllows(user, row.state, row);
 }
 
@@ -80,21 +84,29 @@ function complaintMutable(row, user) {
 // service rules (services/service-ops-core.js).
 const PRIORITIES = ['low', 'normal', 'high', 'urgent'];
 const ops = () => require('../services/service-ops-core');
+const policy = () => require('../services/service-policy');
+const support = () => require('../services/service-support');
+const visitsSvc = () => require('../services/service-visits');
+const refuse = (res, e, what) => { if (e.status) return res.status(e.status).json({ error: e.message, ...(e.extra || {}) }); console.error('[service-complaints]', e.message); return res.status(500).json({ error: `Could not ${what}` }); };
 
-function slaDeadline(startedAt) {
-  return startedAt + getServiceComplaintSlaHours() * 60 * 60 * 1000;
-}
+// When the visit must be booked after an engineer was assigned (services/service-policy.js).
+function slaDeadline(startedAt, priority) { return policy().bookingDue(startedAt, priority); }
 
-function triedOwnerIds(complaint) {
-  return (complaint.sla_tried_owners || '').split(',').filter(Boolean).map(Number);
-}
-
-// Shared creation logic — auto-assigns via Smart Service Assignment Engine.
-function createComplaintRecordInTransaction(fields, loggedByUserId, loggedByUser = null) {
+// Shared creation logic of every source. 20 Dec 2026 (owner decisions):
+//  - the Service Manager assigns; the CRM writes its recommended engineer on the ticket (services/service-recommend.js).
+//    Only with the service rule "auto_assign_engineer" (off) the CRM assigns by itself.
+//  - opts.allowIncomplete (automatic sources only, never from a request body): a complaint without a state, name, phone or
+//    problem text is kept with the list of what is missing (needs_check) instead of being refused.
+//  - a possible duplicate is marked, never dropped.
+function createComplaintRecordInTransaction(fields, loggedByUserId, loggedByUser = null, opts = {}) {
+  ops().ensureSchema();
+  const lenient = !!(opts && opts.allowIncomplete === true);
+  const needs = new Set();
   const {
     name, phone, email, company, source, product, machine_serial_number, machine_id,
-    state, city, complaint, priority, lead_id, telephony_call_id, idempotency_key,
+    state, city, priority, lead_id, telephony_call_id, idempotency_key,
   } = fields || {};
+  const complaint = fields && fields.complaint ? String(fields.complaint) : '';
 
   // 1. Idempotency deduplication check
   if (idempotency_key && String(idempotency_key).trim()) {
@@ -115,21 +127,24 @@ function createComplaintRecordInTransaction(fields, loggedByUserId, loggedByUser
     const recentDuplicate = db.prepare(`
       SELECT * FROM service_complaints
       WHERE phone = ? AND lower(trim(complaint)) = lower(trim(?)) AND logged_by = ? AND created_at >= ?
+        AND lower(COALESCE(machine_serial_number, '')) = lower(?)
       ORDER BY created_at DESC LIMIT 1
-    `).get(cleanPhone, String(complaint).trim(), loggedByUserId, threeMinutesAgo);
+    `).get(cleanPhone, complaint.trim(), loggedByUserId, threeMinutesAgo, machine_serial_number ? String(machine_serial_number).trim() : '');
     if (recentDuplicate) {
       return { ok: true, row: recentDuplicate, idempotent: true };
     }
   }
 
-  if (!name) return { ok: false, status: 400, error: 'Customer name is required' };
-  if (!complaint) return { ok: false, status: 400, error: 'Complaint description is required' };
-  const finalState = canonicalState(state);
-  if (!finalState) return { ok: false, status: 400, error: "Select one of Technopac's operating branch states" };
+  const cleanName = name ? String(name).trim() : '';
+  if (!cleanName) { if (!lenient) return { ok: false, status: 400, error: 'Customer name is required' }; needs.add('name'); }
+  if (!complaint.trim()) { if (!lenient) return { ok: false, status: 400, error: 'Complaint description is required' }; needs.add('details'); }
+  if (lenient && String(cleanPhone || '').replace(/\D/g, '').length < 10) needs.add('phone');
+  let finalState = canonicalState(state);
+  if (!finalState && !lenient) return { ok: false, status: 400, error: "Select one of Technopac's operating branch states" };
 
   // Phase 1 Scope Check: Service engineers are restricted to logging complaints in their assigned territory
   if (loggedByUser && loggedByUser.tier === 'service_engineer' && loggedByUser.state) {
-    if (finalState !== loggedByUser.state) {
+    if (finalState && finalState !== loggedByUser.state) {
       return {
         ok: false,
         status: 403,
@@ -152,9 +167,24 @@ function createComplaintRecordInTransaction(fields, loggedByUserId, loggedByUser
 
   if (resolvedLeadId) {
     const linkedLead = db.prepare('SELECT * FROM leads WHERE id = ?').get(resolvedLeadId);
-    if (!linkedLead) return { ok: false, status: 404, error: 'Customer record not found' };
-    if (loggedByUser && loggedByUser.tier === 'sales_engineer' && visibleLeadsFilter([linkedLead], loggedByUser).length === 0) {
+    if (!linkedLead) { if (!lenient) return { ok: false, status: 404, error: 'Customer record not found' }; resolvedLeadId = null; }
+    if (linkedLead && loggedByUser && loggedByUser.tier === 'sales_engineer' && visibleLeadsFilter([linkedLead], loggedByUser).length === 0) {
       return { ok: false, status: 403, error: 'Customer record is outside your access scope' };
+    }
+  }
+
+  // Automatic sources: an unknown machine number, or a machine registered to another customer, is a question for the
+  // coordinator ("Whose machine it is"), not a reason to lose the complaint.
+  if (lenient && (resolvedMachineId || cleanSerial)) {
+    const m = resolvedMachineId ? db.prepare('SELECT * FROM machines WHERE id = ?').get(resolvedMachineId) : db.prepare('SELECT * FROM machines WHERE LOWER(TRIM(serial_number)) = LOWER(?)').get(cleanSerial);
+    if (!m) resolvedMachineId = null;
+    else if (m.customer_lead_id) {
+      const d10 = String(cleanPhone || '').replace(/\D/g, '').slice(-10);
+      const caller = resolvedLeadId || (d10.length === 10 ? (db.prepare('SELECT id, phone FROM leads WHERE phone IS NOT NULL ORDER BY created_at DESC').all().find((l) => String(l.phone).replace(/\D/g, '').slice(-10) === d10) || {}).id : null);
+      if (caller && String(caller) !== String(m.customer_lead_id)) {
+        needs.add('machine_owner'); resolvedMachineId = null; cleanSerial = cleanSerial || m.serial_number; if (!cleanProduct) cleanProduct = m.model_name;
+        if (!resolvedLeadId) resolvedLeadId = caller;
+      }
     }
   }
 
@@ -182,8 +212,8 @@ function createComplaintRecordInTransaction(fields, loggedByUserId, loggedByUser
         }
       }
     }
-  } else if (cleanSerial) {
-    const mchBySerial = db.prepare('SELECT id, model_name, customer_lead_id FROM machines WHERE serial_number = ?').get(cleanSerial);
+  } else if (cleanSerial && !needs.has('machine_owner')) {
+    const mchBySerial = db.prepare('SELECT id, model_name, customer_lead_id FROM machines WHERE LOWER(TRIM(serial_number)) = LOWER(?)').get(cleanSerial);
     if (mchBySerial) {
       if (mchBySerial.customer_lead_id && resolvedLeadId && String(mchBySerial.customer_lead_id) !== String(resolvedLeadId)) {
         return { ok: false, status: 400, error: 'Machine serial number does not belong to the specified customer record' };
@@ -236,17 +266,36 @@ function createComplaintRecordInTransaction(fields, loggedByUserId, loggedByUser
     }
   }
 
-  // 3. Smart Service Assignment Engine
+  // 2c. State not given or not one of ours: from the customer / machine owner, else from a PIN code in the message.
+  const places = require('../services/india-places');
+  const cleanPincode = places.cleanPin(fields && fields.pincode) || (lenient ? places.findPin(city, fields && fields.address, complaint) : null);
+  if (!finalState) {
+    const known = resolvedLeadId ? db.prepare('SELECT state FROM leads WHERE id = ?').get(resolvedLeadId) : null;
+    const pin = cleanPincode ? places.pinInfo(cleanPincode) : null;
+    finalState = canonicalState(known && known.state) || canonicalState(pin && pin.state) || null;
+    if (!finalState) needs.add('state');
+    else if (!resolvedCity && pin && pin.city) resolvedCity = pin.city;
+  }
+  const preferredLanguage = fields && fields.preferred_language ? require('../config/languages').canonicalLanguage(fields.preferred_language) : null;
+
+  // 3. Who takes it: the Service Manager assigns; the CRM recommends
+  let recommended = null;
   let chosen = null;
   let assignmentMethod = null;
   let failureReason = null;
 
   // 3 Dec 2026 (spec 2.10): a ticket the Support / Service Coordinator creates goes to the Service Manager for review and
-  // assignment, unless the Super Admin turned coordinator auto-assignment on (service rules).
-  const forwardToManager = !!(loggedByUser && loggedByUser.tier === 'support' && !ops().getRules().coordinator_auto_assign);
+  // assignment, always (21 Dec 2026, owner decision: the Service Manager confirms every assignment).
+  const svcRules = ops().getRules();
+  const crmAssigns = !!(loggedByUser && ['support', 'amc_coordinator'].includes(loggedByUser.tier) ? false : svcRules.auto_assign_engineer);
+  const byEngineer = !!(loggedByUser && loggedByUser.tier === 'service_engineer' && finalState && loggedByUser.state === finalState);
   // If logged directly by an active on-duty Service Engineer for their own state, assign to them directly
-  if (forwardToManager) {
-    failureReason = 'Forwarded to the Service Manager for review and assignment';
+  if (!finalState) {
+    failureReason = 'The state is not known yet';
+  } else if (!byEngineer && !crmAssigns) {
+    const rec = require('../services/service-recommend');
+    const r = rec.recommend({ state: finalState, city: resolvedCity, product: cleanProduct, priority: finalPriority, machine_id: resolvedMachineId, machine_serial_number: cleanSerial, lead_id: resolvedLeadId, preferred_language: preferredLanguage });
+    recommended = r.engineer; failureReason = r.engineer ? rec.WAITING : r.reason;
   } else if (loggedByUser && loggedByUser.tier === 'service_engineer' && loggedByUser.state === finalState) {
     const userRow = db.prepare('SELECT availability_status FROM users WHERE id = ?').get(loggedByUser.id);
     if (!userRow || userRow.availability_status === 'Active') {
@@ -271,7 +320,7 @@ function createComplaintRecordInTransaction(fields, loggedByUserId, loggedByUser
 
   const row = {
     id: nextComplaintId(),
-    name: name.trim(),
+    name: cleanName || 'Name not given',
     phone: cleanPhone,
     email: cleanEmail,
     company: resolvedCompany,
@@ -279,10 +328,10 @@ function createComplaintRecordInTransaction(fields, loggedByUserId, loggedByUser
     product: cleanProduct,
     machine_serial_number: cleanSerial,
     machine_id: resolvedMachineId || null,
-    state: finalState,
+    state: finalState || '',
     city: resolvedCity,
-    branch: branchForState(finalState),
-    complaint: complaint.trim(),
+    branch: finalState ? branchForState(finalState) : null,
+    complaint: complaint.trim() || 'The customer did not describe the problem yet',
     priority: finalPriority,
     status: chosen ? 'assigned' : 'new',
     owner_id: chosen ? chosen.id : null,
@@ -294,7 +343,7 @@ function createComplaintRecordInTransaction(fields, loggedByUserId, loggedByUser
     logged_by: loggedByUserId,
     assigned_at: chosen ? now : null,
     sla_started_at: slaStartedAt,
-    sla_due_at: chosen ? slaDeadline(slaStartedAt) : null,
+    sla_due_at: chosen ? slaDeadline(slaStartedAt, finalPriority) : null,
     sla_breached_at: null,
     escalation_count: 0,
     sla_tried_owners: null,
@@ -334,12 +383,15 @@ function createComplaintRecordInTransaction(fields, loggedByUserId, loggedByUser
     const core = ops(); core.ensureSchema();
     const category = fields && fields.complaint_category ? String(fields.complaint_category).trim().slice(0, 60) : null;
     const verified = !!(fields && fields.verified && loggedByUser && ['support', 'service_manager'].includes(loggedByUser.tier));
-    db.prepare('UPDATE service_complaints SET complaint_category = ?, forwarded_at = ?, verified_by = ?, verified_at = ? WHERE id = ?')
-      .run(category, forwardToManager ? now : null, verified ? loggedByUserId : null, verified ? now : null, row.id);
-    if (forwardToManager) {
-      core.ring(core.managersFor(finalState), `fwd:${row.id}`, `New ticket to review and assign: ${row.id}`,
-        `${loggedByUser.name || 'The coordinator'} logged ${row.company || row.name} (${finalState}): ${row.complaint.slice(0, 160)}`, resolvedLeadId);
-    }
+    const onSite = chosen && assignmentMethod === 'creator_direct'; // the engineer already speaks with the customer
+    const installed = fields && fields.installation_date && policy().isRealDate(String(fields.installation_date).slice(0, 10)) ? String(fields.installation_date).slice(0, 10) : null;
+    db.prepare(`UPDATE service_complaints SET complaint_category = ?, forwarded_at = ?, verified_by = ?, verified_at = ?, needs_check = ?, address = ?, pincode = ?, installation_date = ?, preferred_language = ?,
+      deadline_tracked = 1, first_response_at = ?, first_response_by = ?, original_source = ?, recommended_engineer_id = ?, recommended_at = ? WHERE id = ?`)
+      .run(category, !chosen && finalState ? now : null, verified ? loggedByUserId : null, verified ? now : null, needs.size ? JSON.stringify([...needs]) : null,
+        fields && fields.address ? String(fields.address).trim().slice(0, 500) : null, cleanPincode, installed, preferredLanguage, onSite ? now : null, onSite ? loggedByUserId : null,
+        row.source, recommended ? recommended.id : null, recommended ? now : null, row.id);
+    const dup = support().detectDuplicate(row);
+    if (dup) db.prepare('UPDATE service_complaints SET duplicate_of = ?, duplicate_kind = ? WHERE id = ?').run(dup.id, dup.kind, row.id);
   }
 
   if (telephony_call_id) {
@@ -357,13 +409,16 @@ function createComplaintRecordInTransaction(fields, loggedByUserId, loggedByUser
   } else {
     const rules = getServiceAssignmentRules();
     const fallbackManagerId = rules.fallback_manager_id || 1;
-    notifyServiceComplaintUnassigned(row, failureReason, fallbackManagerId);
-    audit(loggedByUserId, 'service_complaint_unassigned', 'service_complaint', row.id, {
-      state: finalState, reason: failureReason, fallback_manager_id: fallbackManagerId, telephony_call_id: telephony_call_id || null, machine_id: row.machine_id,
+    // Nobody can be recommended: the State Head and the Super Admin hear about it too (the Service Manager always does).
+    if (finalState && !recommended) notifyServiceComplaintUnassigned(row, failureReason, fallbackManagerId);
+    audit(loggedByUserId, recommended ? 'service_complaint_created' : 'service_complaint_unassigned', 'service_complaint', row.id, {
+      state: finalState, reason: failureReason, recommended: recommended ? recommended.id : null, missing: [...needs], fallback_manager_id: fallbackManagerId, telephony_call_id: telephony_call_id || null, machine_id: row.machine_id,
     });
   }
+  const stored = db.prepare('SELECT * FROM service_complaints WHERE id = ?').get(row.id);
+  support().announce(stored, { needs: [...needs], recommended, reason: failureReason, logger: loggedByUser });
 
-  return { ok: true, row };
+  return { ok: true, row: stored };
 }
 
 // Serialize duplicate check + insert so concurrent retries cannot both create a ticket.
@@ -487,119 +542,36 @@ router.post('/:id/visit/schedule', (req, res) => {
     return res.status(409).json({ error: `Cannot schedule visit for a ${row.status} complaint` });
   }
 
-  const { visit_scheduled_date, scheduled_date } = req.body || {};
-  const schedDate = (visit_scheduled_date || scheduled_date || '').trim();
-  if (!schedDate) return res.status(400).json({ error: 'visit_scheduled_date is required' });
-
-  const now = Date.now();
-  db.prepare("UPDATE service_complaints SET status = 'visit_scheduled', visit_scheduled_date = ?, updated_at = ? WHERE id = ?")
-    .run(schedDate, now, row.id);
-
-  // Phase 2 Canonical Link: Ensure a corresponding service_visits row exists
-  let visit = db.prepare("SELECT * FROM service_visits WHERE service_complaint_id = ? AND status NOT IN ('completed', 'cancelled') ORDER BY scheduled_date DESC LIMIT 1").get(row.id);
-  if (!visit) {
-    const visitId = db.nextSequentialId('service_visits', 'SV-');
-    // Check if machine or customer has an active AMC contract
-    let matchedAmcId = null;
-    if (row.lead_id) {
-      const amcRow = db.prepare("SELECT id FROM amc WHERE lead_id = ? AND status = 'active' ORDER BY expiry_date DESC LIMIT 1").get(row.lead_id);
-      if (amcRow) matchedAmcId = amcRow.id;
-    }
-    if (!matchedAmcId && row.machine_id) {
-      const mch = db.prepare("SELECT order_id FROM machines WHERE id = ?").get(row.machine_id);
-      if (mch && mch.order_id) {
-        const amcByOrder = db.prepare("SELECT id FROM amc WHERE order_id = ? AND status = 'active' LIMIT 1").get(mch.order_id);
-        if (amcByOrder) matchedAmcId = amcByOrder.id;
-      }
-    }
-
-    const itemLabel = row.product || 'General Service Equipment';
-    db.prepare(`
-      INSERT INTO service_visits (
-        id, amc_id, service_complaint_id, lead_id, item, scheduled_date,
-        owner_id, status, history, priority, complaint, machine_id, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'upcoming', '[]', ?, ?, ?, ?, ?)
-    `).run(
-      visitId,
-      matchedAmcId,
-      row.id,
-      row.lead_id || null,
-      itemLabel,
-      schedDate,
-      row.owner_id || null,
-      row.priority || 'normal',
-      row.complaint,
-      row.machine_id || null,
-      now,
-      now
-    );
-    visit = db.prepare("SELECT * FROM service_visits WHERE id = ?").get(visitId);
-  } else {
-    db.prepare("UPDATE service_visits SET scheduled_date = ?, owner_id = COALESCE(?, owner_id), machine_id = COALESCE(?, machine_id), updated_at = ? WHERE id = ?")
-      .run(schedDate, row.owner_id || null, row.machine_id || null, now, visit.id);
-    visit = db.prepare("SELECT * FROM service_visits WHERE id = ?").get(visit.id);
-  }
-
-  audit(req.user.id, 'service_complaint_visit_scheduled', 'service_complaint', row.id, {
-    visit_scheduled_date: schedDate,
-    visit_id: visit ? visit.id : null,
-  });
-  const updated = db.prepare('SELECT * FROM service_complaints WHERE id = ?').get(row.id);
-  if (updated.owner_id) notifyServiceComplaintVisitScheduled(updated, updated.owner_id);
-  res.json({ ok: true, ...updated, visit, visit_id: visit ? visit.id : null });
+  const b = req.body || {};
+  try {
+    const out = visitsSvc().book(req.user, row.id, { date: b.visit_scheduled_date || b.scheduled_date, reason: b.reason, override: b.override === true });
+    return res.json({ ok: true, ...out.row, visit: out.visit, visit_id: out.visit ? out.visit.id : null });
+  } catch (e) { return refuse(res, e, 'book the visit'); }
 });
 
-// POST /:id/visit/reschedule — reschedule an existing visit (syncs with service_visits)
+// POST /:id/visit/reschedule — move a booked visit (reason needed; services/service-visits.js keeps the history)
 router.post('/:id/visit/reschedule', (req, res) => {
+  if (!checkModulePermission(req.user, 'service_tickets', 'E')) return res.status(403).json({ error: 'Your role tier is not permitted to edit service visits', module: 'service_tickets' });
   const row = db.prepare('SELECT * FROM service_complaints WHERE id = ?').get(req.params.id);
   if (!row) return res.status(404).json({ error: 'Service complaint not found' });
   if (!complaintVisible(row, req.user)) return res.status(403).json({ error: 'This service complaint is outside your access scope' });
   if (!complaintMutable(row, req.user)) return res.status(403).json({ error: 'Only the assigned Service Engineer or management may reschedule visits' });
+  if (row.status !== 'visit_scheduled') return res.status(409).json({ error: 'Visit must be scheduled before it can be rescheduled' });
+  const b = req.body || {};
+  try {
+    const out = visitsSvc().book(req.user, row.id, { date: b.new_date, reason: b.reason, override: b.override === true });
+    return res.json({ ok: true, ...out.row, visit: out.visit, visit_id: out.visit ? out.visit.id : null });
+  } catch (e) { return refuse(res, e, 'move the visit'); }
+});
 
-  if (row.status !== 'visit_scheduled') {
-    return res.status(409).json({ error: 'Visit must be scheduled before it can be rescheduled' });
-  }
-
-  const { new_date, reason } = req.body || {};
-  const dateStr = (new_date || '').trim();
-  if (!dateStr) return res.status(400).json({ error: 'new_date is required' });
-
-  const history = JSON.parse(row.visit_reschedule_history || '[]');
-  history.push({
-    previous_date: row.visit_scheduled_date,
-    new_date: dateStr,
-    reason: (reason || '').trim(),
-    rescheduled_by: req.user.id,
-    rescheduled_at: Date.now(),
-  });
-
-  const now = Date.now();
-  db.prepare("UPDATE service_complaints SET visit_scheduled_date = ?, visit_reschedule_history = ?, updated_at = ? WHERE id = ?")
-    .run(dateStr, JSON.stringify(history), now, row.id);
-
-  // Sync to canonical service_visits row
-  const activeVisit = db.prepare("SELECT * FROM service_visits WHERE service_complaint_id = ? AND status NOT IN ('completed', 'cancelled') ORDER BY scheduled_date DESC LIMIT 1").get(row.id);
-  if (activeVisit) {
-    const vHist = JSON.parse(activeVisit.history || '[]');
-    vHist.push(activeVisit.scheduled_date);
-    db.prepare("UPDATE service_visits SET scheduled_date = ?, status = 'rescheduled', history = ?, updated_at = ? WHERE id = ?")
-      .run(dateStr, JSON.stringify(vHist), now, activeVisit.id);
-  }
-
-  audit(req.user.id, 'service_complaint_visit_rescheduled', 'service_complaint', row.id, {
-    previous_date: row.visit_scheduled_date,
-    new_date: dateStr,
-    reason: (reason || '').trim(),
-    visit_id: activeVisit ? activeVisit.id : null,
-  });
-  const updated = db.prepare('SELECT * FROM service_complaints WHERE id = ?').get(row.id);
-  if (updated.owner_id) notifyServiceComplaintVisitRescheduled(updated, updated.owner_id);
-  res.json({
-    ok: true,
-    ...updated,
-    visit: activeVisit ? db.prepare('SELECT * FROM service_visits WHERE id = ?').get(activeVisit.id) : null,
-    visit_id: activeVisit ? activeVisit.id : null,
-  });
+// POST /:id/visit/cancel — cancel a booked visit (reason needed); the ticket waits for a new date
+router.post('/:id/visit/cancel', (req, res) => {
+  if (!checkModulePermission(req.user, 'service_tickets', 'E')) return res.status(403).json({ error: 'Your role tier is not permitted to edit service visits', module: 'service_tickets' });
+  const row = db.prepare('SELECT * FROM service_complaints WHERE id = ?').get(req.params.id);
+  if (!row) return res.status(404).json({ error: 'Service complaint not found' });
+  if (!complaintVisible(row, req.user)) return res.status(403).json({ error: 'This service complaint is outside your access scope' });
+  if (!complaintMutable(row, req.user)) return res.status(403).json({ error: 'Only the assigned Service Engineer or management may cancel visits' });
+  try { return res.json({ ok: true, ...visitsSvc().cancel(req.user, row.id, req.body || {}) }); } catch (e) { return refuse(res, e, 'cancel the visit'); }
 });
 
 // POST /:id/visit/start — engineer check-in capturing one-time location snapshot
@@ -617,6 +589,10 @@ router.post('/:id/visit/start', (req, res) => {
   if (row.status !== 'visit_scheduled') {
     return res.status(409).json({ error: 'Visit must be scheduled before starting' });
   }
+  const unpaid = support().paymentBlock(row.id);
+  if (unpaid) return res.status(409).json({ error: `${unpaid}. The engineer starts after Accounts confirms it.`, code: 'PAYMENT_NOT_CONFIRMED' });
+  const notAccepted = support().chargesBlock(row.id);
+  if (notAccepted) return res.status(409).json({ error: `${notAccepted}.`, code: 'CHARGES_NOT_ACCEPTED' });
 
   const rawLat = req.body.check_in_gps_lat ?? req.body.gps_lat;
   const rawLng = req.body.check_in_gps_lng ?? req.body.gps_lng;
@@ -834,24 +810,13 @@ router.post('/:id/reopen', (req, res) => {
   if (!complaintVisible(row, req.user)) return res.status(403).json({ error: 'This service complaint is outside your access scope' });
   if (!complaintMutable(row, req.user)) return res.status(403).json({ error: 'Only the assigned Service Engineer or management may reopen this complaint' });
 
-  if (!['resolved', 'closed'].includes(row.status)) {
-    return res.status(409).json({ error: 'Only resolved or closed complaints can be reopened' });
-  }
-
-  const { reason } = req.body || {};
-  const reopenReason = (reason || '').trim() || 'Customer requested service reopening';
-  const now = Date.now();
-
-  db.prepare("UPDATE service_complaints SET status = 'assigned', closed_at = null, closed_by = null, closure_notes = null, updated_at = ? WHERE id = ?")
-    .run(now, row.id);
-
-  audit(req.user.id, 'service_complaint_reopened', 'service_complaint', row.id, {
-    previous_status: row.status,
-    reason: reopenReason,
-  });
-
-  const reopened = db.prepare('SELECT * FROM service_complaints WHERE id = ?').get(row.id);
-  res.json({ ok: true, complaint: reopened, ...reopened });
+  // 20 Dec 2026 (services/service-support.js): reason, time window and who may reopen come from the settings; the finished
+  // cycle (report, visit, closing, rating) is kept as a snapshot before the work starts again.
+  try {
+    const out = support().reopen(req.user, row.id, req.body || {});
+    if (out.requested) return res.status(202).json({ ok: true, ...out });
+    return res.json({ ok: true, complaint: out.row, ...out.row });
+  } catch (e) { return refuse(res, e, 'reopen the ticket'); }
 });
 
 // GET /:id/visits — list all discrete service visits linked to this complaint (Phase 2 Canonical Relation)
@@ -908,8 +873,17 @@ function ensureConfirmationColumn() {
 function wasReopened(id) {
   return !!db.prepare("SELECT id FROM audit_logs WHERE entity_type = 'service_complaint' AND entity_id = ? AND action = 'service_complaint_reopened' LIMIT 1").get(id);
 }
+// What the customer said last about this round of work (services/service-coordinator-panel.js recordClosure).
+function lastAnswer(row) { try { return db.prepare('SELECT status FROM service_closure_confirmations WHERE ticket_id = ? AND created_at >= ? ORDER BY id DESC LIMIT 1').get(row.id, Number(row.reopened_at) || 0) || null; } catch (_) { return null; } }
 function closureGate(row, user, body) {
   const manager = user.role === 'admin' || user.tier === 'super_admin' || SERVICE_MGMT_TIERS.includes(user.tier);
+  // 20 Dec 2026: a customer who said "not solved" needs a manager and a written reason. An open payment never stops the
+  // closing (owner decision): Accounts follows it up on its own.
+  const said = lastAnswer(row);
+  if (said && ['not_satisfied', 'partly'].includes(said.status)) {
+    if (!manager) return { status: 409, code: 'CUSTOMER_NOT_SATISFIED', error: 'The customer said the problem is not solved. The Service Manager decides the next step.' };
+    if (String(body.closure_notes || '').trim().length < 5) return { status: 400, code: 'REASON_REQUIRED', error: 'The customer said the problem is not solved. Write what was agreed with the customer before closing.' };
+  }
   const disputed = user.tier === 'support' && wasReopened(row.id);
   if (!disputed) {
     // 3 Dec 2026 (spec 2.8 s12 / 2.10 s9): with report review on, the coordinator records the customer's confirmation and
@@ -1060,6 +1034,9 @@ router.get('/:id/photo', (req, res) => {
 
 // PATCH /:id/reassign — reassign complaint
 router.patch('/:id/reassign', requireTier(...SERVICE_MGMT_TIERS, 'support'), (req, res) => {
+  // 21 Dec 2026 (owner decision): coordinators never assign an engineer, whatever rights they were given; the Service
+  // Manager confirms every assignment.
+  if (['support', 'amc_coordinator'].includes(req.user.tier)) return res.status(403).json({ error: 'The Service Manager assigns the engineer', code: 'SERVICE_MANAGER_ASSIGNS', module: 'service_assignment' });
   if (!checkModulePermission(req.user, 'service_assignment', 'E')) {
     return res.status(403).json({ error: 'Your role tier is not permitted to reassign service complaints', module: 'service_assignment' });
   }
@@ -1067,11 +1044,6 @@ router.patch('/:id/reassign', requireTier(...SERVICE_MGMT_TIERS, 'support'), (re
   if (!row) return res.status(404).json({ error: 'Service complaint not found' });
   if (!complaintVisible(row, req.user)) return res.status(403).json({ error: 'This service complaint is outside your access scope' });
 
-  // 3 Dec 2026 (spec 2.8 / 2.10 / 2.11): the Service Manager and coordinators assign only with the Service Engineer
-  // Assignment right (Super Admin grants it to coordinators; the Service Manager has it by default).
-  if (['support', 'amc_coordinator', 'service_manager'].includes(req.user.tier) && !checkModulePermission(req.user, 'service_assignment', 'E')) {
-    return res.status(403).json({ error: 'Assigning Service Engineers needs the Service Engineer Assignment right', module: 'service_assignment' });
-  }
   const { owner_id } = req.body || {};
   const newOwner = db.prepare("SELECT * FROM users WHERE id = ? AND role = 'staff' AND tier = 'service_engineer' AND is_active = 1").get(owner_id);
   if (!newOwner) return res.status(400).json({ error: 'owner_id must be an active Service Engineer' });
@@ -1080,12 +1052,24 @@ router.patch('/:id/reassign', requireTier(...SERVICE_MGMT_TIERS, 'support'), (re
   }
 
   const previousOwnerId = row.owner_id;
+  // A finished ticket is reopened first (that keeps its history); an engineer on leave or with no free day is not chosen.
+  if (['resolved', 'closed'].includes(row.status)) return res.status(409).json({ error: 'This ticket is finished. Reopen it before another engineer is assigned.', code: 'TICKET_FINISHED' });
   if (newOwner.id === previousOwnerId) return res.json(row);
+  const onLeave = ops().leaveToday([Number(newOwner.id)]).get(Number(newOwner.id));
+  if (onLeave) return res.status(409).json({ error: `${newOwner.name} is on leave until ${onLeave.end_date}`, code: 'ENGINEER_ON_LEAVE' });
   const now = Date.now();
-  db.prepare("UPDATE service_complaints SET owner_id = ?, status = 'assigned', assigned_at = ?, sla_started_at = ?, sla_due_at = ?, sla_breached_at = NULL, assignment_failure_reason = NULL, assignment_method = 'manual', updated_at = ? WHERE id = ?")
-    .run(newOwner.id, now, now, slaDeadline(now), now, row.id);
+  const keepVisit = row.status === 'visit_scheduled' && row.visit_scheduled_date && !visitsSvc().conflict(newOwner.id, row.visit_scheduled_date, row.id);
+  if (row.status === 'visit_scheduled' && !keepVisit) {
+    try { visitsSvc().cancel(req.user, row.id, { reason: `Given to ${newOwner.name}, who is not free on ${row.visit_scheduled_date}` }); } catch (e) { return refuse(res, e, 'move the visit'); }
+  }
+  const nextStatus = row.status === 'in_progress' ? 'in_progress' : keepVisit ? 'visit_scheduled' : 'assigned';
+  policy().keepMissedBooking(row, 'engineer changed', now);
+  db.prepare("UPDATE service_visits SET owner_id = ?, updated_at = ? WHERE service_complaint_id = ? AND COALESCE(status,'') NOT IN ('completed','cancelled')").run(newOwner.id, now, row.id);
+  db.prepare("UPDATE service_complaints SET owner_id = ?, status = ?, assigned_at = ?, sla_started_at = ?, sla_due_at = ?, sla_breached_at = NULL, assignment_failure_reason = NULL, assignment_method = 'manual', updated_at = ? WHERE id = ?")
+    .run(newOwner.id, nextStatus, now, now, slaDeadline(now, row.priority), now, row.id);
   markAssigned(newOwner.id);
   notifyServiceComplaintAssigned(row, newOwner.id);
+  if (previousOwnerId) ops().ring([previousOwnerId], `unassigned:${row.id}`, `Ticket ${row.id} moved to another engineer`, String((req.body || {}).reason || '').slice(0, 240), row.lead_id);
   const reassignReason = String((req.body || {}).reason || '').trim().slice(0, 500) || null;
   try {
     ops().ensureSchema();
@@ -1098,43 +1082,9 @@ router.patch('/:id/reassign', requireTier(...SERVICE_MGMT_TIERS, 'support'), (re
   res.json(db.prepare('SELECT * FROM service_complaints WHERE id = ?').get(row.id));
 });
 
-// SLA sweep: only escalates complaints still waiting in 'assigned' status.
-function runServiceComplaintSlaSweep() {
-  const now = Date.now();
-  const overdue = db.prepare(`SELECT * FROM service_complaints
-    WHERE status = 'assigned' AND owner_id IS NOT NULL AND sla_due_at IS NOT NULL AND sla_due_at < ?`).all(now);
-  let reassigned = 0;
-  overdue.forEach((complaint) => {
-    const tried = triedOwnerIds(complaint);
-    if (complaint.owner_id && !tried.includes(complaint.owner_id)) tried.push(complaint.owner_id);
-    const candidateIds = stateServiceStaffIds(complaint.state, complaint.product).filter((id) => !tried.includes(id));
-    const next = pickLeastLoadedStaff(null, candidateIds);
-    if (!next) {
-      if (!complaint.sla_breached_at) {
-        db.prepare('UPDATE service_complaints SET sla_breached_at = ?, sla_tried_owners = ?, updated_at = ? WHERE id = ?')
-          .run(now, tried.join(','), now, complaint.id);
-        audit(null, 'service_complaint_sla_exhausted', 'service_complaint', complaint.id, {
-          previous_owner_id: complaint.owner_id, eligible_team_ids: stateServiceStaffIds(complaint.state, complaint.product), tried_owner_ids: tried,
-        });
-        notifyServiceComplaintSlaExhausted(complaint);
-      }
-      return;
-    }
-    const dueAt = slaDeadline(now);
-    db.prepare(`UPDATE service_complaints SET owner_id = ?, assigned_at = ?, sla_started_at = ?, sla_due_at = ?,
-      sla_breached_at = NULL, escalation_count = escalation_count + 1, sla_tried_owners = ?, updated_at = ? WHERE id = ?`)
-      .run(next.id, now, now, dueAt, tried.join(','), now, complaint.id);
-    markAssigned(next.id);
-    const updated = { ...complaint, owner_id: next.id, sla_due_at: dueAt };
-    notifyServiceComplaintReassigned(updated, next.id);
-    audit(null, 'service_complaint_sla_breach', 'service_complaint', complaint.id, {
-      previous_owner_id: complaint.owner_id, new_owner_id: next.id, reason: 'sla_breach', escalation_attempt: (complaint.escalation_count || 0) + 1,
-    });
-    console.log(`[SERVICE COMPLAINT SLA] Reassigned ${complaint.id} from ${complaint.owner_id} to ${next.name}.`);
-    reassigned++;
-  });
-  return reassigned;
-}
+// Missed deadlines. 20 Dec 2026 (owner decision): a missed deadline reminds and escalates; the engineer is never changed
+// automatically. One sweep for the four deadlines: services/service-deadlines.js.
+function runServiceComplaintSlaSweep() { return require('../services/service-deadlines').sweep().breached; }
 
 module.exports = router;
 module.exports.createComplaintRecord = createComplaintRecord;

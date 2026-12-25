@@ -230,4 +230,4 @@ function recordRelease(user, order, checks) {
   });
 }
 
-module.exports = { SETTING_KEY, ensureColumns, isEnabled, stampNewOrder, clearanceStatus, customerPoStatus, releaseChecks, clearFinance, withdrawClearance, recordRelease, dispatchClearanceRequired, dispatchClearanceStatus, decideDispatchClearance };
+module.exports = { mayClear, SETTING_KEY, ensureColumns, isEnabled, stampNewOrder, clearanceStatus, customerPoStatus, releaseChecks, clearFinance, withdrawClearance, recordRelease, dispatchClearanceRequired, dispatchClearanceStatus, decideDispatchClearance };

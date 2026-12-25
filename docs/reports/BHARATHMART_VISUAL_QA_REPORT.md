@@ -27,3 +27,10 @@ Verified after the final frontend build (`npm run build`) with live Backend, CRM
 - **Public routes checked:** `21` (`Overflows: 0` on both `1440×900` desktop and `390×844` mobile)
 - **Dashboards verified:** `9` Buyer tabs (`DENIED: 0`), `12` Seller tabs (`DENIED: 0`), `14` Admin tabs (`DENIED: 0`, CRM Bridge `ok(19 panels)`)
 - **Stability:** `NETWORK_500_COUNT: 0`, `CONSOLE_ERRORS: 0`, `RUNTIME_EXCEPTIONS: 0` (`CDP_EXIT:0`).
+
+## 4. Live Render Deployment Inspection (`https://bharathmart-frontend.onrender.com/`)
+- Inspected via headless Chrome DevTools (`2026-12-23`):
+  - **Fresh isolated load & direct URL navigation (`/services`, `/suppliers`):** Returned **HTTP 502 Bad Gateway** with `x-render-routing: no-deploy` (Render service currently has no active deployment).
+  - **Cached PWA shell load (prior deploy timestamp `2026-12-23 05:39:22 GMT`):** Mounted the React SPA shell, while all uncached `/api/*`, `/videos/bharathmart-ecosystem-hero.mp4`, `/videos/bharathmart-ecosystem-hero.webm`, and `/images/backgrounds/ecosystem-hero-poster.webp` requests returned **HTTP 502 (`x-render-routing: no-deploy`)**.
+  - **Mixed-Content Audit & Fix:** Live `/products?mode=B2C` surfaced `331` browser Mixed Content warnings from static `http://api.technopac.net/files/...` URLs inside `frontend/src/data/technopacProductsPart1..5.ts`. All occurrences in `technopacProductsPart1..5.ts` were upgraded to `https://api.technopac.net/...` (`Remaining data matches: 0`).
+

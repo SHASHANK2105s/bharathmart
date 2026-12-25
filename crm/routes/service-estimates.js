@@ -13,8 +13,19 @@ const router = express.Router();
 router.use(requireAuth);
 const REVIEW_TIERS = new Set(['service_manager', 'branch_head', 'state_head', 'sales_head', 'sales_director', 'super_admin']);
 
+// 20 Dec 2026 (audit F13): coordinators take the complaint and tell the customer the status. They never write, approve or
+// answer an estimate and do not see the amounts; prices are for the engineer, the managers and Accounts.
+const NO_PRICES = new Set(['support', 'amc_coordinator']);
+const noPrices = (user) => user.role !== 'admin' && NO_PRICES.has(user.tier);
+const forUser = (estimate, user) => (estimate && noPrices(user)
+  ? { id: estimate.id, complaint_id: estimate.complaint_id, status: estimate.status, created_at: estimate.created_at, updated_at: estimate.updated_at, creator_name: estimate.creator_name, reviewer_name: estimate.reviewer_name, items: [], amounts_hidden: true }
+  : estimate);
+const core = () => require('../services/service-ops-core');
+function ringFor(estimate, ids, title, text, actorId) { try { core().ring([...new Set(ids.map(Number))].filter((x) => x && x !== Number(actorId)), `est:${estimate.id}:${estimate.status}`, title, text); } catch (_) { /* never blocks */ } }
+
 function canReview(user) { return user.role === 'admin' || REVIEW_TIERS.has(user.tier); }
 function getEstimate(id) {
+  core().ensureSchema();
   const estimate = db.prepare(`SELECT e.*, c.name AS customer_name, c.company, c.phone, c.email,
       c.state, c.city, c.product, c.machine_serial_number, c.complaint, u.name AS creator_name,
       r.name AS reviewer_name
@@ -39,10 +50,11 @@ router.get('/', (req, res) => {
   if (!complaint) return res.status(404).json({ error: 'Service complaint not found' });
   if (!serviceComplaints.complaintVisible(complaint, req.user)) return res.status(403).json({ error: 'Complaint outside your access scope' });
   const rows = db.prepare('SELECT id FROM service_repair_estimates WHERE complaint_id=? ORDER BY created_at DESC').all(complaintId);
-  return res.json(rows.map((row) => getEstimate(row.id)));
+  return res.json(rows.map((row) => forUser(getEstimate(row.id), req.user)));
 });
 
 router.post('/', (req, res) => {
+  if (noPrices(req.user)) return res.status(403).json({ error: 'The Service Engineer or the Service Manager prepares the estimate. Please ask the Service Manager.', code: 'ESTIMATE_NOT_ALLOWED' });
   if (!checkModulePermission(req.user, 'service_tickets', 'C')) return res.status(403).json({ error: 'Your role cannot create service estimates' });
   const complaintId = String(req.body.complaint_id || '').trim();
   const complaint = db.prepare('SELECT * FROM service_complaints WHERE id=?').get(complaintId);
@@ -50,11 +62,8 @@ router.post('/', (req, res) => {
   if (!serviceComplaints.complaintVisible(complaint, req.user) || !serviceComplaints.complaintMutable(complaint, req.user)) {
     return res.status(403).json({ error: 'You cannot prepare an estimate for this complaint' });
   }
-  const machine = complaint.machine_id
-    ? db.prepare('SELECT id FROM machines WHERE id=?').get(complaint.machine_id)
-    : (complaint.machine_serial_number ? db.prepare('SELECT id FROM machines WHERE serial_number=?').get(complaint.machine_serial_number) : null);
-  const warranty = machine ? db.prepare('SELECT status,end_date FROM warranties WHERE machine_id=? ORDER BY COALESCE(end_date,0) DESC LIMIT 1').get(machine.id) : null;
-  if (warranty && ((warranty.end_date && Number(warranty.end_date) >= Date.now()) || String(warranty.status || '').toLowerCase() === 'active')) {
+  const covered = require('../services/service-policy').machineCoverage(complaint).coverage;
+  if (covered.key === 'warranty') {
     return res.status(409).json({ error: 'This machine has an active warranty. A chargeable repair estimate cannot be issued for this complaint.' });
   }
   let totals;
@@ -75,7 +84,9 @@ router.post('/', (req, res) => {
   try {
     createEstimate();
     audit(req.user.id, 'service_repair_estimate_created', 'service_repair_estimate', id, { complaint_id: complaintId, total_amount: totals.total_amount, discount_pct: totals.discount_pct });
-    return res.status(201).json(getEstimate(id));
+    const made = getEstimate(id);
+    ringFor(made, core().managersFor(complaint.state), `Service estimate to approve: ${id}`, `${complaint.company || complaint.name}, ticket ${complaint.id}.${covered.key === 'unknown' ? ' Warranty / AMC is not verified yet.' : ''}`, req.user.id);
+    return res.status(201).json(made);
   } catch (err) { return res.status(500).json({ error: 'Could not save the estimate.' }); }
 });
 
@@ -112,17 +123,35 @@ router.post('/:id/decision', (req, res) => {
   }
   const notes = String(req.body.notes || '').trim().slice(0, 2000);
   if (!['approved', 'rejected'].includes(decision)) return res.status(400).json({ error: 'Decision must be approved or rejected' });
+  // Nobody is charged on missing papers: an unknown warranty / AMC is checked, or the manager writes what was checked.
+  if (decision === 'approved') {
+    const ticket = db.prepare('SELECT * FROM service_complaints WHERE id=?').get(estimate.complaint_id);
+    const cover = require('../services/service-policy').machineCoverage(ticket).coverage;
+    if (cover.key === 'unknown' && (!req.body.coverage_confirmed || notes.length < 5)) {
+      return res.status(409).json({ error: `Warranty / AMC is not verified: ${cover.reason}. Let the coordinator check it, or confirm it and write what you checked.`, code: 'COVERAGE_NOT_VERIFIED', coverage: cover });
+    }
+    if (cover.key === 'amc' && (!req.body.coverage_confirmed || notes.length < 5)) {
+      return res.status(409).json({ error: `${cover.reason}. Approve a charge only for work the contract does not include, and write what is not included.`, code: 'ACTIVE_AMC', coverage: cover });
+    }
+    if (cover.key === 'warranty') return res.status(409).json({ error: `${cover.reason}. A chargeable estimate cannot be approved.`, code: 'UNDER_WARRANTY' });
+  }
+  const terms = String(req.body.payment_terms || 'after_work');
+  if (decision === 'approved' && !['after_work', 'advance'].includes(terms)) return res.status(400).json({ error: 'Payment terms must be "after the work" or "advance"' });
   if (decision === 'rejected' && notes.length < 4) return res.status(400).json({ error: 'Add a short reason when rejecting an estimate' });
-  db.prepare(`UPDATE service_repair_estimates SET status=?, reviewer_id=?, reviewed_at=?, approval_notes=?, updated_at=? WHERE id=?`)
-    .run(decision, req.user.id, Date.now(), notes || null, Date.now(), estimate.id);
-  audit(req.user.id, `service_repair_estimate_${decision}`, 'service_repair_estimate', estimate.id, { complaint_id: estimate.complaint_id, notes });
-  return res.json(getEstimate(estimate.id));
+  const saved = db.prepare(`UPDATE service_repair_estimates SET status=?, reviewer_id=?, reviewed_at=?, approval_notes=?, payment_terms=?, updated_at=? WHERE id=? AND status='pending_approval'`)
+    .run(decision, req.user.id, Date.now(), notes || null, terms, Date.now(), estimate.id);
+  if (saved.changes !== 1) return res.status(409).json({ error: 'Someone else decided this estimate just now' });
+  audit(req.user.id, `service_repair_estimate_${decision}`, 'service_repair_estimate', estimate.id, { complaint_id: estimate.complaint_id, notes, ...(decision === 'approved' ? { payment_terms: terms } : {}) });
+  const decided = getEstimate(estimate.id);
+  ringFor(decided, [estimate.created_by, ...core().coordinatorsFor(estimate.state)], `Service estimate ${decision}: ${estimate.id}`, `${estimate.company || estimate.customer_name}, ticket ${estimate.complaint_id}.${decision === 'approved' ? ' It can be sent to the customer now.' : ` ${notes}`}`.slice(0, 240), req.user.id);
+  return res.json(decided);
 });
 
 router.patch('/:id/status', (req, res) => {
   const estimate = getEstimate(req.params.id);
   if (!estimate) return res.status(404).json({ error: 'Estimate not found' });
   if (!visible(estimate, req.user)) return res.status(403).json({ error: 'Estimate outside your access scope' });
+  if (noPrices(req.user)) return res.status(403).json({ error: 'The Service Manager or the engineer records the customer\'s answer to the estimate.', code: 'ESTIMATE_NOT_ALLOWED' });
   if (Number(estimate.created_by) !== Number(req.user.id) && !canReview(req.user)) return res.status(403).json({ error: 'Only the estimate owner or an authorized manager can update its status' });
   const status = String(req.body.status || '').toLowerCase();
   if (!['sent', 'accepted', 'declined'].includes(status)) return res.status(400).json({ error: 'Status must be sent, accepted or declined' });
@@ -132,10 +161,15 @@ router.patch('/:id/status', (req, res) => {
   }
   db.prepare('UPDATE service_repair_estimates SET status=?, updated_at=? WHERE id=?').run(status, Date.now(), estimate.id);
   audit(req.user.id, `service_repair_estimate_${status}`, 'service_repair_estimate', estimate.id, { complaint_id: estimate.complaint_id });
-  return res.json(getEstimate(estimate.id));
+  const now = getEstimate(estimate.id);
+  // The customer accepted: Accounts gets the payment to check; only approved "advance" terms hold the visit.
+  if (status === 'accepted') require('../services/service-support').estimateAccepted(now, req.user);
+  if (['accepted', 'declined'].includes(status)) ringFor(now, [estimate.created_by, ...core().managersFor(estimate.state), ...core().coordinatorsFor(estimate.state)], `Customer ${status} the service estimate: ${estimate.id}`, `${estimate.company || estimate.customer_name}, ticket ${estimate.complaint_id}.`, req.user.id);
+  return res.json(now);
 });
 
 router.get('/:id/pdf', async (req, res) => {
+  if (noPrices(req.user)) return res.status(403).json({ error: 'Prices are not shown to coordinators.', code: 'ESTIMATE_NOT_ALLOWED' });
   const estimate = getEstimate(req.params.id);
   if (!estimate) return res.status(404).json({ error: 'Estimate not found' });
   if (!visible(estimate, req.user)) return res.status(403).json({ error: 'Estimate outside your access scope' });
@@ -166,6 +200,7 @@ router.get('/:id/pdf', async (req, res) => {
     doc.text(`Taxable amount: ₹${Number(estimate.taxable_amount).toLocaleString('en-IN')}`);
     doc.text(`GST (${Number(estimate.tax_rate)}%): ₹${Number(estimate.tax_amount).toLocaleString('en-IN')}`);
     doc.font('Helvetica-Bold').fontSize(13).text(`Total: ₹${Number(estimate.total_amount).toLocaleString('en-IN')}`);
+    if (estimate.payment_terms === 'advance') doc.moveDown(0.5).font('Helvetica').fontSize(10).text('Payment: in advance, before the engineer starts the work.');
     if (estimate.customer_note) doc.moveDown().font('Helvetica').fontSize(10).text(`Notes: ${estimate.customer_note}`);
     doc.moveDown().fontSize(8).fillColor('#64748b').text('Estimate subject to customer confirmation and applicable service terms.');
     doc.end();

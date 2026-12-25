@@ -180,6 +180,11 @@ function adminMail(rows, kind, date, ctx, adminName) {
 
 // ---------------------------------------------------------------- the sweep
 function customerAllowed(v, lead) {
+  // 20 Dec 2026: a service customer without an enquiry is reached at the e-mail address of the ticket.
+  if (v.service_complaint_id && !(lead && validEmail(lead.email))) {
+    const t = db.prepare('SELECT name, company, email FROM service_complaints WHERE id = ?').get(v.service_complaint_id);
+    if (t && validEmail(t.email)) lead = { ...(lead || {}), email: t.email };
+  }
   if (!lead || !validEmail(lead.email)) return 'no e-mail on the enquiry';
   if (Number(lead.opted_out) === 1) return 'customer opted out';
   try { const tp = require('./customer-touchpoints').getConfig(); if (!tp.enabled || !tp.channels.email) return 'customer messages are off'; } catch (_) {}

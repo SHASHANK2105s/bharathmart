@@ -158,9 +158,11 @@ async function run() {
     db.prepare('UPDATE leads SET owner_id=? WHERE id=?').run(SE, L1);
     check('call refused until the engineer checks in', r.status >= 400 && r.status < 500, short(r));
   });
-  await step('unanswered call (ringing, no response) needs a callback and keeps the first-contact timer', async () => {
+  // 18 Dec 2026 (owner): after an unanswered call the CRM sets the next try itself (office hours) when no time is chosen;
+  // the stage stays and it is not a contact. (Before, a missing call-back time was refused.)
+  await step('unanswered call (ringing, no response) gets a next try and keeps the first-contact timer', async () => {
     const r0 = await api('POST', `/leads/${L1}/call-log`, SE, { direction: 'Outgoing', disposition: 'rnr', remarks: 'No answer' });
-    check('unanswered outcome without a callback time is refused', r0.status === 400, short(r0));
+    check('unanswered outcome without a callback time: the CRM sets the next try, the stage stays', r0.status === 201 && r0.body.next_try_automatic === true && Number(lead(L1).callback_at) > Date.now() && ['new', 'assigned'].includes(lead(L1).status), short(r0));
     const r = await api('POST', `/leads/${L1}/call-log`, SE, { direction: 'Outgoing', disposition: 'rnr', remarks: 'No answer', callback_at: new Date(Date.now() + 3 * 3600000).toISOString() });
     const l = lead(L1);
     check('unanswered call saved with a callback', r.status < 300 && !!l.callback_at, `${short(r)} callback=${l.callback_at}`);
@@ -456,7 +458,7 @@ async function run() {
     await ev(`window.openCustomerCard ? window.openCustomerCard(${J(L1)}) : (window.openLeadActions && window.openLeadActions(${J(L1)}))`);
     await sleep(2500);
     await shot('se-90-customer-card-journey.png');
-    const card = await ev(`(() => { const m = [...document.querySelectorAll('.modal, [role=dialog], .sew-panel, .se-card, .drawer')].find((x) => x.offsetParent); return m ? m.innerText.replace(/\\s+/g, ' ').slice(0, 400) : ''; })()`);
+    const card = await ev(`(() => { const m = [...document.querySelectorAll('#qqOverlay .qq-panel, .modal, [role=dialog], .sew-panel, .se-card, .drawer')].find((x) => x.offsetParent); return m ? m.innerText.replace(/\\s+/g, ' ').slice(0, 400) : ''; })()`);
     check('journey enquiry customer card opens', card.length > 40 && realProblems().length === 0, `${card.slice(0, 200)} problems=${J(realProblems())}`);
   } catch (e) { rec('FAIL', 'journey customer card', e.message); }
 

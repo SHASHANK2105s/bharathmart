@@ -71,7 +71,7 @@ function googleToPayload(body) {
   }
   const test = body.is_test === true || String(body.is_test).toLowerCase() === 'true';
   const notes = [test ? '[Google Ads test lead - sent from the lead form\'s "Send test data"]' : null, ...extra].filter(Boolean).join('\n');
-  return { ok: true, test, payload: {
+  return { ok: true, test, payload: { ...(test ? { is_test: true } : {}),
     ...out, source: 'Google Ads', external_lead_id: clip(body.lead_id, 200), form_id: clip(body.form_id, 100),
     google_campaign_id: clip(body.campaign_id, 100), campaign_id: clip(body.campaign_id, 100), ad_id: clip(body.creative_id, 100),
     gclid: clip(body.gcl_id, 300), notes: notes || undefined,
@@ -147,4 +147,37 @@ function metaPendingPayload(note) {
     form_id: note.form_id || null, ad_id: note.ad_id || null, page_id: note.page_id || null };
 }
 
-module.exports = { config, googleToPayload, googleKeyValid, metaNotifications, metaSignatureValid, fetchMetaLead, metaLeadToPayload, metaPendingPayload, PRODUCT_QUESTION };
+// 18 Dec 2026 (owner-approved automation): ad-platform TEST leads never become enquiries. Only a positive mark set by the
+// platform itself counts, and only on a lead that came from that platform. A name, phone, e-mail or message that merely
+// looks like a test ("Test Kumar", "test run") is always a genuine enquiry for a person.
+//   Google: is_test = true on a Google Ads lead (the lead form's "Send test data"), or the mark googleToPayload itself put
+//           at the very start of the notes of an older stored delivery.
+//   Meta:   the Lead Ads Testing Tool writes "<test lead: dummy data for FIELD>" into FIELD. At least one name / phone
+//           field must be exactly that, and no contact field may hold a genuine value (Meta uses test@fb.com as e-mail).
+const GOOGLE_NOTE = /^\[Google Ads test lead - sent from the lead form's "Send test data"\]/;
+const META_EMAIL = /^test@(?:fb|meta|facebook)\.com$/i;
+const META_IDENTITY = new Set(['full_name', 'first_name', 'last_name', 'phone_number', 'work_phone_number', 'phone', 'email', 'work_email']);
+function isTestLead(payload, source) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false;
+  const src = String(source || payload.source || '');
+  if (/^google ads\b/i.test(src)) return payload.is_test === true || payload.is_test === 'true' || GOOGLE_NOTE.test(String(payload.notes || ''));
+  if (!/^(meta|facebook|instagram)\b/i.test(src)) return false;
+  let marked = 0;
+  for (const f of (Array.isArray(payload.field_data) ? payload.field_data : [])) {
+    const key = String(f && f.name || '').trim().toLowerCase(); if (!META_IDENTITY.has(key)) continue;
+    for (const raw of (Array.isArray(f.values) ? f.values : [f.value])) {
+      const v = String(raw == null ? '' : raw).trim(); if (!v) continue;
+      if (v.toLowerCase() === `<test lead: dummy data for ${key}>`) { if (!/email/.test(key)) marked += 1; continue; }
+      if (/email/.test(key) && META_EMAIL.test(v)) continue;
+      return false; // a genuine contact detail: a person must see this enquiry
+    }
+  }
+  return marked > 0;
+}
+function testLeadReason(source) {
+  return /meta|facebook|instagram/i.test(String(source || ''))
+    ? 'Dismissed automatically: Meta Lead Ads Testing Tool lead (dummy data), not a customer.'
+    : 'Dismissed automatically: Google Ads test lead (sent with "Send test data"), not a customer.';
+}
+
+module.exports = { isTestLead, testLeadReason, config, googleToPayload, googleKeyValid, metaNotifications, metaSignatureValid, fetchMetaLead, metaLeadToPayload, metaPendingPayload, PRODUCT_QUESTION };

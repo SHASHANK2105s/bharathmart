@@ -18,6 +18,8 @@ import {
   Layers,
   Award,
   CheckCircle2,
+  Sparkles,
+  Bot,
 } from "lucide-react";
 import { api } from "../api/client";
 import { Category, Product, PromoBanner, SellerProfile } from "../types";
@@ -33,8 +35,13 @@ import {
   MACHINERY_CATEGORIES,
   INDUSTRY_SECTORS,
   CLIENT_TESTIMONIALS,
-} from "../data/technopacData";
+} from "../data/technopacCompany";
+import { buildSwrKey, coalescedGet, readSwr, writeSwr } from "../utils/swrCache";
 import MotionHero from "../components/motion/MotionHero";
+import TrustedBrandsStrip from "../components/TrustedBrandsStrip";
+import CategoryCarousel from "../components/CategoryCarousel";
+import IndustryCategoryRow from "../components/IndustryCategoryRow";
+import BrandShowcase from "../components/BrandShowcase";
 import TopCitiesGrid from "../components/TopCitiesGrid";
 import StartSellingBanner from "../components/StartSellingBanner";
 import {
@@ -115,6 +122,7 @@ export default function Home() {
   const [catalogQuery, setCatalogQuery] = useState("");
   const [featuredSellers, setFeaturedSellers] = useState<SellerProfile[]>([]);
   const [popularServices, setPopularServices] = useState<ServiceListingSummary[]>([]);
+  const [industries, setIndustries] = useState<Category[]>(() => readSwr<Category[]>("/categories/industries/all") || []);
   const [loadingMarketplace, setLoadingMarketplace] = useState(true);
   const [activeSectorIndex, setActiveSectorIndex] = useState(0);
 
@@ -132,15 +140,17 @@ export default function Home() {
   useEffect(() => {
     let active = true;
     const isTest = import.meta.env.MODE === "test";
-    const mktKey = selectedCity || "All India";
-    const cachedMkt = !isTest ? homeMarketplaceCache.get(mktKey) : undefined;
-    if (cachedMkt && Date.now() - cachedMkt.ts < HOME_CATALOG_CACHE_TTL_MS) {
-      setCategories(cachedMkt.categories);
-      setPromoBanners(cachedMkt.promoBanners);
-      setLiveDeals(cachedMkt.liveDeals);
-      setTrendingProducts(cachedMkt.trendingProducts);
-      setFeaturedSellers(cachedMkt.featuredSellers);
-      setPopularServices(cachedMkt.popularServices);
+    const mktKey = `home_mkt:${selectedCity || "All India"}`;
+    const cachedMkt = !isTest
+      ? (homeMarketplaceCache.get(mktKey) || readSwr<any>(mktKey, 5 * 60 * 1000))
+      : undefined;
+    if (cachedMkt && (cachedMkt.ts ? Date.now() - cachedMkt.ts < 5 * 60 * 1000 : true)) {
+      setCategories(cachedMkt.categories || []);
+      setPromoBanners(cachedMkt.promoBanners || []);
+      setLiveDeals(cachedMkt.liveDeals || []);
+      setTrendingProducts(cachedMkt.trendingProducts || []);
+      setFeaturedSellers(cachedMkt.featuredSellers || []);
+      setPopularServices(cachedMkt.popularServices || []);
       setLoadingMarketplace(false);
     } else {
       setLoadingMarketplace(true);
@@ -148,28 +158,28 @@ export default function Home() {
     const cityParam = selectedCity && selectedCity !== "All India" ? { city: selectedCity } : {};
 
     Promise.allSettled([
-      api.get<Category[]>("/categories"),
-      api.get<PromoBanner[]>("/promo-banners"),
-      api.get<Product[]>("/products/deals", { params: cityParam }),
-      api.get<Product[]>("/products", { params: { sort: "popular", hasImage: "1", limit: "8", ...cityParam } }),
-      api.get<SellerProfile[]>("/sellers", { params: cityParam }),
-      api.get<ServiceListingSummary[]>("/services/listings", { params: { limit: "3" } }),
+      coalescedGet<Category[]>("/categories", undefined, { timeoutMs: 4500 }),
+      coalescedGet<PromoBanner[]>("/promo-banners", undefined, { timeoutMs: 4500 }),
+      coalescedGet<Product[]>("/products/deals", cityParam, { timeoutMs: 4500 }),
+      coalescedGet<Product[]>("/products", { sort: "popular", hasImage: "1", limit: "8", ...cityParam }, { timeoutMs: 4500 }),
+      coalescedGet<SellerProfile[]>("/sellers", cityParam, { timeoutMs: 4500 }),
+      coalescedGet<ServiceListingSummary[]>("/services/listings", { limit: "3" }, { timeoutMs: 4500 }),
     ])
       .then(([catRes, promoRes, dealsRes, prodRes, sellerRes, svcRes]) => {
         if (!active) return;
-        const nextCats = catRes.status === "fulfilled" ? catRes.value.data || [] : cachedMkt?.categories || [];
-        const nextPromos = promoRes.status === "fulfilled" ? promoRes.value.data || [] : cachedMkt?.promoBanners || [];
-        const nextDeals = dealsRes.status === "fulfilled" ? (dealsRes.value.data || []).slice(0, 4) : cachedMkt?.liveDeals || [];
+        const nextCats = catRes.status === "fulfilled" ? catRes.value || [] : cachedMkt?.categories || [];
+        const nextPromos = promoRes.status === "fulfilled" ? promoRes.value || [] : cachedMkt?.promoBanners || [];
+        const nextDeals = dealsRes.status === "fulfilled" ? (dealsRes.value || []).slice(0, 4) : cachedMkt?.liveDeals || [];
         const nextTrending =
           prodRes.status === "fulfilled"
-            ? (Array.isArray(prodRes.value.data) ? prodRes.value.data : [])
+            ? (Array.isArray(prodRes.value) ? prodRes.value : [])
                 .filter((p) => Array.isArray(p.images) && p.images.length > 0)
                 .slice(0, 8)
             : cachedMkt?.trendingProducts || [];
-        const nextSellers = sellerRes.status === "fulfilled" ? (sellerRes.value.data || []).slice(0, 6) : cachedMkt?.featuredSellers || [];
+        const nextSellers = sellerRes.status === "fulfilled" ? (sellerRes.value || []).slice(0, 6) : cachedMkt?.featuredSellers || [];
         const nextSvcs =
           svcRes.status === "fulfilled"
-            ? (Array.isArray(svcRes.value.data) ? svcRes.value.data : []).slice(0, 3)
+            ? (Array.isArray(svcRes.value) ? svcRes.value : []).slice(0, 3)
             : cachedMkt?.popularServices || [];
 
         setCategories(nextCats);
@@ -179,7 +189,7 @@ export default function Home() {
         setFeaturedSellers(nextSellers);
         setPopularServices(nextSvcs);
         if (!isTest) {
-          homeMarketplaceCache.set(mktKey, {
+          const snapshot = {
             categories: nextCats,
             promoBanners: nextPromos,
             liveDeals: nextDeals,
@@ -187,12 +197,23 @@ export default function Home() {
             featuredSellers: nextSellers,
             popularServices: nextSvcs,
             ts: Date.now(),
-          });
+          };
+          homeMarketplaceCache.set(mktKey, snapshot);
+          writeSwr(mktKey, snapshot);
         }
       })
       .finally(() => {
         if (active) setLoadingMarketplace(false);
       });
+
+    coalescedGet<Category[]>("/categories/industries/all", undefined, { timeoutMs: 8000 })
+      .then((rows) => {
+        if (active && Array.isArray(rows) && rows.length > 0) {
+          setIndustries(rows);
+          writeSwr("/categories/industries/all", rows);
+        }
+      })
+      .catch(() => undefined);
 
     return () => {
       active = false;
@@ -202,13 +223,24 @@ export default function Home() {
   useEffect(() => {
     let active = true;
     const isTest = import.meta.env.MODE === "test";
-    const cacheKey = `${selectedCity}|${catalogCategory}|${catalogMode}|${catalogInStock}|${catalogSort}|${catalogQuery.trim()}`;
-    const cachedSnapshot = !isTest ? homeCatalogCache.get(cacheKey) : undefined;
-    if (cachedSnapshot && Date.now() - cachedSnapshot.ts < HOME_CATALOG_CACHE_TTL_MS) {
-      setCatalogProducts(cachedSnapshot.items);
-      setCatalogTotal(cachedSnapshot.total);
-      setCatalogPage(cachedSnapshot.page);
+    const cacheKey = buildSwrKey("home_cat", {
+      city: selectedCity,
+      cat: catalogCategory,
+      mode: catalogMode,
+      stock: catalogInStock,
+      sort: catalogSort,
+      q: catalogQuery.trim(),
+    });
+    const cachedSnapshot = !isTest
+      ? (homeCatalogCache.get(cacheKey) || readSwr<{ items: Product[]; total: number; page: number; ts: number }>(cacheKey, 5 * 60 * 1000))
+      : undefined;
+    let catSettled = false;
+    if (cachedSnapshot && (!cachedSnapshot.ts || Date.now() - cachedSnapshot.ts < 5 * 60 * 1000)) {
+      setCatalogProducts(cachedSnapshot.items || []);
+      setCatalogTotal(cachedSnapshot.total || 0);
+      setCatalogPage(cachedSnapshot.page || 1);
       setCatalogLoading(false);
+      catSettled = true;
     } else {
       setCatalogLoading(true);
       setCatalogPage(1);
@@ -226,23 +258,71 @@ export default function Home() {
     if (catalogInStock) params.inStock = "1";
     if (catalogQuery.trim()) params.q = catalogQuery.trim();
 
-    api
-      .get<{ items?: Product[]; total?: number } | Product[]>("/products", { params })
-      .then((res) => {
+    async function hydrateHomeFallbackCatalog() {
+      try {
+        const { TECHNOPAC_PRODUCTS } = await import("../data/technopacData");
+        if (!active || catSettled) return;
+        const filtered = TECHNOPAC_PRODUCTS.filter((m) =>
+          catalogCategory ? m.categorySlug === catalogCategory : true,
+        );
+        const mapped: Product[] = filtered.slice(0, 12).map((m) => ({
+          id: m.id,
+          name: m.name,
+          slug: m.id,
+          description: m.description,
+          priceFixed: 450000,
+          priceMin: 350000,
+          priceMax: 1200000,
+          priceType: "RANGE",
+          currency: "INR",
+          images: m.images && m.images.length > 0 ? m.images : [m.imageUrl],
+          stock: 5,
+          moq: 1,
+          brand: "Technopac Automation",
+          category: { id: m.categorySlug, name: m.categoryName, slug: m.categorySlug },
+          seller: { id: "technopac-seller", companyName: "Technopac Automation Coimbatore", rating: 4.9, city: "Coimbatore" },
+        })) as unknown as Product[];
+        if (mapped.length > 0) {
+          setCatalogProducts(mapped);
+          setCatalogTotal(filtered.length);
+          setCatalogLoading(false);
+        }
+      } catch {
+        // ignore fallback load failure
+      }
+    }
+
+    const catFallbackTimer =
+      !isTest && !cachedSnapshot && !catalogQuery.trim() && !catalogInStock
+        ? window.setTimeout(() => {
+            if (!catSettled) hydrateHomeFallbackCatalog();
+          }, 900)
+        : undefined;
+
+    coalescedGet<{ items?: Product[]; total?: number } | Product[]>("/products", params, { timeoutMs: 4500 })
+      .then((data) => {
         if (!active) return;
-        const data = res.data;
+        catSettled = true;
+        if (catFallbackTimer) window.clearTimeout(catFallbackTimer);
         const items = Array.isArray(data) ? data : data?.items || [];
         const total = Array.isArray(data) ? items.length : data?.total ?? items.length;
         setCatalogProducts(items);
         setCatalogTotal(total);
         if (!isTest) {
-          homeCatalogCache.set(cacheKey, { items, total, page: 1, ts: Date.now() });
+          const entry = { items, total, page: 1, ts: Date.now() };
+          homeCatalogCache.set(cacheKey, entry);
+          writeSwr(cacheKey, entry);
         }
       })
       .catch(() => {
-        if (active) {
-          setCatalogProducts([]);
-          setCatalogTotal(0);
+        if (catFallbackTimer) window.clearTimeout(catFallbackTimer);
+        if (active && !catSettled) {
+          if (isTest) {
+            setCatalogProducts([]);
+            setCatalogTotal(0);
+          } else {
+            hydrateHomeFallbackCatalog();
+          }
         }
       })
       .finally(() => {
@@ -251,6 +331,7 @@ export default function Home() {
 
     return () => {
       active = false;
+      if (catFallbackTimer) window.clearTimeout(catFallbackTimer);
     };
   }, [selectedCity, catalogCategory, catalogMode, catalogInStock, catalogSort, catalogQuery]);
 
@@ -381,12 +462,55 @@ export default function Home() {
   const activeSector = INDUSTRY_SECTORS[activeSectorIndex] || INDUSTRY_SECTORS[0];
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 transition-colors">
+    <div className="min-h-screen text-slate-900 dark:text-slate-100 transition-colors">
       {/* 1. Unified Hero */}
       <MotionHero />
 
-      {/* 2. Core Marketplace Engines + Categories */}
+      {/* 1B. Classic Trusted Brands Marquee Strip */}
+      <TrustedBrandsStrip />
+
+      {/* 2. BharathMart AI Smart Tools + Core Marketplace Engines + Categories */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-10">
+        {/* Classic Frosted Glass AI Assistant & Smart Sourcing Showcase */}
+        <div className="card p-5 sm:p-6 bg-gradient-to-r from-white/85 via-blue-50/75 to-purple-50/75 dark:from-slate-900/90 dark:via-slate-900/85 dark:to-indigo-950/75 border-brand-blue/20">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex items-start sm:items-center gap-3.5">
+              <span className="w-11 h-11 rounded-2xl bg-hero-gradient text-white flex items-center justify-center shadow-lg shrink-0">
+                <Bot size={22} />
+              </span>
+              <div>
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-brand-purple dark:text-purple-300">
+                  <Sparkles size={12} />
+                  <span>BharathMart AI Assistant &amp; Smart Tools</span>
+                </div>
+                <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-white">
+                  Instant RFQ Builder, Typo-Tolerant Search &amp; Supplier Matchmaking
+                </h2>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <Link
+                to="/post-requirement"
+                className="btn-primary text-xs py-2 px-4"
+              >
+                Post AI Requirement
+              </Link>
+              <Link
+                to="/turnkey-solutions"
+                className="btn-blue text-xs py-2 px-4"
+              >
+                Turnkey Line Estimator
+              </Link>
+              <Link
+                to="/compare"
+                className="tab-glass text-xs py-2 px-3.5"
+              >
+                Compare Specs
+              </Link>
+            </div>
+          </div>
+        </div>
+
         {/* Three-Engine Gateway Strip */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
           <Link
@@ -459,6 +583,26 @@ export default function Home() {
           </Link>
         </div>
 
+        {/* Classic 3D Trending Categories Interactive Carousel */}
+        {categories.length > 0 && (
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
+                  Trending Categories
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                  Interactive browse across India&apos;s top commercial &amp; industrial lines
+                </p>
+              </div>
+              <Link to="/products" className="text-xs font-semibold text-brand-blue dark:text-blue-400 hover:underline whitespace-nowrap">
+                All categories →
+              </Link>
+            </div>
+            <CategoryCarousel categories={categories} />
+          </div>
+        )}
+
         {/* Category Directory Grid */}
         <div id="machinery-catalog">
           <div className="flex items-center justify-between mb-4">
@@ -522,16 +666,16 @@ export default function Home() {
         {/* 3. Live Promotions & Discovery Rails */}
         {promoBanners.length > 0 && <PromoBannerCarousel banners={promoBanners} />}
         {user?.role === "BUYER" && (
-          <AIRecommendations mode="personalized" title="Recommended For Your Procurement" />
+          <AIRecommendations mode="personalized" title="Recommended for you" />
         )}
         <RecentlyViewed />
 
-        {/* 4. Trending Products */}
+        {/* 4. Popular & Trending Products */}
         <div>
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
-                Trending Products{selectedCity && selectedCity !== "All India" ? ` in ${selectedCity}` : ""}
+              <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
+                Popular Products{selectedCity && selectedCity !== "All India" ? ` in ${selectedCity}` : ""}
               </h2>
               <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
                 Verified retail and wholesale industrial listings ready for dispatch
@@ -878,14 +1022,52 @@ export default function Home() {
           </div>
         )}
 
+        <BrandShowcase />
+
         <TopCitiesGrid />
+
+        {/* Classic Dark Gradient Explore by Industry Showcase */}
+        {industries.length > 0 && (
+          <div className="relative rounded-3xl overflow-hidden bg-gradient-to-br from-[#0F172A] via-[#1B2559] to-[#2B175C] shadow-glass-lg py-6">
+            <div className="decor-blob w-72 h-72 bg-brand-blue/25 -top-16 -left-16" aria-hidden="true" />
+            <div className="decor-blob w-72 h-72 bg-brand-purple/25 -bottom-16 -right-16" aria-hidden="true" />
+            <div className="relative z-10 px-4 sm:px-6 pt-3 pb-1 flex items-center justify-between">
+              <div>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-brand-yellow">
+                  Vertical Trade Catalogs
+                </span>
+                <h2 className="font-display text-xl sm:text-2xl font-bold text-white">
+                  Explore by Industry
+                </h2>
+              </div>
+              <Link to="/industries" className="text-xs font-semibold text-white/85 hover:text-white hover:underline">
+                All industries →
+              </Link>
+            </div>
+            {industries.slice(0, 3).map((ind) => (
+              <IndustryCategoryRow key={ind.id} industry={ind} />
+            ))}
+          </div>
+        )}
 
         {/* 8. Consolidated Industrial Solutions & Planning Hub */}
         <section
           id="turnkey-wizard"
-          className="rounded-2xl bg-[#0F172A] text-white border border-slate-800 p-6 sm:p-8 lg:p-10 shadow-lg"
+          className="relative overflow-hidden rounded-3xl bg-[#0F172A] text-white border border-slate-800 p-6 sm:p-8 lg:p-10 shadow-[0_20px_54px_rgba(15,23,42,0.28)]"
         >
-          <div className="grid lg:grid-cols-12 gap-8 items-center">
+          <img
+            src="/images/backgrounds/b2b-industrial.webp"
+            alt=""
+            loading="lazy"
+            decoding="async"
+            className="absolute inset-0 w-full h-full object-cover opacity-25 pointer-events-none"
+            aria-hidden="true"
+          />
+          <div
+            className="absolute inset-0 bg-gradient-to-r from-[#091224]/95 via-[#0F172A]/85 to-[#0F172A]/80 pointer-events-none"
+            aria-hidden="true"
+          />
+          <div className="relative z-10 grid lg:grid-cols-12 gap-8 items-center">
             <div className="lg:col-span-7 space-y-4">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-orange-300 bg-white/10 px-3 py-1 rounded-full">
                 <Sliders size={12} /> Enterprise Planning &amp; Turnkey Automation
@@ -1131,6 +1313,41 @@ export default function Home() {
             )}
           </div>
         </SurfaceCard>
+
+        {/* Classic Bottom Post Requirement Callout Banner */}
+        <div className="relative overflow-hidden rounded-3xl bg-[#3D1D82] bg-premium-gradient text-white p-7 sm:p-10 shadow-[0_24px_60px_rgba(108,62,201,0.3)] border border-white/25 flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <img
+            src="/images/backgrounds/hero-ecosystem-hd.jpg"
+            alt=""
+            loading="lazy"
+            decoding="async"
+            className="absolute inset-0 w-full h-full object-cover opacity-20 mix-blend-luminosity pointer-events-none"
+            aria-hidden="true"
+          />
+          <div className="relative z-10 max-w-xl space-y-1.5">
+            <h3 className="font-display font-extrabold text-xl sm:text-2xl text-white">
+              Can&apos;t find what you need? Post your requirement
+            </h3>
+            <p className="text-xs sm:text-sm text-white/90 leading-relaxed">
+              Share your target machine specs, B2B bulk quantity, or plant maintenance brief — receive competitive quotes from GST-verified Indian sellers and engineers.
+            </p>
+          </div>
+          <div className="relative z-10 flex flex-wrap items-center gap-3 shrink-0">
+            <Link
+              to="/post-requirement"
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-white text-brand-purple font-bold text-sm shadow-lg hover:bg-slate-100 hover:-translate-y-0.5 transition"
+            >
+              <span>Post Your Requirement</span>
+              <ArrowRight size={16} />
+            </Link>
+            <Link
+              to="/services"
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white font-semibold text-sm backdrop-blur-md transition"
+            >
+              <span>Browse Service Engineers</span>
+            </Link>
+          </div>
+        </div>
       </section>
     </div>
   );

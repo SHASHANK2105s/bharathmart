@@ -16,7 +16,7 @@ import {
   PhoneCall
 } from "lucide-react";
 import { useAuthStore } from "../store/authStore";
-import { TECHNOPAC_COMPANY } from "../data/technopacData";
+import { TECHNOPAC_COMPANY } from "../data/technopacCompany";
 
 interface ProcurementTender {
   id: string;

@@ -28,7 +28,7 @@ const fs = require('fs');
 const path = require('path');
 const db = require('../db');
 const { audit } = require('../routes/audit-log');
-const { ingestLeadRecord } = require('../routes/webhook');
+const { ingestLeadRecord, ingestWithAttribution } = require('../routes/webhook');
 const { classifyEnquiry } = require('./lead-classifier');
 const { encryptSecret, decryptSecret, isEncrypted, isEncryptionAvailable } = require('./secret-crypto');
 const { createEmailPollerSweep } = require('./email-poller-sweep');
@@ -510,7 +510,7 @@ function ingestEmailMessage(message, options = {}) {
     notes: fullNotes,
   };
 
-  const ingestionResult = ingestLeadRecord(leadPayload);
+  const ingestionResult = (ingestWithAttribution || ingestLeadRecord)(leadPayload);
 
   if (!ingestionResult.ok && !ingestionResult.duplicate) {
     captureFailures.recordFailure({ source: 'Email', payload: { ...message, source: 'Email', external_lead_id: messageId, attachments: (message.attachments || []).map((a) => ({ filename: a.filename || a.name || 'attachment', size: a.size || null, contentType: a.contentType || null })) }, reason: ingestionResult.error || 'Email capture failed' });
@@ -767,6 +767,32 @@ async function executeLiveImapPoll(config) {
   return summary;
 }
 
+// 23 Dec 2026 (Inside Sales audit DEF-IS-13): the mailbox pull is an automation job ('email_imap', services/automation-jobs.js)
+// with run history, IT alerts, a catch-up run after a restart and Run Now. The time of the last attempt is kept in the
+// stored settings, so a restart neither skips a due poll nor polls again early, and a failing mailbox is retried on
+// its interval rather than every minute. A run is recorded as failed when the poll reports success: false.
+function recordPollState(fields) {
+  const row = db.prepare("SELECT value FROM app_settings WHERE key = 'email_imap_config'").get();
+  let cfg = {}; try { cfg = row ? JSON.parse(row.value) || {} : {}; } catch (_) { cfg = {}; }
+  const next = { ...cfg, ...fields };
+  db.prepare(`INSERT INTO app_settings (key, value, updated_at) VALUES ('email_imap_config', ?, ?)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`).run(JSON.stringify(next), Date.now());
+}
+async function runScheduledEmailPoll({ force = false, now = Date.now() } = {}) {
+  const cfg = getImapConfig(false);
+  if (!cfg.enabled || !cfg.host || !cfg.user) return { configured: false };
+  const last = Number(cfg.last_polled_at) || 0;
+  const { isEmailPollDue } = require('./email-poller-sweep');
+  if (!force && last && !isEmailPollDue(now, last, cfg.poll_interval_minutes)) return { configured: true, due: 0 };
+  recordPollState({ last_polled_at: now });
+  let result;
+  try { result = await runEmailImapPollerSweep(); } catch (err) { result = { success: false, error: err.message }; }
+  if (!result) return { configured: false };
+  recordPollState({ last_status: result.success === false ? 'failed' : 'success', last_error: result.success === false ? String(result.error || 'failed').slice(0, 300) : null });
+  try { require('./integration-health').record('email_inbox', result.success !== false, result.success === false ? `mailbox poll failed: ${result.error || 'failed'}` : `mailbox read (${Number(result.polled) || 0} message(s))`); } catch (_) { /* optional */ }
+  return result.success === false ? result : { success: true, polled: Number(result.polled) || 0, created: Number(result.created) || 0, ignored: Number(result.ignored) || 0 };
+}
+
 const runEmailImapPollerSweep = createEmailPollerSweep({
   getConfig: () => getImapConfig(false),
   executePoll: ({ config }) => executeImapPoll({ config }),
@@ -790,5 +816,6 @@ module.exports = {
   executeImapPoll,
   executeLiveImapPoll,
   runEmailImapPollerSweep,
+  runScheduledEmailPoll,
   DEFAULT_IMAP_CONFIG,
 };

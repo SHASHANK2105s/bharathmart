@@ -95,6 +95,12 @@ router.post('/', requireModulePermission('calls_whatsapp_followups', 'C'), uploa
     if (req.file) fs.unlink(req.file.path, () => {});
     return res.status(400).json({ error: 'Direction must be incoming or outgoing.' });
   }
+  // 18 Dec 2026 (D4): no outgoing call or WhatsApp to a number Inside Sales is verifying; the customer's own message or
+  // call (incoming) and e-mail can still be recorded.
+  if (lead.disposition === 'wrong_number' && ['call', 'whatsapp'].includes(type) && direction !== 'incoming') {
+    if (req.file) fs.unlink(req.file.path, () => {});
+    return res.status(409).json({ error: 'This number is marked wrong and is with Inside Sales to verify. Calls and WhatsApp start again when they confirm or correct it. If the customer contacted you, choose Incoming.', code: 'NUMBER_TO_VERIFY' });
+  }
   const occurredInput = req.body.communication_at || req.body.occurred_at;
   const communicationAt = occurredInput ? new Date(occurredInput).getTime() : Date.now();
   if (!Number.isFinite(communicationAt)) {

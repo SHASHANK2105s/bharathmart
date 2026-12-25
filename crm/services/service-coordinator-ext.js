@@ -17,6 +17,8 @@
 const db = require('../db');
 const core = require('./service-ops-core');
 const base = require('./service-coordinator-panel');
+const policy = require('./service-policy');
+const support = require('./service-support');
 
 const { num, txt, fail, same, isSA, istDay, today, can, audit, names, DAY } = core;
 
@@ -28,36 +30,8 @@ function guard(user) {
 }
 
 /* ------------------------------------------------------------------ panel rules (Super Admin) */
-const RULES_KEY = 'support_panel_rules';
-const DEFAULT_RULES = {
-  response_hours: 4,            // a new ticket should have an engineer within this many hours
-  visit_overdue_days: 0,        // a booked visit is overdue this many days after its date
-  report_overdue_hours: 24,     // report expected within this many hours of the visit (overrides nothing in the core)
-  feedback_overdue_days: 3,     // closure / feedback call expected within this many days of resolution
-  spare_overdue_days: 3,        // spare request waiting this many days is an exception
-  reopen_window_days: 30,       // a new ticket on the same machine within this many days is a repeat complaint
-  history_years: 3,             // customer / machine history shown for this many years
-};
-function getRules() {
-  let saved = {};
-  try { const r = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(RULES_KEY); saved = r ? JSON.parse(r.value) || {} : {}; } catch (_) { saved = {}; }
-  return { ...DEFAULT_RULES, ...saved };
-}
-const LIMITS = { response_hours: [1, 240], visit_overdue_days: [0, 30], report_overdue_hours: [1, 720], feedback_overdue_days: [1, 60], spare_overdue_days: [1, 60], reopen_window_days: [1, 365], history_years: [1, 10] };
-function saveRules(user, body = {}) {
-  if (!isSA(user)) fail(403, 'Only the Super Admin changes the Support Coordinator settings');
-  const cur = getRules(); const next = { ...cur };
-  Object.entries(LIMITS).forEach(([k, [lo, hi]]) => {
-    if (body[k] === undefined || body[k] === '') return;
-    const n = Number(body[k]);
-    if (!Number.isFinite(n) || n < lo || n > hi) fail(400, `${k.replace(/_/g, ' ')} must be between ${lo} and ${hi}`);
-    next[k] = Math.round(n);
-  });
-  db.prepare("INSERT INTO app_settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at")
-    .run(RULES_KEY, JSON.stringify(next), user.id, Date.now());
-  audit(user.id, 'support_panel_rules_saved', 'settings', RULES_KEY, { before: cur, after: next });
-  return getRules();
-}
+// 20 Dec 2026: the settings, their limits and names live in services/service-policy.js (one list for screen and server).
+const { getRules, saveRules, DEFAULT_RULES, COVERAGE } = policy;
 
 let ready = false;
 function ensure() {
@@ -79,14 +53,7 @@ function rowsFor(user, q = {}) {
   if (q.coverage) rows = rows.filter((r) => coverageOf(r) === q.coverage);
   return rows;
 }
-function coverageOf(r) {
-  // machineInfo: amc.status is Active / Expiring / Expired (expiry in ms); warranty.status from computeWarrantyStatus.
-  if (r.amc && r.amc.status !== 'Expired') return 'amc';
-  if (r.warranty && !/expired|void|cancel/i.test(String(r.warranty.status || '')) && (!r.warranty.end_date || String(r.warranty.end_date).slice(0, 10) >= today())) return 'warranty';
-  if (r.machine || r.serial) return 'chargeable';
-  return 'unknown';
-}
-const COVERAGE = { warranty: 'Under warranty', amc: 'Under AMC', chargeable: 'Chargeable service', unknown: 'Coverage not known' };
+const coverageOf = (r) => r.coverage; // decided by services/service-policy.js machineCoverage
 
 /* ------------------------------------------------------------------ the 12 cards */
 const CARDS = [
@@ -103,11 +70,8 @@ const CARDS = [
   ['escalated', 'Escalated Tickets', 'Open escalation', 'exceptions'],
   ['closed', 'Resolved and Closed Tickets', 'Resolved / closed in the period', 'tickets'],
 ];
-function overdueResponse(r, pr) {
-  if (!r.open) return false;
-  if (r.sla_overdue) return true;
-  return !r.engineer_id && Date.now() - num(r.created_at) > pr.response_hours * 3600000;
-}
+// Late for the customer: nobody called, no engineer, or no visit booked in time (each deadline from the settings).
+const overdueResponse = (r) => r.open && r.late.some((k) => ['first_response', 'assignment', 'booking'].includes(k));
 function cardTest(key, r, rg, pr) {
   const inR = (ms) => ms && num(ms) >= rg.fromMs && num(ms) <= rg.toMs;
   switch (key) {
@@ -122,10 +86,62 @@ function cardTest(key, r, rg, pr) {
     case 'pending_reports': return r.awaiting_report || r.awaiting_review;
     case 'awaiting_feedback': return r.awaiting_confirmation;
     case 'escalated': return r.escalations_open > 0;
-    case 'closed': return ['resolved', 'closed'].includes(r.status) && (inR(r.closed_at) || inR(r.resolved_at));
+    case 'closed': return ['resolved', 'closed'].includes(r.status) && r.duplicate_decision !== 'same' && (inR(r.closed_at) || inR(r.resolved_at));
     default: return true;
   }
 }
+/* ------------------------------------------------------------------ work queues + the next step of a ticket */
+const visitUnconfirmed = (r) => r.status === 'visit_scheduled' && !(r.visit_confirmation && r.visit_confirmation.status === 'confirmed');
+const toVerify = (r) => r.open && (!r.verified_at || r.needs_check.length > 0 || r.duplicate_open || r.coverage === 'unknown');
+const QUEUES = [
+  ['location', 'Location verification', 'State not known yet: shared by the coordinators, one at a time', (r) => r.open && r.location_pending],
+  ['new', 'New complaints', 'Customer not called yet', (r) => r.open && r.first_response_waiting],
+  ['verification', 'Verification required', 'Details, duplicate or warranty / AMC to check', toVerify],
+  ['unassigned', 'Unassigned', 'The Service Manager chooses the engineer', (r) => r.open && !r.engineer_id],
+  ['overdue', 'Overdue', 'A deadline has passed', (r) => r.open && r.late.length > 0],
+  ['visits', 'Scheduled visits', 'Visit booked', (r) => r.status === 'visit_scheduled'],
+  ['spares', 'Waiting for spares', 'Spare part requested', (r) => r.open && r.spares_pending > 0],
+  ['approval', 'Waiting for approval', 'Estimate, advance payment or reopening', (r) => r.status !== 'closed' ? r.estimate_pending || r.estimate_with_customer || r.advance_pending || !!r.reopen_request : !!r.reopen_request],
+  ['customer', 'Waiting for the customer', 'Visit date or finished work to confirm', (r) => visitUnconfirmed(r) || r.awaiting_confirmation],
+  ['negative', 'Negative feedback', 'Customer is not satisfied', (r) => r.unhappy],
+  ['reopened', 'Reopened', 'Opened again after it was finished', (r) => r.reopened],
+];
+const QUEUE_TEST = Object.fromEntries(QUEUES.map(([k, , , fn]) => [k, fn]));
+/** One clear next step for a ticket: who acts, what, and the form the coordinator opens (form = null: somebody else acts). */
+function nextStep(r, now = Date.now()) {
+  if (!r) return null;
+  const mine = (key, label, form) => ({ key, label, form, who: 'You', mine: true });
+  const wait = (key, label, who) => ({ key, label, form: null, who, mine: false });
+  if (r.status === 'closed') return r.reopen_request ? wait('reopen', 'Decides about reopening', r.reopen_request.decider) : wait('done', 'Finished', null);
+  if (r.status === 'resolved') {
+    if (r.reopen_request) return wait('reopen', 'Decides about reopening', r.reopen_request.decider);
+    if (r.awaiting_review) return wait('review', 'Checks the engineer\'s report', 'Service Manager');
+    if (r.unhappy) return wait('unhappy', 'Customer is not satisfied: decides the next step', 'Service Manager');
+    return mine('feedback', 'Call the customer: is the problem solved?', 'closure');
+  }
+  if (r.limited) return mine('location', 'Find the location: state, city or PIN code', 'location');
+  if (r.needs_check.length) return mine('details', `Complete the details: ${r.needs_check.map((k) => support.NEEDS[k] || k).join(', ')}`, 'details');
+  if (r.duplicate_open) return mine('duplicate', `Compare with ${r.duplicate_of}: same complaint or new fault?`, 'duplicate');
+  if (r.callback_at && r.callback_at <= now) return mine('callback', 'Call the customer now (planned call)', 'call');
+  if (r.first_response_waiting && !r.callback_at) return mine('first_call', 'Call the customer', 'call');
+  if (!r.verified_at) return mine('verify', 'Verify customer, machine and problem', 'verify');
+  if (r.coverage === 'unknown' && r.coverage_proposed) return wait('coverage_decision', 'Decides warranty / AMC or chargeable', 'Service Manager');
+  if (r.coverage === 'unknown') return mine('coverage', 'Check the warranty / AMC papers', 'coverage');
+  if (!r.engineer_id) return wait('assign', 'Assigns the engineer', 'Service Manager');
+  if (r.estimate_pending) return wait('estimate', 'Approves the estimate', 'Service Manager');
+  if (r.estimate_with_customer) return wait('estimate_customer', 'Answers the estimate', 'Customer');
+  if (r.advance_pending) return wait('payment', 'Confirms the advance payment before the visit', 'Accounts');
+  if (r.coverage === 'chargeable' && !r.charges_accepted_at && !r.estimate_with_customer && !r.estimate_pending && r.status !== 'in_progress' && !(r.estimates_accepted > 0)) return mine('charges', 'Ask the customer to accept the charges before the work', 'charges');
+  if (r.spares_pending) return wait('spares', 'Sends the spare part', 'Stores');
+  if (r.visit_confirmation && r.visit_confirmation.status === 'reschedule_requested') return wait('reschedule', 'Decides the new visit date', 'Service Manager');
+  if (r.visit_overdue) return mine('visit_missed', 'Visit was missed: agree a new date with the customer', 'visit');
+  if (r.status === 'assigned') return mine('book', 'Agree the visit date with the customer', 'visit');
+  if (visitUnconfirmed(r)) return mine('confirm_visit', 'Confirm the visit date with the customer', 'visit');
+  if (r.status === 'visit_scheduled') return wait('visit', `Visits on ${r.visit_date}`, r.engineer || 'Engineer');
+  return wait('report', 'Finishes the work and the report', r.engineer || 'Engineer');
+}
+const URGENCY = { urgent: 0, high: 1, normal: 2, low: 3 };
+const byUrgency = (a, b) => (b.late.length > 0) - (a.late.length > 0) || (URGENCY[a.priority] ?? 2) - (URGENCY[b.priority] ?? 2) || num((a.next_deadline || {}).due || 9e15) - num((b.next_deadline || {}).due || 9e15);
 const count = (rows, fn) => { const m = new Map(); rows.forEach((r) => { const k = fn(r) || '(not set)'; m.set(k, (m.get(k) || 0) + 1); }); return [...m.entries()].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value); };
 
 function dashboard(user, q = {}) {
@@ -133,6 +149,10 @@ function dashboard(user, q = {}) {
   const rg = core.range(q); const pr = getRules();
   const rows = rowsFor(user, q);
   const cards = CARDS.map(([key, label, hint, section]) => ({ key, label, hint, section, value: rows.filter((r) => cardTest(key, r, rg, pr)).length }));
+  const queues = QUEUES.map(([key, label, hint, fn]) => ({ key, label, hint, value: rows.filter(fn).length }));
+  const missed = support.missedCalls(user);
+  const dueCalls = rows.filter((r) => r.callback_at && r.callback_at <= Date.now() && r.status !== 'closed').length;
+  const actions = rows.filter((r) => { const n = nextStep(r); return n && n.mine; }).sort(byUrgency);
   const inPeriod = rows.filter((r) => num(r.created_at) >= rg.fromMs && num(r.created_at) <= rg.toMs);
   const t = today();
   // Daily trend over the period (at most 92 days shown).
@@ -162,7 +182,8 @@ function dashboard(user, q = {}) {
   const all = core.ticketRows(user);
   const uniq = (a) => [...new Set(a.filter(Boolean))].sort();
   return {
-    range: rg, cards,
+    range: rg, cards, queues, calls: { due: dueCalls, missed: missed.length },
+    next_actions: actions.slice(0, 12).map(slim), next_actions_total: actions.length,
     charts: {
       status: count(inPeriod, (r) => r.status), category: count(inPeriod, (r) => r.category), priority: count(inPeriod, (r) => r.priority_label),
       state: count(inPeriod, (r) => r.state), branch: count(inPeriod, (r) => r.branch), coverage: count(inPeriod, (r) => COVERAGE[coverageOf(r)]), trend,
@@ -182,12 +203,15 @@ function list(user, q = {}) {
   const rg = core.range({ ...q, period: q.period || (q.card ? 'month' : 'all') }); const pr = getRules();
   let rows = rowsFor(user, q);
   if (q.card) rows = rows.filter((r) => cardTest(q.card, r, rg, pr));
+  if (q.queue) { if (!QUEUE_TEST[q.queue]) fail(400, 'Unknown list'); rows = rows.filter(QUEUE_TEST[q.queue]).sort(byUrgency); }
   return page(rows.map(slim), q);
 }
 const slim = (r) => ({ id: r.id, customer: r.customer, phone: r.phone, city: r.city, state: r.state, product: (r.machine && r.machine.model) || r.product, serial: r.serial,
   category: r.category, source: r.source, priority: r.priority, priority_label: r.priority_label, status: r.status, engineer: r.engineer, visit_date: r.visit_date,
   created_at: r.created_at, age_hours: r.age_hours, coverage: coverageOf(r), coverage_label: COVERAGE[coverageOf(r)], verified: !!r.verified_at, delayed: r.delayed,
-  escalations_open: r.escalations_open, spares_pending: r.spares_pending, review: r.review, repeat_count: r.repeat_count });
+  escalations_open: r.escalations_open, spares_pending: r.spares_pending, review: r.review, repeat_count: r.repeat_count,
+  coverage_reason: r.coverage_reason, late: r.late, next_deadline: r.next_deadline, next_step: nextStep(r), recommended_engineer: r.recommended_engineer, callback_at: r.callback_at, unhappy: r.unhappy, reopened: r.reopened,
+  needs: r.needs_check.map((k) => support.NEEDS[k] || k), duplicate_of: r.duplicate_of, duplicate_kind: r.duplicate_kind, duplicate_open: r.duplicate_open, failed_calls: r.failed_calls });
 function page(rows, q) {
   const p = Math.max(1, Number(q.page) || 1); const size = Math.min(100, Math.max(10, Number(q.size) || 25));
   return { total: rows.length, page: p, size, rows: rows.slice((p - 1) * size, p * size) };
@@ -196,13 +220,16 @@ function page(rows, q) {
 /* ------------------------------------------------------------------ validation (s: Complaint Validation) */
 function validation(user, q = {}) {
   guard(user); ensure();
-  const rows = rowsFor(user, q).filter((r) => r.open && !r.verified_at);
+  const rows = rowsFor(user, q).filter(toVerify).sort(byUrgency);
   const out = rows.map((r) => {
-    const missing = [];
-    if (!r.phone) missing.push('phone'); if (!r.serial && !r.machine) missing.push('machine / serial'); if (!r.category) missing.push('category'); if (!r.city) missing.push('city');
-    return { ...slim(r), missing, possible_duplicate: r.repeat_count > 0, warranty: r.warranty, amc: r.amc };
+    const missing = r.needs_check.map((k) => String(support.NEEDS[k] || k).toLowerCase());
+    if (!r.phone && !r.needs_check.includes('phone')) missing.push('phone'); if (!r.serial && !r.machine) missing.push('machine / serial'); if (!r.category) missing.push('category'); if (!r.city) missing.push('city');
+    return { ...slim(r), missing, possible_duplicate: r.duplicate_open || r.repeat_count > 0, duplicate_label: r.duplicate_kind ? support.DUP_KIND[r.duplicate_kind] : null, warranty: r.warranty, amc: r.amc };
   });
-  return { ...page(out, q), counts: { total: out.length, missing: out.filter((x) => x.missing.length).length, duplicates: out.filter((x) => x.possible_duplicate).length } };
+  const kinds = { details: (x) => x.needs.length > 0, duplicate: (x) => x.duplicate_open, verify: (x) => !x.verified, coverage: (x) => x.coverage === 'unknown' };
+  const pick = kinds[q.kind] ? out.filter(kinds[q.kind]) : out;
+  return { ...page(pick, q), kinds: { details: 'Missing details', duplicate: 'Possible duplicate', verify: 'Not verified', coverage: 'Warranty / AMC to check' },
+    counts: { total: out.length, missing: out.filter((x) => x.missing.length).length, duplicates: out.filter((x) => x.possible_duplicate).length, ...Object.fromEntries(Object.entries(kinds).map(([k, fn]) => [k, out.filter(fn).length])) } };
 }
 
 /* ------------------------------------------------------------------ assignment monitoring (read-only) */
@@ -216,25 +243,43 @@ function assignment(user, q = {}) {
   const rules = core.getRules();
   const roster = engineers.map((e) => ({ id: e.id, name: e.name, state: e.state, city: e.city || null, open: load.get(Number(e.id)) || 0, on_leave: leave.has(Number(e.id)), overloaded: (load.get(Number(e.id)) || 0) >= rules.overload_max }));
   const waiting = rows.filter((r) => !r.engineer_id).map((r) => {
-    // Recommendation only (the Service Manager assigns): same state, not on leave, not overloaded, least open tickets,
-    // same city first. No distance is used.
-    const pool = roster.filter((e) => !e.on_leave && !e.overloaded && (!r.state || same(e.state, r.state)));
-    pool.sort((a, b) => (Number(same(b.city, r.city)) - Number(same(a.city, r.city))) || (a.open - b.open));
-    return { ...slim(r), waiting_hours: r.age_hours, overdue: overdueResponse(r, pr), reason: r.unassigned_reason, forwarded: !!r.forwarded_at,
-      recommended: pool.slice(0, 3).map((e) => ({ id: e.id, name: e.name, open: e.open, same_city: same(e.city, r.city) })) };
+    return { ...slim(r), waiting_hours: r.age_hours, overdue: r.late.includes('assignment'), reason: r.unassigned_reason, forwarded: !!r.forwarded_at };
   }).sort((a, b) => b.waiting_hours - a.waiting_hours);
+  // Recommendation only (the Service Manager assigns), by the same scoring the manager sees (services/service-recommend.js).
+  const waitingPage = page(waiting, q);
+  waitingPage.rows = waitingPage.rows.map((r) => ({ ...r, recommended: require('./service-recommend').recommend(db.prepare('SELECT * FROM service_complaints WHERE id = ?').get(r.id)).list.map((e) => ({ id: e.id, name: e.name, open: e.open, same_city: same(e.city, r.city), why: e.why })) }));
   const assigned = rows.filter((r) => r.engineer_id).map((r) => ({ ...slim(r), assigned_at: r.assigned_at }));
-  return { waiting: page(waiting, q), assigned_count: assigned.length, assigned: assigned.slice(0, 100), engineers: roster, note: 'The Service Manager assigns engineers. Recommendations are shown for information.', response_hours: pr.response_hours };
+  return { waiting: waitingPage, assigned_count: assigned.length, assigned: assigned.slice(0, 100), engineers: roster, note: 'The Service Manager assigns engineers. Recommendations are shown for information.', response_hours: pr.response_hours };
+}
+
+/* ------------------------------------------------------------------ calls and follow-ups: one list for the telephone */
+function callList(user, q = {}) {
+  guard(user); ensure();
+  const t = today(); const now = Date.now();
+  const rows = new Map(rowsFor(user, q).map((r) => [r.id, r]));
+  const fu = base.followups(user, q);
+  const item = (r, kind, label, dueMs) => ({ id: r.id, customer: r.customer, phone: r.phone, engineer: r.engineer, kind, label, due: istDay(dueMs), due_at: dueMs, overdue: dueMs < now, due_today: istDay(dueMs) === t, status: r.status, priority_label: r.priority_label, priority: r.priority });
+  const items = []; const first = new Set();
+  rows.forEach((r) => {
+    if (r.callback_at && r.status !== 'closed') items.push(item(r, 'callback', 'Planned call', r.callback_at));
+    else if (r.open && r.first_response_waiting) { const d = r.deadlines.find((x) => x.key === 'first_response'); items.push(item(r, 'first_call', 'First call to the customer', d ? d.due : now)); first.add(r.id); }
+  });
+  support.missedCalls(user).forEach((m) => items.push({ id: m.ticket, call_id: m.call_id, customer: m.customer || 'Unknown number', phone: m.phone, kind: 'missed', label: 'Customer called, nobody answered', due: istDay(m.at), due_at: num(m.at), overdue: now >= policy.missedCallDue(m.at), due_today: istDay(m.at) === t, status: null }));
+  fu.items.filter((x) => !(x.kind === 'clarify' && first.has(x.id))).forEach((x) => { const r = rows.get(x.id); items.push({ ...x, priority: r && r.priority, priority_label: r && r.priority_label }); });
+  const kinds = { missed: 'Missed calls', callback: 'Planned calls', first_call: 'First calls', ...fu.kinds };
+  items.sort((a, b) => (b.overdue - a.overdue) || ((URGENCY[a.priority] ?? 2) - (URGENCY[b.priority] ?? 2)) || String(a.due).localeCompare(String(b.due)));
+  const pick = q.kind ? items.filter((x) => x.kind === q.kind) : items;
+  return { kinds, counts: Object.fromEntries(Object.keys(kinds).map((k) => [k, items.filter((x) => x.kind === k).length])), overdue: items.filter((x) => x.overdue).length, ...page(pick, q) };
 }
 
 /* ------------------------------------------------------------------ visits by category */
-const VISIT_TABS = { today: 'Today', upcoming: 'Upcoming', to_confirm: 'Awaiting confirmation', reschedule: 'Reschedule requested', overdue: 'Overdue', done: 'Completed' };
+const VISIT_TABS = { to_book: 'Date to agree', today: 'Today', upcoming: 'Upcoming', to_confirm: 'Awaiting confirmation', reschedule: 'Reschedule requested', overdue: 'Overdue', done: 'Completed' };
 function visitBoard(user, q = {}) {
   guard(user); ensure();
   const t = today();
   const all = base.visits(user, q).rows;
   const tabOf = (v) => {
-    if (v.visit_done) return 'done';
+    if (v.visit_done) return 'done'; if (!v.visit_date && v.confirmation !== 'reschedule_requested') return 'to_book';
     if (v.overdue) return 'overdue';
     if (v.confirmation === 'reschedule_requested') return 'reschedule';
     if (v.visit_date === t) return 'today';
@@ -250,7 +295,7 @@ function visitBoard(user, q = {}) {
 function coverage(user, q = {}) {
   guard(user); ensure();
   const rows = rowsFor(user, { ...q, coverage: undefined });
-  const out = rows.filter((r) => r.open || r.status === 'resolved').map((r) => ({ ...slim(r), warranty_end: r.warranty ? r.warranty.end_date : null, amc_id: r.amc ? r.amc.id : null, amc_expiry: r.amc ? r.amc.expiry_date : null }));
+  const out = rows.filter((r) => r.open || r.status === 'resolved').map((r) => ({ ...slim(r), warranty_end: r.warranty ? r.warranty.end_day : null, amc_id: r.amc ? r.amc.id : null, amc_expiry: r.amc ? r.amc.expiry_date : null }));
   const pick = q.coverage ? out.filter((r) => r.coverage === q.coverage) : out;
   return { coverage: COVERAGE, counts: Object.fromEntries(Object.keys(COVERAGE).map((k) => [k, out.filter((r) => r.coverage === k).length])), ...page(pick, q) };
 }
@@ -320,13 +365,13 @@ function feedback(user, q = {}) {
   const received = rows.filter((r) => closures.has(r.id) || r.feedback).map((r) => { const c = closures.get(r.id); return { id: r.id, customer: r.customer, engineer: r.engineer, status: r.status, outcome: c ? base.CLOSE_STATUS[c.status] : null, rating: (c && c.feedback_rating) || (r.feedback && r.feedback.rating) || null, concerns: c ? c.pending_concerns : null, comment: r.feedback ? r.feedback.comment : null, on: c ? c.confirmed_on : null }; });
   const rated = received.filter((x) => x.rating);
   const tab = q.tab === 'received' ? 'received' : q.tab === 'unhappy' ? 'unhappy' : 'pending';
-  const pick = tab === 'pending' ? pending : tab === 'unhappy' ? received.filter((x) => (x.rating && x.rating <= 2) || /not satisfied|pending concerns/i.test(x.outcome || '')) : received;
-  return { tab, counts: { pending: pending.length, overdue: pending.filter((x) => x.overdue).length, received: received.length, unhappy: received.filter((x) => (x.rating && x.rating <= 2) || /not satisfied|pending concerns/i.test(x.outcome || '')).length }, average_rating: rated.length ? Math.round((rated.reduce((s, x) => s + Number(x.rating), 0) / rated.length) * 10) / 10 : null, statuses: base.CLOSE_STATUS, ...page(pick, q) };
+  const pick = tab === 'pending' ? pending : tab === 'unhappy' ? received.filter((x) => (x.rating && x.rating <= pr.negative_rating_max) || /not satisfied|pending concerns/i.test(x.outcome || '')) : received;
+  return { tab, counts: { pending: pending.length, overdue: pending.filter((x) => x.overdue).length, received: received.length, unhappy: received.filter((x) => (x.rating && x.rating <= pr.negative_rating_max) || /not satisfied|pending concerns/i.test(x.outcome || '')).length }, average_rating: rated.length ? Math.round((rated.reduce((s, x) => s + Number(x.rating), 0) / rated.length) * 10) / 10 : null, statuses: base.CLOSE_STATUS, ...page(pick, q) };
 }
 
 /* ------------------------------------------------------------------ exceptions */
 const EXCEPTIONS = {
-  response: 'Overdue response (no engineer)', visit: 'Visit overdue', report: 'Report overdue', spares: 'Spare part waiting too long',
+  response: 'Response overdue (call, engineer or visit date)', resolution: 'Solution overdue', details: 'Details missing', duplicate: 'Possible duplicate to decide', call: 'Planned call not made', visit: 'Visit overdue', report: 'Report overdue', spares: 'Spare part waiting too long',
   feedback: 'Customer confirmation overdue', escalated: 'Open escalation', repeat: 'Repeat complaint on the same machine', unverified: 'Not validated after a day',
   not_satisfied: 'Customer not satisfied', type: 'Request type under correction',
 };
@@ -335,18 +380,21 @@ function exceptions(user, q = {}) {
   const pr = getRules();
   const rows = rowsFor(user, q);
   const spareOver = new Set(spares(user, { all: 1, size: 100000 }).rows.filter((s) => s.overdue && s.ticket).map((s) => s.ticket));
-  const closures = new Map(); db.prepare('SELECT ticket_id, status FROM service_closure_confirmations ORDER BY id').all().forEach((c) => closures.set(c.ticket_id, c.status));
   const corr = new Set(db.prepare("SELECT entity_id FROM request_type_corrections WHERE status = 'sent'").all().map((x) => x.entity_id));
   const tests = {
-    response: (r) => overdueResponse(r, pr),
+    response: (r) => overdueResponse(r),
     visit: (r) => r.visit_overdue && (!pr.visit_overdue_days || r.visit_date <= istDay(Date.now() - pr.visit_overdue_days * DAY)),
     report: (r) => r.awaiting_report && Date.now() - num(r.visit_started_at || r.assigned_at || r.created_at) > pr.report_overdue_hours * 3600000,
     spares: (r) => spareOver.has(r.id),
+    details: (r) => r.open && r.needs_check.length > 0,
+    duplicate: (r) => r.open && r.duplicate_open,
+    call: (r) => r.status !== 'closed' && !!r.callback_at && Date.now() > r.callback_at + 3600000,
+    resolution: (r) => r.open && r.late.includes('resolution'),
     feedback: (r) => r.awaiting_confirmation && Date.now() - num(r.resolved_at) > pr.feedback_overdue_days * DAY,
     escalated: (r) => r.escalations_open > 0,
     repeat: (r) => r.open && r.repeat_count > 0,
     unverified: (r) => r.open && !r.verified_at && Date.now() - num(r.created_at) > DAY,
-    not_satisfied: (r) => ['not_satisfied', 'partly'].includes(closures.get(r.id)) && r.status !== 'closed',
+    not_satisfied: (r) => r.unhappy,
     type: (r) => corr.has(r.id),
   };
   const kind = EXCEPTIONS[q.kind] ? q.kind : 'response';
@@ -362,7 +410,7 @@ function history(user, q = {}) {
   const pr = getRules();
   const since = Date.now() - pr.history_years * 365 * DAY;
   const needle = s.toLowerCase();
-  const tickets = core.ticketRows(user).filter((r) => num(r.created_at) >= since && [r.id, r.customer, r.contact, r.phone, r.serial, r.product, r.machine && r.machine.model].some((v) => String(v || '').toLowerCase().includes(needle)));
+  const tickets = core.ticketRows(user).filter((r) => num(r.created_at) >= since && [r.id, r.customer, r.contact, r.phone, r.serial, r.product, r.machine && r.machine.model, r.order_id, r.lead_id, r.amc && r.amc.id, r.machine && r.machine.id].some((v) => String(v || '').toLowerCase().includes(needle)));
   const found = base.search(user, { q: s });
   const ids = tickets.map((r) => r.id);
   const visits = ids.length ? db.prepare(`SELECT id, service_complaint_id, scheduled_date, status, owner_id FROM service_visits WHERE service_complaint_id IN (${core.inList(ids)}) ORDER BY scheduled_date DESC`).all(...ids) : [];
@@ -413,4 +461,4 @@ function reportCsv(user, q = {}) {
 }
 const ALL_REPORTS = () => ({ ...base.REPORTS, ...EXTRA_REPORTS });
 
-module.exports = { CARDS, COVERAGE, EXCEPTIONS, VISIT_TABS, EXTRA_REPORTS, ALL_REPORTS, DEFAULT_RULES, getRules, saveRules, ensure, dashboard, list, validation, assignment, visitBoard, coverage, correctType, spares, serviceReports, remindEngineer, feedback, exceptions, history, report, reportCsv, coverageOf };
+module.exports = { QUEUES, nextStep, callList, CARDS, COVERAGE, EXCEPTIONS, VISIT_TABS, EXTRA_REPORTS, ALL_REPORTS, DEFAULT_RULES, getRules, saveRules, ensure, dashboard, list, validation, assignment, visitBoard, coverage, correctType, spares, serviceReports, remindEngineer, feedback, exceptions, history, report, reportCsv, coverageOf };

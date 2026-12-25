@@ -3,6 +3,8 @@
 #view-production:not(.prod-on) > #prodRoot { display: none; }
 .prod-root { display: flex; flex-direction: column; gap: 14px; padding-bottom: 56px; --prod-navy: var(--slds-text-navy, #0b2a5b); --prod-blue: #1a6fe0; }
 .prod-root [hidden] { display: none !important; }
+/* 20 Dec 2026 (audit P0-4): a hidden panel stays hidden; display:flex above used to override [hidden], so the Register form showed on other screens. */
+.prod-root[hidden] { display: none !important; }
 .prod-back { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
 .prod-back[hidden] { display: none; }
 .prod-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
@@ -132,6 +134,8 @@
 .prod-rec-h { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .prod-inline { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
 .prod-inline input { flex: 1 1 220px; }
+/* 20 Dec 2026: an input inside a stacked label (.prod-f is a column) must not take the 220px as its height. */
+.prod-inline .prod-f input { flex: 0 0 auto; }
 .prod-files { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 12.5px; }
 .prod-recs a, .prod-files a, .prod-pane a { color: var(--prod-blue); font-weight: 600; display: inline-flex; gap: 4px; align-items: center; }
 .prod-skel { background: linear-gradient(90deg, #f1f5f9 25%, #e8edf3 37%, #f1f5f9 63%); background-size: 400% 100%; animation: prod-shimmer 1.4s ease infinite; border: 0; }

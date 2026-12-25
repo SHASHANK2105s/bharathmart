@@ -116,11 +116,12 @@ async function run() {
   check('2.3 absent / left: "owners on leave or inactive" lists exactly their open enquiries (E2E-1, E2E-2 on leave; E2E-3 left)', JSON.stringify(unavIds) === '["E2E-1","E2E-2","E2E-3"]', unavIds.join(','));
 
   // ---- 2. Assign and reassign between branches and sales teams
-  const a1 = await sh('POST', '/api/leads/E2E-4/assign', { owner_id: SEK });
-  const a2 = await sh('POST', '/api/leads/E2E-3/assign', { owner_id: SEK });
+  tb.checkInToday(db, [SEK]); // 11 Dec 2026 rule: an enquiry is assigned only to an engineer who is checked in, and with a reason
+  const a1 = await sh('POST', '/api/leads/E2E-4/assign', { owner_id: SEK, reason: 'Owner on leave (test)' });
+  const a2 = await sh('POST', '/api/leads/E2E-3/assign', { owner_id: SEK, reason: 'Former employee (test)' });
   const hist = db.prepare("SELECT COUNT(*) AS n FROM assignment_history WHERE lead_id IN ('E2E-3','E2E-4')").get().n;
-  check('2.3 assign / reassign: an unassigned enquiry and one left by a former employee are reassigned, with history', a1.status === 200 && a2.status === 200 && Number(db.prepare("SELECT owner_id FROM leads WHERE id='E2E-3'").get().owner_id) === Number(SEK) && hist >= 2, `${a1.status} ${a2.status} history=${hist}`);
-  const aTN = await sh('POST', '/api/leads/E2E-TN/assign', { owner_id: SEK });
+  check('2.3 assign / reassign: an unassigned enquiry and one left by a former employee are reassigned, with history', a1.status === 200 && a2.status === 200 && Number(db.prepare("SELECT owner_id FROM leads WHERE id='E2E-3'").get().owner_id) === Number(SEK) && hist >= 2, `${a1.status} ${a2.status} history=${hist} ${JSON.stringify([a1.body, a2.body]).slice(0, 400)}`);
+  const aTN = await sh('POST', '/api/leads/E2E-TN/assign', { owner_id: SEK, reason: 'Out of state (test)' });
   check('2.3 restriction: reassigning a Tamil Nadu enquiry is refused', aTN.status === 403 || aTN.status === 404, `${aTN.status}`);
 
   // ---- 3. Monitor response times, follow-ups, quotations, conversions and targets

@@ -15,6 +15,7 @@ const testDbPath = process.env.TEST_DB_PATH;
 process.env.PORT = '0';
 
 const db = require('../db');
+require('../routes/sales-workflow'); // creates the advance and bank-detail tables at load, as server.js does
 const expensesRouter = require('../routes/expenses');
 const { SECRET } = require('../middleware/auth');
 
@@ -67,6 +68,8 @@ function assert(description, condition, expected, actual) {
 }
 
 async function runTests() {
+  // The real server accepts requests only after its start-up migrations; do the same here.
+  if (db.stageMigrationsPromise) await db.stageMigrationsPromise;
   await new Promise((resolve) => {
     server = http.createServer(app);
     server.listen(0, () => {

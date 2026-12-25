@@ -4,12 +4,13 @@ import Header from "./components/Header";
 import Footer from "./components/Footer";
 import CompareBar from "./components/CompareBar";
 import FloatingWhatsappButton from "./components/FloatingWhatsappButton";
-import LoginPromptModal from "./components/LoginPromptModal";
-import CookieConsentBanner from "./components/CookieConsentBanner";
 import MobileBottomNav from "./components/MobileBottomNav";
 import RouteErrorBoundary from "./components/RouteErrorBoundary";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 const Home = lazy(() => import("./pages/Home"));
+const LoginPromptModal = lazy(() => import("./components/LoginPromptModal"));
+const CookieConsentBanner = lazy(() => import("./components/CookieConsentBanner"));
+const BharathBot = lazy(() => import("./components/BharathBot"));
 import { api } from "./api/client";
 import { useAuthStore } from "./store/authStore";
 
@@ -142,7 +143,11 @@ export default function App() {
 
   return (
     <ErrorBoundary fallbackTitle="BharathMart Core Framework Incident">
-      <div className="min-h-screen flex flex-col relative overflow-x-hidden w-full min-w-full bg-[#F8FAFC] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
+      <div className="min-h-screen flex flex-col relative overflow-x-clip w-full min-w-full bg-gradient-to-br from-[#F4F7FC] via-[#F8F5FF] to-[#FFF6F2] dark:from-[#0B1120] dark:via-[#0F172A] dark:to-[#0B1120] text-slate-900 dark:text-slate-100">
+      {/* Classic ambient radial blobs so glassmorphism cards catch soft color */}
+      <div className="decor-blob w-[420px] h-[420px] bg-brand-blue/12 -top-28 -left-24 dark:bg-brand-blue/10" aria-hidden="true" />
+      <div className="decor-blob w-[380px] h-[380px] bg-brand-purple/10 top-[28%] -right-24 dark:bg-brand-purple/10" aria-hidden="true" />
+      <div className="decor-blob w-[360px] h-[360px] bg-brand-red/8 bottom-24 left-[8%] dark:bg-brand-red/5" aria-hidden="true" />
 
       <a
         href="#main-content"
@@ -252,8 +257,11 @@ export default function App() {
       <Footer />
       <CompareBar />
       <FloatingWhatsappButton />
-      <LoginPromptModal />
-      <CookieConsentBanner />
+      <Suspense fallback={null}>
+        <BharathBot />
+        <LoginPromptModal />
+        <CookieConsentBanner />
+      </Suspense>
       <MobileBottomNav />
     </div>
   </ErrorBoundary>

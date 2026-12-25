@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { CheckCircle2, ArrowRight, Factory, Globe2, Award, Users, PhoneCall, Sparkles } from "lucide-react";
-import { TECHNOPAC_COMPANY } from "../data/technopacData";
+import { TECHNOPAC_COMPANY } from "../data/technopacCompany";
 import { LogisticsBackground } from "../components/backgrounds/MarketplaceBackgrounds";
 
 export default function About() {

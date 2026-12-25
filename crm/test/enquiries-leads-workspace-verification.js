@@ -48,7 +48,7 @@ function request(base, userId, method, path, body) {
     require('../services/sales-engineer-coverage').validateAndSave(engineer, { states: [{ state: 'Karnataka', all_cities: true }], product_families: [], all_products: true });
     const otherEngineer = users.priya;
     const admin = users.admin;
-    const createBase = { name: `Workspace Test ${Date.now()}`, source: 'Website', state: 'Karnataka', city: 'Bengaluru' }; // a verified city: needed to match coverage since 10 Dec 2026
+    const createBase = { name: `Workspace Test ${Date.now()}`, phone: '9822201234', source: 'Website', state: 'Karnataka', city: 'Bengaluru' }; // a verified city: needed to match coverage since 10 Dec 2026
 
     let result = await request(base, engineer, 'POST', '/api/leads', { ...createBase, name: '   ' });
     check('blank customer name rejected', result.status === 400, result);
@@ -69,12 +69,17 @@ function request(base, userId, method, path, body) {
     check('cross-owner direct lead access denied', result.status === 403, result);
 
     result = await request(base, engineer, 'PATCH', `/api/leads/${encodeURIComponent(leadId)}`, { status: 'contacted' });
+    // 18 Dec 2026 (owner decision D2): the stage follows recorded work; only a manager corrects it, with a reason.
+    check('a Sales Engineer cannot change the stage by hand', result.status === 403 && result.body.code === 'STAGE_FOLLOWS_ACTIVITY', result);
+    result = await request(base, admin, 'PATCH', `/api/leads/${encodeURIComponent(leadId)}`, { status: 'contacted' });
+    check('a manager must give a reason for a stage correction', result.status === 400 && result.body.code === 'STAGE_REASON_REQUIRED', result);
+    result = await request(base, admin, 'PATCH', `/api/leads/${encodeURIComponent(leadId)}`, { status: 'contacted', reason: 'Customer was spoken to at the exhibition' });
     check('valid lead transition persists', result.status === 200 && result.body.status === 'contacted', result);
     const auditCount = db.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE entity_type='lead' AND entity_id=? AND action='lead_status_changed'").get(leadId).n;
     check('transition has audit history', auditCount === 1, auditCount);
     result = await request(base, engineer, 'PATCH', `/api/leads/${encodeURIComponent(leadId)}`, { status: 'contacted' });
     check('duplicate status request is idempotent', result.status === 200 && result.body.status === 'contacted', result);
-    result = await request(base, engineer, 'PATCH', `/api/leads/${encodeURIComponent(leadId)}`, { status: 'won' });
+    result = await request(base, admin, 'PATCH', `/api/leads/${encodeURIComponent(leadId)}`, { status: 'won', reason: 'Trying to mark it won by hand' });
     check('unsupported transition is rejected', result.status === 409, result);
     result = await request(base, otherEngineer, 'PATCH', `/api/leads/${encodeURIComponent(leadId)}`, { status: 'quoted' });
     check('unauthorized transition is denied', result.status === 403, result);

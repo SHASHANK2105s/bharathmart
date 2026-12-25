@@ -99,7 +99,73 @@ function formatSkippedAttachmentNote(skipped) {
     '\nAsk the customer to resend these in an accepted file type and size.';
 }
 
+/**
+ * 23 Dec 2026 (dealer QA DEF-01): uploads used to trust the browser's declared type alone, so "evil.html" sent as
+ * application/pdf was stored. uploadVerdict() checks the file name's extension against the allow-list AND that the declared
+ * type belongs to that extension; fileSignatureOk() then reads the first bytes on disk (or in memory) and refuses a file
+ * whose content is not what its extension says (a renamed .exe / .html / .svg). Shared by every dealer upload path.
+ */
+const UPLOAD_TYPES = {
+  pdf: { mime: /^application\/(pdf|x-pdf)$/, sig: (b) => b.slice(0, 5).toString('latin1') === '%PDF-' },
+  jpg: { mime: /^image\/(jpeg|pjpeg)$/, sig: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  jpeg: { mime: /^image\/(jpeg|pjpeg)$/, sig: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  png: { mime: /^image\/png$/, sig: (b) => b.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) },
+  webp: { mime: /^image\/webp$/, sig: (b) => b.slice(0, 4).toString('latin1') === 'RIFF' && b.slice(8, 12).toString('latin1') === 'WEBP' },
+  mp4: { mime: /^video\/mp4$/, sig: (b) => b.slice(4, 8).toString('latin1') === 'ftyp' },
+  mov: { mime: /^video\/quicktime$/, sig: (b) => ['ftyp', 'moov', 'wide', 'mdat', 'free'].includes(b.slice(4, 8).toString('latin1')) },
+  webm: { mime: /^video\/webm$/, sig: (b) => b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3 },
+  docx: { mime: /^application\/(vnd\.openxmlformats-officedocument\.wordprocessingml\.document|octet-stream|zip)$/, sig: (b) => b[0] === 0x50 && b[1] === 0x4b },
+  xlsx: { mime: /^application\/(vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet|octet-stream|zip)$/, sig: (b) => b[0] === 0x50 && b[1] === 0x4b },
+  doc: { mime: /^application\/(msword|octet-stream)$/, sig: (b) => b.slice(0, 4).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0])) },
+  xls: { mime: /^application\/(vnd\.ms-excel|octet-stream)$/, sig: (b) => b.slice(0, 4).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0])) },
+  dwg: { mime: /^(image\/vnd\.dwg|application\/(acad|x-acad|autocad_dwg|dwg|x-dwg|octet-stream)|image\/(x-dwg|x-dxf))$/, sig: (b) => b.slice(0, 4).toString('latin1') === 'AC10' },
+  // 23 Dec 2026 (R3-DEF-02): a real DXF: binary ("AutoCAD Binary DXF") or ASCII starting with group code 0 + SECTION
+  // (optionally after 999 comment lines). Any other text renamed to .dxf is refused.
+  dxf: { mime: /^(application\/(dxf|x-dxf|octet-stream)|image\/(vnd\.dxf|x-dxf)|text\/plain)$/, sig: (b) => {
+    if (b.slice(0, 18).toString('latin1') === 'AutoCAD Binary DXF') return true;
+    const t = b.slice(0, 4096).toString('latin1'); if (t.includes('\0')) return false;
+    return /^\uFEFF?(?:[ \t]*999[ \t]*\r?\n[^\r\n]*\r?\n)*[ \t]*0[ \t]*\r?\n[ \t]*SECTION[ \t]*\r?\n/.test(t); } },
+};
+function uploadVerdict(file, allowedExts) {
+  const ext = attachmentExtension(file && file.originalname);
+  const allowed = (allowedExts || Object.keys(UPLOAD_TYPES)).filter((e) => UPLOAD_TYPES[e]);
+  if (!ext || !allowed.includes(ext)) return { ok: false, ext, reason: `This file type is not allowed. Allowed: ${allowed.join(', ')}` };
+  if (!UPLOAD_TYPES[ext].mime.test(String((file && file.mimetype) || '').toLowerCase())) return { ok: false, ext, reason: 'The file content type does not match its name' };
+  return { ok: true, ext };
+}
+function fileSignatureOk(fileOrPath, ext) {
+  const t = UPLOAD_TYPES[String(ext || '').toLowerCase()]; if (!t) return false;
+  let head;
+  try {
+    if (Buffer.isBuffer(fileOrPath)) head = fileOrPath.slice(0, 600);
+    else if (fileOrPath && Buffer.isBuffer(fileOrPath.buffer)) head = fileOrPath.buffer.slice(0, 600);
+    else { const fs = require('fs'); const p = typeof fileOrPath === 'string' ? fileOrPath : fileOrPath && fileOrPath.path; const fd = fs.openSync(p, 'r'); head = Buffer.alloc(600); const n = fs.readSync(fd, head, 0, 600, 0); fs.closeSync(fd); head = head.slice(0, n); }
+  } catch (_) { return false; }
+  return head.length >= 4 && !!t.sig(head);
+}
+/** multer fileFilter: refuses a wrong extension or declared type with a readable 400 message instead of silently dropping it. */
+const uploadFilter = (allowedExts) => (req, file, cb) => { const v = uploadVerdict(file, allowedExts); if (v.ok) return cb(null, true); const e = new Error(v.reason); e.status = 400; e.code = 'FILE_TYPE_NOT_ALLOWED'; return cb(e); };
+/** After a disk upload: true when the stored bytes match the extension; otherwise the file is deleted. */
+function keepIfGenuine(file) {
+  if (!file) return true;
+  const ext = attachmentExtension(file.originalname);
+  if (fileSignatureOk(file, ext)) return true;
+  if (file.path) { try { require('fs').unlinkSync(file.path); } catch (_) { /* already gone */ } }
+  return false;
+}
+/** SHA-256 of an uploaded file (disk or memory), for "upload once" duplicate checks. */
+function fileSha256(file) {
+  const crypto = require('crypto');
+  try { if (Buffer.isBuffer(file.buffer)) return crypto.createHash('sha256').update(file.buffer).digest('hex'); return crypto.createHash('sha256').update(require('fs').readFileSync(file.path)).digest('hex'); } catch (_) { return null; }
+}
+
 module.exports = {
+  UPLOAD_TYPES,
+  uploadVerdict,
+  fileSignatureOk,
+  uploadFilter,
+  keepIfGenuine,
+  fileSha256,
   attachmentExtension,
   safeAttachmentName,
   evaluateAttachment,

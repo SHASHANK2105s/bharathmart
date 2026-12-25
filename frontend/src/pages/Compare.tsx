@@ -99,24 +99,70 @@ export default function Compare() {
     };
   }, []);
 
-  // Technical parameters to compare across all machines
-  const comparisonSpecs = [
-    { label: "Operating Speed", key: "Operating Speed", icon: Zap },
-    { label: "Filling / Batch Capacity", key: "Capacity Range", icon: Layers },
-    { label: "Material of Construction (MOC)", key: "Material Grade", icon: ShieldCheck },
-    { label: "Electrical Connected Load", key: "Power Requirement", icon: Zap },
-    { label: "Control & Automation Architecture", key: "Control System", icon: Cpu },
-    { label: "Machine Footprint (L x W x H)", key: "Dimensions", icon: Layers },
-    { label: "Factory Acceptance Test (FAT)", key: "Pre-Dispatch Verification", icon: ShieldCheck },
-    { label: "Quality Certification", key: "Compliance", icon: CheckCircle2 },
-  ];
+  // Dynamically merge core technical/machinery specs + all custom Product.specs keys from compared items
+  const comparisonSpecs = useMemo(() => {
+    const defaults = [
+      { label: "Operating Speed", key: "Operating Speed", icon: Zap },
+      { label: "Filling / Batch Capacity", key: "Capacity Range", icon: Layers },
+      { label: "Material of Construction (MOC)", key: "Material Grade", icon: ShieldCheck },
+      { label: "Electrical Connected Load", key: "Power Requirement", icon: Zap },
+      { label: "Control & Automation Architecture", key: "Control System", icon: Cpu },
+      { label: "Machine Footprint (L x W x H)", key: "Dimensions", icon: Layers },
+      { label: "Factory Acceptance Test (FAT)", key: "Pre-Dispatch Verification", icon: ShieldCheck },
+      { label: "Quality Certification", key: "Compliance", icon: CheckCircle2 },
+    ];
+    const seen = new Set(defaults.map((d) => d.key));
+    const dynamicSpecs: { label: string; key: string; icon: any }[] = [...defaults];
+    const commercialExtras = [
+      { label: "Price / Unit", key: "__price", icon: Sparkles },
+      { label: "MOQ", key: "__moq", icon: Layers },
+      { label: "Brand / Manufacturer", key: "__brand", icon: ShieldCheck },
+      { label: "Country of Origin", key: "__origin", icon: ShieldCheck },
+      { label: "Warranty", key: "__warranty", icon: ShieldCheck },
+    ];
+    for (const c of commercialExtras) {
+      if (!seen.has(c.key)) {
+        seen.add(c.key);
+        dynamicSpecs.push(c);
+      }
+    }
+    for (const item of items) {
+      if (item.specs && typeof item.specs === "object") {
+        for (const k of Object.keys(item.specs)) {
+          if (!seen.has(k)) {
+            seen.add(k);
+            dynamicSpecs.push({ label: k, key: k, icon: Layers });
+          }
+        }
+      }
+    }
+    // Only keep default machinery rows if at least one item has machinery specs or fallback data; always show commercial + custom specs
+    return dynamicSpecs.filter((row) => {
+      if (row.key.startsWith("__")) return true;
+      return items.some((p) => {
+        if (p.specs && p.specs[row.key] !== undefined && p.specs[row.key] !== "") return true;
+        return TECHNOPAC_PRODUCTS.some((m) => m.id === p.id);
+      });
+    });
+  }, [items]);
 
   // Helper to extract value from Product or fallback to Technopac database
   const getParamValue = (p: Product, key: string): string => {
-    if (p.specs && p.specs[key]) return p.specs[key];
+    if (key === "__price") {
+      const price = p.priceFixed ?? p.priceMin ?? (p as any).price ?? 0;
+      return price > 0 ? `₹${Number(price).toLocaleString("en-IN")}` : "Request Quote";
+    }
+    if (key === "__moq") return `${p.moq || 1} ${(p as any).unitOfMeasurement || "units"}`;
+    if (key === "__brand") return p.brand || p.manufacturer || p.seller?.companyName || "Verified Seller";
+    if (key === "__origin") return (p as any).countryOfOrigin || "India";
+    if (key === "__warranty") return p.warrantyMonths ? `${p.warrantyMonths} Months` : "Standard Terms";
+    if (p.specs && p.specs[key] !== undefined) {
+      const val = p.specs[key];
+      return typeof val === "object" && val !== null ? JSON.stringify(val) : String(val);
+    }
     const match = TECHNOPAC_PRODUCTS.find((m) => m.id === p.id);
-    if (!match) return "Standard Industrial Spec";
-    
+    if (!match) return "—";
+
     if (key === "Operating Speed") return match.speed;
     if (key === "Capacity Range") return match.capacity;
     if (key === "Material Grade") return match.materialGrade;
@@ -125,7 +171,7 @@ export default function Compare() {
     if (key === "Dimensions") return match.dimensions;
     if (key === "Pre-Dispatch Verification") return "72h Witnessed FAT Coimbatore";
     if (key === "Compliance") return "ISO 9001:2015 & CE";
-    return "Custom Configurable";
+    return "—";
   };
 
   // Helper to check if values differ across compared items

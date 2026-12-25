@@ -19,8 +19,11 @@ import {
   X, 
   ArrowRight,
   Tag,
-  RotateCcw
+  RotateCcw,
+  Bell,
+  Download
 } from "lucide-react";
+import { getYoutubeEmbedUrl } from "../utils/youtube";
 import { api } from "../api/client";
 import { Product, ProductVariant } from "../types";
 import InquiryModal from "../components/InquiryModal";
@@ -391,20 +394,24 @@ export default function ProductDetail() {
 
           {/* Rating Pill + Verified Assurance Badge */}
           <div className="flex items-center gap-2.5 mb-3 flex-wrap">
-            {(reviewSummary?.average != null || (product.seller?.rating ?? 0) > 0) ? (
+            {reviewSummary && reviewSummary.count > 0 ? (
               <a href="#reviews" className="flex items-center gap-1.5 hover:opacity-90">
                 <span className="bg-[#388e3c] text-white text-xs sm:text-sm font-bold px-2 py-0.5 rounded-sm flex items-center gap-1 shadow-xs leading-none">
-                  <span>
-                    {reviewSummary?.average != null
-                      ? reviewSummary.average.toFixed(1)
-                      : product.seller!.rating.toFixed(1)}
-                  </span>
+                  <span>{reviewSummary.average.toFixed(1)}</span>
                   <Star size={11} fill="white" className="text-white shrink-0" />
                 </span>
                 <span className="text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400 hover:text-[#2874f0]">
-                  {reviewSummary?.count && reviewSummary.count > 0
-                    ? `${reviewSummary.count.toLocaleString("en-IN")} Reviews`
-                    : "Seller rating"}
+                  {reviewSummary.count.toLocaleString("en-IN")} Product Reviews
+                </span>
+              </a>
+            ) : (product.seller?.rating ?? 0) > 0 ? (
+              <a href="#reviews" className="flex items-center gap-1.5 hover:opacity-90">
+                <span className="bg-[#388e3c] text-white text-xs sm:text-sm font-bold px-2 py-0.5 rounded-sm flex items-center gap-1 shadow-xs leading-none">
+                  <span>{product.seller!.rating.toFixed(1)}</span>
+                  <Star size={11} fill="white" className="text-white shrink-0" />
+                </span>
+                <span className="text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400 hover:text-[#2874f0]">
+                  Store Rating (0 product reviews yet)
                 </span>
               </a>
             ) : (
@@ -621,10 +628,23 @@ export default function ProductDetail() {
                 </div>
 
                 {(!user || user.role === "BUYER") && !outOfStock && (
-                  <div className="pt-2">
+                  <div className="pt-2 space-y-2">
                     <SubscribeAndSaveOption productId={product.id} variantId={selectedVariant?.id} />
                   </div>
                 )}
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  {product.catalogPdfUrl && (
+                    <a
+                      href={product.catalogPdfUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-brand-blue hover:underline"
+                    >
+                      <Download size={13} /> {t("product.download_catalog")}
+                    </a>
+                  )}
+                  <PriceDropAlertTrigger productId={product.id} currentPrice={displayPrice} />
+                </div>
               </>
             ) : (
               <div className="space-y-3">
@@ -798,17 +818,30 @@ export default function ProductDetail() {
                       </div>
                     </div>
                   )}
-                  {product.videoUrl && (
-                    <div>
-                      <h3 className="font-semibold text-sm text-slate-900 dark:text-white mb-2">Product Demonstration Video</h3>
-                      <video
-                        src={product.videoUrl}
-                        controls
-                        playsInline
-                        className="w-full max-h-72 rounded-xl border border-slate-200 dark:border-white/10 bg-black"
-                      />
-                    </div>
-                  )}
+                  {product.videoUrl && (() => {
+                    const ytEmbed = getYoutubeEmbedUrl(product.videoUrl);
+                    return (
+                      <div>
+                        <h3 className="font-semibold text-sm text-slate-900 dark:text-white mb-2">Product Demonstration Video</h3>
+                        {ytEmbed ? (
+                          <iframe
+                            src={ytEmbed}
+                            title={`${product.name} Demonstration Video`}
+                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                            allowFullScreen
+                            className="w-full aspect-video max-h-80 rounded-xl border border-slate-200 dark:border-white/10 bg-black"
+                          />
+                        ) : (
+                          <video
+                            src={product.videoUrl}
+                            controls
+                            playsInline
+                            className="w-full max-h-72 rounded-xl border border-slate-200 dark:border-white/10 bg-black"
+                          />
+                        )}
+                      </div>
+                    );
+                  })()}
                 </>
               )}
 
@@ -898,12 +931,25 @@ export default function ProductDetail() {
                     <div className="overflow-x-auto">
                       <table className="w-full text-sm rounded-xl overflow-hidden bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
                         <tbody>
-                          {Object.entries(product.specs).map(([k, v]) => (
-                            <tr key={k} className="border-b border-slate-100 dark:border-slate-800 last:border-b-0">
-                              <td className="px-3 py-2 font-medium capitalize w-1/3 text-slate-700 dark:text-slate-300">{k}</td>
-                              <td className="px-3 py-2 text-slate-900 dark:text-white">{String(v)}</td>
-                            </tr>
-                          ))}
+                          {Object.entries(product.specs).map(([k, v]) => {
+                            const rawVal = v as unknown;
+                            const formatted =
+                              rawVal === null || rawVal === undefined
+                                ? "—"
+                                : Array.isArray(rawVal)
+                                ? rawVal.join(", ")
+                                : typeof rawVal === "object"
+                                ? Object.entries(rawVal as Record<string, unknown>)
+                                    .map(([sk, sv]) => `${sk}: ${String(sv)}`)
+                                    .join(" · ")
+                                : String(rawVal);
+                            return (
+                              <tr key={k} className="border-b border-slate-100 dark:border-slate-800 last:border-b-0">
+                                <td className="px-3 py-2 font-medium capitalize w-1/3 text-slate-700 dark:text-slate-300">{k}</td>
+                                <td className="px-3 py-2 text-slate-900 dark:text-white">{formatted}</td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -1312,6 +1358,70 @@ export default function ProductDetail() {
               </div>
             )}
           </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PriceDropAlertTrigger({ productId, currentPrice }: { productId: string; currentPrice: number }) {
+  const { user } = useAuthStore();
+  const [open, setOpen] = useState(false);
+  const [target, setTarget] = useState(() => (currentPrice > 0 ? String(Math.round(currentPrice * 0.9)) : ""));
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  if (user && user.role !== "BUYER") return null;
+
+  async function saveAlert() {
+    if (!user) return;
+    setBusy(true);
+    try {
+      await api.post(`/stock-alerts/price-drop/${productId}`, {
+        targetPrice: Number(target) > 0 ? Number(target) : undefined,
+      });
+      setSaved(true);
+      setOpen(false);
+    } catch {
+      // ignore cleanly
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="inline-flex items-center gap-2 flex-wrap">
+      {!open ? (
+        <button
+          type="button"
+          onClick={() => (user ? setOpen(true) : undefined)}
+          disabled={!user}
+          title={user ? "Notify me when price drops" : "Log in as a buyer to set price-drop alerts"}
+          className={`inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg border transition ${
+            saved
+              ? "bg-emerald-50 border-emerald-300 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+              : "border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-brand-blue"
+          }`}
+        >
+          <Bell size={12} />
+          {saved ? "Price Alert Active" : "Set Price-Drop Alert"}
+        </button>
+      ) : (
+        <div className="inline-flex items-center gap-1.5">
+          <input
+            type="number"
+            min={1}
+            value={target}
+            onChange={(e) => setTarget(e.target.value)}
+            placeholder="Target ₹"
+            className="input-glass w-28 !py-1 text-xs"
+          />
+          <button type="button" onClick={saveAlert} disabled={busy} className="btn-primary !py-1 !px-2.5 text-xs">
+            {busy ? "Saving…" : "Notify"}
+          </button>
+          <button type="button" onClick={() => setOpen(false)} className="text-xs text-slate-400 hover:text-slate-600">
+            Cancel
+          </button>
         </div>
       )}
     </div>

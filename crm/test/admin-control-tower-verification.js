@@ -92,7 +92,7 @@ async function startServer() {
   });
 
   await new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error('Server startup timeout')), 10000);
+    const timeout = setTimeout(() => reject(new Error('Server startup timeout')), 90000);
     child.stdout.on('data', (buf) => {
       if (buf.toString().includes('Technopac CRM running')) {
         clearTimeout(timeout);

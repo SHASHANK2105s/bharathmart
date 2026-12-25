@@ -9,6 +9,13 @@ export default function ServiceProviderTab() {
   const [technicians, setTechnicians] = useState<any[]>([]);
   const [bookings, setBookings] = useState<any[]>([]);
   const [sellerPos, setSellerPos] = useState<any[]>([]);
+  const [amcs, setAmcs] = useState<any[]>([]);
+  const [selectedTechByWo, setSelectedTechByWo] = useState<Record<string, string>>({});
+  const [quotingBookingId, setQuotingBookingId] = useState<string | null>(null);
+  const [quoteDraft, setQuoteDraft] = useState({ labour: "2500", material: "0", travel: "0", inspection: "0", deliverables: "On-site servicing & test validation" });
+  const [completingWoId, setCompletingWoId] = useState<string | null>(null);
+  const [completionNote, setCompletionNote] = useState("");
+  const [afterPhotoUrl, setAfterPhotoUrl] = useState("");
   const [msg, setMsg] = useState<{ text: string; isError?: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -33,13 +40,14 @@ export default function ServiceProviderTab() {
   async function loadAll() {
     setLoading(true);
     try {
-      const [catRes, provRes, listRes, techRes, bookRes, poRes] = await Promise.all([
+      const [catRes, provRes, listRes, techRes, bookRes, poRes, amcRes] = await Promise.all([
         api.get("/services/categories").catch(() => ({ data: [] })),
         api.get("/services/providers/me").catch(() => ({ data: null })),
         api.get("/services/listings/mine").catch(() => ({ data: [] })),
         api.get("/services/technicians").catch(() => ({ data: [] })),
         api.get("/services/provider/bookings").catch(() => ({ data: [] })),
         api.get("/commerce/b2b/purchase-orders/seller").catch(() => ({ data: [] })),
+        api.get("/services/amc-contracts/mine").catch(() => ({ data: [] })),
       ]);
       const cats = Array.isArray(catRes.data) ? catRes.data : [];
       setCategories(cats);
@@ -55,6 +63,7 @@ export default function ServiceProviderTab() {
       setTechnicians(Array.isArray(techRes.data) ? techRes.data : []);
       setBookings(Array.isArray(bookRes.data) ? bookRes.data : []);
       setSellerPos(Array.isArray(poRes.data) ? poRes.data : []);
+      setAmcs(Array.isArray(amcRes.data) ? amcRes.data : []);
     } finally {
       setLoading(false);
     }
@@ -124,33 +133,43 @@ export default function ServiceProviderTab() {
     }
   }
 
-  async function handleTransitionWorkOrder(workOrderId: string, status: string, technicianId?: string) {
+  async function handleTransitionWorkOrder(
+    workOrderId: string,
+    status: string,
+    extra?: { technicianId?: string; completionReport?: string; afterPhotos?: string[]; workNotes?: string }
+  ) {
     setMsg(null);
     try {
       await api.patch(`/services/work-orders/${workOrderId}/status`, {
         status,
-        ...(technicianId ? { technicianId } : {}),
-        ...(status === "COMPLETED" ? { completionReport: "Completed on site and verified operational checklist." } : {}),
+        ...(extra?.technicianId ? { technicianId: extra.technicianId } : {}),
+        ...(extra?.completionReport ? { completionReport: extra.completionReport } : {}),
+        ...(extra?.afterPhotos?.length ? { afterPhotos: extra.afterPhotos } : {}),
+        ...(extra?.workNotes ? { workNotes: extra.workNotes } : {}),
       });
       setMsg({ text: `Work order updated to ${status}.` });
+      setCompletingWoId(null);
+      setCompletionNote("");
+      setAfterPhotoUrl("");
       loadAll();
     } catch (err: any) {
       setMsg({ text: err?.response?.data?.error || "Work order update failed.", isError: true });
     }
   }
 
-  async function handleSendServiceQuote(bookingId: string, amount: number) {
+  async function handleSendServiceQuote(bookingId: string) {
     setMsg(null);
     try {
       await api.post(`/services/bookings/${bookingId}/quotations`, {
-        labourCost: amount,
-        materialCost: 0,
-        travelCost: 0,
-        inspectionCost: 0,
-        deliverables: "On-site servicing & test validation",
+        labourCost: Number(quoteDraft.labour) || 0,
+        materialCost: Number(quoteDraft.material) || 0,
+        travelCost: Number(quoteDraft.travel) || 0,
+        inspectionCost: Number(quoteDraft.inspection) || 0,
+        deliverables: quoteDraft.deliverables || "On-site servicing & test validation",
         paymentTerms: "ON_COMPLETION",
       });
-      setMsg({ text: "Service quotation sent to customer." });
+      setMsg({ text: "Itemized service quotation sent to customer." });
+      setQuotingBookingId(null);
       loadAll();
     } catch (err: any) {
       setMsg({ text: err?.response?.data?.error || "Failed to send quote.", isError: true });
@@ -297,10 +316,23 @@ export default function ServiceProviderTab() {
                         WO {wo?.workOrderNumber}: {wo?.status}
                       </span>
                     </div>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {wo?.status === "REQUESTED" && (
-                        <button type="button" onClick={() => handleSendServiceQuote(b.id, b.quotedTotal || 2500)} className="btn-secondary text-xs">
-                          Send Service Quote
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQuotingBookingId(quotingBookingId === b.id ? null : b.id);
+                            setQuoteDraft({
+                              labour: String(b.quotedTotal || 2500),
+                              material: "0",
+                              travel: "0",
+                              inspection: "0",
+                              deliverables: b.serviceListing?.scopeOfWork || "On-site servicing & test validation",
+                            });
+                          }}
+                          className="btn-secondary text-xs"
+                        >
+                          {quotingBookingId === b.id ? "Close Quote Form" : "Send Itemized Quote"}
                         </button>
                       )}
                       {["REQUESTED", "ACCEPTED"].includes(wo?.status) && (
@@ -308,10 +340,31 @@ export default function ServiceProviderTab() {
                           Schedule
                         </button>
                       )}
-                      {["ACCEPTED", "SCHEDULED"].includes(wo?.status) && technicians[0] && (
-                        <button type="button" onClick={() => handleTransitionWorkOrder(wo.id, "ASSIGNED", technicians[0].id)} className="btn-secondary text-xs">
-                          Assign {technicians[0].name}
-                        </button>
+                      {["ACCEPTED", "SCHEDULED"].includes(wo?.status) && technicians.length > 0 && (
+                        <div className="inline-flex items-center gap-1.5">
+                          <select
+                            value={selectedTechByWo[wo.id] || technicians[0]?.id || ""}
+                            onChange={(e) => setSelectedTechByWo((prev) => ({ ...prev, [wo.id]: e.target.value }))}
+                            className="input-glass !py-1 text-xs"
+                          >
+                            {technicians.map((t) => (
+                              <option key={t.id} value={t.id}>
+                                {t.name} ({t.activeJobsCount} active)
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleTransitionWorkOrder(wo.id, "ASSIGNED", {
+                                technicianId: selectedTechByWo[wo.id] || technicians[0]?.id,
+                              })
+                            }
+                            className="btn-secondary text-xs"
+                          >
+                            Assign Technician
+                          </button>
+                        </div>
                       )}
                       {["SCHEDULED", "ASSIGNED", "ON_HOLD"].includes(wo?.status) && (
                         <button type="button" onClick={() => handleTransitionWorkOrder(wo.id, "IN_PROGRESS")} className="btn-secondary text-xs">
@@ -319,21 +372,102 @@ export default function ServiceProviderTab() {
                         </button>
                       )}
                       {wo?.status === "IN_PROGRESS" && (
-                        <button type="button" onClick={() => handleTransitionWorkOrder(wo.id, "COMPLETED")} className="btn-primary text-xs">
-                          Mark Completed
-                        </button>
+                        <>
+                          <button type="button" onClick={() => handleTransitionWorkOrder(wo.id, "ON_HOLD", { workNotes: "Awaiting customer clearance / spares" })} className="btn-secondary text-xs">
+                            Put On Hold
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setCompletingWoId(completingWoId === wo.id ? null : wo.id)}
+                            className="btn-primary text-xs"
+                          >
+                            Complete Job
+                          </button>
+                        </>
                       )}
                       {wo?.status === "CUSTOMER_APPROVED" && (
                         <button type="button" onClick={() => handleTransitionWorkOrder(wo.id, "SETTLED")} className="btn-primary text-xs">
-                          Settle Work Order & Invoice
+                          Settle Work Order &amp; Invoice
                         </button>
                       )}
                     </div>
+
+                    {quotingBookingId === b.id && (
+                      <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
+                        <p className="font-semibold">Itemized Service Quote (₹)</p>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          <input type="number" placeholder="Labour ₹" value={quoteDraft.labour} onChange={(e) => setQuoteDraft({ ...quoteDraft, labour: e.target.value })} className="input-glass text-xs" />
+                          <input type="number" placeholder="Material ₹" value={quoteDraft.material} onChange={(e) => setQuoteDraft({ ...quoteDraft, material: e.target.value })} className="input-glass text-xs" />
+                          <input type="number" placeholder="Travel ₹" value={quoteDraft.travel} onChange={(e) => setQuoteDraft({ ...quoteDraft, travel: e.target.value })} className="input-glass text-xs" />
+                          <input type="number" placeholder="Inspection ₹" value={quoteDraft.inspection} onChange={(e) => setQuoteDraft({ ...quoteDraft, inspection: e.target.value })} className="input-glass text-xs" />
+                        </div>
+                        <input placeholder="Deliverables & scope summary" value={quoteDraft.deliverables} onChange={(e) => setQuoteDraft({ ...quoteDraft, deliverables: e.target.value })} className="input-glass w-full text-xs" />
+                        <button type="button" onClick={() => handleSendServiceQuote(b.id)} className="btn-primary text-xs">
+                          Send Quote (Est. ₹{(Number(quoteDraft.labour || 0) + Number(quoteDraft.material || 0) + Number(quoteDraft.travel || 0) + Number(quoteDraft.inspection || 0)).toLocaleString("en-IN")} + GST)
+                        </button>
+                      </div>
+                    )}
+
+                    {completingWoId === wo?.id && (
+                      <div className="p-3 rounded-lg bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800 space-y-2">
+                        <input
+                          placeholder="Completion report / tests performed..."
+                          value={completionNote}
+                          onChange={(e) => setCompletionNote(e.target.value)}
+                          className="input-glass w-full text-xs"
+                        />
+                        <input
+                          placeholder="After-work photo URL (optional https://...)"
+                          value={afterPhotoUrl}
+                          onChange={(e) => setAfterPhotoUrl(e.target.value)}
+                          className="input-glass w-full text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleTransitionWorkOrder(wo.id, "COMPLETED", {
+                              completionReport: completionNote.trim() || "Work completed and operational checks passed.",
+                              afterPhotos: afterPhotoUrl.trim() ? [afterPhotoUrl.trim()] : [],
+                            })
+                          }
+                          className="btn-primary text-xs"
+                        >
+                          Confirm Work Completed
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })}
             </div>
           )}
+        </div>
+      )}
+
+      {/* 4B. AMC Recurring Contracts */}
+      {provider && amcs.length > 0 && (
+        <div className="card p-5 space-y-3 text-xs">
+          <h3 className="font-bold text-sm">AMC Contracts ({amcs.length})</h3>
+          {amcs.map((a) => (
+            <div key={a.id} className="p-3 rounded-xl border border-gray-200 dark:border-slate-700 flex items-center justify-between flex-wrap gap-2">
+              <span>
+                <strong>{a.contractNumber}</strong> · {a.frequency} · Next Service: {new Date(a.nextServiceDate).toLocaleDateString("en-IN")} · <strong>{a.status}</strong>
+              </span>
+              {a.status === "ACTIVE" && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await api.patch(`/services/amc-contracts/${a.id}`, { action: "LOG_VISIT", note: "Preventive visit logged by provider" });
+                    setMsg({ text: `Visit logged for ${a.contractNumber}.` });
+                    loadAll();
+                  }}
+                  className="btn-secondary text-xs"
+                >
+                  Log Preventive Visit
+                </button>
+              )}
+            </div>
+          ))}
         </div>
       )}
 

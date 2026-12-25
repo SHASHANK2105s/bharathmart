@@ -140,3 +140,9 @@
 .isr-kpi b { display: block; line-height: 1.2; }
 .isr-kpi small { display: block; }
 .isr-wrap .prod-bar { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+/* 23 Dec 2026, Inside Sales Batch C (DEF-IS-31): the tabs wrap instead of showing a sideways scrollbar. */
+.fc-tabs { flex-wrap: wrap; overflow: visible; }
+@media (max-width: 640px) { .fc-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .fc-tabs::-webkit-scrollbar { display: none; } .fc-tab { padding: 10px 10px; } }
+/* Inside Sales: the Dashboard replaces the old Enquiry Desk overview, so the desk's own New Enquiry button, the
+   "Back to Enquiry Desk" bar and the period controls are not repeated (the menu has New Enquiry and Dashboard). */
+body.shd-is #deskBackBar, body.shd-is .desk-exc #deskNew { display: none !important; }

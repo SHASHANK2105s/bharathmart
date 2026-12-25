@@ -23,6 +23,7 @@
 
 const db = require('../db');
 const { checkModulePermission } = require('./rbac-discount-engine');
+const policy = require('./service-policy'); // 20 Dec 2026: deadlines, visit dates, coverage and the panel settings
 
 const DAY = 86400000;
 const IST = 5.5 * 3600000;
@@ -33,7 +34,9 @@ const DEFAULT_RULES = {
   priority_labels: { low: 'Low', normal: 'Normal', high: 'High', urgent: 'Emergency' },
   overload_max: 8,                 // open tickets per Service Engineer before "overloaded"
   report_review_required: true,    // a resolved ticket's report must be approved by the Service Manager before closure
-  coordinator_auto_assign: false,  // tickets created by the coordinator go to the Service Manager (not auto-assigned)
+  coordinator_auto_assign: false,  // fixed since 21 Dec 2026 (owner decision): a coordinator's ticket always goes to the Service Manager
+  auto_assign_engineer: false,     // 20 Dec 2026 (owner decision): tickets of every other source go to the Service Manager too,
+                                   // with the CRM's recommended engineer; true = the CRM assigns without the manager
   coordinator_may_close: true,     // coordinator may close a ticket on the customer's confirmation (approved report needed)
   intake_sources: [],              // extra complaint sources beyond the built-in list (spec 2.10)
   complaint_categories: [],        // empty = built-in categories (spec 2.10)
@@ -45,6 +48,14 @@ const DEFAULT_RULES = {
   followup_due_days: 1,            // default next follow-up for a new complaint needing clarification
   amc_reminder_days: [90, 60, 30, 7],
   amc_visit_notice_days: 7,        // preventive visits due within this many days are "due"
+  // 21 Dec 2026 (Service Engineer 2.09): the AMC maintenance checklist (empty = none; the CRM invents no technical items)
+  // and whether an engineer may record a fix done by phone / video without a visit.
+  pm_checklist_items: [],
+  remote_fix_allowed: true,
+  // 21 Dec 2026 (master automation audit): a checklist per machine type (code from services/machine-type.js -> items); a
+  // visit uses its machine type's list, otherwise the general list above. The CRM never invents technical items.
+  pm_checklist_by_type: {},
+  repeat_window_days: 90,          // a complaint for the same customer / machine within this many days is marked repeat
 };
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const txt = (v, max = 500) => String(v == null ? '' : v).trim().slice(0, max);
@@ -89,12 +100,46 @@ function ensureSchema() {
       id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id TEXT NOT NULL, previous_owner_id INTEGER, new_owner_id INTEGER, method TEXT, reason TEXT,
       emergency INTEGER NOT NULL DEFAULT 0, detail TEXT, actor_id INTEGER, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS service_ops_alerts_sent (key TEXT PRIMARY KEY, sent_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS service_call_outcomes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id TEXT NOT NULL, call_id TEXT, phone TEXT, outcome TEXT NOT NULL, placed_via TEXT NOT NULL, reached INTEGER NOT NULL DEFAULT 0,
+      notes TEXT, callback_at INTEGER, callback_done_at INTEGER, auto_callback INTEGER NOT NULL DEFAULT 0, language TEXT, recorded_by INTEGER NOT NULL, created_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_service_call_outcomes_ticket ON service_call_outcomes(ticket_id);
+    CREATE TABLE IF NOT EXISTS service_missed_calls (
+      call_id TEXT PRIMARY KEY, phone TEXT, lead_id TEXT, ticket_id TEXT, state TEXT, status TEXT NOT NULL DEFAULT 'open', note TEXT, done_by INTEGER, done_at INTEGER, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS service_reopen_requests (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id TEXT NOT NULL, reason TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', requested_by INTEGER NOT NULL,
+      decided_by INTEGER, decided_at INTEGER, decision_note TEXT, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS service_reopen_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id TEXT NOT NULL, cycle INTEGER NOT NULL, reason TEXT NOT NULL, snapshot TEXT NOT NULL, reopened_by INTEGER NOT NULL, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS service_payment_clearances (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id TEXT NOT NULL, estimate_id TEXT NOT NULL UNIQUE, amount REAL NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'pending',
+      reference TEXT, note TEXT, decided_by INTEGER, decided_at INTEGER, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS service_deadline_misses (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id TEXT NOT NULL, deadline TEXT NOT NULL, due_at INTEGER NOT NULL, seen_at INTEGER NOT NULL, restarted_at INTEGER, cause TEXT,
+      UNIQUE (ticket_id, deadline, due_at));
+    CREATE TABLE IF NOT EXISTS service_location_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id TEXT NOT NULL, before TEXT NOT NULL, after TEXT NOT NULL, reason TEXT, changed_by INTEGER, changed_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS service_intake_failures (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT, payload TEXT NOT NULL, logged_by INTEGER, error TEXT, status TEXT NOT NULL DEFAULT 'waiting', tries INTEGER NOT NULL DEFAULT 1,
+      ticket_id TEXT, next_try_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
   `);
   const cols = db.prepare('PRAGMA table_info(service_complaints)').all().map((c) => c.name);
   if (!cols.includes('complaint_category')) db.exec('ALTER TABLE service_complaints ADD COLUMN complaint_category TEXT');
   if (!cols.includes('forwarded_at')) db.exec('ALTER TABLE service_complaints ADD COLUMN forwarded_at INTEGER');
   if (!cols.includes('verified_by')) db.exec('ALTER TABLE service_complaints ADD COLUMN verified_by INTEGER');
   if (!cols.includes('verified_at')) db.exec('ALTER TABLE service_complaints ADD COLUMN verified_at INTEGER');
+  // 20 Dec 2026 (Support Coordinator completion). needs_check: what is still missing on a ticket taken in incomplete (JSON
+  // list: name, phone, state, details, machine_owner, wrong_number); the ticket stays in the verification list until empty.
+  Object.entries({ needs_check: 'TEXT', address: 'TEXT', pincode: 'TEXT', installation_date: 'TEXT', preferred_language: 'TEXT', deadline_tracked: 'INTEGER', first_response_at: 'INTEGER',
+    first_response_by: 'INTEGER', visit_booked_at: 'INTEGER', coverage_check: 'TEXT', duplicate_of: 'TEXT', duplicate_kind: 'TEXT', duplicate_decision: 'TEXT', reopened_at: 'INTEGER',
+    reopen_count: 'INTEGER NOT NULL DEFAULT 0', recommended_engineer_id: 'INTEGER', recommended_at: 'INTEGER', original_source: 'TEXT',
+    // 21 Dec 2026 (owner decisions B and E): location check taken by one coordinator; customer accepted the charges.
+    location_claim_by: 'INTEGER', location_claim_at: 'INTEGER', location_verified_at: 'INTEGER', location_verified_by: 'INTEGER',
+    charges_accepted_at: 'INTEGER', charges_accepted_by: 'INTEGER', charges_accepted_note: 'TEXT' })
+    .forEach(([k, type]) => { if (!cols.includes(k)) db.exec(`ALTER TABLE service_complaints ADD COLUMN ${k} ${type}`); });
+  // Payment terms the approver chose for a chargeable estimate: after_work (default) or advance (before the visit starts).
+  const est = db.prepare('PRAGMA table_info(service_repair_estimates)').all().map((c) => c.name);
+  if (est.length && !est.includes('payment_terms')) db.exec("ALTER TABLE service_repair_estimates ADD COLUMN payment_terms TEXT NOT NULL DEFAULT 'after_work'");
   ready = true;
 }
 
@@ -103,9 +148,13 @@ function getRules() {
   let saved = {};
   try { const r = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(RULES_KEY); saved = r ? JSON.parse(r.value) || {} : {}; } catch (_) { saved = {}; }
   const out = { ...DEFAULT_RULES, ...saved };
+  out.coordinator_auto_assign = false; // an older saved "on" no longer counts
   out.priority_labels = { ...DEFAULT_RULES.priority_labels, ...(saved.priority_labels || {}) };
   out.intake_sources = Array.isArray(saved.intake_sources) ? saved.intake_sources : [];
   out.complaint_categories = Array.isArray(saved.complaint_categories) ? saved.complaint_categories : [];
+  out.pm_checklist_items = Array.isArray(saved.pm_checklist_items) ? saved.pm_checklist_items : [];
+  out.pm_checklist_by_type = saved.pm_checklist_by_type && typeof saved.pm_checklist_by_type === 'object' && !Array.isArray(saved.pm_checklist_by_type) ? saved.pm_checklist_by_type : {};
+  out.repeat_window_days = Number(saved.repeat_window_days) >= 1 && Number(saved.repeat_window_days) <= 365 ? Math.round(Number(saved.repeat_window_days)) : DEFAULT_RULES.repeat_window_days;
   out.amc_reminder_days = Array.isArray(saved.amc_reminder_days) && saved.amc_reminder_days.length ? saved.amc_reminder_days.map(Number).filter((n) => n > 0).sort((a, b) => b - a) : DEFAULT_RULES.amc_reminder_days;
   return out;
 }
@@ -116,7 +165,8 @@ function saveRules(user, body = {}) {
   const next = {
     overload_max: intIn(b.overload_max, 1, 200, cur.overload_max),
     report_review_required: b.report_review_required === undefined ? cur.report_review_required : !!b.report_review_required,
-    coordinator_auto_assign: b.coordinator_auto_assign === undefined ? cur.coordinator_auto_assign : !!b.coordinator_auto_assign,
+    coordinator_auto_assign: false,
+    auto_assign_engineer: b.auto_assign_engineer === undefined ? cur.auto_assign_engineer : !!b.auto_assign_engineer,
     sm_estimate_limit: intIn(b.sm_estimate_limit, 0, 1e9, cur.sm_estimate_limit),
     sm_discount_limit_pct: intIn(b.sm_discount_limit_pct, 0, 100, cur.sm_discount_limit_pct),
     sm_waiver_limit: intIn(b.sm_waiver_limit, 0, 1e9, cur.sm_waiver_limit),
@@ -125,6 +175,10 @@ function saveRules(user, body = {}) {
     followup_due_days: intIn(b.followup_due_days, 0, 60, cur.followup_due_days),
     amc_visit_notice_days: intIn(b.amc_visit_notice_days, 1, 90, cur.amc_visit_notice_days),
     coordinator_may_close: b.coordinator_may_close === undefined ? cur.coordinator_may_close : !!b.coordinator_may_close,
+    remote_fix_allowed: b.remote_fix_allowed === undefined ? cur.remote_fix_allowed !== false : !!b.remote_fix_allowed,
+    pm_checklist_items: cur.pm_checklist_items,
+    pm_checklist_by_type: { ...cur.pm_checklist_by_type },
+    repeat_window_days: Math.round(intIn(b.repeat_window_days, 1, 365, cur.repeat_window_days)),
     intake_sources: cur.intake_sources,
     complaint_categories: cur.complaint_categories,
     priority_labels: { ...cur.priority_labels },
@@ -137,6 +191,20 @@ function saveRules(user, body = {}) {
   };
   if (b.intake_sources !== undefined) next.intake_sources = names(b.intake_sources, 'complaint sources');
   if (b.complaint_categories !== undefined) next.complaint_categories = names(b.complaint_categories, 'complaint categories');
+  if (b.pm_checklist_items !== undefined) next.pm_checklist_items = (Array.isArray(b.pm_checklist_items) ? b.pm_checklist_items : String(b.pm_checklist_items).split('\n')).map((x) => txt(x, 120)).filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).slice(0, 40);
+  if (b.pm_checklist_by_type !== undefined) {
+    if (!b.pm_checklist_by_type || typeof b.pm_checklist_by_type !== 'object' || Array.isArray(b.pm_checklist_by_type)) fail(400, 'Checklists by machine type: give a list per machine type');
+    const { LABEL } = require('./machine-type');
+    const by = {};
+    Object.entries(b.pm_checklist_by_type).forEach(([code, list]) => {
+      const c = String(code || '').toUpperCase();
+      if (!LABEL[c]) fail(400, `Unknown machine type "${txt(code, 30)}"`);
+      const items = (Array.isArray(list) ? list : String(list || '').split('\n')).map((x) => txt(x, 120)).filter(Boolean).filter((x, i, a) => a.indexOf(x) === i);
+      if (items.length > 40) fail(400, `At most 40 checklist items for ${LABEL[c]}`);
+      if (items.length) by[c] = items; // an empty list removes the machine type's own checklist
+    });
+    next.pm_checklist_by_type = by;
+  }
   if (b.priority_labels) PRIORITY_KEYS.forEach((k) => { const l = txt(b.priority_labels[k], 30); if (b.priority_labels[k] !== undefined) { if (l.length < 2) fail(400, 'Every priority needs a name'); next.priority_labels[k] = l; } });
   if (b.amc_reminder_days !== undefined) {
     const arr = (Array.isArray(b.amc_reminder_days) ? b.amc_reminder_days : String(b.amc_reminder_days).split(',')).map(Number).filter((n) => Number.isFinite(n));
@@ -206,23 +274,8 @@ function ring(userIds, key, title, message, leadId) {
 function ringOnce(userIds, key, title, message, leadId) { const ids = [...new Set(userIds.map(Number))].filter((id) => once(`${key}:${id}`)); return ids.length ? ring(ids, key, title, message, leadId) : 0; }
 
 /* ------------------------------------------------------------------ tickets (read model) */
-function machineInfo(t) {
-  let m = t.machine_id ? db.prepare('SELECT * FROM machines WHERE id = ?').get(t.machine_id) : null;
-  if (!m && t.machine_serial_number) m = db.prepare('SELECT * FROM machines WHERE LOWER(serial_number) = LOWER(?)').get(String(t.machine_serial_number));
-  let warranty = null; let installed = null;
-  if (m) {
-    try { const w = db.prepare('SELECT * FROM warranties WHERE machine_id = ? ORDER BY end_date DESC LIMIT 1').get(m.id); if (w) warranty = { status: require('../routes/machines').computeWarrantyStatus(w), end_date: w.end_date || null }; } catch (_) { warranty = null; }
-    try { const o = m.order_id ? db.prepare('SELECT installation_completed_at FROM orders WHERE id = ?').get(m.order_id) : null; installed = o && o.installation_completed_at ? istDay(o.installation_completed_at) : null; } catch (_) { installed = null; }
-  }
-  const lead = t.lead_id || (m && m.customer_lead_id) || null;
-  let amc = null;
-  if (lead) {
-    const a = db.prepare("SELECT id, item, expiry_date, status FROM amc WHERE lead_id = ? AND status NOT IN ('cancelled','renewed') ORDER BY expiry_date DESC LIMIT 1").get(lead);
-    const now = Date.now();
-    if (a) amc = { id: a.id, item: a.item, expiry_date: a.expiry_date, status: num(a.expiry_date) < now ? 'Expired' : num(a.expiry_date) - now <= 30 * DAY ? 'Expiring' : 'Active' };
-  }
-  return { machine: m ? { id: m.id, model: m.model_name || m.name, serial: m.serial_number, category: m.category || null, installed } : null, warranty, amc };
-}
+// 20 Dec 2026 (audit F1): one decision for every service screen, by the machine's own warranty and contract.
+const machineInfo = (t) => policy.machineCoverage(t);
 function latestReview(ticketId) { ensureSchema(); return db.prepare('SELECT * FROM service_report_reviews WHERE ticket_id = ? ORDER BY id DESC LIMIT 1').get(ticketId) || null; }
 function latestConfirmation(where, id) { ensureSchema(); return db.prepare(`SELECT * FROM service_visit_confirmations WHERE ${where} = ? ORDER BY id DESC LIMIT 1`).get(id) || null; }
 const hasReport = (t) => !!(String(t.problem_cause || '').trim() || String(t.action_taken || '').trim() || String(t.service_work_notes || '').trim());
@@ -232,12 +285,13 @@ function ticketRows(user, opts = {}) {
   ensureSchema();
   const { complaintVisible } = require('../routes/service-complaints');
   const rules = opts.rules || getRules();
-  const rows = db.prepare('SELECT * FROM service_complaints ORDER BY created_at DESC').all().filter((r) => complaintVisible(r, user));
-  const nm = names(); const now = Date.now(); const t = today();
+  const rows = db.prepare('SELECT * FROM service_complaints ORDER BY created_at DESC').all().filter((r) => complaintVisible(r, user, { location: true }));
+  const nm = names(); const now = Date.now(); const t = today(); const pr = policy.getRules(); const REPEAT_MS = pr.reopen_window_days * DAY;
   const keyOf = (r) => (r.machine_id ? `m:${r.machine_id}` : r.machine_serial_number ? `s:${String(r.machine_serial_number).toLowerCase()}` : null);
   const byMachine = new Map();
   db.prepare('SELECT id, machine_id, machine_serial_number, created_at FROM service_complaints').all().forEach((r) => { const k = keyOf(r); if (!k) return; if (!byMachine.has(k)) byMachine.set(k, []); byMachine.get(k).push(r); });
   const ids = rows.map((r) => r.id);
+  const callBy = new Map(); const estBy = new Map(); const clearBy = new Map(); const reopenReq = new Map(); const closeBy = new Map();
   const spareBy = new Map(); const visitBy = new Map(); const reviewBy = new Map(); const escBy = new Map(); const confBy = new Map(); const commBy = new Map();
   if (ids.length) {
     db.prepare(`SELECT service_complaint_id AS t, status, qty FROM spare_part_requests WHERE service_complaint_id IN (${inList(ids)})`).all(...ids).forEach((s) => { if (!spareBy.has(s.t)) spareBy.set(s.t, []); spareBy.get(s.t).push(s); });
@@ -245,14 +299,19 @@ function ticketRows(user, opts = {}) {
     db.prepare(`SELECT * FROM service_report_reviews WHERE ticket_id IN (${inList(ids)}) ORDER BY id`).all(...ids).forEach((r) => reviewBy.set(r.ticket_id, r));
     db.prepare(`SELECT entity_id, status FROM service_escalations WHERE entity_type = 'ticket' AND entity_id IN (${inList(ids)})`).all(...ids).forEach((e) => { if (!escBy.has(e.entity_id)) escBy.set(e.entity_id, []); escBy.get(e.entity_id).push(e); });
     db.prepare(`SELECT * FROM service_visit_confirmations WHERE ticket_id IN (${inList(ids)}) ORDER BY id`).all(...ids).forEach((c) => confBy.set(c.ticket_id, c));
+    db.prepare('SELECT * FROM service_call_outcomes ORDER BY id').all().forEach((c) => { if (!callBy.has(c.ticket_id)) callBy.set(c.ticket_id, []); callBy.get(c.ticket_id).push(c); });
+    try { db.prepare('SELECT id, complaint_id, status, created_at, updated_at FROM service_repair_estimates ORDER BY created_at').all().forEach((e) => { if (!estBy.has(e.complaint_id)) estBy.set(e.complaint_id, []); estBy.get(e.complaint_id).push(e); }); } catch (_) { /* no estimates table */ }
+    db.prepare('SELECT c.ticket_id, c.estimate_id, c.status, c.created_at, e.payment_terms FROM service_payment_clearances c LEFT JOIN service_repair_estimates e ON e.id = c.estimate_id ORDER BY c.id').all().forEach((x) => { if (!clearBy.has(x.ticket_id)) clearBy.set(x.ticket_id, []); clearBy.get(x.ticket_id).push(x); });
+    db.prepare("SELECT q.*, u.tier AS asker_tier FROM service_reopen_requests q LEFT JOIN users u ON u.id = q.requested_by WHERE q.status = 'pending'").all().forEach((x) => reopenReq.set(x.ticket_id, x));
+    try { db.prepare('SELECT ticket_id, status, feedback_rating, created_at FROM service_closure_confirmations ORDER BY id').all().forEach((x) => closeBy.set(x.ticket_id, x)); } catch (_) { /* table not created yet */ }
     db.prepare(`SELECT * FROM service_comms WHERE entity_type = 'ticket' AND entity_id IN (${inList(ids)}) ORDER BY id`).all(...ids).forEach((c) => { if (!commBy.has(c.entity_id)) commBy.set(c.entity_id, []); commBy.get(c.entity_id).push(c); });
   }
   let feedback = new Map();
-  try { feedback = new Map(db.prepare("SELECT entity_id, rating, comment, status FROM feedback_requests WHERE entity_type = 'service_complaint'").all().map((f) => [f.entity_id, f])); } catch (_) { feedback = new Map(); }
+  try { feedback = new Map(db.prepare("SELECT entity_id, rating, comment, status FROM feedback_requests WHERE entity_type = 'service_complaint' ORDER BY id").all().map((f) => [f.entity_id, f])); } catch (_) { feedback = new Map(); }
   const reopened = new Set(db.prepare("SELECT DISTINCT entity_id FROM audit_logs WHERE entity_type = 'service_complaint' AND action = 'service_complaint_reopened'").all().map((r) => r.entity_id));
   return rows.map((r) => {
     const k = keyOf(r);
-    const repeats = k ? byMachine.get(k).filter((o) => o.id !== r.id && Math.abs(num(o.created_at) - num(r.created_at)) <= 90 * DAY).length : 0;
+    const repeats = k ? byMachine.get(k).filter((o) => o.id !== r.id && Math.abs(num(o.created_at) - num(r.created_at)) <= REPEAT_MS).length : 0;
     const info = machineInfo(r);
     const spares = spareBy.get(r.id) || [];
     const visits = visitBy.get(r.id) || [];
@@ -267,6 +326,13 @@ function ticketRows(user, opts = {}) {
     const awaitingConfirm = r.status === 'resolved' && (!rules.report_review_required || reviewState === 'approved');
     const pendingFollow = comms.filter((c) => c.next_followup_date && !c.followup_done_at).sort((a, b) => String(a.next_followup_date).localeCompare(String(b.next_followup_date)));
     const fb = feedback.get(r.id);
+    const dl = policy.deadlines(r, now, pr); const late = dl.filter((d) => d.overdue);
+    const calls = callBy.get(r.id) || []; const callbacks = calls.filter((c) => c.callback_at && !c.callback_done_at);
+    const ests = estBy.get(r.id) || []; const clears = clearBy.get(r.id) || []; const closing = closeBy.get(r.id) || null;
+    let needs = []; try { needs = r.needs_check ? JSON.parse(r.needs_check) : []; } catch (_) { needs = []; }
+    const answerRow = closing && num(closing.created_at) >= num(r.reopened_at) ? closing : null;
+    const rating = (fb && fb.status === 'submitted' ? Number(fb.rating) : null) || (answerRow && Number(answerRow.feedback_rating)) || null;
+    const unhappy = r.status !== 'closed' && ((rating && rating <= pr.negative_rating_max) || (answerRow && ['not_satisfied', 'partly'].includes(answerRow.status)));
     return {
       id: r.id, customer: r.company || r.name, contact: r.name, phone: r.phone || null, email: r.email || null, city: r.city || null, state: r.state || null, branch: r.branch || null,
       product: r.product || null, serial: r.machine_serial_number || null, machine: info.machine, warranty: info.warranty, amc: info.amc,
@@ -286,15 +352,49 @@ function ticketRows(user, opts = {}) {
       spares_pending: spares.filter((s) => ['pending', 'approved'].includes(s.status)).length, spares_total: spares.length,
       amc_related: !!info.amc || visits.some((v) => v.amc_id),
       escalations_open: (escBy.get(r.id) || []).filter((e) => e.status === 'open').length,
-      visit_confirmation: confBy.get(r.id) ? { status: confBy.get(r.id).status, date: confBy.get(r.id).confirmed_date || confBy.get(r.id).proposed_date } : null,
+      // A confirmation counts for the date the customer agreed; when the booking moved to another day the customer is asked again.
+      visit_confirmation: (() => { const c = confBy.get(r.id); if (!c || num(c.created_at) < num(r.reopened_at)) return null; const date = c.confirmed_date || c.proposed_date; const moved = c.status === 'confirmed' && c.confirmed_date && visitDate && c.confirmed_date !== visitDate; return { status: moved ? 'changed' : c.status, date }; })(),
       last_comm_at: comms.length ? num(comms[comms.length - 1].contact_at) : null, next_followup: pendingFollow[0] ? pendingFollow[0].next_followup_date : null,
       feedback: fb && fb.status === 'submitted' ? { rating: fb.rating, comment: fb.comment } : null,
       response_hours: r.assigned_at && r.visit_started_at ? Math.round(((num(r.visit_started_at) - num(r.assigned_at)) / 3600000) * 10) / 10 : null,
+      coverage: info.coverage.key, coverage_label: info.coverage.label, coverage_reason: info.coverage.reason, coverage_checked: info.coverage.checked, other_amc: info.other_amc,
+      needs_check: needs, address: r.address || null, pincode: r.pincode || null, installation_date: r.installation_date || (info.machine && info.machine.installed) || null, preferred_language: r.preferred_language || null,
+      original_source: r.original_source || r.source || null, duplicate_of: r.duplicate_of || null, duplicate_kind: r.duplicate_kind || null, duplicate_open: !!(r.duplicate_of && !r.duplicate_decision && r.duplicate_kind !== 'repeat'), duplicate_decision: r.duplicate_decision || null, order_id: (info.machine && info.machine.order_id) || null, lead_id: r.lead_id || null,
+      deadlines: dl, late: late.map((d) => d.key), next_deadline: dl.filter((d) => !d.done && d.due).sort((a, b) => a.due - b.due)[0] || null,
+      first_response_at: r.first_response_at || null, first_response_waiting: open && !!r.deadline_tracked && !r.first_response_at,
+      calls: calls.length, failed_calls: (() => { let k = 0; for (let i = calls.length - 1; i >= 0 && !calls[i].reached; i -= 1) k += 1; return k; })(), last_call: calls.length ? { outcome: calls[calls.length - 1].outcome, at: calls[calls.length - 1].created_at } : null,
+      callback_at: callbacks.length ? Math.min(...callbacks.map((c) => num(c.callback_at))) : null,
+      estimate_pending: ests.some((e) => e.status === 'pending_approval'), estimates_accepted: ests.filter((e) => e.status === 'accepted').length, estimate_with_customer: ests.some((e) => ['approved', 'sent'].includes(e.status)), advance_pending: open && info.coverage.key !== 'warranty' && pr.payment_check !== 'off' && clears.some((c) => c.status !== 'cleared' && c.payment_terms === 'advance'), settlement: require('./service-support').settlementOf(clears),
+      reopened: num(r.reopen_count) > 0 && r.status !== 'closed', reopen_count: num(r.reopen_count), reopened_at: r.reopened_at || null, reopen_request: reopenReq.get(r.id) ? { id: reopenReq.get(r.id).id, reason: reopenReq.get(r.id).reason, at: reopenReq.get(r.id).created_at, decider: reopenReq.get(r.id).asker_tier === 'service_manager' ? 'Super Admin' : 'Service Manager' } : null,
+      rating, unhappy: !!unhappy, recommended_engineer_id: r.recommended_engineer_id || null, recommended_engineer: r.recommended_engineer_id ? nm.get(Number(r.recommended_engineer_id)) || null : null,
       resolution_hours: r.resolved_at ? Math.round(((num(r.resolved_at) - num(r.created_at)) / 3600000) * 10) / 10 : null,
       delayed: open && ((r.sla_due_at && r.sla_due_at < now) || (!!visitDate && visitDate < t && !r.visit_started_at) || (!r.owner_id && now - num(r.created_at) > 24 * 3600000)),
-      open,
+      open, location_pending: open && !r.state, location_claim: claimOf(r, nm, now, pr), location_verified_at: r.location_verified_at || null,
+      charges_accepted_at: r.charges_accepted_at || null, coverage_proposed: !!info.coverage.proposed,
     };
-  });
+  }).map((x, i) => (locationOnly(rows[i], user) ? locationView(x) : x));
+}
+/* 21 Dec 2026 (owner decision B): a complaint whose state is not known yet sits in a shared Location verification queue. A
+   coordinator of another state sees only what is needed to find the location, takes the check (one at a time), and after
+   the state is saved the complaint belongs to that state's coordinators only. */
+function locationOnly(r, user) {
+  return !!r && !String(r.state || '').trim() && !!user && user.tier === 'support' && user.access_scope !== 'all_india' && !!user.state && Number(r.logged_by) !== Number(user.id);
+}
+function claimOf(r, nm, now, pr) {
+  if (!r.location_claim_by || String(r.state || '').trim()) return null;
+  const until = num(r.location_claim_at) + num(pr.location_claim_minutes || 30) * 60000;
+  return until > now ? { by: Number(r.location_claim_by), by_name: nm.get(Number(r.location_claim_by)) || null, at: num(r.location_claim_at), until } : null;
+}
+const LOCATION_KEEP = ['id', 'source', 'created_at', 'customer', 'contact', 'phone', 'city', 'pincode', 'address', 'priority', 'priority_label', 'status', 'open',
+  'needs_check', 'location_pending', 'location_claim', 'first_response_at', 'first_response_waiting', 'deadline_tracked', 'callback_at', 'calls', 'failed_calls', 'last_call'];
+function locationView(x) {
+  const o = { state: null, branch: null };
+  LOCATION_KEEP.forEach((k) => { if (k in x) o[k] = x[k]; });
+  return { ...o, limited: true, complaint: null, product: null, serial: null, machine: null, category: null, coverage: 'unknown', coverage_label: null, coverage_reason: null,
+    deadlines: (x.deadlines || []).filter((d) => d.key === 'first_response'), late: (x.late || []).filter((k) => k === 'first_response'), next_deadline: null,
+    engineer_id: null, engineer: null, verified_at: null, duplicate_of: null, duplicate_open: false, reopen_request: null, reopened: false, unhappy: false, awaiting_confirmation: false,
+    awaiting_report: false, awaiting_review: false, has_report: false, spares_pending: 0, escalations_open: 0, repeat_count: 0, estimate_pending: false, estimate_with_customer: false,
+    advance_pending: false, visit_date: null, visit_confirmation: null, visit_overdue: false, delayed: false, email: null };
 }
 function applyTicketFilters(rows, q = {}) {
   let out = rows;
@@ -305,17 +405,19 @@ function applyTicketFilters(rows, q = {}) {
   if (q.priority) out = out.filter((r) => r.priority === q.priority);
   if (q.status) out = out.filter((r) => r.status === q.status);
   if (q.customer) { const s = String(q.customer).toLowerCase(); out = out.filter((r) => [r.customer, r.contact, r.phone].some((v) => String(v || '').toLowerCase().includes(s))); }
-  if (q.search) { const s = String(q.search).trim().toLowerCase(); out = out.filter((r) => [r.id, r.customer, r.contact, r.phone, r.city, r.product, r.serial, r.complaint, r.engineer].some((v) => String(v || '').toLowerCase().includes(s))); }
+  if (q.search) { const s = String(q.search).trim().toLowerCase(); out = out.filter((r) => [r.id, r.customer, r.contact, r.phone, r.city, r.product, r.serial, r.complaint, r.engineer, r.order_id, r.lead_id, r.amc && r.amc.id, r.machine && r.machine.model, r.machine && r.machine.id].some((v) => String(v || '').toLowerCase().includes(s))); }
   return out;
 }
 function filterOptions(rows, engineers) {
   const uniq = (a) => [...new Set(a.filter(Boolean))].sort();
   return { states: uniq(rows.map((r) => r.state)), branches: uniq(rows.map((r) => r.branch)), categories: uniq(rows.map((r) => r.product)), engineers: engineers.map((u) => ({ id: u.id, name: u.name })) };
 }
-function ticketFor(user, id) {
+/** opts.location: the caller works only on the location (location check, call, location fields). */
+function ticketFor(user, id, opts = {}) {
   const { complaintVisible } = require('../routes/service-complaints');
   const r = db.prepare('SELECT * FROM service_complaints WHERE id = ?').get(String(id || ''));
-  if (!r || !complaintVisible(r, user)) fail(404, 'Ticket not found in your area');
+  if (!r || !complaintVisible(r, user, { location: true })) fail(404, 'Ticket not found in your area');
+  if (locationOnly(r, user) && !opts.location) fail(403, 'Find the location first. Until the state is known you see only what is needed to find it.', { code: 'LOCATION_FIRST' });
   return r;
 }
 
@@ -363,8 +465,14 @@ function addComm(user, body = {}) {
       summary, txt(body.customer_response, 1000) || null, next, contactAt, user.id, user.tier || null, now).lastInsertRowid;
   });
   const cid = tx();
+  if (type === 'ticket' && !['internal'].includes(channel) && kind !== 'internal' && body.direction !== 'in' && body.reached !== false) markFirstResponse(id, user.id, contactAt);
   audit(user.id, 'service_comm_recorded', `service_${type}`, id, { comm_id: cid, channel, kind, next_followup_date: next });
   return commsFor(user, type, id);
+}
+// The first time someone of the team really reached the customer about this ticket (an unanswered call does not count).
+function markFirstResponse(ticketId, userId, at = Date.now()) {
+  ensureSchema();
+  db.prepare('UPDATE service_complaints SET first_response_at = ?, first_response_by = ? WHERE id = ? AND first_response_at IS NULL').run(at, userId || null, ticketId);
 }
 function commsFor(user, type, id) {
   ensureSchema();
@@ -474,8 +582,8 @@ function recordVisitConfirmation(user, body = {}) {
   else fail(400, 'Choose the visit or the ticket');
   const proposed = body.proposed_date ? String(body.proposed_date).slice(0, 10) : null;
   const confirmed = body.confirmed_date ? String(body.confirmed_date).slice(0, 10) : null;
-  if ((status === 'proposed' || status === 'reschedule_requested') && !isDate(proposed || '')) fail(400, 'Give the proposed date');
-  if (status === 'confirmed' && !isDate(confirmed || proposed || '')) fail(400, 'Give the confirmed date');
+  if (status === 'proposed' || status === 'reschedule_requested') policy.visitDate(proposed, 'proposed date');
+  if (status === 'confirmed') policy.visitDate(confirmed || proposed, 'confirmed date');
   const remarks = txt(body.remarks, 1000);
   if (status === 'reschedule_requested' && remarks.length < 3) fail(400, 'Write why the customer wants another date');
   db.prepare(`INSERT INTO service_visit_confirmations (visit_id, ticket_id, amc_id, status, proposed_date, confirmed_date, availability, address, remarks, recorded_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
@@ -487,7 +595,7 @@ function recordVisitConfirmation(user, body = {}) {
     const st = ref.ticket_id ? (db.prepare('SELECT state FROM service_complaints WHERE id = ?').get(ref.ticket_id) || {}).state : user.state;
     ring(managersFor(st || user.state), `resched:${ref.visit_id || ref.ticket_id}`, `Visit ${status === 'reschedule_requested' ? 'reschedule asked' : 'date conflict'}: ${ref.ticket_id || ref.visit_id}`, `${user.name || 'The coordinator'}: ${proposed ? `customer proposes ${proposed}. ` : ''}${remarks}`.slice(0, 240), ref.lead_id || null);
   }
-  return { ok: true, status };
+  return { ok: true, status, date: status === 'confirmed' ? (confirmed || proposed) : proposed };
 }
 
 /* ------------------------------------------------------------------ report review (engineer report) */
@@ -591,8 +699,8 @@ module.exports = {
   DAY, IST, OPEN, PRIORITY_KEYS, DEFAULT_RULES, CHANNELS, COMM_KINDS, CONFIRM, SPARE_STATUS, ESC_TARGETS,
   num, txt, fail, same, isSA, istDay, isDate, startOf, endOf, today, inList, list, can, audit, names,
   ensureSchema, getRules, saveRules, priorityLabel, range, engineersInScope, leaveToday, managersFor, coordinatorsFor,
-  once, ring, ringOnce, machineInfo, ticketRows, applyTicketFilters, filterOptions, ticketFor, hasReport, latestReview, latestConfirmation,
-  addComm, commsFor, openFollowups, closeFollowup, entityCheck, raiseEscalation, respondEscalation, escalations,
+  once, ring, ringOnce, machineInfo, ticketRows, applyTicketFilters, filterOptions, ticketFor, locationOnly, hasReport, latestReview, latestConfirmation,
+  addComm, commsFor, markFirstResponse, openFollowups, closeFollowup, entityCheck, raiseEscalation, respondEscalation, escalations,
   recordVisitConfirmation, onReportSubmitted, reportEditAllowed, reviewReport, reportDetail, closureBlocked,
   spareRows, toCsv,
 };

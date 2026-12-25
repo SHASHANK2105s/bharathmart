@@ -98,8 +98,9 @@
     "test:spare-discounts": "node test/spare-discounts-verification.js",
     "test:field-visit-otp": "node test/field-visit-otp-verification.js",
     "test:google-maps-routes": "node test/google-maps-routes-verification.js",
-    "db:export-postgres": "node scripts/export-sqlite-to-postgres.js",
-    "test:ci": "node test/bharatmart-webhook-verification.js && node test/website-webhook-verification.js && node test/credential-free-enhancements-verification.js"
+    "test:bharatmart-webhook": "node test/bharatmart-webhook-verification.js",
+    "test:ci": "node test/bharatmart-webhook-verification.js && node test/website-webhook-verification.js && node test/credential-free-enhancements-verification.js",
+    "db:export-postgres": "node scripts/export-sqlite-to-postgres.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

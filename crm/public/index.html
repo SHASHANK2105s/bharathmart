@@ -12,11 +12,16 @@
 <link rel="apple-touch-icon" href="/img/icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="/img/icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<!-- 24 Dec 2026 (NEW-TEST-05): the page no longer waits for the internet before it starts. The web fonts load without
+     holding up the page (media="print" until loaded; fallback fonts show meanwhile, as display=swap already allowed),
+     and Chart.js 4.4.0 is served by the CRM itself (it was a blocking script from cdnjs.cloudflare.com, so a slow
+     internet connection left every panel blank until that server answered). -->
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet"></noscript>
+<script src="/js/vendor/chart-4.4.0.umd.js?v=4.4.0"></script>
 <link rel="stylesheet" href="/css/style.css?v=2.8.12">
 <link rel="stylesheet" href="/css/sales-opportunity-panel.css?v=1.0.3">
-<link rel="stylesheet" href="/css/se-workspace.css?v=paystat11">
+<link rel="stylesheet" href="/css/se-workspace.css?v=paystat12">
 <link rel="stylesheet" href="/css/commercial-exceptions.css?v=1.0.0">
 <link rel="stylesheet" href="/css/sa-analytics.css?v=1.0.0">
 <link rel="stylesheet" href="/css/sa-today.css?v=1.0.12">
@@ -27,22 +32,22 @@
 <link rel="stylesheet" href="/css/sh-dashboard.css?v=1.0.9">
 <link rel="stylesheet" href="/css/sh-enquiries.css?v=fit1">
 <link rel="stylesheet" href="/css/sh-lists.css?v=1.0.0">
-<link rel="stylesheet" href="/css/sh-nav.css?v=1.2.0">
+<link rel="stylesheet" href="/css/sh-nav.css?v=1.2.4">
 <link rel="stylesheet" href="/css/sh-quotations.css?v=1.0.0">
 <link rel="stylesheet" href="/css/sh-tracker.css?v=1.0.0">
 <link rel="stylesheet" href="/css/desk.css?v=1.3.1">
 <link rel="stylesheet" href="/css/portal.css?v=1.1.1">
 <link rel="stylesheet" href="/css/acct.css?v=1.2.2">
 <link rel="stylesheet" href="/css/incentive-payroll.css?v=1">
-<link rel="stylesheet" href="/css/prod.css?v=2.0.0">
+<link rel="stylesheet" href="/css/prod.css?v=2.0.2">
 <link rel="stylesheet" href="/css/pur.css?v=2.0.0">
 <link rel="stylesheet" href="/css/sm.css?v=1.0.0">
-<link rel="stylesheet" href="/css/svm.css?v=1.0.7">
+<link rel="stylesheet" href="/css/svm.css?v=1.0.8">
 <link rel="stylesheet" href="/css/svc.css?v=1.0.2">
 <link rel="stylesheet" href="/css/mkt.css?v=1.0.0">
-<link rel="stylesheet" href="/css/dealer.css?v=2.3.0">
+<link rel="stylesheet" href="/css/dealer.css?v=2.3.3">
 <link rel="stylesheet" href="/css/hr.css?v=1.0.1">
-<link rel="stylesheet" href="/css/three-panel.css?v=1.0.7">
+<link rel="stylesheet" href="/css/three-panel.css?v=1.0.10">
 <link rel="stylesheet" href="/css/pur-panel.css?v=1.0.2">
 <link rel="stylesheet" href="/css/prd-panel.css?v=1.0.0">
 <link rel="stylesheet" href="/css/mkt-workspace.css?v=1.0.1">
@@ -57,9 +62,11 @@
 <link rel="stylesheet" href="/css/se-home.css?v=1.0.2">
 <link rel="stylesheet" href="/css/se-workflow.css?v=1.2.6">
 <link rel="stylesheet" href="/css/se-quick.css?v=city2">
-<link rel="stylesheet" href="/css/se-customer-workspace.css?v=1.2.0">
-<link rel="stylesheet" href="/css/se-flow.css?v=1.0.3">
-<link rel="stylesheet" href="/css/se-calls.css?v=1.1.2">
+<link rel="stylesheet" href="/css/se-customer-workspace.css?v=1.5.2">
+<link rel="stylesheet" href="/css/resource-library.css?v=1.0.0">
+<link rel="stylesheet" href="/css/se-flow.css?v=1.2.1">
+<link rel="stylesheet" href="/css/se-control.css?v=1.0.0">
+<link rel="stylesheet" href="/css/se-calls.css?v=1.1.2.1">
 <link rel="stylesheet" href="/css/payments.css?v=1.1.2">
 <link rel="stylesheet" href="/css/login.css?v=1.0.1">
 <style>
@@ -75,18 +82,18 @@
 </style>
 <link rel="stylesheet" href="/css/sa-theme.css?v=1.4.0">
 <link rel="stylesheet" href="/css/sa-control-centre.css?v=1.0.1">
-<link rel="stylesheet" href="/css/sa-console.css?v=1.0.5">
+<link rel="stylesheet" href="/css/sa-console.css?v=1.0.6">
 <link rel="stylesheet" href="/css/sa-command.css?v=1.0.8">
 <link rel="stylesheet" href="/css/se-simple.css?v=1.0.6">
-<link rel="stylesheet" href="/css/se-myday.css?v=1.3.1">
+<link rel="stylesheet" href="/css/se-myday.css?v=1.3.2">
 <link rel="stylesheet" href="/css/maintenance.css?v=1.0.0">
 <link rel="stylesheet" href="/css/list-tools.css?v=1.1.0">
 <link rel="stylesheet" href="/css/sales-sheet.css?v=1.0.0">
 <link rel="stylesheet" href="/css/pipeline-control.css?v=hide1">
 <link rel="stylesheet" href="/css/sh-extra.css?v=1.0.2">
-<link rel="stylesheet" href="/css/enquiries-page.css?v=1.0.4">
-<link rel="stylesheet" href="/css/enquiry-form.css?v=1.0.2">
-<link rel="stylesheet" href="/css/first-contact.css?v=1.0.2">
+<link rel="stylesheet" href="/css/enquiries-page.css?v=1.0.5">
+<link rel="stylesheet" href="/css/enquiry-form.css?v=1.0.3">
+<link rel="stylesheet" href="/css/first-contact.css?v=1.0.3">
 </head>
 <body>
 
@@ -4582,6 +4589,14 @@
                 <div class="sub" style="font-size:12px;margin:2px 0 14px 0;color:#64748b;">From this share a campaign shows under "Near budget" on the Marketing panel, and you get one bell notice when a logged spend crosses it. Spend above the approved budget is always refused.</div>
                 <label class="chk" style="font-weight:600;display:block;"><input type="checkbox" id="orDealer"> Dealers register new enquiries only while their agreement is valid, and only for their authorised products</label>
                 <div class="sub" style="font-size:12px;margin:2px 0 14px 24px;color:#64748b;">Uses the agreement end date and authorised products on each dealership (Dealers). Off: the portal only suggests the products and nothing is checked.</div>
+                <label class="chk" style="font-weight:600;display:block;"><input type="checkbox" id="orSeNext"> Show Sales Engineers the guided "Next step" in the customer window</label>
+                <div class="sub" style="font-size:12px;margin:2px 0 14px 24px;color:#64748b;">On (recommended): every customer window starts with what happened last, what to do now (one button that opens the right form), what the CRM does by itself, who is responsible and when it is due. Off: the window opens without it. Nothing else changes.</div>
+                <label class="chk" style="font-weight:600;display:block;"><input type="checkbox" id="orSePlan"> Plan each Sales Engineer's day automatically</label>
+                <div class="sub" style="font-size:12px;margin:2px 0 14px 24px;color:#64748b;">On (recommended): My Day shows the day's work in order and with times, "Start calling" follows it, unfinished work comes first on the next working day, and the day's summary is made at check-out. Due dates never change. Off: My Day shows only the work queue and no summary is made.</div>
+                <label class="chk" style="font-weight:600;display:block;"><input type="checkbox" id="orSeMgr"> Managers may put a customer first for a Sales Engineer</label>
+                <div class="sub" style="font-size:12px;margin:2px 0 14px 24px;color:#64748b;">On (recommended): the State Head, Branch Head and Sales Manager can put up to 3 customers a day at the top of an engineer's plan, with a reason the engineer sees. Off: only you can. Due dates never change.</div>
+                <label style="font-size:12px;font-weight:600;display:block;">Send managers their team's day in the bell at (empty = do not send)<br><input type="time" id="orSeTeamTime" min="16:00" max="22:59" style="width:140px;margin-top:4px;"></label>
+                <div class="sub" style="font-size:12px;margin:2px 0 14px 0;color:#64748b;">One notice per working day to the State Head, Branch Head and Sales Manager, for the Sales Engineers in their own area. Inside the CRM only, no e-mail.</div>
                 <div class="sub" style="font-size:12px;margin:0 0 12px 0;color:#64748b;">Who may create AMC contracts is set per role in Setup → Users &amp; what each role can do (permission matrix: AMC Management → Create).</div>
                 <button class="btn btn-primary btn-sm" type="button" id="orSave">Save</button>
                 <div id="orMsg" role="status" style="font-size:12px;margin-top:8px;"></div>
@@ -4697,9 +4712,22 @@
                   <input id="ar_naHandoverInput" type="number" min="1" step="1">
                 </div>
                 <div class="field">
-                  <label for="ar_naCloseInput">Close as lost (not reachable) after this many unanswered calls in a row</label>
+                  <label for="ar_naCloseInput">Closure review for the State Head after this many unanswered calls in a row (nothing closes by itself)</label>
                   <input id="ar_naCloseInput" type="number" min="2" step="1">
                 </div>
+                <div class="field">
+                  <label for="ar_naRetryHoursInput">Next try when the retry ladder is off (hours, inside office hours)</label>
+                  <input id="ar_naRetryHoursInput" type="number" min="1" max="48" step="1">
+                </div>
+                <!-- 21 Dec 2026 (owner decision D9): automatic retry ladder after unanswered calls -->
+                <div class="field"><label><input id="ar_ladderOn" type="checkbox"> Retry ladder after unanswered calls (a time the customer asks for always wins)</label></div>
+                <div class="field"><label for="ar_ladderFirst">1st retry after (working hours)</label><input id="ar_ladderFirst" type="number" min="0.5" max="24" step="0.5"></div>
+                <div class="field"><label for="ar_ladderSecond">2nd retry: next working day at</label><input id="ar_ladderSecond" type="time"></div>
+                <div class="field"><label for="ar_ladderThird">3rd retry: the following working day at</label><input id="ar_ladderThird" type="time"></div>
+                <div class="field"><label for="ar_ladderEvery">Later retries every (working days)</label><input id="ar_ladderEvery" type="number" min="1" max="10" step="1"></div>
+                <div class="field"><label for="ar_ladderTimes">Later retries at (alternating, comma separated HH:MM)</label><input id="ar_ladderTimes" type="text"></div>
+                <div class="field"><label for="ar_ladderMax">Stop automatic retries after this many unanswered calls</label><input id="ar_ladderMax" type="number" min="1" max="30" step="1"></div>
+                <div class="field"><label><input id="ar_naHandoverOn" type="checkbox"> Hand the enquiry to another engineer after the hand-over number above (off = never reassigned automatically)</label></div>
                 <div class="field">
                   <label>Dialer wrap-up and lead-action form: tries before a no-connect enquiry closes as lost</label>
                   <input id="ar_maxAttemptsInput" type="text">
@@ -4782,6 +4810,8 @@
                   <input id="qfCallbackDays" type="number" min="0" max="14" step="1" aria-describedby="qfHelp"><span class="ce-muted" style="font-size:11px;">0 = the same day</span></label>
                 <label class="sub" style="font-size:12.5px;display:flex;flex-direction:column;gap:4px;">At this time
                   <input id="qfCallbackTime" type="time" min="08:00" max="20:59"></label>
+                <label class="sub" style="font-size:12.5px;display:flex;flex-direction:column;gap:4px;">Later follow-up calls (days after sending)
+                  <input id="qfLaterDays" type="text" placeholder="5, 10" inputmode="numeric" aria-describedby="qfHelp"><span class="ce-muted" style="font-size:11px;">Empty = only the first call. Stops when the customer accepts or declines.</span></label>
                 <label class="sub" style="font-size:12.5px;display:flex;flex-direction:column;gap:4px;">Remind the salesman before the quotation expires (days before)
                   <input id="qfPreExpiry" type="text" placeholder="7, 3, 1" inputmode="numeric"></label>
                 <label class="sub" style="font-size:12.5px;display:flex;flex-direction:column;gap:4px;">Remind the salesman after it expired (days after)
@@ -5049,6 +5079,10 @@
                   <div class="field">
                     <label style="font-weight:600;font-size:12px;">🗓️ Preventive Service Due (Days before visit)</label>
                     <input type="text" id="adminLadderServiceDue" value="7, 3, 1" placeholder="e.g. 7, 3, 1" style="width:100%;padding:6px 10px;border-radius:6px;border:1px solid #cbd5e1;">
+                  </div>
+                  <div class="field">
+                    <label style="font-weight:600;font-size:12px;">💳 AMC Payment Reminder (Days after the instalment's due date)</label>
+                    <input type="text" id="adminLadderAmcPayment" value="1, 7, 15" placeholder="e.g. 1, 7, 15" style="width:100%;padding:6px 10px;border-radius:6px;border:1px solid #cbd5e1;">
                   </div>
                   <div class="field">
                     <label style="font-weight:600;font-size:12px;">🏗️ Installation Due Notice (Days before install)</label>
@@ -5462,8 +5496,8 @@
         <div class="form-grid enq-grid">
           <div class="field"><label for="f_name">Customer Name <span class="enq-req" aria-hidden="true">*</span></label><input id="f_name" type="text" required maxlength="200" autocomplete="name" aria-describedby="f_name_error" placeholder="e.g. Rajesh Kumar"><small id="f_name_error" class="sub" role="alert" style="display:none;color:var(--danger);"></small></div>
           <div class="field"><label for="f_company">Company Name <span class="enq-opt">(Optional)</span></label><input id="f_company" type="text" placeholder="e.g. ABC Foods Pvt. Ltd."></div>
-          <div class="field"><label for="f_phone">Phone <span class="enq-req" aria-hidden="true">*</span></label><div class="enq-phone"><select id="f_phone_cc" aria-label="Country code"><option value="+91" selected>+91</option><option value="+971">+971</option><option value="+966">+966</option><option value="+974">+974</option><option value="+968">+968</option><option value="+965">+965</option><option value="+973">+973</option><option value="+977">+977</option><option value="+880">+880</option><option value="+94">+94</option><option value="+975">+975</option><option value="+960">+960</option><option value="+65">+65</option><option value="+60">+60</option><option value="+254">+254</option><option value="+255">+255</option><option value="+234">+234</option><option value="+27">+27</option><option value="+44">+44</option><option value="+1">+1</option><option value="+61">+61</option></select><input id="f_phone" type="text" inputmode="tel" autocomplete="tel-national" placeholder="e.g. 9845012345"></div><small class="sub enq-hint">Phone or e-mail: at least one is needed.</small></div>
-          <div class="field"><label for="f_email">Email</label><span class="enq-inp-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg><input id="f_email" type="email" autocomplete="email" maxlength="254" aria-describedby="f_email_error" placeholder="e.g. rajesh@company.com"></span><small id="f_email_error" class="sub" role="alert" style="display:none;color:var(--danger);"></small></div>
+          <div class="field"><label for="f_phone">Phone <span class="enq-opt">(or e-mail)</span></label><div class="enq-phone"><select id="f_phone_cc" aria-label="Country code"><option value="+91" selected>+91</option><option value="+971">+971</option><option value="+966">+966</option><option value="+974">+974</option><option value="+968">+968</option><option value="+965">+965</option><option value="+973">+973</option><option value="+977">+977</option><option value="+880">+880</option><option value="+94">+94</option><option value="+975">+975</option><option value="+960">+960</option><option value="+65">+65</option><option value="+60">+60</option><option value="+254">+254</option><option value="+255">+255</option><option value="+234">+234</option><option value="+27">+27</option><option value="+44">+44</option><option value="+1">+1</option><option value="+61">+61</option></select><input id="f_phone" type="text" inputmode="tel" autocomplete="tel-national" placeholder="e.g. 9845012345"></div><small class="sub enq-hint">Phone or e-mail: at least one is needed.</small></div>
+          <div class="field"><label for="f_email">Email <span class="enq-opt">(or phone)</span></label><span class="enq-inp-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg><input id="f_email" type="email" autocomplete="email" maxlength="254" aria-describedby="f_email_error" placeholder="e.g. rajesh@company.com"></span><small id="f_email_error" class="sub" role="alert" style="display:none;color:var(--danger);"></small></div>
           <div class="field"><label for="f_gst">GST Number <span class="enq-opt">(Optional)</span></label><div class="enq-gst"><span aria-hidden="true">GST</span><input id="f_gst" type="text" maxlength="15" placeholder="e.g. 29ABCDE1234F1Z5" style="text-transform:uppercase;"></div></div>
           <div class="field full" id="f_existing_lead_alert" style="display:none;background:rgba(217,82,79,0.08);border:1px solid rgba(217,82,79,0.3);border-left:4px solid var(--danger);padding:10px 14px;border-radius:4px;">
       <div style="font-weight:600;color:var(--danger);margin-bottom:4px;display:flex;align-items:center;gap:6px;">
@@ -6012,6 +6046,7 @@
           </select>
           <input type="text" id="d_file_notes" placeholder="Notes / description" style="flex:1;">
           <input type="file" id="d_file_input" style="max-width:240px;">
+          <label style="display:flex;gap:4px;align-items:center;white-space:nowrap;" title="Unticked files stay internal and never appear in the dealer portal"><input type="checkbox" id="d_file_share"> Share with dealer</label>
           <button class="btn btn-amber" id="d_file_upload_btn">Upload</button>
         </div>
       </div>
@@ -7500,8 +7535,8 @@
 <div class="overlay" id="modalWinQuote"><div class="modal wq-modal-container">
   <div class="modal-head">
     <div>
-      <h2>Convert Quotation to Order</h2>
-      <div class="sub" id="wq_quote_subtitle">Capture Customer PO &amp; Commercial Terms</div>
+      <h2>Confirm the order</h2>
+      <div class="sub" id="wq_quote_subtitle">The customer's purchase order (PO), payment terms and delivery date</div>
     </div>
     <button class="modal-close" data-close>×</button>
   </div>
@@ -7514,7 +7549,7 @@
       <div class="wq-summary-col"><strong>Machine / Item:</strong> <span id="wq_summary_item">—</span></div>
       <div class="wq-summary-col"><strong>Agreed Amount:</strong> <span id="wq_summary_amount">—</span></div>
       <div class="wq-summary-col full" id="wq_tids_badge_container" style="display:none;">
-        <span class="badge won" style="font-size:11.5px;padding:3px 8px;">✓ TIDS Attached: Technical specifications linked</span>
+        <span class="badge won" style="font-size:11.5px;padding:3px 8px;">✓ Technical details are attached</span>
       </div>
     </div>
 
@@ -7525,9 +7560,10 @@
       <div class="field"><label>Customer PO Date</label>
         <input type="date" id="wq_po_date">
       </div>
-      <div class="field"><label>Commercial / Payment Terms</label>
+      <div class="field"><label>Payment Terms</label>
         <select id="wq_payment_terms_preset" onchange="onWinQuotePaymentTermsChange(this.value)">
-          <option value="30% Advance, 70% Before Dispatch" selected>30% Advance, 70% Before Dispatch</option>
+          <option value="" id="wq_payment_terms_agreed" selected>As on the quotation</option>
+          <option value="30% Advance, 70% Before Dispatch">30% Advance, 70% Before Dispatch</option>
           <option value="50% Advance, 40% Against PI, 10% Commissioning">50% Advance, 40% Against PI, 10% Commissioning</option>
           <option value="100% Advance Against Proforma">100% Advance Against Proforma</option>
           <option value="20% Advance, 80% LC at Sight">20% Advance, 80% LC at Sight</option>
@@ -7545,9 +7581,7 @@
     </div>
 
     <div class="wq-handoff-notice" style="margin-top:14px;background:#f0f9ff;border:1px solid #bae6fd;border-radius:8px;padding:10px 14px;font-size:12px;color:#0369a1;line-height:1.5;">
-      <strong>ℹ️ Production Gating Hand-Off:</strong>
-      Converting this accepted quotation creates an official Order at stage <strong>Order Received</strong>.
-      The workflow will immediately link into <strong>Stage 6A: Post-Order Technical Approval &amp; Engineering Freeze</strong>. Production release will remain strictly locked until all 7 engineering approval stages are completed.
+      <strong>What happens next:</strong> the order is created and the technical team checks the machine details. Production starts only after their approval. You can follow it under Orders.
     </div>
   </div>
   <div class="modal-foot">
@@ -8537,9 +8571,10 @@
 
 <div class="toast-wrap" id="toastWrap"></div>
 <script src="/js/permissions.js?v=1"></script>
-<script src="/js/app.js?v=2.11.61"></script>
+<script src="/js/change-reason.js?v=1.0.0"></script>
+<script src="/js/app.js?v=2.11.85"></script>
 <script src="/js/panels-config.js"></script>
-<script src="/js/panel-entry.js?v=1.1.0"></script>
+<script src="/js/panel-entry.js?v=1.1.1"></script>
 <script src="/js/commercial-exceptions-ui.js?v=1.0.2"></script>
 <script src="/js/sa-analytics-ui.js?v=1.0.1"></script>
 <script src="/js/sa-today-ui.js?v=1.2.7"></script>
@@ -8548,82 +8583,89 @@
 <script src="/js/maintenance-ui.js?v=1.0.0"></script>
 <script src="/js/sales-sheet-ui.js?v=1.0.3"></script>
 <script src="/js/pipeline-control-ui.js?v=1.1.3"></script>
-<script src="/js/sh-enquiry-view-ui.js?v=1.0.0"></script>
+<script src="/js/sh-enquiry-view-ui.js?v=1.0.1"></script>
 <script src="/js/attendance-calendar-ui.js?v=1.0.0"></script>
-<script src="/js/role-actions-ui.js?v=1.2.4"></script>
-<script src="/js/team-tracker-ui.js?v=1.0.4"></script>
+<script src="/js/role-actions-ui.js?v=1.2.5"></script>
+<script src="/js/team-tracker-ui.js?v=1.0.5"></script>
 <script src="/js/state-head-ui.js?v=perm1"></script>
-<script src="/js/sh-dashboard-ui.js?v=1.0.10"></script>
-<script src="/js/sm-ui.js?v=1.0.1"></script>
-<script src="/js/svm-ui.js?v=1.0.2"></script>
-<script src="/js/scd-ui.js?v=1.1.0"></script>
-<script src="/js/acd-ui.js?v=1.1.0"></script>
-<script src="/js/fin-ui.js?v=1.1.2"></script>
+<script src="/js/sh-dashboard-ui.js?v=1.0.11"></script>
+<script src="/js/sm-ui.js?v=1.0.1a"></script>
+<script src="/js/svm-ui.js?v=svm-rn1"></script>
+<script src="/js/scd-ui.js?v=1.2.4"></script>
+<script src="/js/acd-ui.js?v=acd-rn1"></script>
+<script src="/js/fin-ui.js?v=1.1.7"></script>
 <script src="/js/hr-ui.js?v=1.1.5"></script>
-<script src="/js/sh-enquiries-ui.js?v=dec4b"></script>
-<script src="/js/sh-nav-ui.js?v=2.8.5"></script>
+<script src="/js/sh-enquiries-ui.js?v=dec4bb1"></script>
+<script src="/js/sh-nav-ui.js?v=2.8.13"></script>
 <script src="/js/sa-mobile-menu.js?v=1.1.3"></script>
 <script src="/js/list-tools-ui.js?v=1.1.0"></script>
-<script src="/js/se-today-ui.js?v=1.0.5"></script>
-<script src="/js/se-myday-ui.js?v=1.5.9"></script>
+<script src="/js/se-today-ui.js?v=1.0.7"></script>
+<script src="/js/se-myday-ui.js?v=1.6.2"></script>
 <script src="/js/quote-revise-ui.js?v=1.0.0"></script>
 <script src="/js/supervision-inbox-ui.js?v=1.0.0"></script>
 <script src="/js/sh-quotations-ui.js?v=dec4a"></script>
 <script src="/js/sh-tracker-ui.js?v=1.0.1"></script>
-<script src="/js/sh-lists-ui.js?v=dec12a"></script>
+<script src="/js/sh-lists-ui.js?v=dec21a"></script>
 <script src="/js/sh-readonly-ui.js?v=2"></script>
-<script src="/js/desk-ui.js?v=1.4.3"></script>
-<script src="/js/first-contact-ui.js?v=1.0.2"></script>
-<script src="/js/three-panel-ui.js?v=1.0.11"></script>
+<script src="/js/dropdown-lists-ui.js?v=1.0.2"></script>
+<script src="/js/it-health-report-ui.js?v=1.0.0"></script>
+<script src="/js/desk-ui.js?v=1.4.7"></script>
+<script src="/js/first-contact-ui.js?v=1.0.8"></script>
+<script src="/js/three-panel-ui.js?v=1.0.17"></script>
 <script src="/js/pur-panel-ui.js?v=1.0.5"></script>
-<script src="/js/prd-panel-ui.js?v=1.0.2"></script>
+<script src="/js/prd-panel-ui.js?v=1.1.0"></script>
 <script src="/js/mkt-workspace-ui.js?v=1.0.3"></script>
-<script src="/js/inside-sales-presence.js?v=1.0.0"></script>
+<script src="/js/inside-sales-presence.js?v=1.0.1"></script>
 <script src="/js/acct-ui.js?v=1.3.2"></script>
 <script src="/js/acct-books-ui.js?v=1.2.0"></script>
 <script src="/js/payment-rules-ui.js?v=1.0.0"></script>
-<script src="/js/ops-rules-ui.js?v=1.0.2"></script>
-<script src="/js/prod-ui.js?v=2.0.0"></script>
+<script src="/js/ops-rules-ui.js?v=1.0.4a"></script>
+<script src="/js/prod-ui.js?v=2.1.0"></script>
 <script src="/js/prod-setup-ui.js?v=1.1.0"></script>
 <script src="/js/pur-ui.js?v=2.0.0"></script>
-<script src="/js/dealer-ui.js?v=3.3.0"></script>
-<script src="/js/dealer-admin-ui.js?v=1.3.1"></script>
-<script src="/js/superadmin-ui.js?v=1.0.0"></script>
+<script src="/js/dealer-ui.js?v=3.4.1"></script>
+<script src="/js/dealer-admin-ui.js?v=1.4.3"></script>
 <script src="/js/admin-control-centre-ui.js?v=1.0.4"></script>
-<script src="/js/sa-console-ui.js?v=1.8.1"></script>
-<script src="/js/service-panel-ui.js?v=acd1"></script>
+<script src="/js/sa-console-ui.js?v=1.10.4"></script>
+<script src="/js/service-panel-ui.js?v=acd6"></script>
 <script src="/js/marketing-collab-ui.js?v=1.0.0"></script>
-<script src="/js/marketing-panel-ui.js?v=fb16"></script>
+<script src="/js/marketing-panel-ui.js?v=fb16a"></script>
 <script src="/js/marketing-extras-ui.js?v=1.0.1"></script>
-<script src="/js/it-admin.js?v=1.1.1"></script>
+<script src="/js/it-admin.js?v=1.1.7"></script>
+<script src="/js/it-inside-sales-ui.js?v=1.0.0"></script>
 <script src="/js/requirement-ui.js?v=quote-ready2"></script>
-<script src="/js/se-quick-ui.js?v=ws11"></script>
-<script src="/js/se-enquiry-form.js?v=1.1.0"></script>
+<script src="/js/resource-library-ui.js?v=1.0.3"></script>
+<script src="/js/demos-ui.js?v=1.0.0"></script>
+<script src="/js/resource-assets-ui.js?v=1.0.0"></script>
+<script src="/js/se-quick-ui.js?v=dp6"></script>
+<script src="/js/se-enquiry-form.js?v=1.1.0b2"></script>
 <script src="/js/price-requests-ui.js?v=1.0.1"></script>
 <script src="/js/spare-discounts-ui.js?v=1.0.2"></script>
 <script src="/js/payments-ui.js?v=1.0.2"></script>
 <script src="/js/customer-po-ui.js?v=dec4"></script>
 <script src="/js/expense-advances-ui.js?v=1.1.1"></script>
 <script src="/js/incentive-payroll-ui.js?v=1"></script>
-<script src="/js/se-service-dashboard.js?v=6"></script>
+<script src="/js/se-service-dashboard.js?v=8"></script>
 <script src="/js/attendance-panels.js?v=3"></script>
 <script src="/js/nearby-ui.js?v=1.0.1"></script>
-<script src="/js/amc-spares-ui.js?v=req1"></script>
+<script src="/js/amc-spares-ui.js?v=req5"></script>
 <script src="/js/clock-picker.js?v=1.0.4"></script>
-<script src="/js/se-machine-ui.js?v=dd7"></script>
+<script src="/js/se-machine-ui.js?v=dd7b2"></script>
 <script src="/js/saved-views-ui.js?v=1.0.4"></script>
 <script src="/js/enquiries-page-ui.js?v=1.0.0"></script>
-<script src="/js/enquiry-form-ui.js?v=1.0.4"></script>
-<script src="/js/se-workflow-ui.js?v=1.4.2"></script>
-<script src="/js/generator-ui.js?v=quote-ready1"></script>
-<script src="/js/se-home-ui.js?v=1.0.6"></script>
-<script src="/js/se-flow-ui.js?v=1.0.3"></script>
-<script src="/js/se-calls-ui.js?v=1.1.2"></script>
+<script src="/js/enquiry-form-ui.js?v=1.0.5"></script>
+<script src="/js/se-workflow-ui.js?v=1.5.2"></script>
+<script src="/js/generator-ui.js?v=quote-ready2b1-rl1"></script>
+<script src="/js/se-home-ui.js?v=1.0.7"></script>
+<script src="/js/se-day-plan-ui.js?v=1.1.0"></script>
+<script src="/js/se-control-ui.js?v=1.0.0"></script>
+<script src="/js/se-flow-ui.js?v=1.2.0"></script>
+<script src="/js/se-calls-ui.js?v=1.3.0"></script>
 <script src="/js/quote-letterhead-ui.js?v=sdr5"></script>
-<script src="/js/customer-message-ui.js?v=1.1.1"></script>
+<script src="/js/customer-message-ui.js?v=1.1.1b1"></script>
 <script src="/js/lead-scoring-ui.js?v=1.0.0"></script>
 <script src="/js/security-ui.js?v=1.0.2"></script>
-<script src="/js/live-location-ui.js?v=1.1.0"></script>
+<script src="/js/live-location-ui.js?v=1.2.1"></script>
 <script src="/js/premium-ui.js?v=1.6.0"></script>
 <script src="/js/sales-opportunity-panel-ui.js?v=1.0.3"></script>
 <script src="/js/boot-ready.js?v=1.0.0"></script>

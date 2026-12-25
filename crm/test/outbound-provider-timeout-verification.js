@@ -1,5 +1,10 @@
 'use strict';
 
+// 20 Dec 2026: throwaway database; the code under test saves to or reads from the CRM database.
+const tb = require('./_bootstrap');
+tb.setup({ name: 'outbound-provider-timeout', isolate: true });
+tb.initIsolatedDb();
+
 const nodemailerPath = require.resolve('nodemailer');
 let smtpOptions;
 let mailShouldFail = false;

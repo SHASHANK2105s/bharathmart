@@ -211,7 +211,9 @@ async function run() {
   const sweep = require('../services/service-coordinator-panel').runCoordinatorSweep;
   const a = sweep(); const before = db.prepare('SELECT COUNT(*) n FROM notifications WHERE user_id = ?').get(SUP2).n;
   const b = sweep(); const after = db.prepare('SELECT COUNT(*) n FROM notifications WHERE user_id = ?').get(SUP2).n;
-  check('hourly sweep tells the other coordinator about new complaints, once', a.sent > 0 && notes(SUP2, `New complaint: ${id4}`) === 1 && before === after && b.sent === 0, `${a.sent}/${b.sent}/${before}/${after}`);
+  // 20 Dec 2026: the notice about a new complaint goes out when it is registered, not an hour later; the job repeats nothing.
+  const toldNew = db.prepare('SELECT COUNT(*) n FROM notifications WHERE user_id = ? AND title LIKE ?').get(SUP2, `%${id4}%`).n;
+  check('the other coordinator is told about a new complaint once; the hourly job sends nothing twice', toldNew === 1 && before === after && b.sent === 0, `${a.sent}/${b.sent}/${before}/${after}/${toldNew}`);
 }
 
 run().catch((e) => { check('harness execution', false, e.stack || e.message); })

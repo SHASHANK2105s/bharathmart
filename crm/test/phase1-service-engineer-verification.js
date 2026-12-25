@@ -12,8 +12,10 @@
 const http = require('http');
 const assert = require('assert');
 
-const PORT = 5000;
-const BASE_URL = `http://localhost:${PORT}`;
+// 20 Dec 2026: own throwaway database and server (it used to write to the development server on port 5000).
+const fixture = require('./_service-engineer-fixture')('phase1-service-engineer');
+const ENGINEER_ID = fixture.engineerId;
+let BASE_URL = '';
 
 function request(method, path, body = null, cookie = null) {
   return new Promise((resolve, reject) => {
@@ -45,6 +47,7 @@ async function login(email, password) {
 }
 
 async function runTests() {
+  BASE_URL = await fixture.start();
   console.log('================================================================');
   console.log('TECHNOPAC CRM — SERVICE ENGINEER PHASE 1 VERIFICATION SUITE');
   console.log('================================================================\n');
@@ -154,7 +157,7 @@ async function runTests() {
     const res = await request('POST', '/api/service-complaints', payload, seCookie);
     assert.strictEqual(res.status, 201, `Failed to create complaint: ${JSON.stringify(res.body)}`);
     assert.strictEqual(res.body.status, 'assigned', 'Should be directly assigned');
-    assert.strictEqual(res.body.owner_id, 20, 'Should be assigned directly to logging engineer');
+    assert.strictEqual(res.body.owner_id, ENGINEER_ID, 'Should be assigned directly to logging engineer');
     assert.strictEqual(res.body.machine_id, 'MCH-0001', 'Should link machine_id');
     createdComplaintId = res.body.id;
   });
@@ -209,7 +212,7 @@ async function runTests() {
   }
 }
 
-runTests().catch(err => {
+runTests().then(() => process.exit(0)).catch(err => {
   console.error('Test suite error:', err);
   process.exit(1);
 });

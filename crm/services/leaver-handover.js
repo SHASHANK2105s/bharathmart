@@ -1,8 +1,8 @@
 'use strict';
 /**
  * Leaver hand-over (owner plan item 8, 4 Nov 2026). When a user is deactivated or suspended:
- *   - their open enquiries move to their reporting manager when that manager is active and can own enquiries,
- *     otherwise to the unassigned queue (owner cleared), which the Super Admin and State Head see and reassign;
+ *   - their open enquiries move to an eligible Sales Engineer (verified coverage, lowest workload; 10 Dec 2026 rule),
+ *     otherwise to the unassigned queue (owner cleared) with a no-eligible-engineer notice, for the authorised person;
  *   - their open follow-up tasks follow the enquiry;
  *   - every session and trusted browser of the user ends at once.
  * Every moved enquiry is recorded in the audit log with the old and new owner.

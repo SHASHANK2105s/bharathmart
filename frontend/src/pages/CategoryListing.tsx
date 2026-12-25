@@ -2,17 +2,17 @@ import { useEffect, useMemo, useState } from "react";
 import { useParams, useSearchParams, Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Search, SlidersHorizontal, RotateCcw, Zap, Shield, Cpu, Sparkles, GitCompare } from "lucide-react";
-import { api } from "../api/client";
 import { Category, Product } from "../types";
 import ProductCard from "../components/ProductCard";
 import Breadcrumb from "../components/Breadcrumb";
 import MachineWizard from "../components/MachineWizard";
 import { useSelectedCity } from "../components/LocationSelector";
 import { computeBestsellerThresholds } from "../utils/productBadges";
-import { MACHINERY_CATEGORIES, TECHNOPAC_PRODUCTS, MachineryProduct } from "../data/technopacData";
+import { MACHINERY_CATEGORIES, MachineryProduct } from "../data/technopacCompany";
 import { useSeo } from "../utils/useSeo";
 import { CommerceBackground } from "../components/backgrounds/MarketplaceBackgrounds";
 import { CardGridSkeleton } from "../components/ui";
+import { buildSwrKey, coalescedGet, readSwr, writeSwr } from "../utils/swrCache";
 
 // Helper to convert Technopac machinery record into full typed Product with rich specs
 function mapMachineryToProduct(m: MachineryProduct): Product {
@@ -117,20 +117,20 @@ export default function CategoryListing() {
       });
       return;
     }
-    api
-      .get(`/categories/${slug}`)
-      .then((res) => setCategory(res.data))
-      .catch(() => {
-        const match = MACHINERY_CATEGORIES.find((c) => c.slug === slug);
-        if (match) {
-          setCategory({
-            id: match.id,
-            name: match.name,
-            slug: match.slug,
-            imageUrl: match.imageUrl,
-          });
-        }
+    const localMatch = MACHINERY_CATEGORIES.find((c) => c.slug === slug);
+    if (localMatch) {
+      setCategory({
+        id: localMatch.id,
+        name: localMatch.name,
+        slug: localMatch.slug,
+        imageUrl: localMatch.imageUrl,
       });
+    }
+    const cachedCat = readSwr<Category>(`/categories/${slug}`);
+    if (cachedCat) setCategory(cachedCat);
+    coalescedGet<Category>(`/categories/${slug}`, undefined, { timeoutMs: 4500 })
+      .then((cat) => setCategory(cat))
+      .catch(() => undefined);
   }, [slug]);
 
   useEffect(() => {
@@ -146,7 +146,7 @@ export default function CategoryListing() {
 
   useEffect(() => {
     let cancelled = false;
-    setLoadingProducts(true);
+    const isTest = import.meta.env.MODE === "test";
     const params: Record<string, string> = {
       paginated: "1",
       page: String(page),
@@ -164,45 +164,96 @@ export default function CategoryListing() {
     if (brandFilter.trim()) params.brand = brandFilter.trim();
     if (inStockOnly) params.inStock = "1";
 
-    api
-      .get("/products", { params })
-      .then((res) => {
+    const swrKey = buildSwrKey("/products", params);
+    const cached = readSwr<{ items?: Product[]; totalPages?: number; total?: number } | Product[]>(swrKey);
+    let settled = false;
+
+    async function loadFallback(forceOnlyIfStillEmpty = false) {
+      try {
+        const { TECHNOPAC_PRODUCTS } = await import("../data/technopacData");
+        if (cancelled || (forceOnlyIfStillEmpty && settled)) return;
+        const filtered = TECHNOPAC_PRODUCTS.filter(
+          (m) => !slug || slug === "all" || slug === "machinery" || slug === "packaging" || m.categorySlug === slug,
+        );
+        const pageSize = 24;
+        const tp = Math.max(1, Math.ceil(filtered.length / pageSize));
+        const safePage = Math.min(page, tp);
+        const slice = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+        setTotalPages(tp);
+        setTotalItems(filtered.length);
+        setProducts(slice.map(mapMachineryToProduct));
+        setLoadingProducts(false);
+      } catch {
+        if (!cancelled) setLoadingProducts(false);
+      }
+    }
+
+    if (cached) {
+      const cList = Array.isArray(cached) ? cached : cached.items || [];
+      if (cList.length > 0) {
+        setProducts(cList);
+        setTotalPages(Array.isArray(cached) ? 1 : cached.totalPages || 1);
+        setTotalItems(Array.isArray(cached) ? cList.length : cached.total || cList.length);
+        setLoadingProducts(false);
+        settled = true;
+      }
+    } else {
+      setLoadingProducts(true);
+    }
+
+    // Never freeze the screen on grey skeletons if the upstream API is sleeping/slow on initial cold visit
+    const fallbackTimer =
+      !isTest && !cached && !minPrice && !maxPrice && !minMoq && !maxMoq && !minRating && !brandFilter.trim() && !inStockOnly
+        ? window.setTimeout(() => {
+            if (!settled) loadFallback(true);
+          }, 700)
+        : undefined;
+
+    coalescedGet<{ items?: Product[]; totalPages?: number; total?: number } | Product[]>("/products", params, {
+      timeoutMs: 4500,
+    })
+      .then(async (data) => {
         if (cancelled) return;
-        const list: Product[] = Array.isArray(res.data) ? res.data : res.data?.items || [];
-        const tp = Array.isArray(res.data) ? 1 : res.data?.totalPages || 1;
-        const tot = Array.isArray(res.data) ? list.length : res.data?.total || list.length;
+        settled = true;
+        if (fallbackTimer) window.clearTimeout(fallbackTimer);
+        const list: Product[] = Array.isArray(data) ? data : data?.items || [];
+        const tp = Array.isArray(data) ? 1 : data?.totalPages || 1;
+        const tot = Array.isArray(data) ? list.length : data?.total || list.length;
         setTotalPages(tp);
         setTotalItems(tot);
         if (list.length > 0 || page > 1 || !!accountMode || !!minPrice || !!maxPrice || !!minMoq || !!maxMoq || !!minRating || !!brandFilter.trim() || inStockOnly) {
-          const enriched = list.map((p: Product) => {
-            const rawMatch = TECHNOPAC_PRODUCTS.find((m) => m.id === p.id);
-            if (rawMatch && (!p.specs || Object.keys(p.specs).length === 0)) {
-              return mapMachineryToProduct(rawMatch);
-            }
-            return p;
-          });
-          setProducts(enriched);
+          const needsEnrich = list.some((p) => !p.specs || Object.keys(p.specs).length === 0);
+          let enriched = list;
+          if (needsEnrich) {
+            const { TECHNOPAC_PRODUCTS } = await import("../data/technopacData").catch(() => ({ TECHNOPAC_PRODUCTS: [] as MachineryProduct[] }));
+            enriched = list.map((p: Product) => {
+              if (!p.specs || Object.keys(p.specs).length === 0) {
+                const rawMatch = TECHNOPAC_PRODUCTS.find((m) => m.id === p.id);
+                if (rawMatch) return mapMachineryToProduct(rawMatch);
+              }
+              return p;
+            });
+          }
+          if (!cancelled) {
+            setProducts(enriched);
+            writeSwr(swrKey, Array.isArray(data) ? enriched : { ...data, items: enriched });
+          }
         } else {
-          loadFallback();
+          await loadFallback(false);
         }
       })
       .catch(() => {
-        if (!cancelled) loadFallback();
+        settled = true;
+        if (fallbackTimer) window.clearTimeout(fallbackTimer);
+        if (!cancelled && products.length === 0) loadFallback(false);
       })
       .finally(() => {
         if (!cancelled) setLoadingProducts(false);
       });
 
-    function loadFallback() {
-      const filtered = TECHNOPAC_PRODUCTS.filter(
-        (m) => !slug || slug === "all" || slug === "machinery" || slug === "packaging" || m.categorySlug === slug
-      );
-      setTotalPages(1);
-      setTotalItems(filtered.length);
-      setProducts(filtered.map(mapMachineryToProduct));
-    }
     return () => {
       cancelled = true;
+      if (fallbackTimer) window.clearTimeout(fallbackTimer);
     };
   }, [slug, sort, accountMode, selectedCity, minPrice, maxPrice, minMoq, maxMoq, minRating, brandFilter, inStockOnly, page]);
 
@@ -336,7 +387,7 @@ export default function CategoryListing() {
               {category?.name || "Machinery & Product Catalog"}
             </h1>
             <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
-              Showing {filteredProducts.length} of {products.length} verified listings ready for ordering or bulk RFQ.
+              Showing {filteredProducts.length} of {totalItems || products.length} verified listings ready for ordering or bulk RFQ.
             </p>
           </div>
 

@@ -18,23 +18,52 @@ export default function FrequentlyBoughtTogether({ currentProduct }: FrequentlyB
   const addToCart = useCartStore((state) => state.add);
 
   useEffect(() => {
-    // Fetch 2 complementary products from the same category
-    if (!currentProduct.categoryId) return;
-    api
-      .get<Product[] | { products?: Product[]; items?: Product[] }>(
-        `/products?category=${currentProduct.category?.slug || ""}&hasImage=1&limit=8`
-      )
-      .then((res) => {
-        const list = Array.isArray(res.data)
-          ? res.data
-          : res.data?.items || res.data?.products || [];
-        const others = list
-          .filter((p) => p.id !== currentProduct.id && effectivePrice(p) > 0)
-          .slice(0, 2);
-        setBundleItems(others);
-        setSelectedIds([currentProduct.id, ...others.map((p) => p.id)]);
-      })
-      .catch(() => undefined);
+    // Prefer linked ecosystem bundle components / compatible spares / accessories; fall back to same category
+    let active = true;
+    async function loadSuggested() {
+      try {
+        const ecoRes = await api.get<{
+          bundleComponents?: Array<{ relatedProduct?: Product }>;
+          compatibleSpares?: Array<{ relatedProduct?: Product }>;
+          accessories?: Array<{ relatedProduct?: Product }>;
+        }>(`/commerce/products/${currentProduct.id}/ecosystem`);
+        if (!active) return;
+        const ecoItems = [
+          ...(ecoRes.data?.bundleComponents || []).map((b) => b.relatedProduct),
+          ...(ecoRes.data?.compatibleSpares || []).map((s) => s.relatedProduct),
+          ...(ecoRes.data?.accessories || []).map((a) => a.relatedProduct),
+        ].filter((p): p is Product => Boolean(p && p.id !== currentProduct.id && effectivePrice(p) > 0));
+        if (ecoItems.length > 0) {
+          const picked = ecoItems.slice(0, 3);
+          setBundleItems(picked);
+          setSelectedIds([currentProduct.id, ...picked.map((p) => p.id)]);
+          return;
+        }
+      } catch {
+        // Fallback below
+      }
+      if (!currentProduct.categoryId) return;
+      api
+        .get<Product[] | { products?: Product[]; items?: Product[] }>(
+          `/products?category=${currentProduct.category?.slug || ""}&hasImage=1&limit=8`
+        )
+        .then((res) => {
+          if (!active) return;
+          const list = Array.isArray(res.data)
+            ? res.data
+            : res.data?.items || res.data?.products || [];
+          const others = list
+            .filter((p) => p.id !== currentProduct.id && effectivePrice(p) > 0)
+            .slice(0, 2);
+          setBundleItems(others);
+          setSelectedIds([currentProduct.id, ...others.map((p) => p.id)]);
+        })
+        .catch(() => undefined);
+    }
+    loadSuggested();
+    return () => {
+      active = false;
+    };
   }, [currentProduct.id, currentProduct.categoryId, currentProduct.category?.slug]);
 
   if (bundleItems.length === 0) return null;

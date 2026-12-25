@@ -196,12 +196,14 @@ router.get("/autocomplete", async (req, res, next) => {
     const { normalized } = expandMultilingualQuery(rawQ);
     const searchTerm = normalized || rawQ;
 
-    let [products, brandRows, categories] = await Promise.all([
+    let [products, brandRows, categories, services, suppliers] = await Promise.all([
       prisma.product.findMany({
         where: {
           status: "ACTIVE",
           OR: [
             { name: { contains: searchTerm, mode: "insensitive" } },
+            { sku: { contains: searchTerm, mode: "insensitive" } },
+            { barcode: { contains: searchTerm, mode: "insensitive" } },
             ...(searchTerm !== rawQ ? [{ name: { contains: rawQ, mode: "insensitive" as const } }] : []),
           ],
         },
@@ -220,6 +222,29 @@ router.get("/autocomplete", async (req, res, next) => {
         where: { name: { contains: searchTerm, mode: "insensitive" } },
         select: { id: true, name: true, slug: true },
         take: AUTOCOMPLETE_CATEGORY_LIMIT,
+      }),
+      prisma.serviceListing.findMany({
+        where: {
+          status: "ACTIVE",
+          OR: [
+            { title: { contains: searchTerm, mode: "insensitive" } },
+            { description: { contains: searchTerm, mode: "insensitive" } },
+          ],
+        },
+        select: { id: true, title: true, slug: true, pricingModel: true },
+        orderBy: { views: "desc" },
+        take: 4,
+      }),
+      prisma.sellerProfile.findMany({
+        where: {
+          status: "APPROVED",
+          OR: [
+            { companyName: { contains: searchTerm, mode: "insensitive" } },
+            { city: { contains: searchTerm, mode: "insensitive" } },
+          ],
+        },
+        select: { id: true, companyName: true, city: true, verificationStatus: true },
+        take: 4,
       }),
     ]);
 
@@ -252,6 +277,8 @@ router.get("/autocomplete", async (req, res, next) => {
         .filter((r: (typeof brandRows)[number]) => r.brand)
         .map((r: (typeof brandRows)[number]) => r.brand as string),
       categories,
+      services,
+      suppliers,
       suggestedQuery,
       detectedCategory,
     });

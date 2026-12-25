@@ -1,0 +1,53 @@
+/* Product Resource Library (19 Dec 2026): customer window block + Company & Product Resources admin screen. */
+.rlib h3 { margin: 0 0 4px; }
+.rl-block { border-top: 1px solid var(--border, #e3e7ef); padding: 10px 0 4px; }
+.rl-block h4 { margin: 0 0 6px; font-size: 14px; }
+.rl-list, .rl-hist, .rl-vids { list-style: none; margin: 0; padding: 0; }
+.rl-item { border: 1px solid var(--border, #e3e7ef); border-radius: 8px; padding: 8px 10px; margin: 0 0 8px; background: var(--card, #fff); }
+.rl-item-main small { color: var(--muted, #5b6472); }
+.rl-item-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.rl-why { font-size: 12.5px; color: var(--muted, #5b6472); margin-top: 3px; }
+.rl-chip { display: inline-block; font-size: 11.5px; line-height: 1.5; padding: 0 7px; border-radius: 10px; background: #eef1f6; color: #33415c; white-space: nowrap; }
+.rl-chip.ok { background: #e6f4ea; color: #176c2f; }
+.rl-chip.warn { background: #fff4d6; color: #7a5600; }
+.rl-chip.bad { background: #fde8e8; color: #9b1c1c; }
+.rl-chip.muted { background: #f1f3f6; color: #5b6472; }
+.rl-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.rl-row select { min-width: 0; max-width: 100%; }
+.rl-search { display: flex; gap: 6px; margin-bottom: 6px; }
+.rl-search input { flex: 1; min-width: 0; }
+.rl-hist li { padding: 6px 0; border-bottom: 1px dashed var(--border, #e3e7ef); font-size: 13px; }
+.rl-share { border: 1px solid #cdd7ea; background: #f7f9fd; border-radius: 8px; padding: 8px 10px; margin-top: 8px; }
+.rl-share p { margin: 0 0 6px; }
+.rl-opt { display: block; margin: 3px 0; font-size: 13.5px; }
+.rl-opt small, .rl-fu small { color: var(--muted, #5b6472); }
+.rl-fu { display: block; margin: 8px 0 4px; font-size: 13px; }
+.rl-media { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.rl-media img { width: 84px; height: 84px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border, #e3e7ef); background: #f4f6fa; }
+.rl-file { margin-top: 6px; }
+@media (max-width: 520px) { .rl-item-acts .btn { flex: 1 1 auto; } .rl-search { flex-direction: column; } }
+
+.rla { max-width: 1200px; }
+.rla-head h2 { margin: 0 0 2px; }
+.rla-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--border, #e3e7ef); margin: 10px 0; }
+.rla-tabs button { border: 0; background: none; padding: 8px 12px; cursor: pointer; border-bottom: 2px solid transparent; font: inherit; color: inherit; }
+.rla-tabs button[aria-selected="true"] { border-bottom-color: var(--primary, #1e5eff); font-weight: 600; }
+.rla-msg { min-height: 0; margin: 0 0 8px; font-size: 13.5px; }
+.rla-msg.ok:not(:empty) { color: #176c2f; } .rla-msg.bad:not(:empty) { color: #9b1c1c; }
+.rla-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
+.rla-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 12px; }
+.rla-table th, .rla-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border, #e3e7ef); vertical-align: top; }
+.rla-val { max-width: 360px; overflow-wrap: anywhere; }
+.rla-fa .qq-link { margin-right: 8px; }
+.rla-detail { border: 1px solid var(--border, #e3e7ef); border-radius: 10px; padding: 12px; margin-top: 12px; background: var(--card, #fff); }
+.rla-prev { border: 1px solid #cdd7ea; background: #f7f9fd; border-radius: 8px; padding: 10px; margin-bottom: 10px; }
+.rla-pm ul { margin: 4px 0 8px; } .rla-skip { color: #9b1c1c; }
+.rla-card { border: 1px solid var(--border, #e3e7ef); border-radius: 10px; padding: 12px; margin-bottom: 12px; background: var(--card, #fff); }
+.rla-card label { display: inline-block; margin: 2px 12px 2px 0; }
+.rla-up { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.rla-up h4 { flex-basis: 100%; margin: 6px 0 0; }
+.rla-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.rla-tile { border: 1px solid var(--border, #e3e7ef); border-radius: 8px; padding: 8px 10px; }
+.rla-tile b { display: block; font-size: 20px; } .rla-tile span { font-size: 12.5px; color: var(--muted, #5b6472); }
+.rla-tile.ok b { color: #176c2f; } .rla-tile.warn b { color: #7a5600; } .rla-tile.bad b { color: #9b1c1c; }
+@media (max-width: 700px) { .rla-table { display: block; overflow-x: auto; } }

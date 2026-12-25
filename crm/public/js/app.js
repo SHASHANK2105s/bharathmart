@@ -121,7 +121,7 @@ let charts = {};
 // would be a one-way door: you could never call check-out/break-end to get back out of it).
 // 4 Dec 2026: the HR self-service requests (leave, attendance corrections) replace the old /hrms ones and stay exempt:
 // someone on leave today or with a missed punch must still be able to ask.
-const BLOCKED_STATUS_EXEMPT_PREFIXES = ['/auth', '/attendance', '/notifications', '/hrms', '/hr/leave', '/hr/corrections'];
+const BLOCKED_STATUS_EXEMPT_PREFIXES = ['/auth', '/attendance', '/notifications', '/hrms', '/hr/leave', '/hr/corrections', '/se-workboard/day/note']; // the note on the day summary is written after check-out
 async function api(path, opts={}){
   const method = (opts.method || 'GET').toUpperCase();
   if(method !== 'GET' && isAgentBlocked() && !BLOCKED_STATUS_EXEMPT_PREFIXES.some(p=>path.startsWith(p))){
@@ -150,7 +150,7 @@ async function api(path, opts={}){
   }
   const data = await res.json().catch(()=>({}));
   if(!res.ok){
-    const err = new Error(data.error || 'Request failed'); err.data = data; err.status = res.status;
+    const err = new Error(data.error || data.message || 'Request failed'); err.data = data; err.status = res.status;
     if(data.code === 'PASSWORD_CHANGE_REQUIRED'){ showChangePassword(); }
     if(data.code === 'ACCOUNT_DEACTIVATED'){ showLogin(); }
     // 11 Dec 2026: Inside Sales tried to work while not Active - show the work lock straight away.
@@ -159,6 +159,8 @@ async function api(path, opts={}){
   }
   // 11 Dec 2026: after sign-in or any own status / attendance change, re-check the Inside Sales work lock.
   if(typeof window.insideSalesLockRefresh === 'function' && (path.startsWith('/auth/') || (method !== 'GET' && path.startsWith('/attendance/')))){ setTimeout(()=>window.insideSalesLockRefresh(), 0); }
+  // 18 Dec 2026 (Sales Engineer Batch 4): check-in / check-out is announced once, for the day plan, the day summary and the location question.
+  if(method !== 'GET' && /^\/attendance\/(check-in|check-out|break-start|break-end|status)$/.test(path) && !(opts.body && opts.body.via === 'logout')){ setTimeout(()=>window.dispatchEvent(new CustomEvent('tp:attendance', { detail: { path, data } })), 0); }
   // A step that messaged the customer (call, quotation, visit, order, payment) says so, with one-tap WhatsApp (3 Nov 2026).
   if(data && data.customer_message && typeof window.showCustomerMessage === 'function'){ try { window.showCustomerMessage(data.customer_message); } catch(_){} }
   return data;
@@ -824,7 +826,9 @@ window.handleUnifiedCrmLogout = async function() {
     if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
     withGps(async (loc) => {
       try {
-        await api('/attendance/check-out', { method: 'POST', body: { ...(loc || {}), via: 'logout' } });
+        const out = await api('/attendance/check-out', { method: 'POST', body: { ...(loc || {}), via: 'logout' } });
+        // 19 Dec 2026 (Sales Engineer Batch 4): "Your day" is shown before the sign-out; closing it signs out.
+        if (out && out.day_summary && window.seDayPlan) { modal.style.display = 'none'; await window.seDayPlan.showDay(out.day_summary, { signOut: true }); }
         await api('/auth/logout', { method: 'POST', body: { logout_choice: 'checked_out_first' } });
         modal.style.display = 'none';
         location.reload();
@@ -1143,10 +1147,14 @@ function showApp(){
   // Tactical action buttons:
   // For Super Admin & State Head, hide "+ New Enquiry" shortcuts, phone calling panels, softphone dialer, personal presence break switcher, "+ New Quotation", and personal "To Do List".
   // Frontline sales reps and managers retain them.
-  ['newEnquiryBtn','newEnquiryBtn2','phoneCallPanelBtn','phoneCallPanelBtn2','headerDialerBtn','sldsPresencePillWrap','sldsActiveBreakPill','newQuoteBtn','sldsUtilTodo'].forEach(id=>{
+  ['newEnquiryBtn','newEnquiryBtn2','phoneCallPanelBtn','phoneCallPanelBtn2','headerDialerBtn','sldsPresencePillWrap','newQuoteBtn','sldsUtilTodo'].forEach(id=>{
     const el = document.getElementById(id);
     if(el) el.style.display = (isStateHead || isSuperAdmin) ? 'none' : '';
   });
+  // 23 Dec 2026 (Inside Sales audit DEF-IS-23): the break badge is shown only while the person is really on a break.
+  // Clearing its display here used to let the stylesheet show "On Tea Break · Resume" next to "Active" for every role.
+  { const pill = document.getElementById('sldsActiveBreakPill'); if (pill) pill.style.display = 'none'; }
+  if (!isStateHead && !isSuperAdmin && currentUser && typeof window.updatePresenceUI === 'function') window.updatePresenceUI(currentUser.availability_status || 'Active', currentUser.break_type);
   const execBadge = document.getElementById('sldsExecRoleBadge');
   if (execBadge) execBadge.style.display = isSuperAdmin ? 'inline-flex' : 'none';
   if (isSuperAdmin) {
@@ -1266,8 +1274,11 @@ let navigatingViaDrilldown = false;
   if(document.getElementById('sldsCurrentObjectTitle')){
     document.getElementById('sldsCurrentObjectTitle').textContent = titleMap[btn.dataset.view] || 'Technopac CRM';
   }
+  // 18 Dec 2026 (Batch 1, B18): a Sales Engineer who leaves My Enquiries finds the full list on the next visit, not an old filter.
+  const leavingEnquiries = isSEUser && isSwitchingView && btn.dataset.view !== 'enquiries' && document.getElementById('view-enquiries')?.classList.contains('active');
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
   document.getElementById('view-'+btn.dataset.view).classList.add('active');
+  if(leavingEnquiries && typeof window.clearAllLeadFilters === 'function') window.clearAllLeadFilters();
   if (typeof applySeWorkspaceTitles === 'function') applySeWorkspaceTitles();
   if(btn.id === 'seNavVisits' && typeof switchAttSubTab === 'function'){
     switchAttSubTab('visits');
@@ -1312,7 +1323,7 @@ async function loadMyPermissions(){
   window._myPanels = (r && r.panels) || null; // tier-guarded screens, e.g. { state_panel: false }
   // Company approval policy (20 Nov 2026): 'super_admin' = only the Super Admin gives final approvals, so other roles
   // see "Recommend" instead of Approve / Reject buttons the server would refuse. Read once per sign-in.
-  api('/approvals/policy').then((p) => { window._approvalMode = (p && p.mode) || 'super_admin'; }).catch(() => { window._approvalMode = 'super_admin'; });
+  if (itNoBusiness()) window._approvalMode = 'super_admin'; else api('/approvals/policy').then((p) => { window._approvalMode = (p && p.mode) || 'super_admin'; }).catch(() => { window._approvalMode = 'super_admin'; });
   renderMasterAccountBanner(Boolean(r && r.master_account));
   applyCallingVisibility();
   return window._myPermissions;
@@ -1360,6 +1371,10 @@ function canViewModule(perms, ...modules){
 }
 // Screens whose routes also check a tier list: the server publishes the answer (GET /settings/my-permissions panels).
 function canLoadPanel(name){ return !window._myPanels || window._myPanels[name] !== false; }
+// 19 Dec 2026 (X2): the IT Administrator works on the system, not on business records - the server refuses enquiries,
+// tasks, quotations, orders, AMC, reports and approvals to tier crm_admin (middleware/it-business-guard.js), so the page
+// does not ask for them.
+function itNoBusiness(){ return typeof currentUser !== 'undefined' && !!currentUser && currentUser.tier === 'crm_admin'; }
 // Only the calling roles place customer calls (services/calling-policy.js; the server refuses everyone else). Other
 // roles keep call history and reports but get no dialler, call buttons or call pop-ups.
 function canPlaceCalls(){
@@ -1382,9 +1397,11 @@ function quickUpdateBtn(leadId, cls){
   const ms = lead && lead.status === 'won' ? lead.money_state : null;
   if (ms === 'paid' || ms === 'due') {
     const paid = ms === 'paid';
-    return `<button type="button" class="${paid ? 'btn btn-ghost btn-sm' : (cls || 'btn btn-primary btn-sm')} quick-update-btn" data-quick-lead="${escapeHtml(leadId)}" onclick="event.stopPropagation();window.openQuickCall('${escapeHtml(leadId)}')" title="${paid ? 'Order complete and fully paid: open the customer' : 'Payment still due: record a payment or call about it'}">${paid ? 'Customer' : 'Payment call'}</button>`;
+    return `<button type="button" class="${paid ? 'btn btn-ghost btn-sm' : (cls || 'btn btn-primary btn-sm')} quick-update-btn" data-quick-lead="${escapeHtml(leadId)}" onclick="event.stopPropagation();window.openQuickCall('${escapeHtml(leadId)}')" title="${paid ? 'Order complete and fully paid: open the customer' : 'Payment still due: record a payment or call about it'}">${typeof window.seWorkspaceUser === 'function' && window.seWorkspaceUser() ? 'Open' : (paid ? 'Customer' : 'Payment call')}</button>`;
   }
-  return `<button type="button" class="${cls || 'btn btn-primary btn-sm'} quick-update-btn" data-quick-lead="${escapeHtml(leadId)}" onclick="event.stopPropagation();window.openQuickCall('${escapeHtml(leadId)}')" title="Record how the call went: interested, quotation, visit, call-back, not interested">Log call</button>`;
+  // 18 Dec 2026 (Batch 2, D1): one word for the Sales Engineer everywhere - "Open" opens the customer window (next step on top).
+  const seOpen = typeof window.seWorkspaceUser === 'function' && window.seWorkspaceUser();
+  return `<button type="button" class="${cls || 'btn btn-primary btn-sm'} quick-update-btn" data-quick-lead="${escapeHtml(leadId)}" onclick="event.stopPropagation();window.openQuickCall('${escapeHtml(leadId)}')" title="${seOpen ? 'Open the customer: the next step is shown on top' : 'Record how the call went: interested, quotation, visit, call-back, not interested'}">${seOpen ? 'Open' : 'Log call'}</button>`;
 }
 function applyCallingVisibility(){
   document.body.classList.toggle('no-calling', !canPlaceCalls());
@@ -1396,27 +1413,59 @@ function applyCallingVisibility(){
     document.head.appendChild(st);
   }
 }
-async function loadAll(){
+// When each shared list was last loaded (22 Dec 2026, performance): screens reload a list only when theirs is old.
+const listLoadedAt = {};
+// 24 Dec 2026 (NEW-IS-02): lists that could not be loaded are tried again after 8 s and 30 s, then by the normal
+// 30-second update of the screen on show; the person sees one short notice, not an endless series.
+let listRetryTimer = null; let listRetryCount = 0;
+function noteListLoadFailure(names){
+  console.warn('[loadAll] not loaded:', names.join(', '));
+  if (listRetryTimer || listRetryCount >= 2) return;
+  if (listRetryCount === 0 && typeof toast === 'function') toast('Some information could not be loaded. Trying again…');
+  const wait = listRetryCount === 0 ? 8000 : 30000; listRetryCount += 1;
+  listRetryTimer = setTimeout(async () => {
+    listRetryTimer = null;
+    try { await loadAll(names); if (typeof drawView === 'function' && typeof activeViewKey === 'function') await drawView(activeViewKey()); } catch (_) { /* the 30-second update tries again */ }
+  }, wait);
+}
+async function loadAll(only){
   const perms = await loadMyPermissions();
-  const listIf = (allowed, path) => (allowed ? api(path) : Promise.resolve([]));
+  // only: the names of the lists to reload (the 30-second refresh of the screen on show); the others keep what they have.
+  const want = (name) => !only || only.includes(name);
+  const keep = (name) => Promise.resolve(name === 'alerts' ? (cache.alerts || []) : (cache[name] || []));
+  // 24 Dec 2026 (Inside Sales acceptance audit, NEW-IS-02): one list that fails (network blip, server busy) no longer
+  // stops the whole start-up - the page used to stay unloaded with no message. That list keeps what it had, is tried
+  // again shortly, and the person is told. Signed out (401) still goes to the sign-in screen as before.
+  const failed = [];
+  const guard = (name, p) => p.catch((e) => { if (e && (e.status === 401 || /Not signed in/.test(String(e.message || '')))) throw e; failed.push(name); return keep(name); });
+  const listIf = (allowed, path, name) => (!want(name) ? keep(name) : allowed ? guard(name, api(path)) : Promise.resolve([]));
   // 12 Dec 2026: Service and AMC moved out of Inside Sales (the server refuses them with MOVED_OUT_OF_INSIDE_SALES).
   const amcMovedOut = !!currentUser && currentUser.tier === 'inside_sales' && currentUser.role !== 'admin';
+  const biz = !itNoBusiness(); // 19 Dec 2026 (X2): no business lists for the IT Administrator
   const [leads, tasks, quotations, orders, amc, visits, alerts, exportOwner] = await Promise.all([
-    api('/leads'), api('/tasks'),
-    listIf(canViewModule(perms, 'quotations'), '/quotations'),
-    listIf(canViewModule(perms, 'order_management', 'dispatch_installation'), '/orders'),
-    listIf(!amcMovedOut && canViewModule(perms, 'amc_management'), '/amc'),
-    listIf(!amcMovedOut, '/amc/visits'),
-    api('/reports/alerts').catch(() => []),
+    listIf(biz, '/leads', 'leads'), listIf(biz, '/tasks', 'tasks'),
+    listIf(biz && canViewModule(perms, 'quotations'), '/quotations', 'quotations'),
+    listIf(biz && canViewModule(perms, 'order_management', 'dispatch_installation'), '/orders', 'orders'),
+    listIf(biz && !amcMovedOut && canViewModule(perms, 'amc_management'), '/amc', 'amc'),
+    listIf(biz && !amcMovedOut, '/amc/visits', 'visits'),
+    // 18 Dec 2026: alerts need Dashboards & reports view (the server refuses others, e.g. Sales Opportunity).
+    listIf(biz && canViewModule(perms, 'dashboards_reports'), '/reports/alerts', 'alerts').catch(() => []),
     // Read once here so the Export Leads view can name who is accountable. Failure is
     // non-fatal: the view falls back to saying the queue is unowned, which is the truth
     // whenever nobody has been set.
-    api('/settings/export-owner').catch(() => null)
+    only ? Promise.resolve(null) : api('/settings/export-owner').catch(() => null)
   ]);
-  cache = { leads, tasks, quotations, orders, amc, visits, alerts: alerts || [] };
+  const fresh = { leads, tasks, quotations, orders, amc, visits, alerts: alerts || [] };
+  // A partial reload replaces only the lists it asked for, in the cache as it is NOW: a full load that finished while it
+  // was running is no longer overwritten with the older copies taken when it started (NEW-IS-02).
+  cache = only ? { ...cache, ...Object.fromEntries(Object.entries(fresh).filter(([k]) => want(k))) } : fresh;
+  const loadedNow = Date.now();
+  ['leads', 'tasks', 'quotations', 'orders', 'amc', 'visits', 'alerts'].filter(want).filter((k) => !failed.includes(k)).forEach((k) => { listLoadedAt[k] = loadedNow; });
+  if (failed.length) noteListLoadFailure(failed); else listRetryCount = 0;
+  if (only) { initialLoadComplete = true; return; }
   // Collections: open instalments on my own orders (overdue / due soon / promised). Never blocks the page.
   // Super Admin audit G1: only roles with Accounts & payments view ask for collections (others get 403 by design).
-  window._myCollections = canViewModule(perms, 'accounts_payments') ? await api('/collections/mine').catch(() => null) : null;
+  window._myCollections = biz && canViewModule(perms, 'accounts_payments') ? await api('/collections/mine').catch(() => null) : null;
   window._exportOwner = (exportOwner && exportOwner.export_owner) || null;
   initialLoadComplete = true;
   updateFacetedLeadFilterDropdowns();
@@ -1774,6 +1823,8 @@ async function renderMyWork(){
   // follow-ups and new leads into one deduplicated queue instead of showing each in its own
   // widget. Stashing replaces the former standalone "My Priority Work & SLAs" panel.
   window._myWork = w;
+  // 19 Dec 2026: a My Day list opened before this answer arrived is drawn again, so a new enquiry is never missing from it.
+  if (typeof window.renderSeMyDay === 'function' && document.getElementById('view-tasks')?.classList.contains('active')) window.renderSeMyDay();
 }
 
 async function renderDashboard(){
@@ -3386,7 +3437,8 @@ window.updatePresenceUI = function(status, breakType) {
     const bType = breakType || (raw.includes('Lunch') ? 'Lunch Break' : 'Tea Break');
     displayLabel = bType;
     dotClass = 'dot-break';
-    if (activeBreakPill) activeBreakPill.style.display = 'inline-flex';
+    // The header pill already says the break; the badge adds the one-click Resume (one status, never two different ones).
+    if (activeBreakPill) activeBreakPill.style.display = (currentUser && ['super_admin', 'state_head'].includes(currentUser.tier)) ? 'none' : 'inline-flex';
     if (breakNameEl) breakNameEl.textContent = (bType.includes('Lunch') ? '🍱 ' : '☕ ') + bType;
     if (profileSel) profileSel.value = bType.includes('Lunch') ? 'Lunch Break' : 'Tea Break';
   } else if (isMeeting) {
@@ -3409,7 +3461,8 @@ window.updatePresenceUI = function(status, breakType) {
   // 11 Dec 2026 (SE redesign §15): for a Sales Engineer calling depends on today's check-in (isAgentBlocked), so the pill
   // must not say "Active" before the check-in: it said Active while the call card asked to "become Active".
   try {
-    if (currentUser && currentUser.tier === 'sales_engineer' && attendanceTodayState && !['checked_in', 'on_break'].includes(attendanceTodayState)) {
+    // 23 Dec 2026 (DEF-IS-23): Inside Sales also works only after the day's check-in, so the same single status applies.
+    if (currentUser && ['sales_engineer', 'inside_sales'].includes(currentUser.tier) && attendanceTodayState && !['checked_in', 'on_break'].includes(attendanceTodayState)) {
       displayLabel = attendanceTodayState === 'checked_out' ? 'Checked out' : 'Not checked in';
       dotClass = 'dot-inactive';
     }
@@ -3536,6 +3589,27 @@ function contactLinks(phone, leadId){
 // Rate widget) — this is the wider "does this outcome need another rep to try" rotation set,
 // which also includes Not Interested (the phone was answered, but the deal still needs retrying).
 let NOT_CONNECTED_MAX_ATTEMPTS = 4;
+/**
+ * 18 Dec 2026 (SE corrections D4): no phone or WhatsApp link opens for a number that is with Inside Sales to verify,
+ * whichever screen the link is on. The server refuses the CRM's own calls and sends; these links leave the CRM, so they are
+ * stopped here. The list is the engineer's own enquiries (refreshed every 30 s), so it lifts itself when the number is confirmed.
+ */
+function numberHeld(phone, leadId) {
+  const ten = (p) => String(p || '').replace(/\D/g, '').slice(-10); const leads = (cache && cache.leads) || [];
+  if (leadId) { const l = leads.find((x) => String(x.id) === String(leadId)); if (l) return l.disposition === 'wrong_number'; }
+  const d = ten(phone); return d.length >= 7 && leads.some((l) => l.disposition === 'wrong_number' && ten(l.phone) === d);
+}
+window.numberHeld = numberHeld;
+const NUMBER_HELD_TEXT = 'Inside Sales is verifying this number. Calling and WhatsApp start again when it is confirmed or corrected. You can e-mail the customer meanwhile.';
+(function stopHeldNumberLinks() {
+  const phoneIn = (url) => { const m = String(url || '').match(/^(?:tel:|https:\/\/wa\.me\/)\+?(\d{7,15})/i); return m ? m[1] : ''; };
+  document.addEventListener('click', (e) => {
+    const a = e.target && e.target.closest ? e.target.closest('a[href^="tel:"], a[href^="https://wa.me/"]') : null;
+    if (a && numberHeld(phoneIn(a.getAttribute('href')))) { e.preventDefault(); e.stopPropagation(); toast(NUMBER_HELD_TEXT); }
+  }, true);
+  const open = window.open;
+  window.open = function (url) { if (numberHeld(phoneIn(url))) { toast(NUMBER_HELD_TEXT); return null; } return open.apply(window, arguments); };
+})();
 const NO_CONNECT_ROTATION_DISPOSITIONS = ['rnr','switched_off','not_reachable','busy_callback','not_interested'];
 // First-response SLA countdown — the server already breach-sweeps and reassigns leads still
 // sitting in 'assigned' past this window (routes/leads.js runSlaBreachSweep), but that clock
@@ -3719,9 +3793,18 @@ function dispositionLabel(l){
   const eng = getLeadEngagementState(l);
   return eng.label;
 }
+// 23 Dec 2026 (Inside Sales audit DEF-IS-06): the first-contact deadline is the same one the row's SLA badge uses
+// (getLeadEngagementState). The pill read a column leads do not have (sla_due_at), so it said "All on track" above a
+// row showing "Breached".
+function leadFirstContactDeadline(l){
+  return l.sla_deadline || l.sla_due_at || (l.assigned_at && l.sla_hours ? l.assigned_at + l.sla_hours * 3600000 : null);
+}
 function isLeadUrgentOrOverdue(l, now){
   if(!l.owner_id) return true; // Unassigned triage required
-  if(l.sla_due_at && l.sla_due_at <= now && !l.first_contacted_at && !['won','lost'].includes(l.status)) return true; // SLA breached
+  const open = !['won','lost'].includes(l.status);
+  const contacted = Boolean(l.first_contacted_at || l.disposition);
+  const deadline = leadFirstContactDeadline(l);
+  if(open && !contacted && (Number(l.sla_breached) === 1 || (deadline && deadline <= now))) return true; // SLA breached
   if(l.callback_at && l.callback_at <= now && !['won','lost'].includes(l.status)) return true; // Callback overdue
   return false;
 }
@@ -4065,6 +4148,15 @@ const ENQ_ICO = {
   eye: '<svg class="enq-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
   dots: '<svg class="enq-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg>'
 };
+// 18 Dec 2026 (owner): the contact status sits under the sales stage. An unanswered call leaves the stage at New and
+// shows "Attempted - awaiting response (N tries)" here; the CRM has already set the next try (routes/leads.js).
+function contactStatusChip(l) {
+  const cs = l && l.contact_status;
+  if (!cs || !['attempted', 'number_check'].includes(cs.code) || ['won', 'lost'].includes(l.status)) return '';
+  const last = cs.last_attempt_at ? ` Last try ${new Date(cs.last_attempt_at).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' })}.` : '';
+  return `<br><span class="enq-mreq contact-status-chip" data-contact-status="${escapeHtml(cs.code)}" title="${escapeHtml(`${cs.label}.${last}`)}">${escapeHtml(cs.label)}</span>`;
+}
+
 function enqLeadRow(l, o) {
   const id = escJsAttr(l.id);
   const canAssign = o.canManageLeads && (typeof window.tpCan !== 'function' || window.tpCan('lead_assignment', 'E', 'A') !== false);
@@ -4091,7 +4183,7 @@ function enqLeadRow(l, o) {
       <td class="enq-owner">${l.owner_name ? `<span class="avatar">${initials(l.owner_name)}</span><span class="enq-owner-name">${escapeHtml(l.owner_name)}</span>` : renderStatusBadge('Unassigned', { variant: 'neutral', size: 'sm' })}</td>
       <td>${Number(l.is_export) === 1 ? `<span title="Export enquiry">${renderStatusBadge('Export', { variant: 'warning', size: 'sm' })}</span>` : '<span class="sub">—</span>'}</td>
       <td>${slaBadge(l)}</td>
-      <td><span style="cursor:pointer;" onclick="openLeadActions('${id}')">${renderStatusBadge(l.status, { size: 'sm' })}</span></td>
+      <td><span style="cursor:pointer;" onclick="openLeadActions('${id}')">${renderStatusBadge(l.status, { size: 'sm' })}</span>${contactStatusChip(l)}</td>
       <td><span style="cursor:pointer;" onclick="openLeadActions('${id}')">${renderStatusBadge(o.eng.nextAction, { variant: o.nextActionVariant, size: 'sm' })}</span></td>
       <td>${callback}</td>
       <td class="sp-action-cell enq-act-cell">
@@ -4350,9 +4442,14 @@ function renderLeads(){
   // anyone peek at what's coming up.
   const scheduledCount = rows.filter(l=>l.callback_at && l.callback_at>now && !['won','lost'].includes(l.status)).length;
   // ...except when the view asked for later call-backs on purpose (Control Tower "Call-backs later today").
-  if(!showScheduled && window._activeLeadQuickFilter !== 'cb_later_today') rows = rows.filter(l=>!(l.callback_at && l.callback_at>now && !['won','lost'].includes(l.status)));
+  // ...and except in a search: a customer looked up by name or number is always found (19 Dec 2026).
+  const showLater = showScheduled || !!search;
+  if(!showLater && window._activeLeadQuickFilter !== 'cb_later_today') rows = rows.filter(l=>!(l.callback_at && l.callback_at>now && !['won','lost'].includes(l.status)));
   rows.sort((a,b)=>{ const ra=leadQueueRank(a), rb=leadQueueRank(b); return ra[0]-rb[0] || ra[1]-rb[1]; });
-  const urgentCount = rows.filter(l => isLeadUrgentOrOverdue(l, now)).length;
+  // 18 Dec 2026 (Batch 1, B6): for a Sales Engineer "late" is the same rule as My Day (overdue follow-ups, call-backs and
+  // missed first contacts), so this line never says "All on track" above a customer who is late.
+  const mySummary = currentUser && currentUser.tier === 'sales_engineer' ? lateLeadIds() : null;
+  const urgentCount = rows.filter(l => mySummary ? mySummary.has(String(l.id)) : isLeadUrgentOrOverdue(l, now)).length;
 
   // The Export Leads view gets its own toolbar strip, shown only while that filter is active,
   // so the extra controls never clutter the everyday leads list.
@@ -4390,7 +4487,7 @@ function renderLeads(){
     listHost.parentElement.insertBefore(scheduledNotice, listHost);
   }
   if (scheduledNotice) {
-    const hidden = !showScheduled ? scheduledCount : 0;
+    const hidden = !showLater ? scheduledCount : 0;
     scheduledNotice.style.display = hidden ? '' : 'none';
     scheduledNotice.innerHTML = hidden
       ? `📅 <b>${hidden} enquir${hidden === 1 ? 'y has' : 'ies have'} a callback later</b> and ${hidden === 1 ? 'is' : 'are'} hidden so this list shows what needs you now. <button type="button" class="btn btn-ghost btn-sm" onclick="const el=document.getElementById('showScheduled'); if(el){el.checked=true;el.dispatchEvent(new Event('change'));}">Show ${hidden === 1 ? 'it' : 'them'}</button>`
@@ -4399,9 +4496,9 @@ function renderLeads(){
 
   const countPill = document.getElementById('leadCountPill');
   if(countPill){
-    const scheduledText = (!showScheduled && scheduledCount)
+    const scheduledText = (!showLater && scheduledCount)
       ? ` · <span style="cursor:pointer;text-decoration:underline;font-weight:700;" onclick="const el=document.getElementById('showScheduled'); if(el){el.checked=true;el.dispatchEvent(new Event('change'));}" title="Click to reveal ${scheduledCount} scheduled call(s)">📅 ${scheduledCount} scheduled</span>`
-      : (showScheduled && scheduledCount ? ` · 📅 ${scheduledCount} scheduled (showing)` : '');
+      : (showLater && scheduledCount ? ` · 📅 ${scheduledCount} scheduled (showing)` : '');
     const n = rows.length;
     const word = `${n} ${n === 1 ? 'Enquiry' : 'Enquiries'}`;
     ['background','color','border','fontWeight','boxShadow'].forEach(k => { countPill.style[k] = ''; });
@@ -4412,7 +4509,8 @@ function renderLeads(){
     const okIco = '<svg class="enq-pill-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m7.5 12.5 3 3 6-6"/></svg>';
     const warnIco = '<svg class="enq-pill-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 7v6M12 16.5v.5"/></svg>';
     countPill.innerHTML = n === 0 ? '0 Enquiries'
-      : urgentCount > 0 ? `${warnIco}${word} · <strong>${urgentCount} urgent</strong>${scheduledText}`
+      : urgentCount > 0 ? `${warnIco}${word} · <strong>${urgentCount} ${mySummary ? 'late: call now' : 'urgent'}</strong>${scheduledText}`
+      : mySummary && mySummary.size ? `${warnIco}${word} in this list · <strong>${mySummary.size} late customer${mySummary.size === 1 ? '' : 's'}</strong> outside it${scheduledText}`
       : `${okIco}${word} · <strong>All on track</strong>${scheduledText}`;
   }
 
@@ -4558,14 +4656,14 @@ function renderLeads(){
         ? `<span title="Export enquiry">${renderStatusBadge('Export', { variant: 'warning', size: 'sm' })}</span>`
         : '<span class="sub">—</span>'}</td>
       <td>${slaBadge(l)}</td>
-      <td><span style="cursor:pointer;" onclick="openLeadActions('${l.id}')">${renderStatusBadge(l.status, { size: 'sm' })}</span>${['breached', 'urgent'].includes(eng.slaState) ? `<div class="lead-merged">${slaBadge(l)}</div>` : ''}</td>
+      <td><span style="cursor:pointer;" onclick="openLeadActions('${l.id}')">${renderStatusBadge(l.status, { size: 'sm' })}</span>${contactStatusChip(l)}${['breached', 'urgent'].includes(eng.slaState) ? `<div class="lead-merged">${slaBadge(l)}</div>` : ''}</td>
       <td><span style="cursor:pointer;" onclick="openLeadActions('${l.id}')">${renderStatusBadge(eng.nextAction, { variant: nextActionVariant, size: 'sm' })}</span>${l.callback_at ? `<div class="sub lead-merged${due ? ' is-late' : ''}">Call back ${escapeHtml(mdayDayLabel(istDateOf(l.callback_at)) + ' · ' + istTimeOf(l.callback_at))}</div>` : ''}</td>
       <td>${l.callback_at ? `<span style="cursor:pointer;" onclick="openLeadActions('${l.id}')">${renderStatusBadge(callbackText, { variant: due ? 'danger' : 'neutral', size: 'sm' })}</span>` : '—'}</td>
       <td class="sp-action-cell">
         ${canManageLeads && (typeof window.tpCan !== 'function' || window.tpCan('lead_assignment', 'E', 'A') !== false) ? `<button class="btn btn-ghost btn-sm" onclick="openReassignLeadModal('${l.id}')" title="${l.owner_name ? 'Reassign enquiry' : 'Assign enquiry'}">${!l.owner_name ? 'Assign' : 'Reassign'}</button>` : ''}
         ${canEnterTechData() && ['new', 'assigned'].includes(l.status) ? `<button class="btn btn-ghost btn-sm" onclick="openTechData('${l.id}')" title="Take the customer's technical requirement (new enquiries)">Specs</button>` : ''}
         ${quickUpdateBtn(l.id)}
-        <button class="btn btn-ghost btn-sm" onclick="openEnquiry('${l.id}')">Open</button>
+        <button class="btn btn-ghost btn-sm" onclick="openEnquiry('${l.id}')" title="The full enquiry record: all details, files and history">${typeof window.seWorkspaceUser === 'function' && window.seWorkspaceUser() ? 'Details' : 'Open'}</button>
       </td>
     </tr>`;
   }).join('');
@@ -4585,7 +4683,7 @@ function renderLeads(){
             <div class="smc-title">${escapeHtml(l.name)}</div>
             <div class="smc-sub">${escapeHtml(l.company || '—')} · <span class="id-cell">${escapeHtml(l.id)}</span></div>
           </div>
-          <div>${renderStatusBadge(l.status, { size: 'sm' })}</div>
+          <div>${renderStatusBadge(l.status, { size: 'sm' })}${contactStatusChip(l)}</div>
         </div>
         <div class="smc-row" style="margin:6px 0;">
           <div class="smc-pill"><span class="sub">Product:</span> <b>${escapeHtml(l.product || 'Standard')}</b></div>
@@ -5222,6 +5320,10 @@ document.getElementById('la_save_disposition_btn').onclick = async ()=>{
 
   const body = {disposition, remarks};
   if(callback_at) body.callback_at = callback_at;
+  if(disposition === 'not_interested'){ // 18 Dec 2026 (B4): a lost enquiry always has its real reason
+    if(remarks.length < 5){ toast('Write in the remarks why the customer is not interested. It is saved as the lost reason.', 'err'); return; }
+    body.loss_reason = remarks;
+  }
   try{
     await api('/leads/'+id+'/disposition', {method:'PATCH', body});
   }catch(e){ toast(e.message); return; }
@@ -5403,7 +5505,10 @@ function istTimeOf(ts) {
 function buildMyDayItems() {
   // One open call-back per customer (owner, 30 Oct 2026): if older data still has two open follow-ups for an enquiry,
   // only the latest one set is listed (the server closes the older one on the next schedule). Payment calls stay separate.
-  const allTasks = (cache && Array.isArray(cache.tasks)) ? cache.tasks.map((t) => ({ ...t, _kind: 'task' })) : [];
+  // 18 Dec 2026 (D3): a Sales Engineer's follow-ups left on a lost enquiry, or on one that moved to another engineer, are
+  // not their work any more (stale_reason from GET /api/tasks) - the same rule as Calls & Follow-ups.
+  const ownList = !!currentUser && ['sales_engineer', 'sales_executive'].includes(currentUser.tier);
+  const allTasks = (cache && Array.isArray(cache.tasks)) ? cache.tasks.filter((t) => !(ownList && t.stale_reason && isTaskActive(t))).map((t) => ({ ...t, _kind: 'task' })) : [];
   const latest = new Map();
   allTasks.filter((t) => isTaskActive(t) && t.lead_id && t.type !== 'Payment Follow-up Call').forEach((t) => {
     const cur = latest.get(t.lead_id); const ts = Number(t.updated_at || t.created_at) || 0;
@@ -5460,7 +5565,8 @@ function buildMyDayItems() {
   // due today or overdue), so nothing drops out between Enquiries and My Day.
   const covered2 = new Set([...tasks.filter((t) => isTaskActive(t)).map((t) => t.lead_id), ...freshLeads.map((f) => f.lead_id), ...collections.map((c) => c.lead_id)]);
   const noStep = ((cache && cache.leads) || [])
-    .filter((l) => me && String(l.owner_id) === me && !['won', 'lost'].includes(String(l.status || '').toLowerCase()) && !l.callback_at && !covered2.has(l.id))
+    .filter((l) => me && String(l.owner_id) === me && !['won', 'lost'].includes(String(l.status || '').toLowerCase()) && !l.callback_at && !covered2.has(l.id)
+      && l.disposition !== 'wrong_number') // 18 Dec 2026: waiting for Inside Sales to verify the number; nothing for the engineer to set
     .map((l) => ({
       id: 'ns-' + l.id, _kind: 'nostep', lead_id: l.id, lead_name: l.company ? `${l.name} · ${l.company}` : l.name, lead_phone: l.phone,
       type: 'No next step', notes: `${(l.status === 'quoted' ? 'Quotation sent' : 'Called')}${l.product ? ' · ' + l.product : ''} · log the call and set a follow-up`, owner_name: l.owner_name,
@@ -5504,10 +5610,22 @@ function seCallSummary() {
     first_contact_overdue: items.filter((t) => t._fcOverdue).map((t) => String(t.lead_id)).filter((k, i, a) => a.indexOf(k) === i).length };
 }
 window.seCallSummary = seCallSummary;
+/** The customers My Day counts as overdue (one rule for every screen), as a Set of enquiry ids. */
+function lateLeadIds() {
+  const today = todayISO();
+  return new Set(buildMyDayItems().filter((t) => isTaskActive(t) && t.lead_id && isMyDayOverdue(t, today)).map((t) => String(t.lead_id)));
+}
+/** "3 not included: 2 numbers being verified, 1 e-mail only" - so the due figures and "Start calling" add up on every screen. */
+function seSkippedText(reasons) {
+  const wrong = reasons.filter((r) => r === 'number to verify').length; const mail = reasons.length - wrong;
+  return reasons.length ? `${reasons.length} not included: ${[wrong ? `${wrong} number${wrong === 1 ? '' : 's'} being verified` : '', mail ? `${mail} e-mail only` : ''].filter(Boolean).join(', ')}` : '';
+}
+window.seSkippedText = seSkippedText;
 /** Calls due today = callbacks dated today + open call follow-ups ('Call', 'Follow-up Call') due today; overdue counted separately. */
 function myCallsDueTodayCount() {
-  // 13 Dec 2026 (D3): customers to call now (overdue + due today, callable), the same figure as "Start calling".
-  return seCallSummary().to_call;
+  // 18 Dec 2026 (D3): the tile says "Calls Due Today", so it shows today's calls only - the same figure as the "Calls due
+  // today" card above it. Overdue has its own figure; "Start calling" is the two together (seCallSummary().to_call).
+  return seCallSummary().due_today;
 }
 window.myCallsDueTodayCount = myCallsDueTodayCount;
 
@@ -6569,7 +6687,12 @@ window.openWinQuoteModal = async (id)=>{
   document.getElementById('wq_delivery_date').value = '';
   document.getElementById('wq_po_file').value = '';
 
-  document.getElementById('wq_payment_terms_preset').value = '30% Advance, 70% Before Dispatch';
+  // 19 Dec 2026: the order starts with what the quotation says. A fixed "30% / 70%" used to be pre-selected and was saved
+  // on the order (and in the PO acknowledgement) even when the customer had agreed something else.
+  const agreedPlan = (() => { try { const p = typeof q.payment_plan === 'string' ? JSON.parse(q.payment_plan) : q.payment_plan; return Array.isArray(p) ? p : []; } catch (_) { return []; } })();
+  document.getElementById('wq_payment_terms_agreed').textContent = agreedPlan.length
+    ? 'As agreed: ' + agreedPlan.map((p) => `${p.pct}% ${p.label}`).join(', ') : 'Standard terms printed on the quotation';
+  document.getElementById('wq_payment_terms_preset').value = '';
   document.getElementById('wq_payment_terms_custom').value = '';
   document.getElementById('wq_payment_terms_custom').style.display = 'none';
 
@@ -6932,7 +7055,7 @@ function renderOrders(){
       <td>${stageCell}${o.stage === 'Order Received' && o.advance_gate && o.advance_gate.required && !o.advance_gate.satisfied ? `<div class="order-advance-wait" title="${escapeHtml(o.advance_gate.message || '')}">⏳ Awaiting verified advance</div>` : ''}${o.stage === 'Order Received' && o.financial_clearance && o.financial_clearance.required && !o.financial_clearance.cleared ? '<div class="order-advance-wait" title="Accounts marks the payment side as cleared before Production can start">⏳ Awaiting financial clearance</div>' : ''}${metaHtml}</td>
       <td>${fmtDate(o.order_date)}</td>
       <td>${confirmationBadge}</td>
-      <td>${paymentBadge}</td>
+      <td>${currentUser && currentUser.tier === 'production' ? '<span class="muted" title="Payments are handled by Accounts">—</span>' : paymentBadge}</td>
       <td class="sp-action-cell">${renderOrderActions(o, { isSalesEngineer, canAccounts, canDispatch })}</td>
     </tr>`;
   }).join('');
@@ -9008,9 +9131,12 @@ window.executeBranchReassign = async function(engineerId, engineerName) {
         body: { owner_id: engineerId }
       });
     } else {
+      // 21 Dec 2026: a manual reassignment needs a written reason (owner rule, 18 Dec); without one the server refused it.
+      const reason = (window.prompt(`Reason for reassigning ${id} to ${engineerName} (at least 5 characters):`) || '').trim();
+      if (reason.length < 5) { toast('Not reassigned: write a reason of at least 5 characters.', 'error'); return; }
       res = await api(`/leads/${encodeURIComponent(id)}/assign`, {
         method: 'POST',
-        body: { owner_id: engineerId }
+        body: { owner_id: engineerId, reason }
       });
     }
     if (!res) {
@@ -11227,7 +11353,7 @@ async function renderDealers(){
         <div style="font-size:0.75rem; color:var(--text-muted); max-width:200px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(d.assigned_products || 'All products')}</div>
       </td>
       <td>${d.assigned_sales_rep_name ? escapeHtml(d.assigned_sales_rep_name) : '<span style="color:var(--text-muted);">Unassigned</span>'}</td>
-      <td><b>${m.total_leads || 0}</b> leads<br><small style="color:var(--text-muted);">${m.won_orders || 0} won (${m.conversion_rate || 0}%)</small></td>
+      <td><b>${m.total_leads || 0}</b> leads<br><small style="color:var(--text-muted);">${m.won_orders || 0} won</small></td>
       <td>
         <b>₹${(m.total_revenue || 0).toLocaleString('en-IN')}</b>
         <div style="font-size:0.75rem; color:var(--text-muted);">Comm: ₹${(m.commission_earned || 0).toLocaleString('en-IN')} (${d.commission_rate || 0}%)</div>
@@ -11545,6 +11671,14 @@ document.querySelectorAll('#modalDealer360 .tab-btn').forEach(btn => {
   btn.addEventListener('click', () => switchDealerTab(btn.dataset.dtab));
 });
 
+// 19 Dec 2026 (dealer audit F3): publish a dealer file to the portal, or take it back.
+async function shareDealerFile(dealerId, fileId, share) {
+  if (!confirm(share ? 'Show this file to the dealer in the dealer portal?' : 'Stop showing this file to the dealer?')) return;
+  try { await api(`/dealers/${dealerId}/files/${fileId}/share`, { method: 'POST', body: { share } }); renderDealerFiles(dealerId, await api(`/dealers/${dealerId}/files`)); toast(share ? 'Shared with the dealer' : 'The file is internal again'); }
+  catch (e) { toast(e.message || 'Could not change sharing'); }
+}
+window.shareDealerFile = shareDealerFile;
+
 function renderDealerFiles(dealerId, files) {
   const tbody = document.getElementById('d360_files_tbody');
   const empty = document.getElementById('d360_files_empty');
@@ -11552,12 +11686,13 @@ function renderDealerFiles(dealerId, files) {
     empty.style.display = 'none';
     tbody.innerHTML = files.map(f => `<tr>
       <td><b>${f.original_name}</b>${f.notes ? `<br><small style="color:var(--text-muted);">${f.notes}</small>` : ''}</td>
-      <td><span class="pill">${f.file_type}</span></td>
+      <td><span class="pill">${escapeHtml(f.file_type || '')}</span> <span class="pill" title="Files are internal unless shared">${Number(f.dealer_visible) === 1 ? 'Shared with dealer' : 'Internal'}</span></td>
       <td>${(f.file_size / 1024).toFixed(1)} KB</td>
       <td>${f.uploader_name || 'Staff'}</td>
       <td>${fmtDate(f.uploaded_at)}</td>
       <td>
         <a class="btn btn-ghost btn-sm" href="/api/dealers/${dealerId}/files/${f.id}/download" target="_blank">Download</a>
+        <button class="btn btn-ghost btn-sm" data-dshare="${f.id}" onclick="shareDealerFile('${dealerId}', ${f.id}, ${Number(f.dealer_visible) === 1 ? 'false' : 'true'})">${Number(f.dealer_visible) === 1 ? 'Stop sharing' : 'Share with dealer'}</button>
         <button class="btn btn-ghost btn-sm" style="color:var(--danger);" onclick="deleteDealerFile('${dealerId}', ${f.id})">Delete</button>
       </td>
     </tr>`).join('');
@@ -11576,6 +11711,7 @@ document.getElementById('d_file_upload_btn').onclick = async () => {
   formData.append('file', fileInput.files[0]);
   formData.append('file_type', document.getElementById('d_file_type').value);
   formData.append('notes', document.getElementById('d_file_notes').value.trim());
+  formData.append('share_with_dealer', document.getElementById('d_file_share')?.checked ? '1' : '0');
 
   try {
     const res = await fetch(`/api/dealers/${dealerId}/files`, {
@@ -13033,7 +13169,7 @@ async function renderAttendanceWidget(){
   const before = attendanceTodayState;
   attendanceTodayState = !today ? 'none' : today.status;
   renderStatusDropdown();
-  if (currentUser && currentUser.tier === 'sales_engineer' && typeof updatePresenceUI === 'function') updatePresenceUI(currentUser.availability_status || 'Active', currentUser.break_type);
+  if (currentUser && ['sales_engineer', 'inside_sales'].includes(currentUser.tier) && typeof updatePresenceUI === 'function') updatePresenceUI(currentUser.availability_status || 'Active', currentUser.break_type);
   // Phone numbers are masked until the engineer has checked in (isAgentBlocked). The lists may have been drawn before
   // this answer arrived (still masked), so redraw them once the state is known or changes.
   if (before !== attendanceTodayState && currentUser && currentUser.access_scope === 'self_leads_only') {
@@ -14007,7 +14143,7 @@ async function renderExpensesView(){
   }
 
   // Overlay the editable, date-wise route plan while keeping CRM-scheduled stops available.
-  if (canViewModule(window._myPermissions, 'service_tickets')) try { // Super Admin audit (doc 4): only load what this role may see (avoids refused requests on landing pages).
+  if (canViewModule(await loadMyPermissions(), 'service_tickets')) try { // Super Admin audit (doc 4): only load what this role may see (avoids refused requests on landing pages).
     const routeQuery = `/field-routes?date=${encodeURIComponent(activeDate)}${currentExpenseUserId ? `&user_id=${encodeURIComponent(currentExpenseUserId)}` : ''}`;
     const editableRoute = await api(routeQuery);
     plan.editable_route = editableRoute;
@@ -15205,9 +15341,8 @@ window.saveRepairEstimate = async function () {
 };
 
 window.decideRepairEstimate = async function (id,decision) {
-  const notes=decision==='rejected'?window.prompt('Reason for rejecting this estimate:'):window.prompt('Approval note (optional):');
-  if(notes===null)return;
-  try{await api(`/service-estimates/${encodeURIComponent(id)}/decision`,{method:'POST',body:{decision,notes}});const history=await api(`/service-estimates?complaint_id=${encodeURIComponent(repairEstimateActiveComplaint)}`);renderRepairEstimateHistory(history||[]);toast(decision==='approved'?'Estimate approved':'Estimate rejected','ok');}
+  if(!(await window.tpDecideEstimate(id,decision)))return;
+  try{const history=await api(`/service-estimates?complaint_id=${encodeURIComponent(repairEstimateActiveComplaint)}`);renderRepairEstimateHistory(history||[]);toast(decision==='approved'?'Estimate approved':'Estimate rejected','ok');}
   catch(err){toast(err.message||'Could not review estimate','err');}
 };
 window.setRepairEstimateStatus = async function (id,status) {
@@ -17380,6 +17515,15 @@ async function renderAdmin(overviewData){
   if (arNaH) arNaH.value = settings.assignment_rules?.no_answer_handover_after ?? 3;
   const arNaC = document.getElementById('ar_naCloseInput');
   if (arNaC) arNaC.value = settings.assignment_rules?.no_answer_close_after ?? 6;
+  const arNaR = document.getElementById('ar_naRetryHoursInput');
+  if (arNaR) arNaR.value = settings.assignment_rules?.no_answer_retry_hours ?? 3;
+  { // 21 Dec 2026 (D9): retry ladder + hand-over switch
+    const L = settings.assignment_rules?.retry_ladder || {}; const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+    const on = document.getElementById('ar_ladderOn'); if (on) on.checked = L.enabled !== false;
+    set('ar_ladderFirst', L.first_after_working_hours ?? 2); set('ar_ladderSecond', L.second_time || '10:00'); set('ar_ladderThird', L.third_time || '17:00');
+    set('ar_ladderEvery', L.later_every_working_days ?? 2); set('ar_ladderTimes', (L.later_times || ['10:00', '17:00']).join(', ')); set('ar_ladderMax', L.max_auto_tries ?? 6);
+    const ho = document.getElementById('ar_naHandoverOn'); if (ho) ho.checked = settings.assignment_rules?.no_answer_handover_enabled === true;
+  }
   const arBy = document.getElementById('ar_assignByInput');
   if (arBy) arBy.value = 'least_busy';
   const arTie = document.getElementById('ar_tieKmInput');
@@ -17409,7 +17553,7 @@ async function renderAdmin(overviewData){
   const fbSelect = document.getElementById('scFallbackManagerSelect');
   if (fbSelect) {
     try {
-      const allStaff = await api('/users');
+      const allStaff = await api('/auth/users'); // 23 Dec 2026: there is no /api/users; the staff list is /api/auth/users
       const managers = allStaff.filter(u => [...MANAGEMENT_TIERS.filter(t => t !== 'sales_manager'), 'support'].includes(u.tier) || u.role === 'admin');
       fbSelect.innerHTML = managers.map(m => `<option value="${escapeHtml(m.id)}" ${m.id === (sar.fallback_manager_id || 1) ? 'selected' : ''}>${escapeHtml(m.name)} (${m.tier || m.role})</option>`).join('');
     } catch (_) {}
@@ -17420,7 +17564,7 @@ async function renderAdmin(overviewData){
   const exportOwnerSelect = document.getElementById('exportOwnerSelect');
   if (exportOwnerSelect) {
     try {
-      const allStaff = await api('/users');
+      const allStaff = await api('/auth/users'); // 23 Dec 2026: there is no /api/users; the staff list is /api/auth/users
       const candidates = allStaff.filter(u => u.is_active !== 0 && u.role !== 'admin');
       exportOwnerSelect.innerHTML = '<option value="">Nobody yet — use the current triage queue</option>'
         + candidates.map(u => `<option value="${u.id}">${escapeHtml(u.name)} (${escapeHtml(u.tier || u.role)})</option>`).join('');
@@ -17903,6 +18047,7 @@ window.loadRemindersSettings = async () => {
     setLadder('adminLadderQuotationExpiry', ladders.quotation_expiry);
     setLadder('adminLadderAmcRenewal', ladders.amc_renewal);
     setLadder('adminLadderServiceDue', ladders.service_due);
+    setLadder('adminLadderAmcPayment', ladders.amc_payment);
     setLadder('adminLadderInstallationDue', ladders.installation_due);
     setLadder('adminLadderPendingPayment', ladders.pending_payment);
   } catch (err) {
@@ -17931,6 +18076,7 @@ window.saveRemindersSettings = async () => {
       quotation_expiry: parseLadder('adminLadderQuotationExpiry'),
       amc_renewal: parseLadder('adminLadderAmcRenewal'),
       service_due: parseLadder('adminLadderServiceDue'),
+      amc_payment: parseLadder('adminLadderAmcPayment'),
       installation_due: parseLadder('adminLadderInstallationDue'),
       pending_payment: parseLadder('adminLadderPendingPayment'),
     },
@@ -18269,9 +18415,9 @@ document.getElementById('saveCallOutcomesBtn')?.addEventListener('click', async 
   if (callOutcomesDraft.some((o) => !String(o.label || '').trim())) { if (status) status.textContent = 'Every outcome needs a name.'; return; }
   try {
     await api('/settings/call-outcomes', { method: 'PUT', body: { outcomes: callOutcomesDraft.map((o) => ({ key: o.key, label: String(o.label).trim(), active: o.active !== false })) } });
-    if (status) status.textContent = 'Saved. Staff see these on the Log call card from their next call.';
     toast('Call outcomes saved', 'ok');
     await loadCallOutcomesEditor();
+    if (status) status.textContent = 'Saved. Staff see these on the Log call card from their next call.';
   } catch (e) {
     if (status) status.textContent = 'Not saved: ' + (e.message || 'error');
   }
@@ -18282,7 +18428,7 @@ function fillQuotationFollowup(r) {
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
   set('qfCallbackDays', r.callback_after_days); set('qfCallbackTime', r.callback_time);
   set('qfPreExpiry', (r.pre_expiry_days || []).join(', ')); set('qfExpired', (r.expired_days || []).join(', '));
-  set('qfEscalate', r.no_reply_escalation_days);
+  set('qfEscalate', r.no_reply_escalation_days); set('qfLaterDays', (r.later_call_days || []).join(', '));
 }
 async function loadQuotationFollowupEditor() {
   if (!document.getElementById('qfCallbackDays')) return;
@@ -18310,10 +18456,11 @@ document.getElementById('saveQuotationFollowupBtn')?.addEventListener('click', a
     await api('/settings/quotation-followup', { method: 'PUT', body: {
       callback_after_days: Number(val('qfCallbackDays')), callback_time: val('qfCallbackTime'),
       pre_expiry_days: list('qfPreExpiry'), expired_days: list('qfExpired'), no_reply_escalation_days: Number(val('qfEscalate')),
+      ...(document.getElementById('qfLaterDays') ? { later_call_days: list('qfLaterDays') } : {}),
     } });
-    if (status) status.textContent = 'Saved. New quotations and the next reminder check use these values.';
     toast('Quotation follow-up saved', 'ok');
-    await loadQuotationFollowupEditor();
+    await loadQuotationFollowupEditor(); // clears the status line, so the confirmation is written after it
+    if (status) status.textContent = 'Saved. New quotations and the next reminder check use these values.';
   } catch (e) {
     if (status) status.textContent = 'Not saved: ' + (e.message || 'error');
   }
@@ -18339,6 +18486,11 @@ document.getElementById('saveAssignmentRulesBtn').onclick = async ()=>{
     no_connect_retry_days: parseInt(document.getElementById('ar_retryDaysInput').value),
     no_answer_handover_after: parseInt(document.getElementById('ar_naHandoverInput').value),
     no_answer_close_after: parseInt(document.getElementById('ar_naCloseInput').value),
+    ...(document.getElementById('ar_naRetryHoursInput') ? { no_answer_retry_hours: parseInt(document.getElementById('ar_naRetryHoursInput').value) } : {}),
+    ...(document.getElementById('ar_ladderOn') ? { no_answer_handover_enabled: !!document.getElementById('ar_naHandoverOn')?.checked, retry_ladder: { enabled: document.getElementById('ar_ladderOn').checked,
+      first_after_working_hours: Number(document.getElementById('ar_ladderFirst').value), second_time: document.getElementById('ar_ladderSecond').value, third_time: document.getElementById('ar_ladderThird').value,
+      later_every_working_days: Number(document.getElementById('ar_ladderEvery').value), later_times: document.getElementById('ar_ladderTimes').value.split(',').map((x) => x.trim()).filter(Boolean),
+      max_auto_tries: Number(document.getElementById('ar_ladderMax').value) } } : {}),
     ...(document.getElementById('ar_assignByInput') ? { assign_by: document.getElementById('ar_assignByInput').value, nearest_tie_km: Number(document.getElementById('ar_tieKmInput').value || 15) } : {}),
   };
   try{
@@ -18946,7 +19098,13 @@ document.getElementById('u_sales_coverage_products')?.addEventListener('change',
 document.getElementById('u_sales_all_products')?.addEventListener('change',()=>{if(window._seCoverageDraft){window._seCoverageDraft.all_products=document.getElementById('u_sales_all_products').checked;renderSeCoverageEditor();}});
 
 window.openUserModal = async (id)=>{
-  const user = id ? (window.userDirectory || []).find(u=>u.id===id) : null;
+  let user = id ? (window.userDirectory || []).find(u=>u.id===id) : null;
+  // 23 Dec 2026 (Inside Sales Batch D): the Control Centre opens an employee before the Users screen has ever loaded the
+  // directory; without this the "Edit" buttons (Coverage, Employee & Access) opened an empty "Add Team Member" form.
+  if (id && !user) {
+    try { const list = await api('/auth/users'); if (Array.isArray(list)) { window.userDirectory = list; user = list.find(u=>Number(u.id)===Number(id)) || null; } } catch (_) { user = null; }
+    if (!user) { toast('This employee could not be loaded. Refresh and try again.', 'error'); return; }
+  }
   window._editingUserOriginal = user || null; // snapshot for the dangerous-change confirmation on save
   document.getElementById('userModalTitle').textContent = user ? 'Edit Team Member' : 'Add Team Member';
   document.getElementById('u_id').value = user?.id || '';
@@ -18964,8 +19122,12 @@ window.openUserModal = async (id)=>{
   { const bc = document.getElementById('u_base_city'); if (bc) bc.value = user?.base_city || ''; }
   // Languages (30 Nov 2026): tick boxes; the list matches config/languages.js.
   { const box = document.getElementById('u_languages'); if (box) { const have = String(user?.languages || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
-    box.innerHTML = ['English', 'Hindi', 'Kannada', 'Tamil', 'Telugu', 'Malayalam', 'Marathi', 'Gujarati', 'Bengali', 'Punjabi', 'Odia', 'Urdu', 'Assamese', 'Konkani', 'Tulu']
-      .map((l) => `<label class="u-lang"><input type="checkbox" value="${l}" ${have.includes(l.toLowerCase()) ? 'checked' : ''}> ${l}</label>`).join(''); } }
+    const fromList = typeof window.tpDropdownOptions === 'function' ? window.tpDropdownOptions('languages') : null;
+    // 17 Dec 2026: the languages come from Dropdown lists; a switched-off language the employee already has stays ticked.
+    const langNames = fromList ? [...fromList.map((i) => i.value), ...((window.tpDropdowns.lists.languages || []).filter((i) => !i.active && have.includes(String(i.value).toLowerCase())).map((i) => i.value))]
+      : ['English', 'Hindi', 'Kannada', 'Tamil', 'Telugu', 'Malayalam', 'Marathi', 'Gujarati', 'Bengali', 'Punjabi', 'Odia', 'Urdu', 'Assamese', 'Konkani', 'Tulu'];
+    box.innerHTML = langNames
+      .map((l) => `<label class="u-lang"><input type="checkbox" value="${escapeHtml(l)}" ${have.includes(l.toLowerCase()) ? 'checked' : ''}> ${escapeHtml(l)}</label>`).join(''); } }
   document.getElementById('u_assigned_products').value = user?.assigned_products || '';
   document.getElementById('u_active').value = user?.is_active === 0 ? '0' : '1';
   document.getElementById('u_active').disabled = !user || user?.id===currentUser.id;
@@ -19425,7 +19587,7 @@ window.renewAmc = async (id)=>{
   try{
     const res = await api('/amc/'+id+'/renew', {method:'POST', body:{duration_months: months, visits_per_year: a.visits_per_year}});
     await refresh();
-    toast('AMC renewed as '+res.id+' — new visit schedule generated', 'ok');
+    toast(res.stage === 'active' ? 'AMC renewed as '+res.id+': visits and bills scheduled' : res.stage === 'requested' ? 'Renewal request sent to the AMC desk' : 'Renewal prepared and sent for approval; it starts after the customer accepts', 'ok');
   }catch(e){ toast(e.message); }
 };
 window.cancelAmc = async (id)=>{
@@ -20570,7 +20732,7 @@ window.openOrderPayments = async (orderId, opts = {}) => {
   const planRows = s.plan.map((i) => `<tr>
       <td><b>${escapeHtml(i.label)}</b>${i.pct ? ` <span class="sub">(${i.pct}%)</span>` : ''}${instPayments(i)}</td>
       <td>${inr(i.amount)}</td>
-      <td style="white-space:nowrap;">${i.due_type === 'date' ? escapeHtml(colDueDateTime(i.due_date)) : (i.effective_due ? escapeHtml(colDueDateTime(i.effective_due)) + ' <span class="sub">(' + escapeHtml(i.milestone_label) + ')</span>' : 'On ' + escapeHtml((i.milestone_label || '').toLowerCase()))}${i.promise_date ? `<div class="sub">Promised ${escapeHtml(isoDay(i.promise_date))}</div>` : ''}${i.disputed_at ? '<div class="sub" style="color:#b91c1c;">Disputed</div>' : ''}</td>
+      <td style="white-space:nowrap;">${i.due_type === 'date' ? escapeHtml(colDueDateTime(i.due_date)) : (i.effective_due ? escapeHtml(colDueDateTime(i.effective_due)) + ' <span class="sub">(' + escapeHtml(i.milestone_label) + ')</span>' : 'On ' + escapeHtml((i.milestone_label || '').toLowerCase()))}${i.promise_date ? `<div class="sub">Promised ${escapeHtml(fmtDate(i.promise_date))}</div>` : ''}${i.disputed_at ? '<div class="sub" style="color:#b91c1c;">Disputed</div>' : ''}</td>
       <td>${i.status !== 'paid' && openNow(i) <= 1 ? colBadge('pending') : colBadge(i.status)}${i.days_overdue && openNow(i) > 1 ? ` <span class="sub">${i.days_overdue} d</span>` : ''}</td>
       <td>${i.status === 'paid' || openNow(i) <= 1 ? '—' : inr(openNow(i))}${withAccounts[i.id] ? `<div class="sub">${inr(withAccounts[i.id])} with Accounts</div>` : ''}</td>
       <td style="text-align:right;white-space:nowrap;">${s.can_manage && i.status !== 'paid' && openNow(i) > 1 ? `<button type="button" class="btn btn-ghost btn-xs" onclick="colPromise(${i.id})">Pay later</button> <button type="button" class="btn btn-ghost btn-xs" onclick="colDispute(${i.id})">Report issue</button>` : ''}</td>
@@ -20819,7 +20981,7 @@ window.colSavePlan = async () => {
     colPlanError(''); if (button) { button.disabled = true; button.textContent = 'Saving…'; }
     await api('/collections/orders/' + encodeURIComponent(s.order_id) + '/plan', { method: 'PUT', body: { instalments, reason: String(reasonEl?.value || '').trim() || undefined } });
     toast('Payment plan saved', 'ok');
-    if (canViewModule(window._myPermissions, 'accounts_payments')) window._myCollections = await api('/collections/mine').catch(() => window._myCollections); // Super Admin audit G1
+    if (!itNoBusiness() && canViewModule(window._myPermissions, 'accounts_payments')) window._myCollections = await api('/collections/mine').catch(() => window._myCollections); // Super Admin audit G1
     openOrderPayments(s.order_id);
   } catch (e) { const msg = e.message || 'Could not save the plan. Check the amounts and required reason.'; colPlanError(msg); toast(msg, 'err'); }
   finally { if (button && button.isConnected) { button.disabled = false; button.textContent = 'Save plan'; } }
@@ -20919,7 +21081,7 @@ window.colSaveReschedule = async (instId) => {
   try {
     await api('/collections/instalments/' + instId + '/reschedule', { method: 'POST', body });
     toast('Saved. The payment call is on My Day for that date.', 'ok');
-    if (canViewModule(window._myPermissions, 'accounts_payments')) window._myCollections = await api('/collections/mine').catch(() => window._myCollections); // Super Admin audit G1
+    if (!itNoBusiness() && canViewModule(window._myPermissions, 'accounts_payments')) window._myCollections = await api('/collections/mine').catch(() => window._myCollections); // Super Admin audit G1
     openOrderPayments(window._colState.order_id);
   } catch (e) { toast(e.message || 'Could not save', 'err'); }
 };
@@ -21219,6 +21381,8 @@ window.ptRemoveTemplate = async (i) => {
 };
 
 async function renderAlerts(){
+  // 18 Dec 2026: roles without Dashboards & reports view get an empty list instead of a refused request.
+  if (!canViewModule(await loadMyPermissions(), 'dashboards_reports')) { cache.alerts = []; return; }
   const alerts = await api('/reports/alerts');
   cache.alerts = alerts;
   // Grouped by what needs doing (10 Nov 2026): a chip per group with its count, most overdue first, and an Open
@@ -21252,6 +21416,10 @@ async function renderAlerts(){
 
 const NOTIF_TYPE_LABEL = {
   team_inactivity: 'Team activity alert',
+  se_team_day_summary: 'Team day summary',
+  payment_plan_needed: 'Payment dates needed',
+  sales_handover_done: 'Sales hand-over',
+  reward: 'Achievement',
   supervision_request: 'Supervision',
   new_enquiry: 'New Enquiry',
   next_followup_due: 'Follow-up Due',
@@ -21316,6 +21484,13 @@ function renderEntityLink(n) {
     const sid = (String(n.entity_id || '').match(/^SUP-\d+/) || [''])[0];
     if (sid) return `<a onclick="tpSupervisionOpen('${escJsAttr(sid)}')">Open ${escapeHtml(sid)} and reply</a>${n.lead_id ? ` · <a onclick="gotoLead('${escJsAttr(n.lead_id)}')">View lead ${escapeHtml(n.lead_id)}</a>` : ''}`;
   }
+  // 19 Dec 2026 (dealer decisions D-2 to D-4): a dealer message, duplicate check or follow-up opens its Dealer admin tab.
+  const dk = String(n.entity_id || '').match(/^(dlmsg|dlclaim|dlfu):(?:(msg|claim|profile)[:-])?/);
+  if (dk && (dk[1] !== 'dlfu' || dk[2]) && typeof window.dealerAdminOpen === 'function') {
+    const tab = dk[1] === 'dlclaim' || dk[2] === 'claim' ? 'claims' : dk[2] === 'profile' ? 'profile' : 'messages';
+    const label = { claims: 'Open dealer duplicate checks', profile: 'Open dealer profile changes', messages: 'Open dealer messages' }[tab];
+    return `<a onclick="dealerAdminOpen('${tab}')">${label}</a>${n.lead_id ? ` · <a onclick="gotoLead('${escJsAttr(n.lead_id)}')">View lead ${escapeHtml(n.lead_id)}</a>` : ''}`;
+  }
   if (n.lead_id) {
     return `<a onclick="gotoLead('${escJsAttr(n.lead_id)}')">View lead ${escapeHtml(n.lead_id)}</a>`;
   }
@@ -21341,7 +21516,17 @@ function renderEntityLink(n) {
   return '';
 }
 
-async function renderNotifications(){
+async function renderNotifications(opts){
+  // 22 Dec 2026 (performance): the 30-second update asks only for the count unless the list is on show.
+  if (opts && opts.countOnly) {
+    const c = await api('/notifications/unread-count').catch(()=>null);
+    if (c && Number.isFinite(c.unread)) {
+      [['notifBadge', true], ['sldsHeaderNotifBadge', true], ['sldsUtilNotifCount', false]].forEach(([id, hide]) => { const el = document.getElementById(id); if (el) { el.textContent = c.unread; if (hide) el.style.display = c.unread ? '' : 'none'; } });
+      const bell = document.getElementById('sldsNotifBtn'); if (bell) bell.title = c.unread ? `${c.unread} unread notification${c.unread === 1 ? '' : 's'}` : 'No unread notifications';
+      const pill = document.getElementById('notifUnreadPill'); if (pill) pill.textContent = c.unread + ' unread';
+    }
+    return;
+  }
   // The newest 200 are listed; the badge counts every unread one (5 Nov 2026: the Super Admin's full list had ~2,000).
   const [notifs, counts] = await Promise.all([api('/notifications?limit=200'), api('/notifications/unread-count').catch(()=>null)]);
   const unread = counts && Number.isFinite(counts.unread) ? counts.unread : notifs.filter(n=>n.status!=='read').length;
@@ -21365,7 +21550,7 @@ async function renderNotifications(){
     <div class="notif-row ${n.status==='read'?'read':'unread'}">
       <div class="dot"></div>
       <div class="body">
-        <div class="title">${escapeHtml(NOTIF_TYPE_LABEL[n.type]||n.type)} — ${escapeHtml(n.title)}</div>
+        <div class="title">${NOTIF_TYPE_LABEL[n.type] ? `${escapeHtml(NOTIF_TYPE_LABEL[n.type])} — ` : ''}${escapeHtml(n.title)}</div>
         ${n.message? `<div class="msg">${escapeHtml(n.message)}</div>`:''}
         <div class="meta">
           <span>${fmtDate(n.sent_at)}</span>
@@ -21418,14 +21603,95 @@ window.gotoMarketing = (campaignId)=>{
   if (nav) nav.click();
 };
 
-async function renderAll(){
-  renderSalesforceLightningDashboard();
-  renderDashboard(); renderLeads(); renderTasks(); renderQuotes(); renderOrders(); renderAmc(); renderReminders();
-  const isSuperAdmin = currentUser && currentUser.tier === 'super_admin';
-  const overviewData = isSuperAdmin ? await getAdminOverview(true) : null;
-  await Promise.all([renderReports(), renderAlerts(), renderNotifications(), renderFeedback(), renderUsers(), renderDealers(), renderMarketing(), renderTeam(), renderStatePanel(), renderRegional(), renderRewards(), renderSpares(), renderAttendanceWidget(), renderAttendance(), renderPortal(), renderProduction(), renderAdmin(overviewData), renderAdminTower(overviewData), renderAccounts(), renderServiceComplaints(), renderExpensesView()]);
+// Screens and what keeps them up to date (22 Dec 2026, performance). Before, every refresh drew all 29 screens, and
+// many of them asked the server for their own data even when hidden: one open tab sent 20 to 30 requests every 30
+// seconds. Now only the screen on show is drawn; the others are marked and drawn when they are opened. lists: the shared
+// lists the screen reads (reloaded every 30 seconds while it is on show). A refresh after a save still reloads every list.
+const VIEW_LIVE = {
+  dashboard: { lists: ['leads', 'tasks', 'quotations'], render: [() => renderSalesforceLightningDashboard(), () => renderDashboard()] },
+  statepanel: { lists: ['leads', 'amc', 'visits'], render: [() => renderStatePanel(), () => renderSalesforceLightningDashboard()] },
+  enquiries: { lists: ['leads', 'tasks'], render: [() => renderLeads()] },
+  tasks: { lists: ['leads', 'tasks', 'quotations'], render: [() => renderTasks()] },
+  quotations: { lists: ['quotations', 'leads'], render: [() => renderQuotes()] },
+  orders: { lists: ['orders'], render: [() => renderOrders()] },
+  amc: { lists: ['amc', 'visits'], render: [() => renderAmc(), () => renderServiceComplaints()] },
+  servicecomplaints: { lists: ['amc'], render: [() => renderServiceComplaints(), () => renderAmc()] },
+  reminders: { lists: ['visits'], render: [() => renderReminders()] },
+  reports: { lists: ['leads'], render: [() => renderReports()] },
+  alerts: { lists: ['alerts'], render: [() => renderAlerts()] },
+  generator: { lists: ['leads'], render: [] },
+  dailytracker: { lists: ['leads'], render: [] },
+  feedback: { lists: [], render: [() => renderFeedback()] },
+  users: { lists: [], render: [() => renderUsers()] },
+  dealers: { lists: [], render: [() => renderDealers()] },
+  marketing: { lists: [], render: [() => renderMarketing()] },
+  team: { lists: [], render: [() => renderTeam()] },
+  regional: { lists: [], render: [() => renderRegional()] },
+  rewards: { lists: [], render: [() => renderRewards()] },
+  spares: { lists: [], render: [() => renderSpares()] },
+  attendance: { lists: [], render: [() => renderAttendance()] },
+  myportal: { lists: [], render: [() => renderPortal()] },
+  production: { lists: [], render: [() => renderProduction()] },
+  admin: { lists: [], render: [() => renderAdmin(), () => renderUsers()] },
+  admintower: { lists: [], render: [() => renderAdminTower()] },
+  accounts: { lists: [], render: [() => renderAccounts()] },
+  expenses: { lists: [], render: [() => renderExpensesView()] },
+};
+const activeViewKey = () => ((document.querySelector('.view.active') || {}).id || '').replace(/^view-/, '');
+const viewDrawnAt = {}; // screen -> when it was last drawn with fresh data
+const LIVE_MS = 30000;
+async function drawView(key){
+  const v = VIEW_LIVE[key]; if (!v) return;
+  viewDrawnAt[key] = Date.now();
+  let overview = null;
+  if ((key === 'admin' || key === 'admintower') && currentUser && currentUser.tier === 'super_admin') overview = await getAdminOverview(true).catch(() => null);
+  await Promise.all(v.render.map((fn) => Promise.resolve().then(() => (key === 'admin' && fn === v.render[0] ? renderAdmin(overview) : key === 'admintower' ? renderAdminTower(overview) : fn())).catch(() => {})));
 }
-async function refresh(){ await loadAll(); await renderAll(); }
+async function renderAll(){
+  // 19 Dec 2026 (X2): the IT Administrator lands on IT Admin; business screens (dashboard, enquiries, reports, dealers,
+  // service) are refused to IT by the server, so only notifications and the user list are drawn.
+  if (itNoBusiness()) { await Promise.all([renderNotifications(), renderUsers()].map((x) => Promise.resolve(x).catch(() => {}))); return; }
+  // Every screen's data changed: all are marked; the one on show is drawn now, the others when opened.
+  Object.keys(VIEW_LIVE).forEach((k) => { viewDrawnAt[k] = 0; });
+  await Promise.all([drawView(activeViewKey()), renderNotifications(), renderAttendanceWidget()].map((x) => Promise.resolve(x).catch(() => {})));
+}
+// A refresh asked for while one runs waits for it and then runs once more (several saves in a row: one extra refresh,
+// never overlapping ones). refresh({ live: true }) is the 30-second update of the screen on show.
+let refreshRun = null; let refreshQueued = null;
+function refresh(opts){
+  if (opts && opts.live) return liveRefreshView();
+  if (refreshRun) { refreshQueued = refreshQueued || refreshRun.catch(() => {}).then(() => { refreshQueued = null; return window.refresh(); }); return refreshQueued; }
+  refreshRun = (async () => { try { await loadAll(); await renderAll(); } finally { refreshRun = null; } })();
+  return refreshRun;
+}
+// The screen on show: its lists reloaded, then drawn; the bell's count. Panel screens refresh themselves through their
+// window.refresh wrappers, which run after this.
+async function liveRefreshView(){
+  if (refreshRun) return refreshRun;
+  if (itNoBusiness()) { await renderNotifications({ countOnly: activeViewKey() !== 'alerts' }).catch(() => {}); return; }
+  const key = activeViewKey(); const v = VIEW_LIVE[key];
+  if (v && v.lists.length) await loadAll(v.lists);
+  await Promise.all([v ? drawView(key) : null, renderNotifications({ countOnly: key !== 'alerts' })].map((x) => Promise.resolve(x).catch(() => {})));
+}
+// A screen that is opened with old data (drawn before the last change, or its lists older than 30 seconds) is brought
+// up to date at once, whichever menu or link opened it.
+function watchViewOpening(){
+  document.querySelectorAll('.view').forEach((el) => {
+    if (el.dataset.liveWatch) return; el.dataset.liveWatch = '1';
+    let was = el.classList.contains('active');
+    new MutationObserver(() => {
+      const now = el.classList.contains('active'); if (!now || was) { was = now; return; } was = now;
+      if (!initialLoadComplete) return;
+      const key = el.id.replace(/^view-/, ''); const v = VIEW_LIVE[key]; if (!v) return;
+      // 23 Dec 2026: opened while a refresh runs: that refresh drew the screen that was on show before, so draw this
+      // one when it ends (it was left blank until the next 30-second update).
+      if (refreshRun) { refreshRun.catch(() => {}).then(() => { if (activeViewKey() === key && !viewDrawnAt[key]) return drawView(key); }).catch(() => {}); return; }
+      const old = (v.lists || []).filter((k) => Date.now() - (listLoadedAt[k] || 0) > LIVE_MS);
+      if (!old.length && viewDrawnAt[key]) return;
+      (async () => { if (old.length) await loadAll(old); if (activeViewKey() === key) await drawView(key); })().catch(() => {});
+    }).observe(el, { attributes: true, attributeFilter: ['class'] });
+  });
+}
 
 /* ---------- MODAL TRIGGERS ---------- */
 document.getElementById('newEnquiryBtn').onclick = ()=>openModal('modalEnquiry');
@@ -22272,8 +22538,17 @@ document.getElementById('saveEnquiryBtn').onclick = async ()=>{
   else if (saved && saved.held_for_duplicate_review) toast(`Enquiry captured and held for duplicate review (same customer as ${saved.possible_duplicate_of})`, 'warn');
   else if (saved && saved.id && !saved.owner_id && saved.assignment_failure_reason) toast(`Enquiry captured, not assigned yet: ${saved.assignment_failure_reason}`, 'warn');
   else toast('Enquiry captured', 'ok');
+  // 23 Dec 2026 (Inside Sales Batch C, DEF-IS-30): Inside Sales also gets the ID, assignment result and next action at once.
+  try { if (typeof window.enqShowResult === 'function') window.enqShowResult(saved); } catch (_) { /* the toast above already confirmed it */ }
   await refreshing.catch(() => {});
 };
+
+// 20 Dec 2026 (privacy): staff screens match a phone number only against the enquiries this login may already see.
+function knownCustomerByPhone(phone) {
+  const d = String(phone || '').replace(/\D/g, '').slice(-10);
+  if (d.length < 10) return null;
+  return (cache.leads || []).filter((l) => String(l.phone || '').replace(/\D/g, '').slice(-10) === d).sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0))[0] || null;
+}
 
 // Customer phone auto-lookup on New Service Complaint form
 const scPhoneInput = document.getElementById('sc_phone');
@@ -22282,9 +22557,8 @@ if (scPhoneInput) {
     const phone = scPhoneInput.value.trim();
     if (!phone || phone.length < 5) return;
     try {
-      const res = await api(`/chatbot/customer-lookup?phone=${encodeURIComponent(phone)}`);
-      if (res && res.found && res.customer) {
-        const c = res.customer;
+      const c = knownCustomerByPhone(phone);
+      if (c) {
         const nameInp = document.getElementById('sc_name');
         const compInp = document.getElementById('sc_company');
         const emailInp = document.getElementById('sc_email');
@@ -22900,9 +23174,8 @@ document.getElementById('cbotLookupBtn')?.addEventListener('click', async () => 
   const phone = document.getElementById('cbot_phone')?.value.trim();
   if (!phone) { toast('Enter a mobile number to lookup'); return; }
   try {
-    const res = await api(`/chatbot/customer-lookup?phone=${encodeURIComponent(phone)}`);
-    if (res && res.found && res.customer) {
-      const c = res.customer;
+    const c = knownCustomerByPhone(phone);
+    if (c) {
       if (c.name) document.getElementById('cbot_name').value = c.name;
       if (c.company) document.getElementById('cbot_company').value = c.company;
       if (c.email) document.getElementById('cbot_email').value = c.email;
@@ -22911,7 +23184,7 @@ document.getElementById('cbotLookupBtn')?.addEventListener('click', async () => 
       if (c.product) document.getElementById('cbot_product').value = c.product;
       toast(`Customer profile found: ${c.name} (${c.company || 'Direct'})`, 'ok');
     } else {
-      toast('New customer (no prior records found)');
+      toast('No enquiry you can see has this number');
     }
   } catch (e) {
     toast(e.message || 'Lookup failed');
@@ -22953,9 +23226,7 @@ document.getElementById('cbotSubmitBtn')?.addEventListener('click', async () => 
       </div>
       <div><b>Ticket Number:</b> <code style="font-size:13px;font-weight:bold;">${res.ticket_id}</code></div>
       <div><b>Status:</b> ${res.summary?.status || res.status}</div>
-      <div><b>Assigned Engineer:</b> ${res.summary?.assigned_engineer || 'Regional Service Manager'}</div>
       ${res.summary?.sla_due_at ? `<div><b>SLA Response Deadline:</b> ${res.summary.sla_due_at}</div>` : ''}
-      ${res.assignment_failure_reason ? `<div style="color:#e11d48;margin-top:4px;"><b>Reason:</b> ${res.assignment_failure_reason}</div>` : ''}
       <div style="margin-top:8px;font-size:11px;color:var(--ink-soft);">The customer has received ticket confirmation. Refreshing complaints table...</div>
     `;
 
@@ -23089,10 +23360,25 @@ document.getElementById('saveQuoteBtn').onclick = async ()=>{
     toast(e.message || 'Could not save quotation');
   }
 };
+// 21 Dec 2026 (D8): a new AMC. Without the Approve right the server makes it a request / a contract waiting for approval;
+// an approver is asked how the customer accepted. Returns the server's answer, or null when the approver cancels.
+window.tpCreateAmc = async (body)=>{
+  try { return await api('/amc', {method:'POST', body}); }
+  catch(e){
+    if(!(e.data && e.data.code === 'AMC_ACCEPTANCE_REQUIRED') || typeof window.tpFormDialog !== 'function') throw e;
+    return window.tpFormDialog({ title:'Customer acceptance', intro:'You approve this contract by recording it. It becomes active once the customer\'s acceptance is on record.', confirmLabel:'Approve and activate',
+      fields:[{ name:'accepted_how', label:'How the customer accepted', type:'select', required:true, options:Object.entries(e.data.accept_how || {}) }, { name:'accepted_ref', label:'Reference (document no., mail date…)', required:true, minlength:3 }],
+      onSubmit:(v)=>api('/amc', {method:'POST', body:{ ...body, ...v }}) });
+  }
+};
+const amcMadeText = (r)=> r.stage === 'requested' ? 'Request sent to the AMC desk; they prepare the contract' : r.stage === 'prepared' ? 'Contract prepared and sent for approval' : 'AMC active: visits and bills scheduled';
 document.getElementById('saveAmcBtn').onclick = async ()=>{
   const sel = document.getElementById('a_order').value; if(!sel){ toast('Pick an order'); return; }
-  await api('/amc', {method:'POST', body:{order_id:sel.split(' — ')[0], start_date:document.getElementById('a_start').value, duration_months:document.getElementById('a_dur').value, visits_per_year:document.getElementById('a_visits').value}});
-  await refresh(); closeModal('modalAmc'); toast('AMC created — visit schedule generated', 'ok');
+  let made = null;
+  try { made = await window.tpCreateAmc({order_id:sel.split(' — ')[0], start_date:document.getElementById('a_start').value, duration_months:document.getElementById('a_dur').value, visits_per_year:document.getElementById('a_visits').value}); }
+  catch(e){ toast(e.message || 'Could not save the AMC'); return; }
+  if(!made) return;
+  await refresh(); closeModal('modalAmc'); toast(amcMadeText(made), 'ok');
 };
 
 document.getElementById('uploadQuoteFileBtn').onclick = async ()=>{
@@ -23399,13 +23685,17 @@ function renderLeadPath(lead){
   // of their view.
   // 3 Dec 2026 (owner): the stage moves with the enquiry_stage_change right (off for the State Head by default).
   const stageRight = typeof window.tpCan === 'function' ? window.tpCan('enquiry_stage_change', 'E') : null;
-  const readOnly = stageRight === null ? currentUser?.tier === 'state_head' : !stageRight;
+  // 18 Dec 2026 (D2): the stage follows recorded work (call, quotation, order). Only a manager with the stage right may
+  // correct it, with a reason; for everyone else the path only shows where the enquiry is. The server enforces the same.
+  const isManager = currentUser?.role === 'admin' || (typeof MANAGEMENT_TIERS !== 'undefined' && MANAGEMENT_TIERS.includes(currentUser?.tier));
+  const readOnly = !isManager || (stageRight === null ? currentUser?.tier === 'state_head' : !stageRight);
+  const autoNote = readOnly && !isManager ? ' <span class="sub path-auto-note">The stage moves by itself when you log a call, send a quotation or confirm an order.</span>' : '';
   const escBtn = readOnly && typeof window.shxOpen === 'function' && ['state_head', 'branch_head', 'sales_manager'].includes(currentUser?.tier)
     ? ` <button class="btn btn-ghost btn-sm" type="button" title="Ask the next level to act on this enquiry" onclick="document.querySelectorAll('.overlay.active').forEach((o) => o.classList.remove('active')); window.shxOpen('escalations', { escForm: true, escPrefill: { subject_type: 'enquiry', subject_id: '${lead.id}' } })">Escalate</button>`
       // 3 Dec 2026 (owner's State Head requirements): the State Head supervises - remark, delay flag, update request.
       + (currentUser?.tier === 'state_head' ? ` <button class="btn btn-ghost btn-sm" type="button" title="Add a monitoring remark, flag a delay or ask the Branch Head for an update" onclick="document.querySelectorAll('.overlay.active').forEach((o) => o.classList.remove('active')); window.shxOpen('supervision', { supForm: true, supPrefill: { kind: 'remark', subject_type: 'enquiry', subject_id: '${lead.id}', branch: ${JSON.stringify(String(lead.branch || '')).replace(/"/g, '&quot;')} } })">Remark / flag / request update</button>` : '') : '';
   if(lead.status==='lost'){
-    document.getElementById('la_path').innerHTML = `<span class="step lost">✕ Lost</span> <button class="lost-btn" type="button" ${readOnly?'disabled':`onclick="setLeadStage('${lead.id}','new')"`}>Reopen</button>${escBtn}`;
+    document.getElementById('la_path').innerHTML = `<span class="step lost">✕ Lost</span>${readOnly ? '' : ` <button class="lost-btn" type="button" onclick="setLeadStage('${lead.id}','new')">Reopen</button>`}${escBtn}${autoNote}`;
     return;
   }
   const currentIdx = LEAD_PATH_STAGES.findIndex(s=>s.key===lead.status);
@@ -23417,10 +23707,15 @@ function renderLeadPath(lead){
     const tick = i<currentIdx ? '<span class="tick">✓</span>' : '';
     return `<button type="button" class="step ${cls}" ${clickable?`onclick="setLeadStage('${lead.id}','${s.key}')"`:'disabled'}>${tick}${s.label}</button>`;
   }).join('');
-  document.getElementById('la_path').innerHTML = steps + ` <button class="lost-btn" type="button" ${readOnly?'disabled':`onclick="setLeadStage('${lead.id}','lost')"`}>Mark Lost</button>${escBtn}`;
+  document.getElementById('la_path').innerHTML = steps + `${readOnly ? '' : ` <button class="lost-btn" type="button" onclick="setLeadStage('${lead.id}','lost')">Mark Lost</button>`}${escBtn}${autoNote}`;
 }
 window.setLeadStage = async (leadId, status)=>{
-  await api('/leads/'+leadId, {method:'PATCH', body:{status}});
+  const label = ({ new:'New (reopen)', assigned:'Assigned', contacted:'Contacted', quoted:'Quotation Sent', lost:'Lost' })[status] || status;
+  const reason = (window.prompt(status === 'lost' ? 'Why is this enquiry lost? (saved in the history)' : `Why are you correcting the stage to "${label}"? (saved in the history)`) || '').trim();
+  if (!reason) return;
+  if (reason.length < 5) { toast('Write the reason in at least 5 characters. The stage was not changed.', 'err'); return; }
+  try { await api('/leads/'+leadId, {method:'PATCH', body:{status, reason, loss_reason: status === 'lost' ? reason : undefined}}); }
+  catch (e) { toast(e.message || 'The stage could not be changed.', 'err'); return; }
   await refresh();
   const lead = cache.leads.find(l=>l.id===leadId);
   if(lead) renderLeadPath(lead);
@@ -23554,7 +23849,10 @@ window.completeLeadDetails = async (leadId) => {
     if (res.assigned) toast(`Details saved; assigned to ${res.owner_name || 'a Sales Engineer'}`, 'ok');
     else if (res.still_missing && res.still_missing.length) toast('Saved. Still missing: ' + res.still_missing.join(', '), 'err');
     else toast(res.note || 'Details saved', 'ok');
-    openDetailsMissingQueue();
+    // 17 Dec 2026: refresh the screen behind the dialog, and close the dialog once nothing is left to complete
+    document.dispatchEvent(new CustomEvent('tp:desk-changed', { detail: { lead_id: leadId } }));
+    await openDetailsMissingQueue();
+    if (document.querySelector('#detailsMissingBody') && !document.querySelector('#detailsMissingBody tr[data-lead]')) document.getElementById('detailsMissingOverlay')?.remove();
   } catch (e) { toast(e.message || 'Could not save the details', 'err'); }
 };
 
@@ -25371,10 +25669,21 @@ async function bootInner(){
       if (window._inactiveSources.has(o.value)) { o.disabled = true; o.textContent = `${o.value} (switched off)`; }
     });
   }
+  // 17 Dec 2026: product categories and service complaint sources come from Dropdown lists (IT Administrator /
+  // Super Admin). Switched-off options stay in filters and on old records but are shown disabled in entry forms.
+  const ddLists = typeof window.tpDropdownsLoad === 'function' ? await window.tpDropdownsLoad().catch(() => null) : null;
+  const ddOff = {};
+  for (const [key, arr] of [['product_categories', PRODUCTS], ['service_sources', SERVICE_SOURCES]]) {
+    const items = ddLists && ddLists[key];
+    if (Array.isArray(items) && items.length) { arr.splice(0, arr.length, ...items.map((i) => i.value)); ddOff[key] = new Set(items.filter((i) => !i.active).map((i) => i.value)); }
+  }
+  const ddDisable = (id, key) => { const off = ddOff[key]; if (!off || !off.size) return; document.querySelectorAll(`#${id} option`).forEach((o) => { if (off.has(o.value)) { o.disabled = true; o.textContent = `${o.value} (switched off)`; } }); };
   fillSelect(document.getElementById('f_product'), PRODUCTS, 'Select product');
+  ddDisable('f_product', 'product_categories');
   fillSelect(document.getElementById('f_state'), STATES, 'Select state');
   fillSelect(document.getElementById('sc_source'), SERVICE_SOURCES, 'Select source');
   fillSelect(document.getElementById('sc_product'), PRODUCTS, 'Select product');
+  ddDisable('sc_source', 'service_sources'); ddDisable('sc_product', 'product_categories');
   fillSelect(document.getElementById('sc_state'), STATES, 'Select state');
   fillSelect(document.getElementById('u_state'), STATES, 'Select state');
   fillSelect(document.getElementById('d_state'), STATES, 'Select state');
@@ -25394,6 +25703,10 @@ async function bootInner(){
   const pcDisp = document.getElementById('pc_disposition');
   if (pcDisp) pcDisp.innerHTML = '<option value="">Select call outcome…</option>' + dispEntries;
   showApp();
+  // 24 Dec 2026 (Inside Sales acceptance audit, NEW-IS-01): watch the screens BEFORE the first load. A menu item clicked
+  // after the lists arrived but before the first drawing finished was never drawn (the watcher was only attached in
+  // startLiveRefresh, after this refresh), so the screen stayed empty until the first 30-second update.
+  watchViewOpening();
   await refresh();
   startLiveRefresh();
   initTowerQuickActions();
@@ -26290,6 +26603,7 @@ function initCrmDialer() {
       if (otherInput) lossReason = otherInput;
     }
 
+    if (['not_interested', 'already_purchased'].includes(dispo) && !lossReason) { toast('Choose the reason why this enquiry is lost.', 'err'); return; }
     const notes = document.getElementById('cd_call_notes')?.value?.trim();
     const requiresCallback = DISPOSITIONS[dispo]?.requires_callback;
     const cbDate = document.getElementById('cd_cb_date')?.value;
@@ -26620,8 +26934,12 @@ window.dismissAutoDialerPop = function(){
 
 function startTelephonyLivePoller() {
   if (telephonyLiveCallTimer) return;
+  let hiddenTicks = 0; let asking = false;
   telephonyLiveCallTimer = setInterval(async () => {
-    if (!currentUser || !currentUser.id) return;
+    if (!currentUser || !currentUser.id || asking) return;
+    // 22 Dec 2026 (performance): every 3 seconds while the tab is on show, every 15 seconds while it is hidden.
+    if (document.hidden && (hiddenTicks = (hiddenTicks + 1) % 5) !== 0) return;
+    asking = true;
     try {
       const res = await api('/telephony/active-call');
       if (res && res.active && res.call) {
@@ -26652,7 +26970,7 @@ function startTelephonyLivePoller() {
 
       // Check for due scheduled callbacks for auto-dialing
       checkScheduledCallbacks();
-    } catch (_) {}
+    } catch (_) {} finally { asking = false; }
   }, 3000);
 }
 
@@ -26660,12 +26978,23 @@ function startTelephonyLivePoller() {
 // scheduled time arrives — so the whole screen quietly re-syncs every 30s. Skipped while any
 // modal is open so it never yanks away a form someone's mid-way through filling in.
 let liveRefreshTimer = null;
+// 22 Dec 2026 (performance): the update of the screen on show, about every 30 seconds. Each tab starts at its own
+// random moment and varies its gap, so a hundred open tabs do not ask the server at the same second; nothing is asked
+// while the tab is hidden, and a tab that comes back after more than 30 seconds is updated at once. Never two at a time.
+let liveLastRun = 0; let liveBusy = false;
+async function liveTick(){
+  if (document.hidden || liveBusy) return;
+  if (document.querySelector('.overlay.active')) return;
+  liveBusy = true; liveLastRun = Date.now();
+  try { await window.refresh({ live: true }); } catch (e) { /* a transient failure here shouldn't surface a toast */ }
+  finally { liveBusy = false; }
+}
 function startLiveRefresh(){
   if(liveRefreshTimer) return;
-  liveRefreshTimer = setInterval(async ()=>{
-    if(document.querySelector('.overlay.active')) return;
-    try{ await refresh(); }catch(e){ /* a transient failure here shouldn't surface a toast */ }
-  }, 30000);
+  liveLastRun = Date.now(); watchViewOpening();
+  const next = () => { liveRefreshTimer = setTimeout(async () => { await liveTick(); next(); }, LIVE_MS * (0.8 + Math.random() * 0.4)); };
+  liveRefreshTimer = setTimeout(async () => { await liveTick(); next(); }, 5000 + Math.random() * LIVE_MS);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - liveLastRun > LIVE_MS) setTimeout(liveTick, Math.random() * 1500); });
 }
 /* ---------- SALESMAN PANEL & DAILY SALES TRACKER (DSR) ---------- */
 let _dsrCachedData = null;
@@ -26753,7 +27082,7 @@ window.loadDailySalesTracker = async function() {
     setEl('dsrKpiLeads', t.assigned_leads_total || 0);
     setEl('dsrKpiLeadsSub', `${t.assigned_leads_period || 0} new in range`);
     setEl('dsrKpiCalls', (t.daily_calls_count || 0) + (t.whatsapp_count || 0));
-    setEl('dsrKpiCallsSub', `${t.daily_calls_count || 0} calls · ${t.whatsapp_count || 0} WhatsApp`);
+    setEl('dsrKpiCallsSub', `${t.daily_calls_count || 0} calls · ${t.whatsapp_count || 0} WhatsApp · ${t.call_attempts || 0} call attempts, ${t.successful_contacts || 0} reached (${t.unique_customers_contacted || 0} customers), ${t.pending_callbacks || 0} call-backs pending`);
     setEl('dsrKpiVisits', t.customer_visits_count || 0);
     setEl('dsrKpiVisitsSub', `${t.technical_data_count || 0} technical specs logged`);
     setEl('dsrKpiFollowups', (t.followups_completed || 0) + (t.followups_pending || 0));
@@ -26804,7 +27133,7 @@ window.loadDailySalesTracker = async function() {
             <td><strong>${escapeHtml(r.date)}</strong></td>
             <td>${escapeHtml(r.salesperson)}</td>
             <td>${escapeHtml(r.branch || '—')}</td>
-            <td><span class="badge">${escapeHtml(({ checked_in: 'Present (in)', checked_out: 'Present', absent: 'Absent', on_break: 'On break', present: 'Present' })[String(r.attendance_status || '').toLowerCase()] || r.attendance_status || 'Not marked')}</span>${r.check_in ? `<div class="sub" style="font-size:10px;">In ${escapeHtml(new Date(r.check_in).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' }))}</div>` : ''}</td>
+            <td><span class="badge">${escapeHtml(({ checked_in: 'Present (in)', checked_out: 'Present', absent: 'Absent', on_break: 'On break', present: 'Present', weekly_off: 'Weekly off', holiday: 'Holiday', on_leave: 'On leave', half_day_leave: 'Half-day leave', not_marked: 'Not marked' })[String(r.attendance_status || '').toLowerCase()] || r.attendance_status || 'Not marked')}</span>${r.check_in ? `<div class="sub" style="font-size:10px;">In ${escapeHtml(new Date(r.check_in).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' }))}</div>` : ''}</td>
             <td>${r.new_leads_assigned || 0}</td>
             <td><strong>${r.daily_calls || 0}</strong></td>
             <td>${r.whatsapp_messages || 0}</td>

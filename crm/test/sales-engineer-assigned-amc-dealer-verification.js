@@ -140,7 +140,8 @@ async function run() {
   const otherRenew = await request(users.seKA, 'POST', '/api/amc/SE-AMC-OTHER/renew', {});
   check('Another salesman\'s AMC cannot be renewed', otherRenew.status === 403, `HTTP ${otherRenew.status}`);
   const renewal = await request(users.seKA, 'POST', '/api/amc/SE-AMC-OWN/renew', { amc_value: 60000 });
-  check('The salesman renews his own customer\'s AMC', renewal.status === 201, `HTTP ${renewal.status} ${JSON.stringify(renewal.data)}`);
+  check('The salesman asks for the renewal of his own customer\'s AMC; nothing is renewed yet (owner decision 21 Dec 2026)', renewal.status === 202 && renewal.data.stage === 'requested'
+    && db.prepare("SELECT COUNT(*) n FROM amc WHERE renewed_from_id = 'SE-AMC-OWN'").get().n === 0, `HTTP ${renewal.status} ${JSON.stringify(renewal.data)}`);
   const upload = await request(users.seKA, 'POST', '/api/amc/SE-AMC-OWN/files', {});
   check('AMC document uploads are forbidden', upload.status === 403, `HTTP ${upload.status}`);
   const remove = await request(users.seKA, 'DELETE', `/api/amc/SE-AMC-OWN/files/${file.lastInsertRowid}`);

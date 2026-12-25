@@ -112,7 +112,32 @@ router.patch("/:id/status", requireAuth, requireRole("SELLER"), async (req: Auth
       await consumeLeadCredit(sellerProfile.id, "INQUIRY", inquiry.id);
     }
 
-    const updated = await prisma.inquiry.update({ where: { id: req.params.id }, data: { status } });
+    const updated = await prisma.inquiry.update({
+      where: { id: req.params.id },
+      data: { status },
+      include: {
+        product: { select: { name: true } },
+        seller: { select: { id: true, companyName: true, user: { select: { email: true } } } },
+        buyer: { select: { email: true, preferredCity: true, buyerProfile: { select: { businessName: true } } } },
+      },
+    });
+    void syncInquiryToCrm({
+      id: updated.id,
+      sellerId: updated.sellerId,
+      sellerUserEmail: updated.seller?.user?.email ?? null,
+      name: updated.name,
+      phone: updated.phone,
+      message: updated.message,
+      productId: updated.productId,
+      productName: updated.product?.name ?? null,
+      sellerCompany: updated.seller?.companyName ?? null,
+      buyerCompany: updated.buyer?.buyerProfile?.businessName ?? null,
+      buyerEmail: updated.buyer?.email ?? null,
+      buyerCity: updated.buyer?.preferredCity ?? null,
+      createdAt: updated.createdAt,
+      eventType: status === "CLOSED" ? "CANCELLED" : "UPDATED",
+      statusUpdate: status,
+    });
     res.json(updated);
   } catch (err) {
     next(err);

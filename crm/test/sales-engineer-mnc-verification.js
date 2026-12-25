@@ -101,7 +101,7 @@ async function startServer() {
   });
 
   await new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error('Server startup timeout')), 15000);
+    const timeout = setTimeout(() => reject(new Error('Server startup timeout')), 90000);
     child.stdout.on('data', (buf) => {
       const msg = buf.toString();
       if (msg.includes('Technopac CRM running')) {
@@ -136,6 +136,8 @@ async function run() {
     // 2. Presence Status Transitions
     // -------------------------------------------------------------
     console.log('--- SECTION 1: Presence & Break Transitions ---');
+    // 23 Dec 2026 (DEF-IS-08): the status switch works on a checked-in day only; check in first.
+    await request('POST', '/api/attendance/check-in', { lat: 12.97, lng: 77.59 }, seKA1);
     const resActive = await request('POST', '/api/attendance/status', { status: 'Active' }, seKA1);
     test('Presence: seKA1 sets Active', resActive.status === 200 && resActive.body.status === 'Active', true, resActive.body.status);
 

@@ -155,12 +155,21 @@ async function run() {
   };
   await cdp('Page.enable'); await cdp('Runtime.enable'); await cdp('Network.enable');
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1366, height: 900, deviceScaleFactor: 1, mobile: false });
-  // Inside Sales uses the shared Service Complaints screen shown in its panel. Every summary
-  // card should shortcut to the matching filtered ticket list, and status pills should stay synchronized.
+  // 12 Dec 2026 (owner decision): service moved out of Inside Sales. Until 21 Dec this test still opened the Service
+  // Complaints screen as Inside Sales through a hidden menu item; it now checks the rule itself: no Service menu item
+  // is shown to Inside Sales and the server refuses its service requests.
   await openAs(INS);
-  await waitFor(() => evaluate(`!!document.querySelector('.nav-item[data-view="servicecomplaints"]')`), 'Inside Sales service menu', 25000);
+  check('screen: Inside Sales sees no Service Complaints menu item (service moved out of Inside Sales on 12 Dec)', await evaluate(`[...document.querySelectorAll('.nav-item[data-view="servicecomplaints"], #shdNav [data-shd-view="servicecomplaints"]')].every((b) => b.offsetParent === null)`));
+  const insSvc = await json('GET', '/api/service-complaints', null, INS);
+  check('API: the server refuses the service complaint list to Inside Sales', insSvc.status === 403, `status ${insSvc.status}`);
+  // The older shared Service Complaints screen with its summary cards: since 12 Dec no role has it as a visible menu item
+  // (Service Manager, Support and AMC Coordinator get the Service Desk; the Super Admin lands on the Control Centre). Its
+  // summary cards are still checked, opened as the Super Admin through the app's own (hidden) menu item: every card should
+  // shortcut to the matching filtered ticket list, and status pills should stay synchronized.
+  await openAs(users.admin);
+  await waitFor(() => evaluate(`!!document.querySelector('.nav-item[data-view="servicecomplaints"]')`), 'Super Admin service menu item', 25000);
   await evaluate(`document.querySelector('.nav-item[data-view="servicecomplaints"]').click(); true`);
-  await waitFor(() => evaluate(`document.querySelectorAll('#scStats .sc-stat-card').length === 7`), 'Inside Sales complaint summary cards', 15000);
+  await waitFor(() => evaluate(`document.querySelectorAll('#scStats .sc-stat-card').length === 7`), 'Super Admin complaint summary cards', 15000);
   await evaluate(`document.querySelector('#scStats .sc-stat-card[data-filter="assigned"]').click(); true`);
   await waitFor(() => evaluate(`window._activeScFilter === 'assigned' && document.querySelector('.sc-filter-pill[data-filter="assigned"]')?.classList.contains('active')`), 'assigned complaint card filter', 10000);
   const assignedCardState = await evaluate(`({ selected: document.querySelector('#scStats .sc-stat-card[data-filter="assigned"]')?.getAttribute('aria-pressed'), activeFilter: window._activeScFilter, count: parseInt(document.getElementById('scCountPill').textContent, 10), expected: window._allServiceComplaints.filter((c) => c.status === 'assigned').length })`);
@@ -194,9 +203,10 @@ async function run() {
   check('screen: no console errors or refused requests (manager)', [...new Set(problems)].length === 0, JSON.stringify([...new Set(problems)]));
 
   await openAs(SUP);
-  // 4 Dec 2026 (spec 2.10): Support lands on the new Coordinator screen; the Service Desk stays second in the menu.
+  // 4 Dec 2026 (spec 2.10): Support lands on the new Coordinator screen.
   await waitFor(() => evaluate(`document.getElementById('view-svccoord')?.classList.contains('active')`), 'coordinator panel on landing', 25000);
-  await evaluate(`document.querySelector('#shdNav [data-shd-view="servicecomplaints"]').click(); true`);
+  // 12 Dec 2026 (three-panel brief): the sidebar holds the panel's own sections; the desk screen is still opened by links in the app.
+  await evaluate(`document.querySelector('#navList .nav-item[data-view="servicecomplaints"]').click(); true`);
   await waitFor(() => evaluate(`document.querySelectorAll('#svcKpis .prod-kpi:not(.prod-skel)').length === 8`), 'support desk', 25000);
   check('screen: Support opens the Service Desk (after landing on the Coordinator screen) without approvals and with Register a ticket', await evaluate(`!/Approvals/.test(document.getElementById('svcApprovals').textContent) && !!document.getElementById('svcNewTicket')`));
   await evaluate(`document.getElementById('svcNewTicket').click(); true`);
@@ -205,10 +215,10 @@ async function run() {
   check('screen: no console errors or refused requests (support)', [...new Set(problems)].length === 0, JSON.stringify([...new Set(problems)]));
 
   await openAs(AMCU);
-  // 4 Dec 2026 (spec 2.11): the AMC Coordinator lands on the new Coordinator screen; the AMC Desk is second. Renewals go
+  // 4 Dec 2026 (spec 2.11): the AMC Coordinator lands on the new Coordinator screen. Renewals go
   // through an approved proposal, so the desk shows "Renewal proposal" instead of a direct Renew.
   await waitFor(() => evaluate(`document.getElementById('view-amccoord')?.classList.contains('active')`), 'amc coordinator panel on landing', 25000);
-  await evaluate(`document.querySelector('#shdNav [data-shd-view="amc"]').click(); true`);
+  await evaluate(`document.querySelector('#navList .nav-item[data-view="amc"]').click(); true`); // not in the sidebar since 12 Dec
   await waitFor(() => evaluate(`document.querySelectorAll('#amcKpis .prod-kpi:not(.prod-skel)').length === 9 && !!document.querySelector('#amcMain [data-amccoord="AMC-0001"]') && !document.querySelector('#amcMain [data-renew]')`), 'amc desk', 25000);
   const L3 = await layout('amcRoot');
   check('screen: the AMC Coordinator opens the AMC Desk: 9 tiles on one row, the expiring contract with Renewal proposal, nothing overflows', L3.tiles === 9 && L3.rows === 1 && L3.page && !L3.cut, JSON.stringify(L3));

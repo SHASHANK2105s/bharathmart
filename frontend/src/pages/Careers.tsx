@@ -13,7 +13,7 @@ import {
   Mail,
   ChevronRight,
 } from "lucide-react";
-import { TECHNOPAC_COMPANY } from "../data/technopacData";
+import { TECHNOPAC_COMPANY } from "../data/technopacCompany";
 import { api } from "../api/client";
 
 interface JobOpening {

@@ -39,8 +39,7 @@ function ensureSchema() {
 }
 
 function keyedHash(challengeId, code, recipient) {
-  const { SECRET } = require('../middleware/auth');
-  const key = process.env.JWT_SECRET || SECRET;
+  const key = process.env.JWT_SECRET || 'technopac-crm-dev-secret-change-in-production';
   return crypto.createHmac('sha256', key).update(`${challengeId}:${recipient}:${code}`).digest();
 }
 function equalCode(expectedHex, challengeId, code, recipient) {

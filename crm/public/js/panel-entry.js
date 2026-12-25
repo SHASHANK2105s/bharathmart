@@ -46,7 +46,8 @@
       if (u && !u.impersonated_by) {
         const own = slugFor(u.tier);
         if (panel && !panel.tiers.includes(u.tier)) { wrongPanel(own); return undefined; }
-        if (!panel && own && current === '') history.replaceState(null, '', `/${own}`);
+        // 24 Dec 2026 (NEW-IS-04): keep a screen address (#enquiries ...) when / becomes the panel's own address.
+        if (!panel && own && current === '') history.replaceState(null, '', `/${own}${location.hash || ''}`);
       }
       return original.apply(this, arguments);
     };

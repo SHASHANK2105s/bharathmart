@@ -33,7 +33,7 @@ const TIERS = [
   'sales_manager', 'sales_engineer', 'sales_opportunity', 'inside_sales', 'service_manager',
   'service_engineer', 'support', 'amc_coordinator', 'production',
   'purchase_stores', 'accounts', 'marketing_manager', 'sub_marketer',
-  'hr_admin', 'management_viewer', 'dealer',
+  'hr_admin', 'management_viewer', 'dealer', 'dealer_partner',
 ];
 const ACCESS_SCOPES = ['all_india', 'state_wise', 'branch_wise', 'team_wise', 'self_leads_only'];
 
@@ -240,8 +240,10 @@ function canExport(user, moduleKey = 'dashboards_reports') {
   if (!user) return false;
   if (user.export_allowed_raw === 0) return false;
   if (user.role === 'admin' || user.tier === 'super_admin') return true;
-  if (user.export_allowed_raw === 1) return true;
   const { checkModulePermission } = require('../services/rbac-discount-engine');
+  // 23 Dec 2026 (Inside Sales audit DEF-IS-03): the employee's "Data export: allow" switch lets them download what they
+  // may already see (View on that module); it no longer opens modules their role cannot see at all.
+  if (user.export_allowed_raw === 1) return checkModulePermission(user, moduleKey, 'V') || checkModulePermission(user, moduleKey, 'X');
   return checkModulePermission(user, moduleKey, 'X');
 }
 function moduleLabel(key) {

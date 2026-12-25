@@ -83,11 +83,10 @@ const RUNNABLE = {
   approval_sla: () => require('./approval-sla').runApprovalSlaSweep(),
   collections: () => require('./collections').runCollectionsSweep(),
   payment_calls: () => require('./payment-calls').runPaymentCallSweep(),
-  lead_details_missing: () => require('./lead-details-intake').runDetailsMissingSweep(),
   quotations_expiry: () => require('../routes/quotations').runQuotationExpirySweep(),
-  amc_reminders: () => { const amc = require('../routes/amc'); amc.runRenewalReminderSweep(); amc.runAmcExpirySweep(); },
+  amc_reminders: () => { const amc = require('../routes/amc'); amc.runRenewalReminderSweep(); amc.runAmcExpirySweep(); require('./amc-payments').sweep(); },
   service_sla: () => require('../routes/service-complaints').runServiceComplaintSlaSweep(),
-  visit_overdue: () => require('../routes/amc').runVisitOverdueSweep(),
+  visit_overdue: () => { require('../routes/amc').runVisitOverdueSweep(); require('./service-engineer-ext').callbackSweep(); },
   notifications: () => require('../routes/notifications').runReminderSweep(),
 };
 function jobs() {
@@ -122,7 +121,7 @@ function status() {
   let integrations = [];
   try { integrations = require('./it-admin-service').getIntegrationStatuses() || []; } catch (_) { integrations = []; }
   const intList = Array.isArray(integrations) ? integrations : (integrations.integrations || []);
-  const connected = intList.filter((i) => /active|connected|ok|live/i.test(String(i.status || i.state || ''))).length;
+  const connected = intList.filter((i) => i.status === 'verified').length; // 23 Dec 2026: only a verified connection counts
   const pkg = (() => { try { return require('../package.json'); } catch (_) { return {}; } })();
   const backupAgeH = latest ? Math.round((now - latest.created_at) / 3600e3) : null;
   return {

@@ -147,7 +147,7 @@ async function run() {
       lateTxt: document.querySelector('.smd-step[data-step="late"]')?.innerText || '', plan: [...document.querySelectorAll('.smd-plan-l')].map((x) => x.textContent).join('|') }); })()`));
   // 9 Dec 2026 (owner): add a visible quotation follow-up work card to the daily plan as well as its detailed tab.
   check('simple My Day: "To call now" shows every due and late customer once, each with Log call, and the plan includes quotation follow-ups; yesterday\'s callback is overdue',
-    /To call now/.test(smd.tab || '') && smd.cards === smd.due && smd.logs === smd.cards && smd.cards >= 5 && /Callback Yesterday/i.test(smd.lateTxt) && smd.plan === "All calls|Fresh leads|Follow-ups|Payment follow-ups|Quotation follow-ups", JSON.stringify({ ...smd, lateTxt: smd.lateTxt.slice(0, 120) }));
+    /To call now/.test(smd.tab || '') && smd.cards === smd.due && smd.logs === smd.cards && smd.cards >= 5 && /Callback Yesterday/i.test(smd.lateTxt) && smd.plan === "All calls|New enquiries|Follow-ups|Payment follow-ups|Quotation follow-ups", JSON.stringify({ ...smd, lateTxt: smd.lateTxt.slice(0, 120) }));
 
   // 9 Dec 2026: My Day quotations are scheduled work, not the whole "awaiting reply" pipeline.
   await evaluate(`(() => { const d = todayISO(); const at = (day) => Date.parse(day + 'T00:15:00+05:30');

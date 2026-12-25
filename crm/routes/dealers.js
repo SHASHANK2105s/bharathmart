@@ -51,6 +51,13 @@ const upload = multer({
     },
   }),
   limits: { fileSize: 10 * 1024 * 1024 }, // 10MB
+  // 23 Dec 2026 (dealer QA DEF-01): agreements and dealer documents: extension + declared type + file signature.
+  fileFilter: require('../services/attachment-security').uploadFilter(['pdf', 'jpg', 'jpeg', 'png', 'webp', 'docx', 'xlsx', 'doc', 'xls']),
+});
+const dealerFileUpload = (req, res, next) => upload.single('file')(req, res, (err) => {
+  if (err) return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'The file is larger than 10 MB' : err.code === 'FILE_TYPE_NOT_ALLOWED' ? err.message : 'Could not read the file', code: 'BAD_FILE' });
+  if (req.file && !require('../services/attachment-security').keepIfGenuine(req.file)) return res.status(400).json({ error: 'The file content does not match its type', code: 'BAD_FILE' });
+  next();
 });
 
 function nextId() {
@@ -105,7 +112,6 @@ function calculateDealerMetrics(dealerId, commissionRate = 0) {
       balance_due: 0,
       commission_rate: Number(commissionRate) || 0,
       commission_earned: 0,
-      conversion_rate: 0,
       active_amc_contracts: 0,
       service_complaints_count: 0,
     };
@@ -150,7 +156,6 @@ function calculateDealerMetrics(dealerId, commissionRate = 0) {
   const wonOrdersCount = orders.length;
   const rate = Number(commissionRate) || 0;
   const commissionEarned = +(totalRevenue * (rate / 100)).toFixed(2);
-  const conversionRate = leads.length ? +((wonOrdersCount / leads.length) * 100).toFixed(1) : 0;
   // D2 (provisional until Accounts confirms): balance due includes GST, one shared calculation.
   const { balanceDue: orderBalanceDue } = require('../services/order-balance');
   const balanceDue = Math.round(orders.reduce((sum, o) => sum + orderBalanceDue(o), 0) * 100) / 100;
@@ -166,7 +171,7 @@ function calculateDealerMetrics(dealerId, commissionRate = 0) {
     balance_due: balanceDue,
     commission_rate: rate,
     commission_earned: commissionEarned,
-    conversion_rate: conversionRate,
+    // 23 Dec 2026 (DEF-09, owner 17 Nov): no conversion % for dealers; won_orders is the count.
     active_amc_contracts: amcCount,
     service_complaints_count: serviceComplaintsCount,
   };
@@ -666,7 +671,8 @@ router.get('/:id/orders', (req, res) => {
     const amount = Number(o.amount) || Number(o.quote_amount) || 0;
     return {
       ...o,
-      total_amount: amount,
+      // 23 Dec 2026 (dealer QA): total_amount is the GST-inclusive order total (as in the dealer metrics), not the pre-GST amount.
+      total_amount: Number(o.total_amount) || amount,
       total_paid: paid,
       // D2: balance due includes GST (services/order-balance.js).
       balance_due: require('../services/order-balance').balanceDue(o, paid),
@@ -734,7 +740,7 @@ router.get('/:id/files', (req, res) => {
 });
 
 // POST /api/dealers/:id/files — upload dealer documents / agreements
-router.post('/:id/files', upload.single('file'), (req, res) => {
+router.post('/:id/files', dealerFileUpload, (req, res) => {
   const d = db.prepare('SELECT * FROM dealers WHERE id = ?').get(req.params.id);
   if (!d) return res.status(404).json({ error: 'Dealer not found' });
   if (!managementScopeAllows(req.user, d.state)) {
@@ -765,13 +771,33 @@ router.post('/:id/files', upload.single('file'), (req, res) => {
     VALUES (@dealer_id, @file_type, @original_name, @stored_name, @file_path, @file_size, @mime_type, @notes, @uploaded_by, @uploaded_at)`)
     .run(fileRow);
 
+  // 19 Dec 2026 (dealer audit F3): a file uploaded here is INTERNAL unless the uploader explicitly shares it with the dealer
+  // (it used to appear in the dealer portal at once, including pricing sheets and bank details).
+  const share = ['1', 'true', 'on', 'yes'].includes(String(req.body.share_with_dealer || '').toLowerCase());
+  try { require('../services/dealer-portal').ensureSchema(); db.prepare('UPDATE dealer_files SET dealer_visible = ? WHERE id = ?').run(share ? 1 : 0, result.lastInsertRowid); } catch (_) { /* column added by the portal schema */ }
+
   audit(req.user.id, 'dealer_file_uploaded', 'dealer', d.id, {
     file_id: result.lastInsertRowid,
     file_type: fileType,
     original_name: req.file.originalname,
+    shared_with_dealer: share,
   });
 
-  res.status(201).json({ id: result.lastInsertRowid, ...fileRow });
+  res.status(201).json({ id: result.lastInsertRowid, ...fileRow, dealer_visible: share ? 1 : 0 });
+});
+
+// POST /api/dealers/:id/files/:fileId/share — publish a file to the dealer portal or take it back (19 Dec 2026, audit F3)
+router.post('/:id/files/:fileId/share', requireTier(...MANAGEMENT_TIERS), needs('dealer_management', 'E'), (req, res) => {
+  const d = db.prepare('SELECT * FROM dealers WHERE id = ?').get(req.params.id);
+  if (!d) return res.status(404).json({ error: 'Dealer not found' });
+  if (!managementScopeAllows(req.user, d.state)) return res.status(403).json({ error: 'This dealer is outside your access scope' });
+  require('../services/dealer-portal').ensureSchema();
+  const f = db.prepare('SELECT * FROM dealer_files WHERE id = ? AND dealer_id = ?').get(req.params.fileId, d.id);
+  if (!f) return res.status(404).json({ error: 'File record not found' });
+  const share = req.body && (req.body.share === true || req.body.share === 'true' || req.body.share === 1);
+  db.prepare('UPDATE dealer_files SET dealer_visible = ? WHERE id = ?').run(share ? 1 : 0, f.id);
+  audit(req.user.id, share ? 'dealer_file_shared' : 'dealer_file_unshared', 'dealer', d.id, { file_id: f.id, original_name: f.original_name, previous: Number(f.dealer_visible) === 1 });
+  res.json({ id: f.id, dealer_visible: share ? 1 : 0 });
 });
 
 // GET /api/dealers/:id/files/:fileId/download — download dealer file

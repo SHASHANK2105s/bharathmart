@@ -1278,6 +1278,8 @@ CREATE INDEX IF NOT EXISTS idx_service_visits_amc_id ON service_visits(amc_id);
 CREATE INDEX IF NOT EXISTS idx_service_visits_owner_id ON service_visits(owner_id);
 CREATE INDEX IF NOT EXISTS idx_lead_actions_lead_id ON lead_actions(lead_id);
 CREATE INDEX IF NOT EXISTS idx_assignment_history_lead_id ON assignment_history(lead_id);
+-- 24 Dec 2026 (NEW-IS-03): the Enquiry Desk, dashboards and reports read history by date (ORDER BY / BETWEEN created_at).
+CREATE INDEX IF NOT EXISTS idx_assignment_history_created_at ON assignment_history(created_at);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_entity ON audit_logs(entity_type, entity_id);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_actor_id ON audit_logs(actor_id);
 CREATE INDEX IF NOT EXISTS idx_reward_points_user_id ON reward_points(user_id);
@@ -1683,3 +1685,81 @@ CREATE TABLE IF NOT EXISTS id_sequences (
 -- The case-insensitive unique index on users.employee_code is created in db/index.js inside a guard:
 -- here it would run before any migration and stop the server from starting if an existing database
 -- already holds duplicate employee codes.
+
+-- ============================================================================================================
+-- Product Resource Library (19 Dec 2026). Product data copied read-only from the chatbot / website snapshot,
+-- with a review status on every field. Nothing reaches a customer until the content approver approves it.
+-- Refreshing the snapshot never overwrites an approved value: a changed value waits for review.
+-- ============================================================================================================
+CREATE TABLE IF NOT EXISTS rl_machines (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_key TEXT NOT NULL UNIQUE,            -- 'chatbot:14' (the chatbot machine id never changes)
+  chatbot_id INTEGER, website_id INTEGER,
+  name TEXT NOT NULL, slug TEXT, family TEXT, subfamily TEXT,
+  status TEXT NOT NULL DEFAULT 'needs_review', -- needs_review | approved | withdrawn
+  approved_version INTEGER NOT NULL DEFAULT 0,
+  approved_by INTEGER, approved_at INTEGER,
+  pending_changes INTEGER NOT NULL DEFAULT 0,  -- fields changed by a refresh and not yet reviewed
+  price_list_id INTEGER,                       -- product_price_list.id (exact name match or set by the Super Admin)
+  in_source INTEGER NOT NULL DEFAULT 1,        -- 0 = no longer in the latest snapshot (kept, never deleted)
+  website_updated_at TEXT,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rl_machines_family ON rl_machines(family, status);
+CREATE TABLE IF NOT EXISTS rl_fields (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  machine_id INTEGER NOT NULL,
+  field_key TEXT NOT NULL,                     -- description | purpose | how_it_works | industries | spec:<label> | image:<n> | video:<n> | end_products | ai_spare_parts | ai_faqs
+  label TEXT NOT NULL, kind TEXT NOT NULL,     -- text | spec | image | video | list | ai_draft
+  sort INTEGER NOT NULL DEFAULT 0,
+  value TEXT,                                  -- latest value from the source (or the manual correction)
+  source TEXT NOT NULL,                        -- website | chatbot | ai_draft | manual
+  status TEXT NOT NULL,                        -- needs_review | approved | held | ai_draft | changed | removed
+  held_reason TEXT,
+  approved_value TEXT, approved_by INTEGER, approved_at INTEGER,
+  updated_at INTEGER NOT NULL,
+  UNIQUE(machine_id, field_key)
+);
+CREATE INDEX IF NOT EXISTS idx_rl_fields_status ON rl_fields(status);
+CREATE TABLE IF NOT EXISTS rl_versions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  machine_id INTEGER NOT NULL, version INTEGER NOT NULL,
+  fields_json TEXT NOT NULL,                   -- frozen approved fields of this version
+  approved_by INTEGER, approved_at INTEGER NOT NULL, note TEXT,
+  UNIQUE(machine_id, version)
+);
+CREATE TABLE IF NOT EXISTS rl_files (
+  id TEXT PRIMARY KEY,                         -- RES-0001
+  kind TEXT NOT NULL,                          -- machine_brochure | catalogue | company_brochure
+  title TEXT NOT NULL,
+  machine_id INTEGER, scope_json TEXT,         -- catalogue: {family} or {machine_ids}
+  version_label TEXT, template_version TEXT,
+  checksum TEXT NOT NULL, content_key TEXT,    -- content_key = what the file was made from (same input -> same file)
+  file_path TEXT NOT NULL, file_size INTEGER, mime_type TEXT NOT NULL DEFAULT 'application/pdf',
+  status TEXT NOT NULL,                        -- current | outdated | replaced | withdrawn | pending_approval | demo
+  is_demo INTEGER NOT NULL DEFAULT 0,
+  customer_ready INTEGER NOT NULL DEFAULT 0,   -- 1 = may be shared with customers
+  created_by INTEGER, created_at INTEGER NOT NULL,
+  approved_by INTEGER, approved_at INTEGER,
+  replaces_id TEXT, note TEXT, updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rl_files_kind ON rl_files(kind, status);
+CREATE INDEX IF NOT EXISTS idx_rl_files_content ON rl_files(content_key);
+CREATE TABLE IF NOT EXISTS rl_shares (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  lead_id TEXT, file_id TEXT NOT NULL, resource_kind TEXT NOT NULL, machine_id INTEGER,
+  channel TEXT NOT NULL,                       -- email | whatsapp | whatsapp_app | download
+  status TEXT NOT NULL,                        -- downloaded | sharing_initiated | sent | delivered | failed | not_sent | not_sent_by_employee
+  provider_mode TEXT, provider_ref TEXT, error TEXT, recipient TEXT,
+  shared_by INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  confirmed_by INTEGER, confirmed_at INTEGER, repeat_confirmed INTEGER NOT NULL DEFAULT 0, follow_up_at INTEGER,
+  share_token TEXT UNIQUE                      -- link the customer opens (/r/<token>); only for files that may be shared
+);
+CREATE INDEX IF NOT EXISTS idx_rl_shares_lead ON rl_shares(lead_id, created_at);
+CREATE TABLE IF NOT EXISTS rl_imports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  started_at INTEGER NOT NULL, finished_at INTEGER, run_by INTEGER,
+  snapshot_checksum TEXT, snapshot_built_at TEXT,
+  machines_new INTEGER DEFAULT 0, machines_changed INTEGER DEFAULT 0, fields_changed INTEGER DEFAULT 0, machines_gone INTEGER DEFAULT 0,
+  status TEXT NOT NULL, error TEXT
+);

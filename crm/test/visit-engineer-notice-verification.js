@@ -41,6 +41,8 @@ const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 864000
     db.prepare("UPDATE users SET business_mobile_number = '9800011122', email = 'rajesh.engineer@example.test' WHERE id = ?").run(SE);
     db.prepare(`INSERT INTO leads (id, name, company, phone, email, city, state, branch, status, owner_id, created_at, assigned_at)
       VALUES ('ENQ-VE-1', 'Ravi', 'Mysuru Foods', '9876501111', 'buyer.ve@example.test', 'Mysuru', 'Karnataka', 'Karnataka', 'assigned', ?, ?, ?)`).run(SE, now, now);
+    // 18 Dec 2026: a field visit needs the customer's machine requirement first (owner rule) - test setup only.
+    db.prepare("INSERT INTO technical_data (lead_id, product_sample_details, capacity_requirement, status, created_at, updated_at) VALUES ('ENQ-VE-1', '250 g pouches', '40 packs per minute', 'submitted', ?, ?)").run(now, now);
     server = await tb.startTestServer({ env: { SMTP_HOST: '', WA_ACCESS_TOKEN: '' } });
     const day = addDays(istDay(now), 3);
 

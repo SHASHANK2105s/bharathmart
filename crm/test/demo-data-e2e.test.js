@@ -214,15 +214,21 @@ async function run() {
   await evaluate(`document.getElementById('sheAssign').click(); true`);
   await waitFor(() => evaluate(`!!document.querySelector('#shxBody tr[data-id="ENQ-DEMO-11"] .shx-to')`), 'assign row', 20000);
   const to = await evaluate(`document.querySelector('#shxBody tr[data-id="ENQ-DEMO-11"] .shx-to option:nth-child(2)').value`);
+  tb.checkInToday(db, [Number(to)]); // 11 Dec 2026 owner rule: a Sales Engineer gets a new enquiry only when checked in today
   await evaluate(`(() => { document.querySelector('#shxBody tr[data-id="ENQ-DEMO-11"] .shx-to').value = '${to}'; document.querySelector('#shxBody [data-assign="ENQ-DEMO-11"]').click(); return true; })()`);
-  await waitFor(() => String(db.prepare("SELECT owner_id FROM leads WHERE id = 'ENQ-DEMO-11'").get().owner_id) === String(to), 'assigned', 15000);
+  // 21 Dec 2026: a manual assignment asks for the reason (owner rule, 18 Dec); the screen now asks and sends it.
+  await waitFor(() => evaluate(`(() => { const o = [...document.querySelectorAll('.tp-dialog')].find((x) => /Reason for this assignment/.test(x.textContent)); if (!o) return false;
+    const t = o.querySelector('[data-field="reason"] textarea'); t.value = 'Demo assignment to the nearest free engineer'; t.dispatchEvent(new Event('input', { bubbles: true })); o.querySelector('[data-confirm]').click(); return true; })()`), 'assignment reason window', 10000);
+  await waitFor(() => String(db.prepare("SELECT owner_id FROM leads WHERE id = 'ENQ-DEMO-11'").get().owner_id) === String(to), 'assigned', 15000)
+    .catch(async (e) => { throw new Error(`${e.message}: ${await evaluate("document.getElementById('shxStatus')?.textContent || ''").catch(() => '')}`); });
+  check('browser: the written reason is kept in the assignment history', /Demo/.test((db.prepare("SELECT detail FROM assignment_history WHERE lead_id = 'ENQ-DEMO-11' ORDER BY id DESC LIMIT 1").get() || {}).detail || ''));
   check('browser: ENQ-DEMO-11 is assigned from Assign / Reassign', true);
   check('browser: no console errors or refused requests on the State Head screens', [...new Set(problems)].length === 0, JSON.stringify([...new Set(problems)]));
 
   // Enquiry Desk and Accounts screens.
   await signIn('insidesales', 'insidesales@technopac.test');
   await evaluate(`(document.querySelector('.nav-item[data-view="enquiries"]:not([style*="display:none"])') || document.querySelector('[data-view="enquiries"]'))?.click(); true`);
-  await waitFor(() => evaluate(`document.querySelectorAll('#deskKpis .desk-kpi:not(.desk-skel)').length === 6`), 'desk', 25000);
+  await waitFor(() => evaluate(`document.querySelectorAll('#deskKpis .desk-kpi:not(.desk-skel)').length === 14`), 'desk', 25000);
   check('browser: Inside Sales gets the Enquiry Desk with the demo queues', await evaluate(`/Missed calls/.test(document.getElementById('deskKpis').textContent)`) && [...new Set(problems)].length === 0, JSON.stringify([...new Set(problems)]));
   await shot('demo-desk.png');
   await signIn('accounts', 'accounts@technopac.test');

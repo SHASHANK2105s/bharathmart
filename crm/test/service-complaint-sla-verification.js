@@ -3,6 +3,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const Database = require('better-sqlite3');
+const { spawnSync } = require('child_process');
+const startEnv = { ...process.env }; // before the test bootstrap points this process at its own database
 
 const runId = `AUTOMATED_TEST_SERVICE_SLA_${Date.now()}_${process.pid}`;
 // harness: isolate:true gives this run its own root under %TEMP% (the shared %TEMP% marker clashed: EEXIST /
@@ -54,20 +56,27 @@ function writeReport() {
     '', '## Implementation', '', '- `db/schema.sql`, `db/index.js`: SLA timing/escalation migration-safe fields.', '- `routes/service-complaints.js`: same-team SLA sweep and team visibility.', '- `routes/settings.js`: configurable service-complaint SLA.', '- `routes/notifications.js`, `server.js`, and Service Complaints UI: notification, scheduler, and SLA status.',
     '', '## Test Results', '', '| Test | Expected | Actual | Result |', '|---|---|---|---|', ...results.map((r) => `| ${r.name} | ${r.expected} | ${r.actual} | ${r.pass ? 'PASS' : 'FAIL'} |`),
     '', '## SLA Flow', '', flow,
-    '', '## Security / Routing Restrictions', '', '- State restriction: verified.', '- Product restriction: verified.', '- Role restriction: only `service_engineer` users are candidates (verified by the routing query).', '- Inactive-user restriction: enforced by `stateServiceStaffIds` and `pickLeastLoadedStaff` (`is_active = 1`).', '- Same-team backup: verified through two consecutive breaches.',
+    '', '## Security / Routing Restrictions', '', '- State restriction: verified.', '- Product restriction: verified.', '- Role restriction: only `service_engineer` users are candidates (verified by the routing query).', '- Inactive-user restriction: enforced by `stateServiceStaffIds` and `pickLeastLoadedStaff` (`is_active = 1`).', '- No automatic reassignment: verified through repeated breaches.',
     '', '## Regression Tests', '', `Previous routing suite: ${results.find((r) => r.name === 'Existing routing regression')?.actual || 'not run'}.`,
     '', '## Final Summary', '', `Total: ${results.length}`, `Passed: ${passed}`, `Failed: ${failed}`, 'Skipped: 0', 'Blocked: 0', '', `Overall: ${failed ? 'FAIL' : 'PASS'}`,
-    '', '## Remaining Limitations', '', 'When every eligible specialist has already been attempted, the complaint remains assigned and marked breached for human intervention; it is never widened to a generalist, another product, or another state.', '', '## Cleanup', '', 'PASS — temporary SQLite data was deleted after the test.',
+    '', '## Remaining Limitations', '', 'A missed deadline never changes the engineer; the Service Manager decides.', '', '## Cleanup', '', 'PASS — temporary SQLite data was deleted after the test.',
   ].join('\n');
   fs.writeFileSync(reportPath, report, 'utf8');
 }
 
 try {
+  // 20 Dec 2026 (owner decision): the Service Manager assigns engineers by default. This suite keeps testing the matching
+  // engine through the Super Admin option "assign automatically" (auto_assign_engineer), which is off in a new CRM.
+  db.prepare("INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES ('service_ops_rules', ?, ?)").run(JSON.stringify({ auto_assign_engineer: true }), Date.now());
   users['Service Processing A'] = user('Service Processing A', karnataka, processing);
   users['Service Processing B'] = user('Service Processing B', karnataka, processing);
   users['Service Processing C'] = user('Service Processing C', karnataka, processing);
   users['Service General'] = user('Service General', karnataka, null);
   users['Service Capping'] = user('Service Capping', karnataka, 'Capping Machine');
+  users['State Head'] = user('State Head', karnataka, null);
+  db.prepare("UPDATE users SET tier = 'state_head', access_scope = 'state_wise' WHERE id = ?").run(users['State Head'].id);
+  users['Super Admin'] = user('Super Admin', null, null);
+  db.prepare("UPDATE users SET tier = 'super_admin', role = 'admin', access_scope = 'all_india' WHERE id = ?").run(users['Super Admin'].id);
   users['Tamil Processing'] = user('Tamil Processing', 'Tamil Nadu', processing);
   const specialistIds = ['Service Processing A', 'Service Processing B', 'Service Processing C'].map((name) => users[name].id);
 
@@ -83,14 +92,17 @@ try {
   forceExpired(primary);
   runServiceComplaintSlaSweep();
   primary = db.prepare('SELECT * FROM service_complaints WHERE id = ?').get(primary.id);
-  test('SLA breach', 'Different Karnataka Processing specialist; never General/Capping/Tamil', `${ownerName({ owner_id: firstOwner })} → ${ownerName(primary)}`, specialistIds.includes(primary.owner_id) && primary.owner_id !== firstOwner);
+  // Owner decision 20 Dec 2026 replaces the old rule ("a breach moves the complaint to a backup engineer"):
+  // the engineer stays, the breach is recorded, the engineer is reminded and the next level is told later.
+  const bell = (id, like) => db.prepare('SELECT COUNT(*) n FROM notifications WHERE user_id = ? AND title LIKE ?').get(id, like).n;
+  test('SLA breach', 'Engineer unchanged, breach recorded, engineer reminded once', `${ownerName({ owner_id: firstOwner })} → ${ownerName(primary)}; breached=${primary.sla_breached_at}`, primary.owner_id === firstOwner && !!primary.sla_breached_at && primary.escalation_count === 1 && bell(firstOwner, `%overdue: ${primary.id}`) === 1);
   const audit = db.prepare("SELECT * FROM audit_logs WHERE entity_type = 'service_complaint' AND entity_id = ? AND action = 'service_complaint_sla_breach' ORDER BY id DESC LIMIT 1").get(primary.id);
-  test('Audit', 'SLA audit includes prior owner, next owner, and reason', audit ? audit.details : 'none', !!audit && JSON.parse(audit.details).previous_owner_id === firstOwner && JSON.parse(audit.details).new_owner_id === primary.owner_id);
-  const secondOwner = primary.owner_id;
-  forceExpired(primary);
+  test('Audit', 'SLA audit names the deadline and the engineer and says that nobody was changed', audit ? audit.details : 'none', !!audit && JSON.parse(audit.details).owner_id === firstOwner && JSON.parse(audit.details).deadline === 'booking' && JSON.parse(audit.details).reassigned === false);
+  db.prepare('UPDATE service_complaints SET sla_due_at = ? WHERE id = ?').run(Date.now() - 100 * 3600000, primary.id);
+  runServiceComplaintSlaSweep();
   runServiceComplaintSlaSweep();
   primary = db.prepare('SELECT * FROM service_complaints WHERE id = ?').get(primary.id);
-  test('Second SLA breach', 'An untried Karnataka Processing specialist', `${ownerName({ owner_id: firstOwner })} → ${ownerName({ owner_id: secondOwner })} → ${ownerName(primary)}`, specialistIds.includes(primary.owner_id) && primary.owner_id !== firstOwner && primary.owner_id !== secondOwner);
+  test('Second SLA breach', 'Still the same engineer; State Head and Super Admin told once each after two more runs', `${ownerName(primary)}; state head=${bell(users['State Head'].id, `%${primary.id}`)} super admin=${bell(users['Super Admin'].id, `%${primary.id}`)}`, primary.owner_id === firstOwner && bell(users['State Head'].id, `Still not done%${primary.id}`) === 1 && bell(users['Super Admin'].id, `Still not done%${primary.id}`) === 1 && bell(firstOwner, `%overdue: ${primary.id}`) === 1);
 
   const tamil = complaint('tamil', 'Tamil Nadu');
   test('State restriction', 'Tamil Processing owner; no Karnataka Processing owner', ownerName(tamil), tamil.owner_id === users['Tamil Processing'].id);
@@ -104,9 +116,15 @@ try {
   runServiceComplaintSlaSweep();
   const afterResolved = db.prepare('SELECT * FROM service_complaints WHERE id = ?').get(resolved.id);
   test('Resolved complaint', 'No reassignment after resolution', ownerName(afterResolved), afterResolved.owner_id === resolvedOwner);
-  const notification = db.prepare("SELECT 1 FROM notifications WHERE type = 'service_complaint_reassigned' AND entity_id = ? AND user_id = ?").get(`${primary.id}:${primary.owner_id}`, primary.owner_id);
-  test('Notification', 'New backup engineer receives CRM notification', notification ? 'notification recorded' : 'missing', !!notification);
-  test('Existing routing regression', 'npm run test:routing completed before this suite', process.env.ROUTING_REGRESSION_COMPLETED === '1' ? 'routing suite passed before SLA suite' : 'not invoked through npm script', process.env.ROUTING_REGRESSION_COMPLETED === '1');
+  const notification = db.prepare("SELECT COUNT(*) n FROM notifications WHERE type = 'service_complaint_reassigned'").get().n;
+  test('Notification', 'Nobody receives a "given to you" notice after a missed deadline', `${notification} reassignment notices`, notification === 0);
+  // 20 Dec 2026: this check used to read only the flag of the npm script, so the suite failed whenever it was started directly
+  // although the product was right. Now the routing suite really runs here when nobody ran it before.
+  if (process.env.ROUTING_REGRESSION_COMPLETED === '1') test('Existing routing regression', 'routing suite passes', 'passed before this suite (npm script)', true);
+  else {
+    const r = spawnSync(process.execPath, [path.join(__dirname, 'routing-verification.js')], { env: startEnv, cwd: path.join(__dirname, '..'), encoding: 'utf8', timeout: 240000 });
+    test('Existing routing regression', 'routing suite passes', r.status === 0 ? 'routing suite run here: passed' : `routing suite exit ${r.status}${r.error ? ` ${r.error.message}` : ''}`, r.status === 0, String(r.stdout || '').slice(-800));
+  }
 } catch (error) {
   fatal = error;
   test('Harness execution', 'No unhandled error', `${error.name}: ${error.message}`, false, error.stack);

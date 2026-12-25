@@ -11,7 +11,7 @@
   async function getStatus() { if (noAttendance()) { status = null; return null; } try { status = await api('/attendance/location/status'); } catch (_) { status = null; } return status; }
   function ask() {
     return new Promise((resolve) => {
-      const w = document.createElement('div');
+      const w = document.createElement('div'); w.dataset.locAsk = '1';
       w.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:10060;display:flex;align-items:center;justify-content:center;padding:16px;';
       w.innerHTML = `<div style="background:#fff;border-radius:12px;padding:20px;max-width:440px;font-size:14px;line-height:1.5;">
         <h3 style="margin:0 0 8px;">Share your location during working hours?</h3>
@@ -29,10 +29,12 @@
         body: JSON.stringify({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy_m: p.coords.accuracy }) }).catch(() => {});
     }, () => { /* permission refused in the browser or no fix: nothing sent */ }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 });
   }
-  async function start() {
+  // 18 Dec 2026 (Sales Engineer Batch 4, B11): the question is asked once, right after a check-in, never over a form after sign-in.
+  async function start(mayAsk) {
     const s = await getStatus();
     if (!s || !s.enabled || !s.tracked) return;
     if (!s.consent && !s.consent_asked) {
+      if (mayAsk !== true || document.querySelector('[data-loc-ask]')) return;
       const yes = await ask();
       try { await api('/attendance/location/consent', { method: 'POST', body: { consent: yes } }); } catch (_) {}
       if (!yes) return;
@@ -79,6 +81,7 @@
   };
   const origBoot = window.boot;
   if (typeof origBoot === 'function') {
-    window.boot = async function () { const r = await origBoot.apply(this, arguments); setTimeout(start, 3000); return r; };
+    window.boot = async function () { const r = await origBoot.apply(this, arguments); setTimeout(() => start(false), 3000); return r; };
   }
+  window.addEventListener('tp:attendance', (e) => { const d = e.detail || {}; if (d.path === '/attendance/check-in' || (d.path === '/attendance/status' && d.data && d.data.status === 'Active')) start(true); });
 })();

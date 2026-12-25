@@ -155,6 +155,10 @@ router.post('/proforma-invoices/:id/send', async (req, res) => {
   const channel = String((req.body || {}).channel || '').toLowerCase();
   if (!['email', 'whatsapp'].includes(channel)) return res.status(400).json({ error: 'Choose how to send it: email or whatsapp' });
   const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(pi.lead_id);
+  // 18 Dec 2026 (D4): same rule as a quotation - no WhatsApp to a number Inside Sales is verifying; e-mail stays available.
+  if (channel === 'whatsapp' && lead && lead.disposition === 'wrong_number') {
+    return res.status(409).json({ error: 'This number is marked wrong and is with Inside Sales to verify, so WhatsApp is off for now. Send the proforma invoice by e-mail.', code: 'NUMBER_TO_VERIFY' });
+  }
   const view = proforma.view(pi);
   const amount = `Rs. ${Number(view.grand_total || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
   // Pay by UPI (17 Nov 2026): a tap-to-pay link when a UPI ID is set and the amount due is within the UPI limit.
@@ -224,6 +228,13 @@ router.get('/field-assign/nearest', safe(async (req, res) => {
   const raw = req.query.location || { lat: req.query.lat, lng: req.query.lng };
   const r = nearest.rank((await nearest.resolveLocation(raw)) || raw, { role, limit: 5, candidateFilter: candidateFilterFor(req.user) });
   if (r.error) return res.status(400).json({ error: r.error });
+  // 18 Dec 2026 (B21): who the visit would be given to, by the same rule as the booking below.
+  const lead = req.query.lead_id ? db.prepare('SELECT * FROM leads WHERE id = ?').get(String(req.query.lead_id)) : null;
+  if (lead && isLeadVisible(lead, req.user)) {
+    const own = preferSelf(req.user, r.candidates || [], { role, city: lead.city, byArea: false });
+    const pick = own ? own.mine : (r.candidates || [])[0];
+    if (pick) { r.recommended_user_id = pick.user_id; r.recommended_reason = own ? own.reason : null; }
+  }
   res.json(r);
 }));
 
@@ -232,7 +243,7 @@ router.get('/field-assign/saved-location', (req, res) => {
   const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(String(req.query.lead_id || ''));
   if (!lead) return res.status(404).json({ error: 'Enquiry not found' });
   if (!isLeadVisible(lead, req.user)) return res.status(403).json({ error: 'This enquiry is outside your access scope' });
-  res.json({ location: nearest.savedCustomerLocation(lead.id), city: lead.city || null, state: lead.state || null });
+  res.json({ requirement_ok: req.user.tier !== 'sales_engineer' || customerRequirement.hasCustomerRequirement(lead.id), location: nearest.savedCustomerLocation(lead.id), city: lead.city || null, state: lead.state || null });
 });
 
 // Field visit (29 Oct 2026; 5 Nov 2026: from the customer panel, sales or service, assigned automatically):
@@ -250,6 +261,18 @@ router.get('/field-assign/saved-location', (req, res) => {
 //   A Sales Engineer may book it for themself or for the first choice, not for anyone else.
 //   The engineer is notified; the Super Admin sees it in Important updates (services/sa-updates.js).
 const SAME_AREA_KM = 15;
+/** Rule 4 above: the booker goes when they know the customer and are about as well placed. null = the first choice goes. */
+function preferSelf(user, candidates, { role, city, byArea }) {
+  const me = db.prepare('SELECT id, name, tier, state, branch, assigned_cities, is_active FROM users WHERE id = ?').get(user.id) || {};
+  if (!nearest.ROLE_TIERS[role].includes(me.tier) || Number(me.is_active) === 0) return null;
+  const mine = candidates.find((c) => Number(c.user_id) === Number(me.id)); const top = candidates[0];
+  if (!mine || !top || Number(top.user_id) === Number(me.id)) return null;
+  const coversHere = nearest.coversCity(me, city);
+  const closeEnough = !byArea && mine.distance_km != null && top.distance_km != null && mine.distance_km - top.distance_km <= SAME_AREA_KM;
+  const asGood = byArea && mine.covers_city === top.covers_city && mine.same_state === top.same_state;
+  if (!coversHere && !closeEnough && !asGood) return null;
+  return { mine, reason: coversHere ? `you cover ${city}` : (closeEnough ? `you are about as close (${mine.distance_km} km; nearest ${top.distance_km} km)` : `you cover this area (${mine.location_source})`) };
+}
 router.post('/field-assign/visit-request', safe(async (req, res) => {
   if (!VISIT_REQUEST_TIERS.includes(req.user.tier) && !isSuperAdmin(req.user)) return res.status(403).json({ error: 'Your role cannot assign customer visits' });
   const b = req.body || {};
@@ -298,15 +321,8 @@ router.post('/field-assign/visit-request', safe(async (req, res) => {
     method = 'chosen_from_nearest';
   } else {
     chosen = top || null; method = byArea ? 'area_workload' : 'nearest_gps';
-    if (canBeMe && mine && top && Number(top.user_id) !== Number(me.id)) {
-      const coversHere = nearest.coversCity(me, area.city);
-      const closeEnough = !byArea && mine.distance_km != null && top.distance_km != null && mine.distance_km - top.distance_km <= SAME_AREA_KM;
-      const asGood = byArea && mine.covers_city === top.covers_city && mine.same_state === top.same_state;
-      if (coversHere || closeEnough || asGood) {
-        chosen = selfEntry(coversHere ? `you cover ${area.city}` : (closeEnough ? `you are about as close (${mine.distance_km} km; nearest ${top.distance_km} km)` : `you cover this area (${mine.location_source})`));
-        method = 'self_same_area';
-      }
-    }
+    const own = preferSelf(req.user, ranked.candidates, { role, city: area.city, byArea });
+    if (own) { chosen = selfEntry(own.reason); method = 'self_same_area'; }
     if (!chosen && canBeMe) { chosen = selfEntry('no other engineer with a known location: assigned to you'); method = 'self_fallback'; }
   }
   if (!chosen) return res.status(409).json({ error: `No ${who} found for ${[area.city, area.state].filter(Boolean).join(', ') || 'this customer'}. Add the customer's PIN code or Maps link, set the engineers' state and cities in Setup > Users, or ask them to check in.`, code: 'NO_NEARBY_STAFF' });

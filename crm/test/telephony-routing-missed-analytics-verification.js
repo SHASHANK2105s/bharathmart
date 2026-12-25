@@ -12,7 +12,7 @@
  *   M1 the provider reports the call not answered: a call-back for the salesperson due now and a bell notification
  *   M2 the customer gets the "Sorry we missed your call" message (recorded as an outbound message)
  *   M3 the same call reported twice is handled once
- *   M4 an unknown number: the routed person and the Inside Sales desk are told; no enquiry is created
+ *   M4 an unknown number on the SERVICE line: the routed engineer and the service desk are told (20 Dec 2026), not Inside Sales; no enquiry is created
  *   A1 the call report counts calls in / out, answered, missed, talk time and the answer rate per person
  *   A2 missed incoming calls not yet called back are listed; one later answered is dropped from the list
  *   A3 a salesperson sees only their own calls; a role without call history is refused
@@ -94,8 +94,9 @@ const webhook = (body) => fetch(`${server.baseUrl}/api/telephony/webhook?token=$
 
     const leadsBefore = db.prepare('SELECT COUNT(*) n FROM leads').get().n;
     await webhook({ CallSid: 'CA-4', Status: 'busy', From: '9123412341' });
-    const told = db.prepare("SELECT user_id FROM notifications WHERE type = 'missed_call' AND entity_id LIKE ?").all(`${db.prepare("SELECT id FROM telephony_calls WHERE provider_call_id = 'CA-4'").get().id}:%`).map((r) => r.user_id);
-    check('M4 unknown number: routed person and the Inside Sales desk told; no enquiry created', told.includes(users.serviceKA) && told.includes(desk) && db.prepare('SELECT COUNT(*) n FROM leads').get().n === leadsBefore, JSON.stringify(told));
+    const told = db.prepare("SELECT user_id FROM notifications WHERE title LIKE 'Missed service call%' AND title LIKE ?").all('%9123412341%').map((r) => r.user_id);
+    const kept = db.prepare("SELECT status FROM service_missed_calls WHERE phone LIKE '%9123412341'").all();
+    check('M4 unknown number on the service line: routed engineer and service desk told, kept on the missed calls list, not sent to Inside Sales; no enquiry created', told.includes(users.serviceKA) && !told.includes(desk) && told.length > 1 && kept.length === 1 && kept[0].status === 'open' && db.prepare('SELECT COUNT(*) n FROM leads').get().n === leadsBefore, JSON.stringify(told));
 
     // ---- Analytics: an answered outbound call by the owner, then a later answered call back to the unknown number.
     db.prepare(`INSERT INTO telephony_calls (id, lead_id, salesperson_id, department, direction, provider, provider_call_id, caller_number, recipient_number, status, started_at, duration_seconds, created_at, updated_at)

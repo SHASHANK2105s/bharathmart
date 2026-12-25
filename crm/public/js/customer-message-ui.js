@@ -10,7 +10,10 @@
 
   function emailLine(e) {
     if (!e || e.status === 'off') return '';
-    if (e.status === 'sent' || e.status === 'sending') return `E-mail sent to ${esc(e.to)}`;
+    // 18 Dec 2026 (Batch 1, B5): "sent" only after the mail server accepted it; until then it is being sent.
+    if (e.status === 'sent') return `E-mail sent to ${esc(e.to)}`;
+    if (e.status === 'sending') return `E-mail to ${esc(e.to)} is being sent (not confirmed yet)`;
+    if (e.status === 'not_sent') return `E-mail not sent: ${esc(e.reason || 'the e-mail account is not connected')}`;
     if (e.status === 'skipped') return `E-mail not sent: ${esc(e.reason || '')}`;
     return `E-mail could not be sent${e.reason ? `: ${esc(e.reason)}` : ''}`;
   }
@@ -19,7 +22,8 @@
     if (!cm || (!cm.email && !cm.whatsapp)) return;
     const wa = cm.whatsapp || {};
     const parts = [emailLine(cm.email)];
-    if (wa.status === 'sent' || wa.status === 'sending') parts.push('WhatsApp sent');
+    if (wa.status === 'sent') parts.push('WhatsApp sent');
+    else if (wa.status === 'sending') parts.push('WhatsApp is being sent (not confirmed yet)');
     else if (wa.status === 'skipped' && wa.reason) parts.push(`WhatsApp: ${esc(wa.reason)}`);
     const text = parts.filter(Boolean).join(' · ');
     if (!text && wa.status !== 'ready') return;

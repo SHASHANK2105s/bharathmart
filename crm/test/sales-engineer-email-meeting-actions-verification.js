@@ -157,6 +157,9 @@ async function run() {
   record('Follow-up cannot be assigned across state scope',crossStateAssign.status===400,`HTTP ${crossStateAssign.status}`);
   const assigned = responseTask ? await request(users.shKA,'PATCH',`/api/tasks/${responseTask.id}/assign`,{assignee_id:users.seKA}) : { status: 500, data: {} };
   record('Authorised manager can assign a linked follow-up',assigned.status===200 && assigned.data.task.owner_id===users.seKA,`HTTP ${assigned.status}`);
+  // 21 Dec 2026 (system acceptance): the notice type was not registered, so the engineer was never told.
+  const handedNotice = responseTask ? db.prepare("SELECT COUNT(*) n FROM notifications WHERE type='followup_assigned' AND user_id=? AND entity_id LIKE ?").get(users.seKA, `${responseTask.id}:%`).n : 0;
+  record('The engineer who receives the follow-up gets a bell notice',handedNotice===1,`notices=${handedNotice}`);
   const responseAction = db.prepare("SELECT * FROM lead_actions WHERE lead_id=? AND customer_response='technical_clarification'").get(responseLeadIds.technical_clarification);
   const resolved = await request(users.seKA,'PATCH',`/api/leads/${responseLeadIds.technical_clarification}/actions/${responseAction.id}/response-status`,{response_status:'in_progress',note:'Technical team has the question.'});
   record('Assigned Sales Engineer can update response status and audit it',resolved.status===200 && resolved.data.response_status==='in_progress' && db.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='customer_response_status_changed' AND entity_id=?").get(String(responseAction.id)).n===1,`HTTP ${resolved.status}; ${resolved.data.response_status}`);

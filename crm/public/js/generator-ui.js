@@ -111,7 +111,7 @@
                 ${p.description ? `<details class="gen-spec"><summary>Specifications</summary><pre>${esc(p.description)}</pre></details>` : ''}` : ''}
             </div>`; }).join('')}</div>
             <button type="button" class="gen-add" id="genAddLine">+ Add another machine</button>
-            <p class="gen-hint">Machines and base prices come from the approved price list. Optional machine configurations are not connected to a verified configuration master yet, so they are not added or priced here.</p>
+            <p class="gen-hint">Machines and base prices come from the approved price list. Write any extra option or attachment in the technical note below.</p>
             ${st.catalog.length ? '' : '<p class="gen-hint warn">The price list is empty. Super Admin: Setup > Price list.</p>'}
           </section>
           <section class="gen-card"><h3>3. Price and terms</h3>
@@ -119,7 +119,7 @@
             <div id="genAskBox" hidden>
               <label class="gen-f">Customer's price for the whole quotation, before GST (₹)<input type="number" id="genPrice" min="1" step="1" inputmode="numeric"></label>
               <p class="gen-hint" id="genLimit"></p>
-              <label class="gen-f" id="genReasonWrap" hidden>Why should we give this price? <span>goes to the Super Admin</span><textarea id="genReason" rows="2" maxlength="400"></textarea></label>
+              <label class="gen-f" id="genReasonWrap" hidden>Why should we give this price? <span id="genReasonTo">goes to the approver</span><textarea id="genReason" rows="2" maxlength="400"></textarea></label>
             </div>
             <div class="gen-two">
               <label class="gen-f">Valid till<input type="date" id="genValid" min="${addDays(0)}" value="${addDays(30)}"></label>
@@ -180,6 +180,7 @@
 
   async function share(q, kind) {
     const lead = leadById(q.lead_id) || {};
+    if (kind === 'whatsapp' && typeof window.numberHeld === 'function' && window.numberHeld(lead.phone, lead.id)) { note('Inside Sales is verifying this number, so WhatsApp is off for now. Send the quotation by e-mail.', 'error'); return; }
     const pop = kind === 'whatsapp' || kind === 'email' ? window.open('', '_blank') : null;
     try {
       const link = await api(`/quotations/${encodeURIComponent(q.id)}/share-link`, { method: 'POST' });
@@ -192,25 +193,54 @@
         const url = `mailto:${encodeURIComponent(lead.email || '')}?subject=${encodeURIComponent(`Quotation ${q.id}`)}&body=${encodeURIComponent(text)}`;
         if (pop) pop.location.href = url; else window.location.href = url;
       }
-      await api(`/quotations/${encodeURIComponent(q.id)}/send`, { method: 'POST', body: { channel: kind === 'whatsapp' ? 'WhatsApp' : 'Email', delivery: 'manual', note: 'Shared from the Generator' } });
-      q.status = 'sent'; $('genQuotes').innerHTML = quotesHtml(); wireQuotes();
-      note(`Quotation ${q.id} shared and recorded as sent.`, 'ok');
+      // 19 Dec 2026: an opened app is only "Sharing initiated"; the employee confirms the send (services/share-status.js).
+      const chan = kind === 'whatsapp' ? 'WhatsApp' : 'Email';
+      await api(`/quotations/${encodeURIComponent(q.id)}/send`, { method: 'POST', body: { channel: chan, delivery: 'app_opened', note: 'Opened from the Generator' } });
+      const box = $('genQuotes'); const prev = document.getElementById('genShareAsk'); if (prev) prev.remove();
+      box.insertAdjacentHTML('afterbegin', `<div class="qq-share-ask" id="genShareAsk" role="alert"><b>${chan} opened for quotation ${q.id}.</b> Did you press Send in ${chan}? It is recorded as <i>Sharing initiated</i> until you confirm.
+        <div class="qq-share-ask-acts"><button type="button" class="btn btn-primary btn-sm" data-sa="yes">Yes, I sent it</button><button type="button" class="btn btn-ghost btn-sm" data-sa="no">Not sent</button></div></div>`);
+      const ask = document.getElementById('genShareAsk');
+      ask.querySelector('[data-sa="no"]').onclick = () => { ask.remove(); note(`Recorded as not sent. Quotation ${q.id} stays not sent.`, 'ok'); };
+      ask.querySelector('[data-sa="yes"]').onclick = async (ev) => {
+        ev.target.disabled = true;
+        try {
+          await api(`/quotations/${encodeURIComponent(q.id)}/send`, { method: 'POST', body: { channel: chan, delivery: 'manual', note: `The employee confirmed they sent it (${chan} opened from the Generator)` } });
+          q.status = 'sent'; $('genQuotes').innerHTML = quotesHtml(); wireQuotes();
+          note(`Quotation ${q.id}: sent (confirmed by you).`, 'ok');
+        } catch (er) { ev.target.disabled = false; note(er.message || 'Could not record it.'); }
+      };
     } catch (e) { if (pop) pop.close(); note(e.message || 'Could not share the quotation.'); }
   }
 
   function discountPct() { const list = listValue(); const asked = askedPrice(); return list && asked && asked < list ? Math.round(((list - asked) / list) * 10000) / 100 : 0; }
   let limitTimer = null;
+  const ruleCache = new Map();
+  async function discountRule() {
+    const id = st.leadId || ''; if (ruleCache.has(id)) return ruleCache.get(id);
+    try { const r = await api(`/quotations/discount-rule${id ? `?lead_id=${encodeURIComponent(id)}` : ''}`); ruleCache.set(id, r); return r; } catch (_) { return null; }
+  }
+  function approverWord(r, pct) {
+    if (!r || !r.applies) return 'the Super Admin';
+    if (Number(r.branch_head_max_pct) > 0 && pct <= Number(r.branch_head_max_pct) + 1e-9 && (r.branch_head_names || []).length) return `the Branch Head (${r.branch_head_names.join(', ')})`;
+    if (!st.leadId) return 'the State Head'; // a new customer: the State Head of the state is found when the enquiry is saved
+    return `the ${r.approver_label}${(r.approver_names || []).length ? ` (${r.approver_names.join(', ')})` : ''}`;
+  }
   function limitHint() {
     clearTimeout(limitTimer);
     limitTimer = setTimeout(async () => {
       const pct = discountPct(); const el = $('genLimit'); if (!el) return;
       if (!pct) { el.textContent = ''; $('genReasonWrap').hidden = true; st.limit = null; return; }
-      // Owner (3 Nov 2026): the customer's price is decided by the Super Admin (routes/quotations.js customerPriceRequest).
-      const needs = !(typeof currentUser !== 'undefined' && currentUser && (currentUser.tier === 'super_admin' || currentUser.role === 'admin'));
-      st.limit = { routing: { requires_approval: needs, required_approver_tier: 'super_admin' } };
+      // 18 Dec 2026 (Batch 1, B17): who decides comes from the discount rule the server applies (GET /quotations/discount-rule),
+      // the same as on the call card and the Quotations page, instead of always naming the Super Admin.
+      const superAdmin = typeof currentUser !== 'undefined' && currentUser && (currentUser.tier === 'super_admin' || currentUser.role === 'admin');
+      const r = superAdmin ? null : await discountRule();
+      const within = !!(r && r.applies && pct <= Number(r.self_max_pct) + 1e-9);
+      const needs = !superAdmin && !within;
+      const to = approverWord(r, pct);
+      st.limit = { to, routing: { requires_approval: needs, required_approver_tier: (r && r.approver) || 'super_admin' } };
       el.className = `gen-hint ${needs ? 'warn' : 'ok'}`;
-      el.textContent = needs ? `${pct}% below the list price: this goes to the Super Admin for approval.` : `${pct}% below the list price.`;
-      $('genReasonWrap').hidden = !needs;
+      el.textContent = needs ? `${pct}% below the list price: this goes to ${to} for approval.` : within ? `${pct}% below the list price: within your ${r.self_max_pct}%, no approval is needed.` : `${pct}% below the list price.`;
+      $('genReasonWrap').hidden = !needs; $('genReasonTo').textContent = `goes to ${to}`;
     }, 250);
   }
 
@@ -279,7 +309,7 @@
     if ($('genAsk').checked && !(asked > 0)) return say('genMsg', "Enter the customer's price.", 'error');
     const needs = st.limit && st.limit.routing && st.limit.routing.requires_approval;
     const reason = ($('genReason').value || '').trim();
-    if (asked && asked < list && needs && reason.length < 5) { $('genReason').focus(); return say('genMsg', 'Write why we should give this price (it goes to the Super Admin).', 'error'); }
+    if (asked && asked < list && needs && reason.length < 5) { $('genReason').focus(); return say('genMsg', 'Write why we should give this price (it goes to ' + ((st.limit && st.limit.to) || 'the approver') + ').', 'error'); }
     const valid = $('genValid').value; const tech = $('genTech').value.trim();
     st.busy = true; $('genGenerate').disabled = true; say('genMsg', 'Generating the quotation…');
     try {

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Star, Play, CheckCircle2, Quote, ArrowRight, Sparkles, Building2, TrendingUp, Award, Clock } from "lucide-react";
-import { CLIENT_TESTIMONIALS, CASE_STUDIES_LIST, IMPACT_METRICS, TECHNOPAC_COMPANY } from "../data/technopacData";
+import { CLIENT_TESTIMONIALS, CASE_STUDIES_LIST, IMPACT_METRICS, TECHNOPAC_COMPANY } from "../data/technopacCompany";
 import { SectionBackground } from "../components/backgrounds/MarketplaceBackgrounds";
 
 export default function Testimonials() {

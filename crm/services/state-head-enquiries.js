@@ -117,6 +117,7 @@ function loadState(user, q) {
     // SLA (first-response deadline set at assignment): Responded once contacted; otherwise Overdue / Due Today / On Track.
     sla: (() => {
       if (l.first_contacted_at || ['won', 'lost'].includes(String(l.status || '').toLowerCase())) return l.first_contacted_at ? 'responded' : null;
+      if (l.disposition === 'wrong_number' && l.owner_id) return 'paused'; // D4: the clock waits while the number is verified
       const dl = num(l.sla_deadline); if (!dl) return Number(l.sla_breached) === 1 ? 'overdue' : null;
       if (dl < Date.now() || Number(l.sla_breached) === 1) return 'overdue';
       return istDay(dl) === todayIso ? 'due_today' : 'on_track';

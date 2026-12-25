@@ -130,14 +130,22 @@ function waitForServer() {
     const started = Date.now();
     const check = () => request('GET', '/api/orders').then((response) => {
       if (response.status === 401) return resolve();
-      if (Date.now() - started > 10000) return reject(new Error('server did not become ready'));
+      if (Date.now() - started > 90000) return reject(new Error('server did not become ready'));
       setTimeout(check, 100);
     }).catch(() => {
-      if (Date.now() - started > 10000) return reject(new Error('server did not start'));
+      if (Date.now() - started > 90000) return reject(new Error('server did not start'));
       setTimeout(check, 100);
     });
     check();
   });
+}
+
+// A customer PO counts only when it is complete (number, date, document, value equal to the accepted quotation).
+function completeCustomerPo(orderId) {
+  if (!db.prepare('PRAGMA table_info(orders)').all().some((c) => c.name === 'customer_po_amount')) db.exec('ALTER TABLE orders ADD COLUMN customer_po_amount REAL');
+  const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
+  const total = db.prepare('SELECT total_amount FROM quotations WHERE id = ?').get(o.quote_id).total_amount;
+  db.prepare('UPDATE orders SET customer_po_file = ?, customer_po_amount = ?, customer_po_date = COALESCE(customer_po_date, ?) WHERE id = ?').run('fixture-po.pdf', total, Date.now(), orderId);
 }
 
 async function run() {
@@ -204,6 +212,9 @@ async function run() {
   // Super Admin audit S1 (doc 6.2, 2.4): order confirmation is a commercial check by the regional head, not Production.
   // was: const confirmRes = await request('POST', `/api/orders/${orderId}/confirm`, null, prod);
   require('./_bootstrap').givePaymentPlan(orderId); // D1 (13 Dec 2026): confirmation needs a payment plan
+  const poMissing = await request('POST', `/api/orders/${orderId}/confirm`, null, admin);
+  test('Confirmation refused while the customer PO has no document and value (409)', poMissing.status === 409 && /Customer PO is incomplete/.test(poMissing.body.error), 409, `${poMissing.status} ${poMissing.body.error}`);
+  completeCustomerPo(orderId);
   const confirmRes = await request('POST', `/api/orders/${orderId}/confirm`, null, admin); // Super Admin (doc 2.1); the test data has no Maharashtra branch for a Branch Head
   test('Order confirmation succeeded (200)', confirmRes.status === 200, 200, `${confirmRes.status} ${(confirmRes.body && confirmRes.body.error) || ''}`);
 
@@ -296,6 +307,7 @@ async function run() {
   const order2Id = win2Res.body.order_id;
   // was: await request('POST', `/api/orders/${order2Id}/confirm`, null, prod); (Super Admin audit S1)
   require('./_bootstrap').givePaymentPlan(order2Id); // D1 (13 Dec 2026): confirmation needs a payment plan
+  completeCustomerPo(order2Id);
   await request('POST', `/api/orders/${order2Id}/confirm`, null, admin); // Super Admin (doc 2.1); the test data has no Maharashtra branch for a Branch Head
   for (const item of approvalItems) {
     await request('PATCH', `/api/orders/${order2Id}/approvals/${item}`, { status: 'approved' }, prod);

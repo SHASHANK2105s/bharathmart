@@ -87,8 +87,9 @@ async function openAs(server, userId) {
     const formHook = await providerSays(serverA, 'no-answer', 0, true);
     check('A: the end of a call posted as a form, the way Exotel sends it, is accepted', formHook === 200, `status=${formHook}`);
     await waitFor(() => evaluate("!document.getElementById('qqOverlay').hidden && document.getElementById('qqCallStatus')?.value === 'not_connected' && document.getElementById('qqDisp')?.value === 'rnr'"), 'Log call card with no answer', 60000);
-    const na = await evaluate("({ msg: document.getElementById('qqMsg')?.textContent || '', cbRequired: /required/.test(document.querySelector('#qqCallbackBox label')?.textContent || '') })");
-    check('A: an unanswered call opens the Log call card with "Didn\'t pick up" chosen and the call-back time asked', /not answered/i.test(na.msg) && na.cbRequired, JSON.stringify(na));
+    // 18 Dec 2026 (owner): the call-back time is asked but optional - left empty, the CRM sets the next try in office hours.
+    const na = await evaluate("({ msg: document.getElementById('qqMsg')?.textContent || '', label: document.querySelector('#qqCallbackBox label')?.textContent || '' })");
+    check('A: an unanswered call opens the Log call card with "Didn\'t pick up" chosen and the call-back time asked (optional: the CRM sets it)', /not answered/i.test(na.msg) && /call-back time/.test(na.msg) && /Next try/.test(na.label) && /CRM sets it/.test(na.label), JSON.stringify(na));
     await evaluate("closeQuickCall(); true");
     // The keypad path stays deliberate.
     const n2 = db.prepare("SELECT COUNT(*) n FROM telephony_calls WHERE lead_id = 'ENQ-OTC-1'").get().n;

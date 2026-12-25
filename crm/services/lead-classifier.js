@@ -46,9 +46,9 @@ const KNOWN_CITIES = {
 // High-confidence service keywords & patterns
 const SERVICE_PATTERNS = [
   /\b(breakdown|break-down|broken down|machine stopped|machine halted|not working|stopped working|jammed|stuck|damaged)\b/i,
-  /\b(repair|repairing|servicing|service engineer|technician visit|troubleshoot|maintenance|overhaul)\b/i,
+  /\b(repair|repairing|servicing|service engineer|technician visit|troubleshoot|troubleshooting|maintenance|overhaul)\b/i,
   /\b(spare parts?|replacement parts?|sensor faulty|motor burnt|belt broken|heater coil|sealing jaw)\b/i,
-  /\b(amc renewal|amc contract|annual maintenance|warranty claim|service complaint)\b/i,
+  /\b(amc renewal|amc contract|annual maintenance|warranty claim|under warranty|warranty repair|service complaint)\b/i,
   /\b(error code|fault code|alarm tripping|sc-[a-z0-9-]+)\b/i,
 ];
 

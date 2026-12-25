@@ -1,0 +1,29 @@
+/* Sales Engineers: managers' and IT's controls (19 Dec 2026, public/js/se-control-ui.js). Same quiet look as My Day. */
+#shxSec { margin-top: 14px; }
+.sec { color: #24324a; font-size: 14px; line-height: 1.4; }
+.sec h2 { margin: 0; font-size: 20px; color: #0b1f44; } .sec h3 { margin: 18px 0 8px; font-size: 15px; color: #0b1f44; } .sec h3 span { font-weight: 500; color: #5b677a; font-size: 13px; }
+.sec-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 10px 16px; margin: 4px 0 14px; } .sec-head p { margin: 2px 0 0; color: #5b677a; }
+.sec-ctl { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; } .sec-ctl select { font: inherit; padding: 7px 10px; border: 1px solid #c5d0e0; border-radius: 8px; background: #fff; min-height: 38px; }
+.sec-seg { display: inline-flex; border: 1px solid #c5d0e0; border-radius: 9px; overflow: hidden; background: #fff; } .sec-seg button { all: unset; cursor: pointer; padding: 8px 14px; font-weight: 600; font-size: 13px; color: #33415c; } .sec-seg button + button { border-left: 1px solid #dbe3ee; }
+.sec-seg button.on { background: #1d4ed8; color: #fff; } .sec-seg button:focus-visible, .sec-btn:focus-visible { outline: 3px solid #8fb4f5; outline-offset: 1px; }
+.sec-figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.sec-fig { background: #fff; border: 1px solid #e1e8f2; border-radius: 12px; padding: 12px 14px; } .sec-fig b { display: block; font-size: 22px; line-height: 1.15; color: #0b1f44; font-variant-numeric: tabular-nums; } .sec-fig span { font-size: 13px; color: #5b677a; }
+.sec-fig.text b { font-size: 15px; margin-top: 2px; } .sec-fig.bad b { color: #b42318; } .sec-fig.warn b { color: #8a5a00; }
+.sec-list { list-style: none; margin: 0; padding: 0; background: #fff; border: 1px solid #e1e8f2; border-radius: 12px; }
+.sec-row { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(220px, 1.5fr) minmax(200px, 1.5fr) auto; gap: 8px 18px; align-items: center; padding: 12px 16px; } .sec-row + .sec-row { border-top: 1px solid #eaeff6; } .sec-row.it { grid-template-columns: minmax(160px, 1fr) minmax(0, 3fr); }
+.sec small { display: block; color: #5b677a; font-size: 12.5px; } .sec-who b { color: #0b1f44; margin-right: 8px; } .sec-who small { margin-top: 2px; }
+.sec-pill { display: inline-block; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 2px 9px; } .sec-pill.ok { background: #e6f7ec; color: #166534; } .sec-pill.warn { background: #fff4dc; color: #8a5a00; } .sec-pill.grey { background: #eef1f5; color: #4a5566; }
+.sec-att { display: inline-block; font-size: 13px; font-weight: 600; margin: 0 12px 2px 0; } .sec-att::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: #16a34a; } .sec-att.ok { color: #166534; } .sec-att.bad { color: #b42318; } .sec-att.bad::before { background: #d92d20; } .sec-att.warn { color: #8a5a00; } .sec-att.warn::before { background: #e0a100; }
+.sec-res small b { color: #24324a; }
+.sec-acts { display: flex; gap: 8px; justify-content: flex-end; }
+.sec-btn { font: inherit; font-size: 13px; font-weight: 600; min-height: 38px; padding: 7px 13px; border: 1px solid #c5d3ea; border-radius: 9px; background: #fff; color: #1d4ed8; cursor: pointer; white-space: nowrap; } .sec-btn:hover { background: #eef4ff; } .sec-btn.go { background: #1d4ed8; border-color: #1d4ed8; color: #fff; } .sec-btn.go:hover { background: #1a43bd; } .sec-btn[disabled] { opacity: .6; }
+.sec-rules { margin-top: 14px; background: #fff; border: 1px solid #e1e8f2; border-radius: 12px; padding: 4px 16px; } .sec-rules summary { cursor: pointer; font-weight: 600; color: #1e3a8a; padding: 10px 0; } .sec-check { display: block; padding: 6px 0; } .sec-check input[type="checkbox"] { width: 18px; height: 18px; vertical-align: -4px; margin-right: 6px; } .sec-check small { display: inline; }
+.sec-two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; } .sec-plain { list-style: none; margin: 0; padding: 0; } .sec-plain li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 14px; padding: 8px 0; border-top: 1px solid #eaeff6; } .sec-plain b { font-weight: 600; } .sec-plain span { color: #5b677a; }
+.sec-okline { color: #166534; font-weight: 600; } .sec-err { color: #b42318; }
+/* One engineer's plan (window from se-day-plan-ui.js): the managers' buttons. */
+#dpMember .dp-box { max-width: 760px; } #dpMember .dp-row { grid-template-columns: 70px minmax(0, 1fr) auto; } #dpMember .dp-acts { display: flex; flex-wrap: nowrap; gap: 8px; }
+.dp-ask { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #f4f7fe; border-radius: 10px; padding: 10px 12px; } .dp-ask label { margin: 0 !important; flex: 1 1 100%; font-size: 13px; } .dp-ask input { flex: 1; min-width: 180px; font: inherit; padding: 9px 11px; border: 1px solid #c5cedd; border-radius: 8px; }
+.dp-tag.asked { background: #fff4dc; color: #8a5a00; }
+@media (max-width: 1100px) { .sec-row { grid-template-columns: 1fr 1.4fr; } .sec-acts { justify-content: flex-start; } }
+@media (max-width: 700px) { .sec-row, .sec-row.it, .sec-two { grid-template-columns: 1fr; } .sec-acts .sec-btn { flex: 1; } .sec-figs { grid-template-columns: 1fr 1fr; } #dpMember .dp-row { grid-template-columns: 1fr; } .sec-seg { width: 100%; } .sec-seg button { flex: 1; text-align: center; padding: 8px 4px; } }
+#dpMember .sf-btn:not(.sf-btn-ghost), #secNote .sf-btn:not(.sf-btn-ghost) { background: #1d4ed8; } #dpMember .sf-btn-ghost, #secNote .sf-btn-ghost { border-color: #c5d3ea; color: #1d4ed8; } #secNote .dp-foot { gap: 8px; }

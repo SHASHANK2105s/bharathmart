@@ -34,9 +34,13 @@ const ISSUE_CATEGORIES = { breakdown: 'Machine breakdown', technical: 'Technical
 const PRIORITY = { low: 'low', normal: 'normal', high: 'high', urgent: 'urgent' };
 const SPARE_STATUS = { submitted: 'Submitted', under_review: 'Under review', stock_checked: 'Stock checked', quoted: 'Quotation / approval prepared', approved: 'Approved', dispatched: 'Dispatched', rejected: 'Not possible', closed: 'Closed' };
 const MSG_KINDS = { message: 'Message', update_request: 'Update requested', clarification: 'Clarification', correction: 'Correction request', additional_info: 'Additional information', revision: 'Revision request',
-  feedback: 'Customer feedback', acknowledged: 'Quotation acknowledged', change_request: 'Order change request', delivery_confirmed: 'Delivery confirmed', delivery_issue: 'Damaged / missing goods',
+  feedback: 'Customer feedback', acknowledged: 'Quotation acknowledged', change_request: 'Order change request', delivery_confirmed: 'Delivery confirmed by the dealer (before 23 Dec 2026)', delivery_ack: 'Customer delivery acknowledged by the dealer', delivery_issue: 'Delivery issue',
   reopen: 'Reopening request', info_request: 'Information requested by Technopac', reply: 'Reply from Technopac' };
 const ENTITY_TYPES = ['enquiry', 'customer', 'quotation', 'order', 'service', 'spare', 'profile', 'general'];
+// 23 Dec 2026 (owner decision G): a delivery issue names its category; the category decides who is told and may answer
+// (messageResponders). The assigned Sales Engineer is always told.
+const DELIVERY_ISSUES = { damaged: 'Damaged machine or goods', missing_components: 'Missing components / accessories', wrong_machine: 'Wrong machine or model', delay: 'Delivery delayed',
+  transport_docs: 'Transport documents (LR / e-way bill) missing or wrong', missing_invoice: 'Invoice missing or wrong', other: 'Other delivery issue' };
 const DEFAULT_PERMS = { show_prices: true, show_order_value: false, show_transporter: true, allow_service: true, allow_spares: true, allow_amc: true, allow_quote_ack: true,
   // 12 Dec 2026 (spec 2.18 audit): request types, approval progress, communications and documents are on by default; every
   // financial view (invoices, invoice copy, payment status, amounts) is OFF until the Super Admin authorises the dealership.
@@ -47,7 +51,12 @@ const DEFAULT_PERMS = { show_prices: true, show_order_value: false, show_transpo
   show_engineer_name: true, allow_export: true, show_catalogue: true,
   // 12 Dec 2026 (final corrections): the actual assigned engineer's name is shown by default (owner decision); quotation
   // access and the quotation PDF can each be switched off by the Super Admin.
-  show_quotations: true, allow_quote_pdf: true };
+  show_quotations: true, allow_quote_pdf: true,
+  // 23 Dec 2026 (dealer brief E): the engineer's official contact (business phone, work e-mail) only when the Super Admin allows it.
+  show_engineer_contact: false,
+  // 23 Dec 2026 (owner decision H): customer-facing documents in Dealer > Documents, each switchable by the Super Admin -
+  // the dispatch document (LR / e-way bill) of a dispatched order, and the service report once the Service Manager approved it.
+  share_dispatch_docs: true, share_service_reports: true };
 const DAY = 86400000; const IST = 5.5 * 3600000;
 const fail = (status, message, code, extra) => { const e = new Error(message); e.status = status; if (code) e.code = code; e.extra = { ...(code ? { code } : {}), ...(extra || {}) }; throw e; };
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -87,6 +96,15 @@ function ensureSchema() {
     ['status_by', 'INTEGER'], ['status_at', 'INTEGER'], ['installation_date', 'TEXT'], ['contact', 'TEXT'], ['location', 'TEXT'], ['related_ticket', 'TEXT']]);
   addCols('dealers', [['legal_name', 'TEXT'], ['city', 'TEXT'], ['territory', 'TEXT'], ['category', 'TEXT']]);
   addCols('dealer_files', [['dealer_visible', 'INTEGER NOT NULL DEFAULT 1']]);
+  // 23 Dec 2026: delivery issue category (owner decision G); dealer uploads: the enquiry they belong to and a content hash (owner decision H - upload once).
+  addCols('dealer_messages', [['category', 'TEXT']]);
+  addCols('dealer_uploads', [['lead_id', 'TEXT'], ['sha256', 'TEXT']]);
+  // 19 Dec 2026 (owner decisions D-1, D-3, D-4): returning-customer link, disputed claims, one reminder / escalation per item.
+  addCols('dealer_enquiry_details', [['previous_lead_id', 'TEXT'], ['repeat_reason', 'TEXT']]);
+  addCols('dealer_enquiry_claims', [['dispute_reason', 'TEXT'], ['escalated_at', 'INTEGER'], ['escalated_by', 'INTEGER']]);
+  addCols('dealer_messages', [['topic', 'TEXT']]); // D-2: sales / service / amc / spares - who answers
+  db.exec(`CREATE TABLE IF NOT EXISTS dealer_followups (item_type TEXT NOT NULL, item_id TEXT NOT NULL, stage TEXT NOT NULL, sent_to TEXT, sent_at INTEGER NOT NULL,
+    PRIMARY KEY (item_type, item_id, stage))`);
   ready = true;
 }
 
@@ -101,7 +119,20 @@ function me(user) {
 function portalSettings() {
   const r = db.prepare("SELECT value FROM app_settings WHERE key = 'dealer_portal_settings'").get();
   let s = {}; try { s = r ? JSON.parse(r.value) : {}; } catch (_) { s = {}; }
-  return { defaults: { ...DEFAULT_PERMS, ...(s.defaults || {}) }, per_dealer: s.per_dealer || {}, mfa_required: !!s.mfa_required };
+  return { defaults: { ...DEFAULT_PERMS, ...(s.defaults || {}) }, per_dealer: s.per_dealer || {}, mfa_required: !!s.mfa_required, rules: cleanRules(s.rules) };
+}
+// 19 Dec 2026 (owner decisions D-1, D-4): timings the Super Admin can change (Dealer portal admin › Settings).
+//   repeat_guard_hours           the same dealer, customer and machine again within this time = an accidental double entry
+//   reminders_on                 reminders and escalation for unanswered dealer items
+//   remind_after_working_days    reminder to the responsible person
+//   escalate_after_working_days  escalation to the State Head of the dealer's state
+const DEFAULT_RULES = { repeat_guard_hours: 24, reminders_on: true, remind_after_working_days: 1, escalate_after_working_days: 2 };
+function cleanRules(r = {}) {
+  const int = (v, lo, hi, d) => (Number.isInteger(Number(v)) && Number(v) >= lo && Number(v) <= hi ? Number(v) : d);
+  const out = { repeat_guard_hours: int(r.repeat_guard_hours, 1, 168, DEFAULT_RULES.repeat_guard_hours), reminders_on: r.reminders_on === undefined ? DEFAULT_RULES.reminders_on : !!r.reminders_on,
+    remind_after_working_days: int(r.remind_after_working_days, 1, 10, DEFAULT_RULES.remind_after_working_days), escalate_after_working_days: int(r.escalate_after_working_days, 1, 15, DEFAULT_RULES.escalate_after_working_days) };
+  if (out.escalate_after_working_days <= out.remind_after_working_days) out.escalate_after_working_days = out.remind_after_working_days + 1;
+  return out;
 }
 const permsFor = (d) => { const s = portalSettings(); return { ...s.defaults, ...(s.per_dealer[d.id] || {}) }; };
 const names = () => new Map(db.prepare('SELECT id, name FROM users').all().map((u) => [u.id, u.name]));
@@ -124,7 +155,9 @@ function ownQuote(d, id) {
 }
 function ownOrder(d, id) {
   const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(String(id || ''));
-  if (!o || !leadIds(d).includes(o.lead_id)) fail(404, 'Order not found in your dealership', 'NOT_FOUND');
+  // 19 Dec 2026 (audit F5): same rule as the list - only orders Technopac has confirmed, on every path (page, documents,
+  // messages, uploads, direct address).
+  if (!o || !leadIds(d).includes(o.lead_id) || o.confirmation_status !== 'confirmed') fail(404, 'Order not found in your dealership', 'NOT_FOUND');
   return o;
 }
 function ticketIds(d) {
@@ -180,8 +213,9 @@ const QUOTE_LABEL = { sent: 'Shared with you', viewed: 'Viewed', accepted: 'Acce
 function productionJob(orderId) {
   try { return { job: db.prepare('SELECT * FROM production_jobs WHERE order_id = ?').get(orderId), stages: db.prepare('SELECT stage, status FROM production_job_stages WHERE order_id = ?').all(orderId) }; } catch (_) { return { job: null, stages: [] }; }
 }
-const delivered = (d, o) => !!db.prepare("SELECT id FROM dealer_messages WHERE dealer_id = ? AND entity_type = 'order' AND entity_id = ? AND kind = 'delivery_confirmed'").get(d.id, o.id)
-  || ['completed', 'scheduled'].includes(o.installation_status) || ['Installation', 'Installed', 'After Sales Service'].includes(o.stage);
+// 23 Dec 2026 (owner decision G): delivered = the official delivery recorded by Dispatch (or installation physically
+// started); the dealer's own acknowledgement never changes it (services/delivery.js).
+const delivered = (d, o) => require('./delivery').isDelivered(o);
 function orderSteps(d, o) {
   const { job, stages } = productionJob(o.id);
   const st = (k) => (stages.find((s) => s.stage === k) || {}).status;
@@ -218,7 +252,9 @@ function ticketStatus(t) {
 }
 
 /* ------------------------------------------------------------------ lists */
-function claimsPending(d) { return db.prepare("SELECT * FROM dealer_enquiry_claims WHERE dealer_id = ? ORDER BY created_at DESC").all(d.id); }
+// 19 Dec 2026 (D-3): a check escalated to the State Head is still "Duplicate check" for the dealer (no dispute detail).
+const dealerClaimStatus = (s) => (s === 'disputed' ? 'pending' : s);
+function claimsPending(d) { return db.prepare("SELECT * FROM dealer_enquiry_claims WHERE dealer_id = ? ORDER BY created_at DESC").all(d.id).map((c) => ({ ...c, status: dealerClaimStatus(c.status) })); }
 function enquiryRows(d) {
   const ids = leadIds(d); if (!ids.length) return [];
   const det = new Map(db.prepare(`SELECT * FROM dealer_enquiry_details WHERE lead_id IN (${inList(ids)})`).all(...ids).map((x) => [x.lead_id, x]));
@@ -231,14 +267,26 @@ function enquiryRows(d) {
   });
 }
 // Who is handling the enquiry, as the dealer may see it: the role by default, the person only when the Super Admin allows it.
+// 19 Dec 2026 (audit F2): the order confirmation PDF states the order value, GST, payments received and the balance, so the
+// dealer gets it only when both the order value and the payment amounts are allowed for the dealership.
+const canOcPdf = (d) => { const p = permsFor(d); return !!(p.show_order_value && p.show_payment_amounts); };
 const canQuotePdf = (d) => { const p = permsFor(d); return !!(p.show_quotations && p.show_prices && p.allow_quote_pdf); };
 function engineerFor(d, l) {
   if (!l || !l.owner_id) return null;
-  if (!permsFor(d).show_engineer_name) return { label: 'Technopac Sales Engineer' };
-  // The enquiry's actual current owner (so a reassignment shows at once); only the business number, never a personal one.
-  const u = db.prepare('SELECT name, business_mobile_number AS phone FROM users WHERE id = ?').get(l.owner_id);
-  return u ? { label: u.name, name: u.name, phone: u.phone || null } : { label: 'Technopac Sales Engineer' };
+  const p = permsFor(d);
+  const base = { status: 'assigned', status_label: 'Sales Engineer assigned', assigned_at: l.assigned_at || null };
+  if (!p.show_engineer_name) return { ...base, label: 'Technopac Sales Engineer' };
+  // The enquiry's actual current owner (so a reassignment shows at once). 23 Dec 2026 (dealer brief E): designation, state
+  // and branch are shown; the official contact (business phone and work e-mail, never a personal one) only when the
+  // Super Admin allows it for the dealership (show_engineer_contact, off by default).
+  const u = db.prepare('SELECT name, designation, tier, state, branch, branch_id, business_mobile_number AS phone, email FROM users WHERE id = ?').get(l.owner_id);
+  if (!u) return { ...base, label: 'Technopac Sales Engineer' };
+  let branch = u.branch || null; try { if (u.branch_id) branch = (db.prepare('SELECT branch_name FROM branches WHERE id = ?').get(u.branch_id) || {}).branch_name || branch; } catch (_) { /* no branch table */ }
+  const TITLE = { sales_engineer: 'Sales Engineer', sales_executive: 'Sales Executive', sales_manager: 'Sales Manager', branch_head: 'Branch Head', state_head: 'State Head', sales_head: 'Sales Head' };
+  return { ...base, label: u.name, name: u.name, designation: txt(u.designation, 60) || TITLE[u.tier] || 'Sales Engineer', state: u.state || null, branch,
+    ...(p.show_engineer_contact ? { phone: u.phone || null, email: u.email || null } : {}) };
 }
+const AWAITING = { status: 'awaiting', status_label: 'Awaiting Sales Engineer assignment' };
 // Customer-facing progress of one enquiry from real records only; steps that did not happen are left out, not faked.
 function enquiryTimeline(d, l) {
   const ev = [['registered', 'Enquiry registered', l.created_at]];
@@ -315,7 +363,12 @@ function orderRows(d) {
     return { id: o.id, lead_id: o.lead_id, quote_id: o.quote_id || null, customer: o.company || o.name, item: o.item, quantity: o.quantity || 1, order_date: o.order_date, stage: o.stage, progress: prog.current,
       value: perms.show_order_value ? (o.total_amount != null ? num(o.total_amount) : num(o.amount) || null) : null, expected_delivery: o.agreed_delivery_date || null,
       dispatch: o.dispatch_status === 'dispatched' ? { date: o.dispatch_date || null, carrier: perms.show_transporter ? (o.dispatch_carrier || null) : null, reference: o.dispatch_reference || null } : null,
-      dispatch_status: ds, dispatch_label: dl, installation: o.installation_status || 'pending', installation_date: o.installation_scheduled_date || null, payment_status: pay };
+      dispatch_status: ds, dispatch_label: dl, installation: o.installation_status || 'pending', installation_date: o.installation_scheduled_date || null,
+      // 19 Dec 2026 (audit F1): the payment label is financial information - only when the Super Admin allows it.
+      payment_status: perms.show_payment_status ? pay : null,
+      // 23 Dec 2026 (owner decision G): the official delivery date (Technopac's record) and the dealer's own acknowledgement.
+      delivered_on: (() => { const i = require('./delivery').info(o); return i.delivered ? i.at : null; })(),
+      acknowledged_at: (db.prepare("SELECT MIN(created_at) t FROM dealer_messages WHERE dealer_id = ? AND entity_type = 'order' AND entity_id = ? AND kind IN ('delivery_ack','delivery_confirmed')").get(d.id, o.id) || {}).t || null };
   });
 }
 function serviceRows(d) {
@@ -349,11 +402,25 @@ function documentRows(d) {
       out.push({ key: `file-${f.id}`, name: f.original_name, kind: f.file_type || 'Shared by Technopac', related: null, shared_at: f.uploaded_at, url: `/api/dealer-portal/documents/file-${f.id}` });
     }
   } catch (_) { /* table differs */ }
-  for (const q of quoteRows(d)) if (canQuotePdf(d)) out.push({ key: `quote-${q.id}`, name: `Quotation ${q.id} (v${q.version})`, kind: 'Approved quotation', related: q.lead_id, shared_at: q.sent_at, url: `/api/dealer-portal/documents/quote-${q.id}` });
+  for (const q of quoteRows(d)) if (q.pdf) out.push({ key: `quote-${q.id}`, name: `Quotation ${q.id} (v${q.version})`, kind: 'Approved quotation', related: q.lead_id, shared_at: q.sent_at, url: `/api/dealer-portal/documents/quote-${q.id}` });
   try {
-    const ids = orderRows(d).map((o) => o.id);
+    const ids = canOcPdf(d) ? orderRows(d).map((o) => o.id) : [];
     if (ids.length) for (const c of db.prepare(`SELECT * FROM order_confirmations WHERE order_id IN (${inList(ids)}) ORDER BY id DESC`).all(...ids)) out.push({ key: `oc-${c.id}`, name: `Order confirmation ${c.order_id}${c.version ? ` v${c.version}` : ''}`, kind: 'Order confirmation', related: c.order_id, shared_at: c.sent_at || c.created_at, url: `/api/dealer-portal/documents/oc-${c.id}` });
   } catch (_) { /* no confirmations yet */ }
+  // 23 Dec 2026 (owner decision H): customer-facing documents of the dealership's own records, each behind its Super Admin
+  // switch - dispatch document of a dispatched order, the approved service report, and the tax invoice copy (only when
+  // invoices are shared; same permission as the Invoices tab).
+  const p = permsFor(d);
+  if (p.share_dispatch_docs) {
+    for (const o of orderRows(d)) {
+      const f = db.prepare("SELECT dispatch_file, dispatch_date FROM orders WHERE id = ? AND dispatch_status = 'dispatched' AND dispatch_file IS NOT NULL").get(o.id);
+      if (f) out.push({ key: `disp-${o.id}`, name: `Dispatch document ${o.id}`, kind: 'Dispatch document (LR / e-way bill)', related: o.id, shared_at: f.dispatch_date, url: `/api/dealer-portal/documents/disp-${encodeURIComponent(o.id)}` });
+    }
+  }
+  if (p.share_service_reports) {
+    for (const tid of ticketIds(d)) { const ap = approvedReport(tid); if (ap) out.push({ key: `srv-${tid}`, name: `Service report ${tid}${ap.version > 1 ? ` (v${ap.version})` : ''}`, kind: 'Service report (approved)', related: tid, shared_at: ap.at, url: `/api/dealer-portal/documents/srv-${encodeURIComponent(tid)}` }); }
+  }
+  if (p.show_invoices) { try { for (const i of invoiceRows(d)) out.push({ key: `inv-${i.id}`, name: `Tax invoice ${i.invoice_no}`, kind: 'Tax invoice', related: i.order_id, shared_at: Date.parse(i.invoice_date) || null, url: i.view_url }); } catch (_) { /* invoices not set up */ } }
   for (const u of db.prepare('SELECT * FROM dealer_uploads WHERE dealer_id = ? ORDER BY uploaded_at DESC').all(d.id)) out.push({ key: `up-${u.id}`, name: u.original_name, kind: `Uploaded by your dealership${u.category ? ` (${u.category})` : ''}`, related: `${u.entity_type} ${u.entity_id || ''}`.trim(), shared_at: u.uploaded_at, url: `/api/dealer-portal/documents/up-${u.id}` });
   return out.sort((a, b) => Number(b.shared_at || 0) - Number(a.shared_at || 0));
 }
@@ -386,7 +453,7 @@ function dashboard(user, q = {}) {
   const Ep = E.filter((e) => inP(e.submitted_at, p)); const Qp = Q.filter((x) => inP(x.sent_at, p)); const Op = O.filter((o) => inP(o.order_date, p));
   const card = (key, label, value, tab, filter, hint) => ({ key, label, value, tab, filter: filter || {}, hint });
   const cards = [
-    card('enquiries', 'Total registered enquiries', Ep.length + claims.filter((c) => inP(c.created_at, p)).length, 'enquiries', {}, 'Registered by your dealership'),
+    card('enquiries', 'Total registered enquiries', Ep.length + claimListRows(d).filter((c) => inP(c.submitted_at, p)).length, 'enquiries', {}, 'Registered by your dealership'),
     card('new', 'New enquiries', Ep.filter((e) => e.stage === 'submitted').length, 'enquiries', { stage: 'submitted' }, 'Waiting for Technopac'),
     card('review', 'Enquiries under review', Ep.filter((e) => ['assigned', 'duplicate_check'].includes(e.stage)).length + claims.length, 'enquiries', { stage: 'assigned' }, 'Assigned or duplicate check'),
     card('qualified', 'Qualified enquiries', Ep.filter((e) => ['qualified', 'quotation_shared', 'converted'].includes(e.stage)).length, 'enquiries', { stage: 'qualified' }, 'Requirement confirmed'),
@@ -411,17 +478,22 @@ function dashboard(user, q = {}) {
     card('orders', 'Confirmed Orders', Op.length, 'orders', {}, 'Orders placed'),
     card('service_open', 'Service Requests', S.filter((s) => !['resolved', 'closed'].includes(s.status)).length, 'service', { status: 'open' }, 'Open now'),
   ];
-  return { dealer: { id: d.id, name: d.name, contact: d.contact_person || null, representative: rep ? { name: rep.name, phone: rep.phone || null, email: rep.email || null } : null }, period: p[2], cards, summary,
+  return { dealer: { id: d.id, name: d.name, contact: d.contact_person || null, representative: repCard(d, rep) }, period: p[2], cards, summary,
     chart: [['new', 'New', chart.new], ['in_progress', 'In Progress', chart.in_progress], ['quotation', 'Quotation Sent', chart.quotation], ['order', 'Order Confirmed', chart.order], ['closed', 'Closed', chart.closed]].map(([key, label, value]) => ({ key, label, value })),
     recent_enquiries: E.slice(0, 5), recent_quotes: Q.slice(0, 5), order_progress: O.filter((o) => o.dispatch_status !== 'delivered').slice(0, 5),
     dispatch_updates: O.filter((o) => o.dispatch).slice(0, 5), open_service: S.filter((s) => !['resolved', 'closed'].includes(s.status)).slice(0, 5), notifications: notes, announcements: announcementRows(d).slice(0, 3), perms: permsFor(d) };
 }
 
 /* ------------------------------------------------------------------ enquiries */
+// 23 Dec 2026 (dealer QA DEF-07): the duplicate-check claims as enquiry rows - one definition for the list, the dashboard total and the reports.
+function claimListRows(d) { return claimsPending(d).map((c) => { const x = JSON.parse(c.payload); return { id: c.id, customer: x.company || x.name, company: x.company || null, contact: x.contact_person || x.name, city: x.city || null, product_category: x.product_category || x.product || null, submitted_at: c.created_at, updated_at: c.decided_at || c.created_at, stage: c.status === 'pending' ? 'duplicate_check' : (c.status === 'accepted' ? 'linked' : 'not_accepted'), stage_label: c.status === 'pending' ? 'Duplicate check' : (c.status === 'accepted' ? 'Linked to the existing enquiry' : 'Not accepted (already with Technopac)'), claim: true, decision_note: c.decision_note || null }; }); }
+// 23 Dec 2026 (Antigravity NEW-DEF-02): the dealer's representative is shown by name everywhere; the official phone and
+// e-mail only when the Super Admin switch "Show engineer contact" is on (same rule as the engineer on an enquiry).
+function repCard(d, rep) { if (!rep) return null; return permsFor(d).show_engineer_contact ? { name: rep.name, phone: rep.phone || null, email: rep.email || null } : { name: rep.name }; }
 function enquiries(user, q = {}) {
   const d = me(user); const search = low(q.search); const p = period(q);
   let rows = enquiryRows(d).filter((e) => inP(e.submitted_at, p));
-  const claims = claimsPending(d).filter((c) => inP(c.created_at, p)).map((c) => { const x = JSON.parse(c.payload); return { id: c.id, customer: x.company || x.name, company: x.company || null, contact: x.contact_person || x.name, city: x.city || null, product_category: x.product_category || x.product || null, submitted_at: c.created_at, updated_at: c.decided_at || c.created_at, stage: c.status === 'pending' ? 'duplicate_check' : (c.status === 'accepted' ? 'linked' : 'not_accepted'), stage_label: c.status === 'pending' ? 'Duplicate check' : (c.status === 'accepted' ? 'Linked to the existing enquiry' : 'Not accepted (already with Technopac)'), claim: true, decision_note: c.decision_note || null }; });
+  const claims = claimListRows(d).filter((c) => inP(c.submitted_at, p));
   rows = [...claims, ...rows];
   const GROUP = { in_progress: ['assigned', 'duplicate_check', 'qualified', 'on_hold'], closed: ['lost', 'not_accepted'] };
   if (q.stage && GROUP[q.stage]) rows = rows.filter((e) => GROUP[q.stage].includes(e.stage));
@@ -434,11 +506,11 @@ function enquiry(user, id) {
   const d = me(user);
   if (String(id).startsWith('DCL-')) {
     const c = db.prepare('SELECT * FROM dealer_enquiry_claims WHERE id = ? AND dealer_id = ?').get(String(id), d.id); if (!c) fail(404, 'Enquiry not found in your dealership', 'NOT_FOUND');
-    return { id: c.id, claim: true, status: c.status, details: JSON.parse(c.payload), decision_note: c.decision_note, submitted_at: c.created_at, messages: messagesFor(d, 'enquiry', c.id) };
+    return { id: c.id, claim: true, status: dealerClaimStatus(c.status), details: JSON.parse(c.payload), decision_note: c.decision_note, submitted_at: c.created_at, messages: messagesFor(d, 'enquiry', c.id) };
   }
   const l = ownLead(d, id); const [stage, label] = leadStage(l); const x = db.prepare('SELECT * FROM dealer_enquiry_details WHERE lead_id = ?').get(l.id) || {};
   const nm = names();
-  return { id: l.id, stage, stage_label: label, submitted_at: l.created_at, registered_by: nm.get(x.registered_by) || null, engineer: engineerFor(d, l), timeline: enquiryTimeline(d, l),
+  return { id: l.id, stage, stage_label: label, submitted_at: l.created_at, registered_by: nm.get(x.registered_by) || null, engineer: engineerFor(d, l), assignment: engineerFor(d, l) ? null : (['lost', 'won'].includes(l.status) ? null : AWAITING), timeline: enquiryTimeline(d, l),
     customer: { name: l.name, company: l.company, contact_person: x.contact_person || l.name, phone: l.phone, email: l.email, city: l.city, state: l.state, address: x.address || null, industry: x.industry || null },
     requirement: { product: l.product, product_category: x.product_category || null, machine_type: x.machine_type || l.machine_type || null, application: x.application || null, capacity: x.capacity || null, quantity: x.quantity || null, timeline: x.timeline || null, budget: x.budget || null, description: x.description || null, requirements: x.requirements || null },
     quotations: quoteRows(d).filter((qq) => qq.lead_id === l.id), orders: orderRows(d).filter((o) => o.lead_id === l.id), messages: messagesFor(d, 'enquiry', l.id),
@@ -466,23 +538,56 @@ function validateEnquiry(body) {
 function duplicateCheck(user, body = {}) {
   const d = me(user);
   const phone = digits(body.phone); const email = low(body.email); const company = low(body.company); const name = low(body.name || body.customer_name);
-  const on = new Set(); let lead = null;
-  const hit = (field, l) => { on.add(field); if (!lead) lead = l; };
-  if (phone.length === 10) for (const l of db.prepare("SELECT id, phone, dealer_id, status FROM leads WHERE phone IS NOT NULL AND phone != ''").all()) if (digits(l.phone) === phone) { hit('phone', l); break; }
-  if (email) { const l = db.prepare('SELECT id, dealer_id, status FROM leads WHERE LOWER(TRIM(email)) = ? LIMIT 1').get(email); if (l) hit('email', l); }
-  if (company && company.length >= 4) { const l = db.prepare('SELECT id, dealer_id, status FROM leads WHERE LOWER(TRIM(company)) = ? LIMIT 1').get(company); if (l) hit('company', l); }
-  if (name && name.length >= 4 && company) { const l = db.prepare("SELECT id, dealer_id, status FROM leads WHERE LOWER(TRIM(name)) = ? AND LOWER(TRIM(COALESCE(company,''))) = ? LIMIT 1").get(name, company); if (l) hit('name', l); }
-  const yours = lead && leadIds(d).includes(lead.id);
+  // 23 Dec 2026 (dealer QA DEF-02): every match is collected, not only the first. When any matching enquiry belongs to
+  // another dealer, that one is the match (ownership dispute, owner decision D-3); else this dealer's own; else the oldest.
+  // The phone lookup pre-filters on the last four digits in SQL instead of reading every lead's phone into memory.
+  const on = new Set(); const found = new Map();
+  const hit = (field, rows) => { for (const l of rows) { on.add(field); if (!found.has(l.id)) found.set(l.id, l); } };
+  if (phone.length === 10) hit('phone', db.prepare("SELECT id, phone, dealer_id, status, created_at FROM leads WHERE phone LIKE ?").all(`%${phone.slice(-4)}`).filter((l) => digits(l.phone) === phone));
+  if (email) hit('email', db.prepare('SELECT id, dealer_id, status, created_at FROM leads WHERE LOWER(TRIM(email)) = ?').all(email));
+  if (company && company.length >= 4) hit('company', db.prepare('SELECT id, dealer_id, status, created_at FROM leads WHERE LOWER(TRIM(company)) = ?').all(company));
+  if (name && name.length >= 4 && company) hit('name', db.prepare("SELECT id, dealer_id, status, created_at FROM leads WHERE LOWER(TRIM(name)) = ? AND LOWER(TRIM(COALESCE(company,''))) = ?").all(name, company));
+  const all = [...found.values()].sort((x, y) => Number(x.created_at || 0) - Number(y.created_at || 0));
+  const mine = new Set(leadIds(d));
+  const lead = all.find((l) => l.dealer_id && String(l.dealer_id) !== String(d.id) && !mine.has(l.id)) || all.find((l) => mine.has(l.id)) || all[0] || null;
+  const yours = lead && mine.has(lead.id);
   return { possible_duplicate: on.size > 0, matched_on: [...on], yours: !!yours, your_enquiry: yours ? lead.id : null, lead_id_internal: lead ? lead.id : null };
 }
-/** Called by the route after the existing POST /api/leads handler created the enquiry. */
-function afterEnquiryCreated(user, leadId, v) {
+/**
+ * 19 Dec 2026 (owner decision D-1): a customer this dealer registered before. A genuine new requirement (another machine,
+ * or the same machine again when the dealer confirms why) becomes a NEW enquiry linked to the earlier one, with the
+ * dealer's credit; nothing is merged. The same customer and machine again within `repeat_guard_hours` is an accidental
+ * double entry and is refused. Only the dealer's OWN enquiries count here (no other customer is revealed).
+ */
+const CLOSED_LEAD = ['won', 'lost', 'closed', 'junk', 'duplicate'];
+function returningCustomer(user, v, now = Date.now()) {
   const d = me(user);
-  db.prepare(`INSERT OR REPLACE INTO dealer_enquiry_details (lead_id, dealer_id, contact_person, address, industry, product_category, machine_type, application, capacity, quantity, timeline, budget, description, requirements, registered_by, created_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(leadId, d.id, v.contact_person || null, v.address || null, v.industry || null, v.product_category || null, v.machine_type || null, v.application || null, v.capacity || null, v.quantity, v.timeline || null, v.budget || null, v.description || null, v.requirements || null, user.id, Date.now());
+  const own = db.prepare('SELECT id FROM leads WHERE dealer_id = ?').all(d.id).map((r) => r.id); if (!own.length) return null;
+  const phone = digits(v.phone); const email = low(v.email); const company = low(v.company);
+  const rows = db.prepare(`SELECT l.id, l.phone, l.email, l.company, l.product, l.status, l.owner_id, l.created_at, e.product_category AS d_category, e.machine_type AS d_machine
+    FROM leads l LEFT JOIN dealer_enquiry_details e ON e.lead_id = l.id WHERE l.id IN (${inList(own)}) ORDER BY l.created_at DESC`).all(...own)
+    .filter((l) => (phone.length === 10 && digits(l.phone) === phone) || (email && low(l.email) === email) || (company.length >= 4 && low(l.company) === company));
+  if (!rows.length) return null;
+  const want = low(v.machine_type) || low(v.product || v.product_category);
+  const same = (l) => !!want && [l.d_machine, l.product, l.d_category].some((x) => x && low(x) === want);
+  const guardMs = portalSettings().rules.repeat_guard_hours * 3600000;
+  // 23 Dec 2026 (dealer QA DEF-04): an enquiry already closed (won / lost / ...) is not an accidental double entry, even within the guard hours.
+  const accidental = rows.find((l) => same(l) && !CLOSED_LEAD.includes(low(l.status)) && now - Number(l.created_at || 0) < guardMs);
+  const openSame = rows.find((l) => same(l) && !CLOSED_LEAD.includes(low(l.status)));
+  const prev = openSame || rows[0];
+  return { previous: { id: prev.id, status: prev.status, owner_id: prev.owner_id || null }, accidental: accidental ? { id: accidental.id, created_at: accidental.created_at } : null,
+    same_machine_open: openSame ? openSame.id : null, earlier_enquiries: rows.map((l) => l.id), guard_hours: portalSettings().rules.repeat_guard_hours };
+}
+/** Called by the route after the existing POST /api/leads handler created the enquiry. */
+function afterEnquiryCreated(user, leadId, v, repeat = null) {
+  const d = me(user);
+  db.prepare(`INSERT OR REPLACE INTO dealer_enquiry_details (lead_id, dealer_id, contact_person, address, industry, product_category, machine_type, application, capacity, quantity, timeline, budget, description, requirements, registered_by, created_at, previous_lead_id, repeat_reason)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(leadId, d.id, v.contact_person || null, v.address || null, v.industry || null, v.product_category || null, v.machine_type || null, v.application || null, v.capacity || null, v.quantity, v.timeline || null, v.budget || null, v.description || null, v.requirements || null, user.id, Date.now(),
+    repeat ? repeat.previous_lead_id : null, repeat ? (repeat.reason || null) : null);
   audit(user.id, 'dealer_enquiry_registered', 'lead', leadId, { dealer_id: d.id });
+  if (repeat) audit(user.id, 'dealer_returning_customer_enquiry', 'lead', leadId, { dealer_id: d.id, previous_lead_id: repeat.previous_lead_id, same_machine_open: repeat.same_machine_open || null, reason: repeat.reason || null });
   const l = db.prepare('SELECT * FROM leads WHERE id = ?').get(leadId);
-  ring(insideSales(l && l.state), `dlenq:${leadId}`, `Dealer enquiry: ${d.name}`, `${v.company || v.name} (${v.city}) · ${v.product_category}. ${v.description.slice(0, 160)}`, leadId);
+  ring(insideSales(l && l.state), `dlenq:${leadId}`, `Dealer enquiry: ${d.name}`, `${repeat ? `Returning customer (earlier enquiry ${repeat.previous_lead_id}${repeat.reason ? `; ${repeat.reason.slice(0, 80)}` : ''}). ` : ''}${v.company || v.name} (${v.city}) · ${v.product_category}. ${v.description.slice(0, 160)}`, leadId);
   ring(dealerUsers(d), `dlenqrec:${leadId}`, `Enquiry received: ${leadId}`, `${v.company || v.name} has been registered with Technopac. Reference ${leadId}.`, null);
   watchSet(d, 'enquiry', leadId, leadStage(l)[0]);
   return { id: leadId, reference: leadId, stage_label: leadStage(l)[1] };
@@ -491,9 +596,16 @@ function afterEnquiryCreated(user, leadId, v) {
 function claimEnquiry(user, v, dup) {
   const d = me(user);
   const id = db.nextSequentialId('dealer_enquiry_claims', 'DCL-');
-  db.prepare('INSERT INTO dealer_enquiry_claims (id, dealer_id, payload, matched_lead_id, matched_on, status, created_by, created_at) VALUES (?,?,?,?,?,?,?,?)').run(id, d.id, JSON.stringify(v), dup.lead_id_internal, dup.matched_on.join(','), 'pending', user.id, Date.now());
-  audit(user.id, 'dealer_enquiry_duplicate_claim', 'dealer', d.id, { claim_id: id, matched_lead_id: dup.lead_id_internal, matched_on: dup.matched_on });
-  ring([...insideSales(v.state), ...adminIds()], `dlclaim:${id}`, `Possible duplicate from dealer ${d.name}`, `${v.company || v.name} matches an existing enquiry (${dup.matched_on.join(', ')}). Review in Dealer admin › Duplicate checks.`, dup.lead_id_internal);
+  // 19 Dec 2026 (owner decision D-3): Inside Sales verifies a routine duplicate; a customer another dealer already registered
+  // is an ownership dispute and goes straight to the State Head of the state (Inside Sales is told).
+  const matched = dup.lead_id_internal ? db.prepare('SELECT dealer_id FROM leads WHERE id = ?').get(dup.lead_id_internal) : null;
+  const disputed = !!(matched && matched.dealer_id && String(matched.dealer_id) !== String(d.id));
+  const now = Date.now();
+  db.prepare('INSERT INTO dealer_enquiry_claims (id, dealer_id, payload, matched_lead_id, matched_on, status, created_by, created_at, dispute_reason, escalated_at) VALUES (?,?,?,?,?,?,?,?,?,?)').run(id, d.id, JSON.stringify(v), dup.lead_id_internal, dup.matched_on.join(','), disputed ? 'disputed' : 'pending', user.id, now,
+    disputed ? 'The customer is already registered by another dealer (automatic)' : null, disputed ? now : null);
+  audit(user.id, 'dealer_enquiry_duplicate_claim', 'dealer', d.id, { claim_id: id, matched_lead_id: dup.lead_id_internal, matched_on: dup.matched_on, disputed });
+  if (disputed) ring([...stateHeads(v.state || d.state), ...insideSales(v.state)], `dlclaim:${id}`, `Dealer ownership dispute: ${d.name}`, `${v.company || v.name} is already registered by another dealer. The State Head decides in Dealer admin › Duplicate checks.`, dup.lead_id_internal);
+  else ring([...insideSales(v.state), ...adminIds()], `dlclaim:${id}`, `Possible duplicate from dealer ${d.name}`, `${v.company || v.name} matches an existing enquiry (${dup.matched_on.join(', ')}). Review in Dealer admin › Duplicate checks.`, dup.lead_id_internal);
   ring(dealerUsers(d), `dlclaimrec:${id}`, `Enquiry received for duplicate check: ${id}`, `${v.company || v.name} may already be registered with Technopac. We will review it and update you.`, null);
   return { id, reference: id, duplicate_check: true, stage_label: 'Duplicate check' };
 }
@@ -549,7 +661,10 @@ function quotation(user, id) {
   // While a revision is being prepared the dealer keeps seeing the sent version's figures (from the archive).
   let v = q; if (row.revision_in_progress) { try { const a = db.prepare('SELECT * FROM quotation_revisions WHERE quotation_id = ? AND version_number = ? ORDER BY id DESC LIMIT 1').get(q.id, row.version); if (a) v = { ...q, ...Object.fromEntries(Object.entries(a).filter(([k, x]) => x !== null && !['id', 'quotation_id', 'created_at', 'created_by', 'approval_status'].includes(k))) }; } catch (_) { v = q; } }
   versions = versions.filter((x) => x.version < row.version);
-  return { ...row, product: v.item, specifications: q.declared_standard_spec || q.technical_summary || null, quantity: v.quantity || 1,
+  // 19 Dec 2026 (audit F4): specifications, payment plan and terms are not archived per version, so while a revision is being
+  // prepared they would come from the unsent draft. The dealer then sees none of them (the sent PDF returns once re-sent).
+  if (row.revision_in_progress) { plan = null; terms = null; }
+  return { ...row, product: v.item, specifications: row.revision_in_progress ? null : (q.technical_summary || null), quantity: v.quantity || 1,
     unit_price: perms.show_prices && v.base_selling_price != null ? num(v.base_selling_price) : null, discount: perms.show_prices && v.discount_pct ? { pct: num(v.approved_discount_pct || v.discount_pct), amount: num(v.discount_amount) } : null,
     gst_pct: v.gst_pct != null ? num(v.gst_pct) : null, payment_terms: (terms && (terms.name || terms.label)) || (plan ? 'As per the payment plan' : null), payment_plan: Array.isArray(plan) ? plan.map((x) => ({ label: x.label || x.name || x.milestone, pct: x.pct || x.percent || null })) : null,
     delivery_terms: 'As stated in the quotation document', warranty_terms: 'As stated in the quotation document', pdf: row.pdf, versions,
@@ -588,7 +703,7 @@ function dispatches(user, q = {}) {
   if (search) rows = rows.filter((r) => [r.order_id, r.customer, r.product].some((y) => low(y).includes(search)));
   return paginate(rows, q);
 }
-function deliveryDate(d, orderId) { const m = db.prepare("SELECT created_at FROM dealer_messages WHERE dealer_id = ? AND entity_type = 'order' AND entity_id = ? AND kind = 'delivery_confirmed' ORDER BY id LIMIT 1").get(d.id, orderId); if (m) return m.created_at; const o = db.prepare('SELECT installation_completed_at FROM orders WHERE id = ?').get(orderId); return o ? o.installation_completed_at || null : null; }
+function deliveryDate(d, orderId) { const i = require('./delivery').info({ id: orderId }); return i.delivered ? i.at : null; }
 function services(user, q = {}) {
   const d = me(user); const search = low(q.search);
   let rows = serviceRows(d);
@@ -617,8 +732,8 @@ function createService(user, body = {}) {
   const details = txt(body.description || body.details, 2000); if (details.length < 10) fail(400, 'Describe the problem (at least 10 characters)');
   const priority = PRIORITY[body.priority] || 'normal';
   const id = db.nextSequentialId('dealer_requests', 'DRQ-');
-  const { createComplaintRecord } = require('../routes/service-complaints');
-  const out = createComplaintRecord({ name: lead.name, phone: txt(body.contact, 20) || lead.phone, email: lead.email, company: lead.company, source: 'Dealer / Distributor', product: txt(body.product, 120) || lead.product,
+  const instDay = /^\d{4}-\d{2}-\d{2}/.test(String(body.installation_date || '')) ? String(body.installation_date).slice(0, 10) : null;
+  const out = require('./service-support').intake('Dealer / Distributor', { installation_date: instDay, address: txt(body.location, 200) || null, machine_id: mach ? mach.id : null, name: lead.name, phone: txt(body.contact, 20) || lead.phone, email: lead.email, company: lead.company, source: 'Dealer / Distributor', product: txt(body.product, 120) || lead.product,
     machine_serial_number: txt(body.machine_serial, 60) || null, state: lead.state, city: lead.city, lead_id: lead.id, priority,
     complaint: `${ISSUE_CATEGORIES[category]} via dealer ${d.name}: ${details}${wText}${body.location ? ` · Machine location: ${txt(body.location, 200)}` : ''}${body.installation_date ? ` · Installed: ${txt(body.installation_date, 10)}` : ''}`, idempotency_key: `dealer-request:${id}` }, user.id, user);
   if (!out || !out.ok) fail((out && out.status) || 400, (out && out.error) || 'Could not register the service request');
@@ -627,8 +742,8 @@ function createService(user, body = {}) {
   db.prepare('INSERT INTO dealer_requests (id, dealer_id, lead_id, type, product, machine_serial, details, service_complaint_id, requested_by, requested_at, category, priority, customer, installation_date, contact, location) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
     .run(id, d.id, lead.id, category === 'warranty' ? 'warranty' : 'service', txt(body.product, 120) || lead.product, txt(body.machine_serial, 60) || null, details, ticket, user.id, Date.now(), category, priority, lead.company || lead.name, txt(body.installation_date, 10) || null, txt(body.contact, 20) || null, txt(body.location, 200) || null);
   audit(user.id, 'dealer_request_created', 'dealer', d.id, { request_id: id, type: 'service', category, ticket });
-  ring(supportIds(lead.state), `dlsvc:${ticket}`, `Dealer service request: ${d.name}`, `${lead.company || lead.name}: ${ISSUE_CATEGORIES[category]} (${priority}). ${details.slice(0, 160)}`, lead.id);
-  ring(dealerUsers(d), `dlsvcrec:${ticket}`, `Service request registered: ${ticket}`, `${lead.company || lead.name}: ${ISSUE_CATEGORIES[category]}. The Service Desk will assign an engineer.`, null);
+  // The Service Desk of the state is told by the ticket itself (services/service-support.js announce): one notice, not two.
+  ring(dealerUsers(d), `dlsvcrec:${ticket || id}`, `Service request registered: ${ticket || id}`, `${lead.company || lead.name}: ${ISSUE_CATEGORIES[category]}. The Service Desk will assign an engineer.`, null);
   const t = db.prepare('SELECT * FROM service_complaints WHERE id = ?').get(ticket); if (t) watchSet(d, 'service', ticket, ticketStatus(t)[0]);
   return { id, ticket };
 }
@@ -649,7 +764,8 @@ function createSpare(user, body = {}) {
   if (wantsQuote) ring([lead.owner_id, d.assigned_sales_rep_id], `dlsparequote:${id}`, `Spare parts quotation requested by dealer ${d.name}`, `${lead.company || lead.name}: ${part} × ${qty}. Prepare a spare parts quotation for ${lead.id} (Quotations › transaction type Spare parts).`, lead.id);
   audit(user.id, 'dealer_request_created', 'dealer', d.id, { request_id: id, type: 'spare_parts', part, qty });
   const stores = db.prepare("SELECT id FROM users WHERE tier = 'purchase_stores' AND is_active = 1").all().map((r) => r.id);
-  ring([d.assigned_sales_rep_id, ...stores], `dlspare:${id}`, `Spare parts request from dealer ${d.name}`, `${lead.company || lead.name}: ${part} × ${qty} (${urgency}). Review in Dealer admin › Spare parts.`, lead.id);
+  // 23 Dec 2026 (dealer QA DEF-10): the state's Service Manager is told as well, as the Super Admin's routing table says.
+  ring([d.assigned_sales_rep_id, ...stores, ...tierIds(['service_manager'], lead.state || d.state)], `dlspare:${id}`, `Spare parts request from dealer ${d.name}`, `${lead.company || lead.name}: ${part} × ${qty} (${urgency}). Review in Dealer admin › Spare parts.`, lead.id);
   watchSet(d, 'spare', id, 'submitted');
   return { id, status: 'Submitted' };
 }
@@ -854,7 +970,7 @@ function createRequest(user, body = {}) {
   if (type === 'service' || type === 'warranty') { const r = createService(user, { ...body, category: type === 'warranty' ? 'warranty' : 'technical', description: details.length >= 10 ? details : `${details} (dealer request)` }); return { id: r.id, type, ticket: r.ticket }; }
   if (type === 'quotation' && body.lead_id) { const r = createQuoteRequest(user, body.lead_id, { notes: details, product: body.product }); return { id: r.id, type, ticket: null }; }
   if (type === 'amc') { const r = createAmc(user, { ...body, notes: body.notes || details }); return { id: r.id, type, ticket: r.reference }; }
-  if (type === 'spare_parts' && body.lead_id) { const r = createSpare(user, { ...body, part_name: body.part_name || body.product || details.slice(0, 60), quantity: body.quantity || 1, description: details }); return { id: r.id, type, ticket: null }; }
+  if (type === 'spare_parts') { const r = createSpare(user, { ...body, part_name: body.part_name || body.product || details.slice(0, 60), quantity: body.quantity || 1, description: details }); return { id: r.id, type, ticket: null }; }
   let lead = null; if (body.lead_id) lead = ownLead(d, body.lead_id);
   if (type === 'quotation' && !lead) fail(400, 'Choose the customer (one of your registered enquiries)');
   const qty = body.quantity === undefined || body.quantity === '' ? null : Number(body.quantity);
@@ -870,45 +986,114 @@ function spares(user, q = {}) { const d = me(user); let rows = requestRows(d).fi
 
 /* ------------------------------------------------------------------ messages / actions on a record */
 const DEALER_KINDS = { enquiry: ['update_request', 'additional_info', 'correction', 'message'], customer: ['additional_info', 'correction', 'message'], quotation: ['acknowledged', 'revision', 'feedback', 'clarification', 'message'],
-  order: ['update_request', 'clarification', 'change_request', 'delivery_confirmed', 'delivery_issue', 'message'], service: ['additional_info', 'feedback', 'reopen', 'message'], spare: ['message', 'update_request'], general: ['message'], profile: ['message'] };
+  order: ['update_request', 'clarification', 'change_request', 'delivery_ack', 'delivery_issue', 'message'], service: ['additional_info', 'feedback', 'reopen', 'message'], spare: ['message', 'update_request'], general: ['message'], profile: ['message'] };
 function postMessage(user, body = {}) {
   const d = me(user);
   const type = ENTITY_TYPES.includes(body.entity_type) ? body.entity_type : fail(400, 'Choose the record');
   const kind = (DEALER_KINDS[type] || []).includes(body.kind) ? body.kind : fail(400, 'That action is not available for this record', 'BAD_KIND');
-  if (!permsFor(d).show_communications && kind !== 'acknowledged' && kind !== 'delivery_confirmed') fail(403, 'Messages with Technopac are not enabled for your dealership', 'DEALER_FEATURE_OFF');
+  if (!permsFor(d).show_communications && kind !== 'acknowledged' && kind !== 'delivery_ack') fail(403, 'Messages with Technopac are not enabled for your dealership', 'DEALER_FEATURE_OFF');
   const id = ['general', 'profile'].includes(type) ? null : txt(body.entity_id, 40);
   const ent = String(id || '').startsWith('DCL-') && type === 'enquiry' ? (db.prepare('SELECT * FROM dealer_enquiry_claims WHERE id = ? AND dealer_id = ?').get(id, d.id) || fail(404, 'Enquiry not found in your dealership', 'NOT_FOUND')) : ownEntity(d, type, id);
   const text = txt(body.body || body.message, 2000);
   if (kind === 'acknowledged') { if (!permsFor(d).allow_quote_ack) fail(403, 'Quotation acknowledgement is not enabled for your dealership', 'DEALER_FEATURE_OFF'); if (!['sent', 'viewed', 'revised'].includes(ent.status)) fail(409, 'This quotation can no longer be acknowledged'); if (db.prepare("SELECT id FROM dealer_messages WHERE dealer_id = ? AND entity_type = 'quotation' AND entity_id = ? AND kind = 'acknowledged'").get(d.id, id)) fail(409, 'Already acknowledged'); }
-  else if (kind !== 'delivery_confirmed' && text.length < 3) fail(400, 'Write the details');
-  if (kind === 'delivery_confirmed') { if (ent.dispatch_status !== 'dispatched') fail(409, 'The order has not been dispatched yet'); if (db.prepare("SELECT id FROM dealer_messages WHERE dealer_id = ? AND entity_type = 'order' AND entity_id = ? AND kind = 'delivery_confirmed'").get(d.id, id)) fail(409, 'Delivery is already confirmed'); }
+  else if (kind !== 'delivery_ack' && text.length < 3) fail(400, 'Write the details');
+  // 23 Dec 2026 (owner decision G): optional, once per order, only after dispatch; it does not change the official status.
+  if (kind === 'delivery_ack') { if (ent.dispatch_status !== 'dispatched') fail(409, 'The order has not been dispatched yet'); if (db.prepare("SELECT id FROM dealer_messages WHERE dealer_id = ? AND entity_type = 'order' AND entity_id = ? AND kind IN ('delivery_ack','delivery_confirmed')").get(d.id, id)) fail(409, 'You have already acknowledged this delivery', 'ALREADY_ACKNOWLEDGED'); }
+  const category = kind === 'delivery_issue' ? (DELIVERY_ISSUES[body.category] ? body.category : fail(400, 'Choose what is wrong with the delivery', 'ISSUE_CATEGORY')) : null;
+  if (kind === 'delivery_issue' && ent.dispatch_status !== 'dispatched') fail(409, 'The order has not been dispatched yet');
   if (kind === 'reopen' && !['resolved', 'closed'].includes(ent.status)) fail(409, 'Only a resolved or closed request can be reopened');
   const mid = db.prepare('INSERT INTO dealer_messages (dealer_id, entity_type, entity_id, kind, body, from_dealer, author_id, status, created_at) VALUES (?,?,?,?,?,1,?,?,?)')
-    .run(d.id, type, id, kind, text || MSG_KINDS[kind], user.id, ['acknowledged', 'delivery_confirmed', 'feedback'].includes(kind) ? 'noted' : 'open', Date.now()).lastInsertRowid;
+    .run(d.id, type, id, kind, text || MSG_KINDS[kind], user.id, ['acknowledged', 'delivery_ack', 'feedback'].includes(kind) ? 'noted' : 'open', Date.now()).lastInsertRowid;
+  if (category) db.prepare('UPDATE dealer_messages SET category = ? WHERE id = ?').run(category, mid);
   audit(user.id, `dealer_${kind}`, type === 'quotation' ? 'quotation' : type === 'order' ? 'order' : 'dealer', id || d.id, { dealer_id: d.id, message_id: mid });
-  const leadId = type === 'enquiry' ? id : type === 'quotation' || type === 'order' ? ent.lead_id : type === 'service' ? ent.lead_id : null;
-  const owner = leadId ? (db.prepare('SELECT owner_id FROM leads WHERE id = ?').get(leadId) || {}).owner_id : null;
-  const extra = type === 'service' ? supportIds(ent.state) : kind === 'delivery_issue' ? supportIds(d.state) : type === 'spare' ? db.prepare("SELECT id FROM users WHERE tier = 'purchase_stores' AND is_active = 1").all().map((r) => r.id) : [];
-  ring([d.assigned_sales_rep_id, owner, ...extra, ...(['correction', 'change_request', 'revision'].includes(kind) ? adminIds() : [])], `dlmsg:${mid}`, `${MSG_KINDS[kind]} from dealer ${d.name}`, `${type} ${id || ''}: ${(text || MSG_KINDS[kind]).slice(0, 180)}`, leadId);
+  const topic = topicFor(type, kind, body.topic); db.prepare('UPDATE dealer_messages SET topic = ? WHERE id = ?').run(topic, mid);
+  const ctx = messageContext(d, type, id);
+  // 19 Dec 2026 (owner decision D-2): the people who may answer it are the people told (messageResponders).
+  const head = category ? `${DELIVERY_ISSUES[category]} · ` : kind === 'delivery_ack' ? 'Record the official delivery in Production if not done yet · ' : '';
+  ring([...messageResponders(d, { entity_type: type, entity_id: id, kind, topic, category }), ...(category ? [ctx.owner] : []), ...(['correction', 'change_request', 'revision'].includes(kind) ? adminIds() : [])], `dlmsg:${mid}`, `${category ? 'Delivery issue' : MSG_KINDS[kind]} from dealer ${d.name}`, `${head}${MSG_TOPICS[topic]} · ${type} ${id || ''}: ${(text || MSG_KINDS[kind]).slice(0, 170)}`, ctx.leadId);
   return { id: mid, kind, status: 'sent', messages: messagesFor(d, type, id) };
 }
 function addUpload(user, type, id, file, category) {
   const d = me(user); if (!file) fail(400, 'Choose a file');
   if (!['enquiry', 'service', 'order', 'spare', 'customer', 'general'].includes(type)) fail(400, 'Uploads are for enquiries, service requests, orders, spare requests and customers');
-  if (type !== 'general') ownEntity(d, type, id);
-  const uid = db.prepare('INSERT INTO dealer_uploads (dealer_id, entity_type, entity_id, category, original_name, path, mime, size, uploaded_by, uploaded_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
-    .run(d.id, type, type === 'general' ? null : String(id), txt(category, 40) || null, file.originalname, file.relPath, file.mimetype, file.size, user.id, Date.now()).lastInsertRowid;
-  audit(user.id, 'dealer_document_uploaded', 'dealer', d.id, { upload_id: uid, entity_type: type, entity_id: id, name: file.originalname });
+  const ent = type !== 'general' ? ownEntity(d, type, id) : null;
+  // 23 Dec 2026 (owner decision H): upload once - the same file on the same record is refused (content hash, not the name).
+  const sha = require('./attachment-security').fileSha256(file);
+  const entityId = type === 'general' ? null : String(id);
+  if (sha && db.prepare('SELECT 1 FROM dealer_uploads WHERE dealer_id = ? AND entity_type = ? AND COALESCE(entity_id, \'\') = COALESCE(?, \'\') AND sha256 = ?').get(d.id, type, entityId, sha)) fail(409, 'This file is already uploaded here', 'DUPLICATE_FILE');
+  // The enquiry the file belongs to, so it appears on that enquiry's Documents tab for staff ("From the dealer").
+  let leadId = null;
+  if (type === 'enquiry') leadId = String(id);
+  else if (['order', 'service', 'spare'].includes(type) && ent) leadId = ent.lead_id || null;
+  else if (type === 'customer' && ent && ent.leads && ent.leads.length) leadId = ent.leads[ent.leads.length - 1].id;
+  if (leadId && String(leadId).startsWith('DCL-')) leadId = null;
+  const uid = db.prepare('INSERT INTO dealer_uploads (dealer_id, entity_type, entity_id, category, original_name, path, mime, size, uploaded_by, uploaded_at, lead_id, sha256) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
+    .run(d.id, type, entityId, txt(category, 40) || null, file.originalname, file.relPath, file.mimetype, file.size, user.id, Date.now(), leadId, sha).lastInsertRowid;
+  audit(user.id, 'dealer_document_uploaded', 'dealer', d.id, { upload_id: uid, entity_type: type, entity_id: id, name: file.originalname, lead_id: leadId });
+  // 19 Dec 2026 (audit E10) + 23 Dec 2026 (owner decision H, automatic routing): one bell notice to the people who handle
+  // the record. Enquiry / order / customer: the enquiry's Sales Engineer and the dealer's Technopac rep; service: the
+  // service desk of the state; spare: Stores. A general file goes to the dealer's rep (the dealer managers when the dealer
+  // has none) and is listed in Dealer admin > the dealer > Files from the dealer.
+  try {
+    const owner = leadId ? (db.prepare('SELECT owner_id FROM leads WHERE id = ?').get(leadId) || {}).owner_id : null;
+    const extra = type === 'service' && ent ? supportIds(ent.state) : type === 'spare' ? db.prepare("SELECT id FROM users WHERE tier = 'purchase_stores' AND is_active = 1").all().map((r) => r.id) : [];
+    let to = [d.assigned_sales_rep_id, owner, ...extra].filter(Boolean);
+    if (!to.length) to = type === 'general' ? dealerManagers(d) : [...insideSales(d.state), ...dealerManagers(d)];
+    ring(to, `dlupload:${uid}`, `File from dealer ${d.name}`, `${file.originalname} on ${type}${id && type !== 'general' ? ` ${id}` : ''}${category ? ` (${txt(category, 40)})` : ''}${type === 'general' ? '. Open it in Dealer admin > Dealers > Files from the dealer.' : ''}`, leadId);
+  } catch (_) { /* the upload is saved; the notice is best effort */ }
   return { id: uid, url: `/api/dealer-portal/documents/up-${uid}` };
+}
+/** Staff who manage this dealer: Dealer management edit right in the dealer's state, else the Super Admins. */
+function dealerManagers(d) {
+  try {
+    const r = require('./rbac-discount-engine');
+    const ids = db.prepare("SELECT * FROM users WHERE is_active = 1 AND tier IN ('state_head','branch_head','sales_manager','sales_head','sales_director')").all()
+      .filter((u) => (!u.state || !d.state || low(u.state) === low(d.state) || u.access_scope === 'all_india') && r.checkModulePermission(u, 'dealer_management', 'E')).map((u) => u.id);
+    return ids.length ? ids : adminIds();
+  } catch (_) { return adminIds(); }
+}
+/** The latest Service Manager approval of a ticket's report, when it covers the latest version (a newer, unreviewed version hides it). */
+function approvedReport(ticketId) {
+  try {
+    const rv = db.prepare('SELECT * FROM service_report_reviews WHERE ticket_id = ? ORDER BY id DESC LIMIT 1').get(String(ticketId));
+    if (!rv || rv.status !== 'approved') return null;
+    const last = db.prepare('SELECT MAX(version) v FROM service_report_revisions WHERE ticket_id = ?').get(String(ticketId)).v || 1;
+    return Number(rv.version || 1) >= last ? { version: Number(rv.version || 1), at: rv.decided_at || rv.created_at, by: rv.decided_by } : null;
+  } catch (_) { return null; }
+}
+/** Customer-facing service report (no internal notes, no costs): printable HTML. */
+function serviceReportHtml(t, ap) {
+  const e = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const nm = (uid) => (uid ? (db.prepare('SELECT name FROM users WHERE id = ?').get(uid) || {}).name || '' : '');
+  let parts = []; try { parts = JSON.parse(t.parts_used || '[]'); } catch (_) { parts = []; }
+  const row = (k, v) => (v ? `<tr><th>${e(k)}</th><td>${e(v).replace(/\n/g, '<br>')}</td></tr>` : '');
+  const day = (ms) => (ms ? istDay(ms) : '');
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Service report ${e(t.id)}</title><style>body{font:14px/1.5 Arial,sans-serif;color:#1f2937;max-width:780px;margin:24px auto;padding:0 16px}h1{font-size:20px;color:#0b2a4a;margin:0 0 4px}p.m{color:#6b7280;margin:0 0 16px}table{border-collapse:collapse;width:100%;margin:0 0 16px}th,td{border:1px solid #d1d5db;padding:6px 8px;text-align:left;vertical-align:top}th{background:#f3f4f6;width:30%}@media print{body{margin:0}}</style></head><body>
+<h1>Technopac service report ${e(t.id)}</h1><p class="m">Approved by the Service Manager on ${e(day(ap.at))}${ap.version > 1 ? ` · version ${ap.version}` : ''}</p>
+<table>${row('Customer', t.company || t.name)}${row('Location', [t.city, t.state].filter(Boolean).join(', '))}${row('Machine', t.product)}${row('Serial number', t.machine_serial_number)}${row('Reported problem', t.complaint)}${row('Visit date', t.visit_scheduled_date || day(t.check_out_at))}${row('Service engineer', nm(t.owner_id))}</table>
+<table>${row('Diagnosis', t.problem_cause)}${row('Work performed', t.action_taken)}${row('Resolution', t.resolution_notes)}${row('Parts used', parts.map((x) => `${x.name} x ${x.qty}`).join('\n'))}${row('Status', ticketStatus(t)[1])}</table>
+</body></html>`;
 }
 /** Resolve a document key to something the route can send, after the ownership check. */
 function documentFor(user, key) {
-  const d = me(user); const m = /^(file|quote|oc|up)-(.+)$/.exec(String(key || '')); if (!m) fail(404, 'Document not found', 'NOT_FOUND');
+  const d = me(user); const m = /^(file|quote|oc|up|disp|srv)-(.+)$/.exec(String(key || '')); if (!m) fail(404, 'Document not found', 'NOT_FOUND');
   const [, kind, id] = m;
+  if (kind === 'disp') {
+    if (!permsFor(d).share_dispatch_docs) fail(403, 'Dispatch documents are not shared with your dealership', 'DEALER_FEATURE_OFF');
+    const o = ownOrder(d, id); if (o.dispatch_status !== 'dispatched' || !o.dispatch_file) fail(404, 'Document not found', 'NOT_FOUND');
+    audit(user.id, 'dealer_document_downloaded', 'order', o.id, { dealer_id: d.id, kind: 'dispatch' });
+    return { type: 'dispatch', file: o.dispatch_file, name: `Dispatch_${o.id}${require('path').extname(o.dispatch_file)}` };
+  }
+  if (kind === 'srv') {
+    if (!permsFor(d).share_service_reports) fail(403, 'Service reports are not shared with your dealership', 'DEALER_FEATURE_OFF');
+    const t = ownTicket(d, id); const ap = approvedReport(t.id); if (!ap) fail(404, 'The service report is not approved yet', 'NOT_FOUND');
+    audit(user.id, 'dealer_document_downloaded', 'service_complaint', t.id, { dealer_id: d.id, kind: 'service_report', version: ap.version });
+    return { type: 'html', html: serviceReportHtml(t, ap), name: `Service_report_${t.id}.html` };
+  }
   if (kind === 'file') { const f = db.prepare('SELECT * FROM dealer_files WHERE id = ? AND dealer_id = ? AND COALESCE(dealer_visible, 1) = 1').get(id, d.id); if (!f) fail(404, 'Document not found', 'NOT_FOUND'); audit(user.id, 'dealer_document_downloaded', 'dealer', d.id, { key }); return { type: 'file', path: f.file_path, stored: f.stored_name, dealer_id: d.id, name: f.original_name }; }
   if (kind === 'quote') { if (!canQuotePdf(d)) fail(403, 'Quotation documents are not shared with your dealership', 'DEALER_FEATURE_OFF'); const q = ownQuote(d, id);
     if (!(quoteRows(d).find((x) => x.id === q.id) || {}).pdf) fail(409, 'A revised version of this quotation is being prepared; the PDF is available again once Technopac sends it', 'REVISION_IN_PROGRESS'); audit(user.id, 'dealer_document_downloaded', 'quotation', q.id, { dealer_id: d.id }); return { type: 'quote', id: q.id }; }
-  if (kind === 'oc') { const c = db.prepare('SELECT * FROM order_confirmations WHERE id = ?').get(id); if (!c) fail(404, 'Document not found', 'NOT_FOUND'); ownOrder(d, c.order_id); audit(user.id, 'dealer_document_downloaded', 'order', c.order_id, { dealer_id: d.id }); return { type: 'oc', row: c }; }
+  if (kind === 'oc') { if (!canOcPdf(d)) fail(404, 'Document not found', 'NOT_FOUND'); const c = db.prepare('SELECT * FROM order_confirmations WHERE id = ?').get(id); if (!c) fail(404, 'Document not found', 'NOT_FOUND'); ownOrder(d, c.order_id); audit(user.id, 'dealer_document_downloaded', 'order', c.order_id, { dealer_id: d.id }); return { type: 'oc', row: c }; }
   const u = db.prepare('SELECT * FROM dealer_uploads WHERE id = ? AND dealer_id = ?').get(id, d.id); if (!u) fail(404, 'Document not found', 'NOT_FOUND');
   return { type: 'upload', path: u.path, name: u.original_name, mime: u.mime };
 }
@@ -924,7 +1109,7 @@ function profile(user) {
   const nm = names();
   return { dealer_id: d.id, business_name: d.legal_name || d.name, dealer_name: d.name, type: d.type, contact_person: d.contact_person, email: d.email, phone: d.phone, address: d.address, city: d.city, state: d.state, territory: d.territory || d.state,
     category: d.category || d.type, status: d.status, gst_number: d.gst_number, products: String(d.assigned_products || '').split(',').map((s) => s.trim()).filter(Boolean), agreement_end: d.agreement_end_date || null,
-    representative: rep ? { name: rep.name, email: rep.email, phone: rep.phone || null } : null, login: { name: user.name, email: user.email },
+    representative: repCard(d, rep), login: { name: user.name, email: user.email },
     requests: db.prepare('SELECT * FROM dealer_profile_requests WHERE dealer_id = ? ORDER BY id DESC').all(d.id).map((r) => ({ ...r, changes: JSON.parse(r.changes), decided_by_name: nm.get(r.decided_by) || null })),
     direct_fields: PROFILE_DIRECT, approval_fields: PROFILE_APPROVAL };
 }
@@ -960,6 +1145,76 @@ function supportIds(state) {
   const all = db.prepare("SELECT id, state FROM users WHERE tier IN ('support','service_manager') AND is_active = 1").all();
   const local = all.filter((u) => state && low(u.state) === low(state));
   return (local.length ? local : all).map((u) => u.id);
+}
+/**
+ * 19 Dec 2026 (owner decision D-2): who answers a dealer message. Sales questions (enquiry, quotation, order, customer):
+ * the enquiry's Sales Engineer and the dealer's Technopac representative. Service questions: the service desk of the
+ * state; AMC questions: the AMC coordinator of the state; spare parts: Stores. A duplicate check (DCL-) goes to Inside
+ * Sales. Managers with the Dealer management edit right keep answering everything (services/dealer-admin.js).
+ */
+const MSG_TOPICS = { sales: 'Sales / order', service: 'Service', amc: 'AMC', spares: 'Spare parts' };
+function topicFor(type, kind, asked) {
+  if (type === 'service') return 'service';
+  if (type === 'spare') return 'spares';
+  if (['order', 'customer'].includes(type) && MSG_TOPICS[asked]) return asked;
+  return 'sales';
+}
+function messageContext(d, type, id) {
+  const lead = (lid) => (lid ? db.prepare('SELECT id, owner_id, state FROM leads WHERE id = ?').get(String(lid)) : null);
+  let l = null; let state = d.state || null; let claim = false;
+  try {
+    if (type === 'enquiry') { if (String(id || '').startsWith('DCL-')) claim = true; else l = lead(id); }
+    else if (type === 'quotation') l = lead((db.prepare('SELECT lead_id FROM quotations WHERE id = ?').get(String(id)) || {}).lead_id);
+    else if (type === 'order') l = lead((db.prepare('SELECT lead_id FROM orders WHERE id = ?').get(String(id)) || {}).lead_id);
+    else if (type === 'service') { const t = db.prepare('SELECT lead_id, state FROM service_complaints WHERE id = ?').get(String(id)) || {}; l = lead(t.lead_id); state = t.state || state; }
+    else if (type === 'spare') l = lead((db.prepare('SELECT lead_id FROM dealer_requests WHERE id = ?').get(String(id)) || {}).lead_id);
+    else if (type === 'customer') { const g = [...customerGroups(d).values()].find((x) => x.key === String(id)); if (g && g.leads.length) l = lead(g.leads[g.leads.length - 1].id); }
+  } catch (_) { /* record gone: fall back to the dealership */ }
+  return { leadId: l ? l.id : null, owner: l ? l.owner_id : null, state: (l && l.state) || state, claim };
+}
+const tierIds = (tiers, state) => {
+  const all = db.prepare(`SELECT id, state, access_scope FROM users WHERE tier IN (${tiers.map(() => '?').join(',')}) AND is_active = 1`).all(...tiers);
+  const local = all.filter((u) => state && (low(u.state) === low(state)));
+  return (local.length ? local : all).map((u) => u.id);
+};
+/** State Heads of a state (falls back to the Super Admins when the state has none). */
+function stateHeads(state) {
+  const ids = db.prepare("SELECT id, state FROM users WHERE tier = 'state_head' AND is_active = 1").all().filter((u) => state && low(u.state) === low(state)).map((u) => u.id);
+  return ids.length ? ids : adminIds();
+}
+function messageResponders(d, m) {
+  const ctx = messageContext(d, m.entity_type, m.entity_id); const topic = m.topic || topicFor(m.entity_type, m.kind);
+  const ids = ctx.claim ? insideSales(ctx.state) : topic === 'service' ? supportIds(ctx.state) : topic === 'amc' ? tierIds(['amc_coordinator'], ctx.state)
+    : topic === 'spares' ? tierIds(['purchase_stores'], null)
+    : m.kind === 'delivery_issue' ? deliveryIssueTeam(m.category || dealerMsgCategory(m), ctx)
+    : m.kind === 'delivery_ack' ? [...dispatchStaff(), ctx.owner]
+    : [d.assigned_sales_rep_id, ctx.owner];
+  const out = [...new Set(ids.filter(Boolean).map(Number))];
+  if (out.length) return out;
+  // 23 Dec 2026 (dealer routing audit): nobody owns it (no engineer on the enquiry, no representative for the dealer, or no
+  // one in that team for the state). A sales question goes to Inside Sales of the state; anything else, or a state without
+  // Inside Sales, to the Super Admin - never to nobody.
+  const fallback = !['service', 'amc', 'spares'].includes(topic) ? insideSales(ctx.state || d.state) : [];
+  return [...new Set((fallback.length ? fallback : adminIds()).filter(Boolean).map(Number))];
+}
+// 23 Dec 2026 (owner decision G): delivery issue routing. Damage -> Support + Production; missing components -> Stores +
+// Production; wrong machine / delay / transport documents -> Production; missing invoice -> Accounts; anything else -> the
+// Sales Engineer. The assigned engineer is notified of every issue (postMessage) and may answer it. Older issues saved
+// without a category keep their earlier routing (the engineer, the dealer's rep and the service desk).
+const dealerMsgCategory = (m) => { if (!m || !m.id) return null; try { return (db.prepare('SELECT category FROM dealer_messages WHERE id = ?').get(m.id) || {}).category || null; } catch (_) { return null; } };
+const productionIds = () => db.prepare("SELECT id FROM users WHERE tier = 'production' AND is_active = 1").all().map((r) => r.id);
+function dispatchStaff() {
+  const ids = productionIds(); if (ids.length) return ids;
+  try { const r = require('./rbac-discount-engine'); return db.prepare("SELECT * FROM users WHERE is_active = 1 AND tier NOT IN ('dealer','dealer_partner','crm_admin','super_admin')").all().filter((u) => r.checkModulePermission(u, 'dispatch_installation', 'E')).map((u) => u.id); } catch (_) { return []; }
+}
+function deliveryIssueTeam(category, ctx) {
+  const prod = dispatchStaff();
+  if (category === 'damaged') return [...supportIds(ctx.state), ...prod, ctx.owner];
+  if (category === 'missing_components') return [...tierIds(['purchase_stores'], null), ...prod, ctx.owner];
+  if (['wrong_machine', 'delay', 'transport_docs'].includes(category)) return [...prod, ctx.owner];
+  if (category === 'missing_invoice') return [...tierIds(['accounts'], ctx.state), ctx.owner];
+  if (category === 'other') return [ctx.owner];
+  return [ctx.owner, ...supportIds(ctx.state)]; // saved before 23 Dec 2026 without a category
 }
 function ring(ids, key, title, message, leadId) {
   const { insertNotification } = require('../routes/notifications'); let n = 0;
@@ -1013,12 +1268,98 @@ function syncEvents(d) {
   for (const x of documentRows(d).filter((y) => !y.key.startsWith('up-'))) change('document', x.key, 'shared', `Document shared: ${x.name}`, `${x.kind}${x.related ? ` · ${x.related}` : ''}`, null);
   return sent;
 }
-function runDealerSweep() { ensureSchema(); let n = 0; for (const d of db.prepare("SELECT * FROM dealers WHERE status = 'active'").all()) { try { n += syncEvents(d); } catch (e) { /* one dealer must not stop the rest */ } } return { sent: n }; }
+/**
+ * 19 Dec 2026 (owner decision D-4): reminders and escalation for dealer items nobody has dealt with. After
+ * remind_after_working_days (default 1) the responsible people get ONE reminder; after escalate_after_working_days
+ * (default 2) their supervisor gets ONE escalation. Working days skip Sundays and company holidays. Each item and stage is
+ * sent once (dealer_followups); an item that is answered, decided or picked up leaves the list, so nothing more is sent.
+ *   dealer message (open)        responders (D-2)            -> State Head (sales) / Service Manager (service, AMC) / Super Admin (spares)
+ *   duplicate check (pending)    Inside Sales of the state   -> State Head
+ *   duplicate check (disputed)   State Head                  -> Super Admin
+ *   profile change (pending)     Super Admin + dealer's rep  -> State Head
+ *   quotation request (new)      enquiry owner + dealer's rep -> State Head
+ */
+const companyOff = (date) => { try { return require('./working-days').isOff(null, date); } catch (_) { return new Date(`${date}T00:00:00Z`).getUTCDay() === 0; } };
+function addWorkingDays(ts, n) { let t = Number(ts) || 0; let left = Number(n) || 0; for (let i = 0; i < 90 && left > 0; i += 1) { t += DAY; if (!companyOff(istDay(t))) left -= 1; } return t; }
+function followupItems() {
+  const items = []; const dl = new Map(db.prepare('SELECT * FROM dealers').all().map((d) => [d.id, d]));
+  const svcBoss = (state) => { const ids = tierIds(['service_manager'], state); return ids.length ? ids : adminIds(); };
+  for (const m of db.prepare("SELECT * FROM dealer_messages WHERE from_dealer = 1 AND status = 'open'").all()) {
+    const d = dl.get(m.dealer_id); if (!d) continue;
+    const topic = m.topic || topicFor(m.entity_type, m.kind); const ctx = messageContext(d, m.entity_type, m.entity_id);
+    items.push({ type: 'msg', id: String(m.id), since: m.created_at, lead: ctx.leadId, what: `${MSG_KINDS[m.kind] || 'Message'} from dealer ${d.name} (${m.entity_type} ${m.entity_id || ''})`.trim(),
+      remind: messageResponders(d, m), escalate: ctx.claim || topic === 'sales' ? stateHeads(ctx.state) : ['service', 'amc'].includes(topic) ? svcBoss(ctx.state) : adminIds() });
+  }
+  for (const c of db.prepare("SELECT * FROM dealer_enquiry_claims WHERE status IN ('pending','disputed')").all()) {
+    const d = dl.get(c.dealer_id); if (!d) continue; let p = {}; try { p = JSON.parse(c.payload); } catch (_) { p = {}; } const state = p.state || d.state;
+    if (c.status === 'pending') items.push({ type: 'claim', id: c.id, since: c.created_at, lead: c.matched_lead_id, what: `Duplicate check ${c.id} from dealer ${d.name}`, remind: insideSales(state), escalate: stateHeads(state) });
+    else items.push({ type: 'claimsh', id: c.id, since: c.escalated_at || c.created_at, lead: c.matched_lead_id, what: `Dealer ownership dispute ${c.id} (${d.name})`, remind: stateHeads(state), escalate: adminIds() });
+  }
+  // 23 Dec 2026 (dealer QA DEF-05): a spare parts request nobody has picked up (still "Submitted") reminds Stores, then
+  // escalates to the state's Service Manager (Super Admin when the state has none).
+  for (const r of db.prepare("SELECT * FROM dealer_requests WHERE type = 'spare_parts' AND COALESCE(status, 'submitted') = 'submitted'").all()) {
+    const d = dl.get(r.dealer_id); if (!d) continue; const l = r.lead_id ? db.prepare('SELECT state FROM leads WHERE id = ?').get(r.lead_id) : null;
+    items.push({ type: 'spare', id: r.id, since: r.requested_at, lead: r.lead_id || null, what: `Spare parts request ${r.id} from dealer ${d.name}`, remind: tierIds(['purchase_stores'], null), escalate: svcBoss((l && l.state) || d.state) });
+  }
+  for (const r of db.prepare("SELECT * FROM dealer_profile_requests WHERE status = 'pending'").all()) {
+    const d = dl.get(r.dealer_id); if (!d) continue;
+    items.push({ type: 'profile', id: String(r.id), since: r.created_at, lead: null, what: `Profile change request from dealer ${d.name}`, remind: [...adminIds(), d.assigned_sales_rep_id], escalate: stateHeads(d.state) });
+  }
+  for (const r of db.prepare("SELECT * FROM dealer_requests WHERE type = 'quotation'").all()) {
+    const d = dl.get(r.dealer_id); if (!d) continue; let key = 'requested'; try { key = quoteRequestTrack(d, r).key; } catch (_) { key = 'requested'; }
+    if (key !== 'requested') continue; const l = db.prepare('SELECT id, owner_id, state, status FROM leads WHERE id = ?').get(r.lead_id); if (!l || ['won', 'lost'].includes(l.status)) continue;
+    items.push({ type: 'quotereq', id: r.id, since: r.requested_at, lead: l.id, what: `Quotation request ${r.id} from dealer ${d.name} (${l.id})`, remind: l.owner_id ? [l.owner_id, d.assigned_sales_rep_id] : [...insideSales(l.state), d.assigned_sales_rep_id], escalate: stateHeads(l.state || d.state) });
+  }
+  return items;
+}
+function runFollowups(now = Date.now()) {
+  ensureSchema(); const rules = portalSettings().rules; if (!rules.reminders_on) return { reminded: 0, escalated: 0, off: true };
+  const mark = db.prepare('INSERT OR IGNORE INTO dealer_followups (item_type, item_id, stage, sent_to, sent_at) VALUES (?,?,?,?,?)');
+  const tab = (t) => (t === 'claim' || t === 'claimsh' ? 'claim' : t === 'profile' ? 'profile' : t === 'msg' ? 'msg' : 'lead');
+  let reminded = 0; let escalated = 0;
+  for (const it of followupItems()) {
+    const since = Number(it.since) || now;
+    const stages = [['remind', rules.remind_after_working_days, it.remind], ['escalate', rules.escalate_after_working_days, it.escalate]];
+    for (const [stage, days, to] of stages) {
+      if (now < addWorkingDays(since, days)) continue;
+      const ids = [...new Set((to || []).filter(Boolean).map(Number))]; if (!ids.length) continue;
+      if (mark.run(it.type, it.id, stage, ids.join(','), now).changes !== 1) continue; // already sent: never twice
+      const title = stage === 'remind' ? `Reminder: ${it.what}` : `Escalation: ${it.what}`;
+      const msg = stage === 'remind' ? `Waiting for more than ${days} working day${days > 1 ? 's' : ''}. Please answer or decide it.` : `Not dealt with in ${days} working days. Please follow it up with the responsible person.`;
+      ring(ids, `dlfu:${tab(it.type)}-${it.type}-${it.id}-${stage}`, title, msg, it.lead || null);
+      audit(null, stage === 'remind' ? 'dealer_followup_reminder' : 'dealer_followup_escalation', 'dealer', `${it.type}:${it.id}`, { to: ids, after_working_days: days });
+      if (stage === 'remind') reminded += 1; else escalated += 1;
+    }
+  }
+  return { reminded, escalated };
+}
+function runDealerSweep() {
+  ensureSchema(); let n = 0; for (const d of db.prepare("SELECT * FROM dealers WHERE status = 'active'").all()) { try { n += syncEvents(d); } catch (e) { /* one dealer must not stop the rest */ } }
+  let fu = { reminded: 0, escalated: 0 }; try { fu = runFollowups(); } catch (e) { console.error('[dealer-portal] follow-ups', e.message); }
+  return { sent: n, ...fu };
+}
 
 /* ------------------------------------------------------------------ product catalogue (12 Dec 2026) */
 // From the approved product master (product_price_list): names, families, descriptions and the machine-fit ranges that
 // the sales team already maintains. Never prices, costs or margins. Brochures are the Super Admin's dealer announcements
 // of kind "brochure" / "new product" / "product update" with a file. No images exist in the master: the screen says so.
+/** The approved Product Resource Library record linked to a price-list machine (null when none is approved). */
+function libraryMachine(priceListId) {
+  try {
+    const m = db.prepare("SELECT * FROM rl_machines WHERE price_list_id = ? AND status = 'approved' AND approved_version > 0 ORDER BY approved_at DESC LIMIT 1").get(priceListId);
+    return m ? { id: m.id, name: m.name, fields: require('./resource-library').approvedFields(m.id).filter((x) => !['ai_draft', 'list'].includes(x.kind)) } : null;
+  } catch (_) { return null; }
+}
+/** Brochure PDF of an approved library machine that is in this dealer's catalogue. */
+async function catalogueBrochure(user, machineId) {
+  const d = me(user); const perms = permsFor(d);
+  if (!perms.show_catalogue || !perms.allow_tech_docs) fail(403, 'Brochures are not shared with your dealership', 'DEALER_FEATURE_OFF');
+  const rows = catalogue(user, {}).rows; const ok = rows.some((r) => r.brochure === `/api/dealer-portal/catalogue/${Number(machineId)}/brochure`);
+  if (!ok) fail(404, 'Brochure not found', 'NOT_FOUND');
+  const f = await require('./resource-pdf').machineBrochure(null, Number(machineId)); // generated by the system, not by the dealer login
+  audit(user.id, 'dealer_brochure_downloaded', 'dealer', d.id, { machine_id: Number(machineId), file: f.id });
+  return { path: require('../config/uploads').readPath(...String(f.file_path).split('/')), name: `${String(f.title || 'Brochure').replace(/[^A-Za-z0-9._ -]+/g, '_').slice(0, 80)}.pdf` };
+}
 function catalogue(user, q = {}) {
   const d = me(user); const perms = permsFor(d);
   if (!perms.show_catalogue) fail(403, 'The product catalogue is not enabled for your dealership', 'NO_CATALOGUE');
@@ -1042,12 +1383,25 @@ function catalogue(user, q = {}) {
   };
   const brochures = !perms.allow_tech_docs ? [] : announcementRows(d).filter((a) => a.file && ['brochure', 'new_product', 'product_update', 'technical'].includes(a.kind));
   const families = [...new Set(rows.map((r) => r.category || 'Machines'))];
+  // 23 Dec 2026 (dealer QA DEF-03): the APPROVED Product Resource Library content of each machine (photo, specifications,
+  // description, brochure PDF) fills the catalogue automatically - Marketing no longer re-uploads brochures as
+  // announcements. Only machines the content approver has approved; held / AI-draft fields are never included; no prices.
+  const rl = (r) => libraryMachine(r.id);
+  const out = rows.map((r) => {
+    const m = rl(r); const f = m ? m.fields : [];
+    const libSpecs = f.filter((x) => x.kind === 'spec' && x.value).map((x) => [x.label, String(x.value)]);
+    const own = specs(r); const seen = new Set(own.map(([k]) => low(k)));
+    const desc = r.description || (f.find((x) => x.key === 'description') || {}).value || (f.find((x) => x.key === 'purpose') || {}).value || null;
+    return { code: r.product_code, name: r.product_name, family: r.category || 'Machines', description: desc, specs: [...own, ...libSpecs.filter(([k]) => !seen.has(low(k)))],
+      image: m ? ((f.find((x) => x.kind === 'image' && /^https?:\/\//i.test(String(x.value))) || {}).value || null) : null,
+      brochure: (brochures.find((b) => low(b.title).includes(low(r.product_name))) || {}).file || (m && perms.allow_tech_docs ? `/api/dealer-portal/catalogue/${m.id}/brochure` : null),
+      approved_content: !!m };
+  });
   return {
     families,
-    rows: rows.map((r) => ({ code: r.product_code, name: r.product_name, family: r.category || 'Machines', description: r.description || null, specs: specs(r), image: null,
-      brochure: (brochures.find((b) => low(b.title).includes(low(r.product_name))) || {}).file || null })),
+    rows: out,
     brochures: brochures.map((b) => ({ id: b.id, title: b.title, file: b.file, file_name: b.file_name, published_at: b.published_at })),
-    missing: ['Machine photographs are not in the product master yet.', ...(rows.some((r) => specs(r).length) ? [] : ['Machine specifications (pack size, speed) have not been entered in the product master yet.'])],
+    missing: [...(out.some((r) => r.image) ? [] : ['Machine photographs are not approved in the Product Resource Library yet.']), ...(out.some((r) => r.specs.length) ? [] : ['Machine specifications have not been approved in the Product Resource Library or entered in the product master yet.'])],
   };
 }
 
@@ -1061,8 +1415,9 @@ const REPORTS = {
 function reportData(d, key, q) {
   const p = period(q); const perms = permsFor(d);
   const E = enquiryRows(d).filter((e) => inP(e.submitted_at, p));
-  if (key === 'enquiries') return { head: ['Enquiry', 'Customer', 'City', 'Machine / requirement', 'Registered', 'Stage'], rows: E.map((e) => [e.id, e.customer, e.city || '', e.product_category || '', istDay(e.submitted_at), e.stage_label]) };
-  if (key === 'status') { const m = new Map(); for (const e of E) m.set(e.stage_label, (m.get(e.stage_label) || 0) + 1); return { head: ['Stage', 'Enquiries'], rows: [...m.entries()].sort((a, b) => b[1] - a[1]) }; }
+  const EC = [...claimListRows(d).filter((c) => inP(c.submitted_at, p)), ...E]; // same rows as My Enquiries (DEF-07)
+  if (key === 'enquiries') return { head: ['Enquiry', 'Customer', 'City', 'Machine / requirement', 'Registered', 'Stage'], rows: EC.map((e) => [e.id, e.customer, e.city || '', e.product_category || '', istDay(e.submitted_at), e.stage_label]) };
+  if (key === 'status') { const m = new Map(); for (const e of EC) m.set(e.stage_label, (m.get(e.stage_label) || 0) + 1); return { head: ['Stage', 'Enquiries'], rows: [...m.entries()].sort((a, b) => b[1] - a[1]) }; }
   if (key === 'quotations') return { head: ['Quotation', 'Customer', 'Machine', ...(perms.show_prices ? ['Amount (incl. GST)'] : []), 'Sent', 'Version', 'Status'], rows: quoteRows(d).filter((x) => inP(x.sent_at, p)).map((x) => [x.id, x.customer, x.item || '', ...(perms.show_prices ? [x.price != null ? Math.round(x.price) : ''] : []), istDay(x.sent_at), x.version, x.status_label]) };
   if (key === 'orders') return { head: ['Order', 'Customer', 'Machine', 'Order date', 'Status'], rows: orderRows(d).filter((o) => inP(o.order_date, p)).map((o) => [o.id, o.customer, o.item || '', o.order_date ? istDay(o.order_date) : '', customerOrderStatus(o)[1]]) };
   if (key === 'dispatch') return { head: ['Order', 'Customer', 'Machine', 'Dispatch status', 'Dispatched on', 'LR / tracking', 'Delivered on'], rows: orderRows(d).filter((o) => inP(o.order_date, p) || (o.dispatch && inP(o.dispatch.date, p))).map((o) => [o.id, o.customer, o.item || '', o.dispatch_label, o.dispatch && o.dispatch.date ? istDay(o.dispatch.date) : '', o.dispatch ? (o.dispatch.reference || '') : '', (() => { const x = deliveryDate(d, o.id); return x ? istDay(x) : ''; })()]) };
@@ -1095,13 +1450,14 @@ function reportCsv(user, q = {}) {
 /** Older single-call summary (kept for compatibility): GET /api/dealer-portal. */
 function portal(user) {
   const d = me(user); syncEvents(d);
-  const L = enquiryRows(d).map((e) => ({ ...e, company: e.customer, registered_at: e.submitted_at }));
+  // 23 Dec 2026 (R3-DEF-03): the same enquiry list as the dashboard, Enquiries and Reports (requests waiting for the duplicate check included).
+  const L = [...claimListRows(d), ...enquiryRows(d)].map((e) => ({ ...e, company: e.customer, registered_at: e.submitted_at }));
   const Q = quoteRows(d); const O = orderRows(d); const R = requestRows(d); const docs = documentRows(d);
   const rep = d.assigned_sales_rep_id ? db.prepare('SELECT name, business_mobile_number AS phone, email FROM users WHERE id = ?').get(d.assigned_sales_rep_id) : null;
   let products = []; try { products = db.prepare("SELECT DISTINCT product FROM leads WHERE product IS NOT NULL AND product != '' ORDER BY product").all().map((r) => r.product).slice(0, 40); } catch (_) { products = []; }
   const assigned = String(d.assigned_products || '').split(',').map((s) => s.trim()).filter(Boolean);
   return {
-    dealer: { id: d.id, name: d.name, type: d.type, state: d.state || null, contact: d.contact_person || null, products: assigned, agreement_end: d.agreement_end_date || null, sales_manager: rep ? { name: rep.name, phone: rep.phone || null, email: rep.email || null } : null },
+    dealer: { id: d.id, name: d.name, type: d.type, state: d.state || null, contact: d.contact_person || null, products: assigned, agreement_end: d.agreement_end_date || null, sales_manager: repCard(d, rep) },
     kpis: { registered: L.length, under_review: L.filter((l) => ['submitted', 'duplicate_check'].includes(l.stage)).length, active: L.filter((l) => ['assigned', 'qualified', 'quotation_shared'].includes(l.stage)).length,
       won: L.filter((l) => l.stage === 'converted').length, quotations: Q.length, orders_open: O.filter((o) => o.dispatch_status !== 'delivered').length,
       requests_open: R.filter((r) => !['Closed', 'Resolved', 'Quotation sent', 'Not possible'].includes(r.status)).length, documents: docs.length },
@@ -1110,7 +1466,7 @@ function portal(user) {
 }
 
 module.exports = {
-  ensureSchema, DEALER_TIERS, REQUEST_TYPES, ISSUE_CATEGORIES, SPARE_STATUS, MSG_KINDS, DEFAULT_PERMS, me, portalSettings, permsFor, portal, dashboard, enquiries, enquiry, validateEnquiry, duplicateCheck,
-  afterEnquiryCreated, claimEnquiry, customers, customerDetail, quotations, quotation, orders, order, dispatches, services, serviceDetail, createService, createSpare, createRequest, amcList, createAmc, AMC_KINDS, createQuoteRequest, quoteRequestsFor, machines, machineRows, invoices, invoiceRows, invoiceDocument, permissions, spares, postMessage,
-  addUpload, documentFor, documents, announcements, announcementFile, profile, updateProfile, runDealerSweep, catalogue, reports, reportCsv, REPORTS, engineerFor, enquiryTimeline, syncEvents, leadIds, ring, dealerUsers, watchSet, leadStage, ticketStatus, messagesFor, targets,
+  DELIVERY_ISSUES, dispatchStaff, catalogueBrochure, ensureSchema, DEALER_TIERS, REQUEST_TYPES, ISSUE_CATEGORIES, SPARE_STATUS, MSG_KINDS, DEFAULT_PERMS, me, portalSettings, permsFor, portal, dashboard, enquiries, enquiry, validateEnquiry, duplicateCheck,
+  afterEnquiryCreated, claimEnquiry, returningCustomer, DEFAULT_RULES, cleanRules, customers, customerDetail, quotations, quotation, orders, order, dispatches, services, serviceDetail, createService, createSpare, createRequest, amcList, createAmc, AMC_KINDS, createQuoteRequest, quoteRequestsFor, machines, machineRows, invoices, invoiceRows, invoiceDocument, permissions, spares, postMessage,
+  addUpload, documentFor, documents, announcements, announcementFile, profile, updateProfile, runDealerSweep, runFollowups, addWorkingDays, catalogue, reports, reportCsv, REPORTS, engineerFor, enquiryTimeline, syncEvents, leadIds, ring, dealerUsers, watchSet, MSG_TOPICS, topicFor, messageResponders, insideSales, stateHeads, adminIds, leadStage, ticketStatus, messagesFor, targets,
 };

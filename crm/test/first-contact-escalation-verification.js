@@ -188,15 +188,18 @@ async function run() {
   const whSave = await api('PUT', '/first-contact/config', SA, cfgWH);
   const cfg = sla.getConfig();
   const ist = (d, hm) => Date.parse(`${d}T${hm}:00Z`) - 5.5 * HOUR;
-  const fri = '2026-12-18';
+  // 18 Dec 2026: was a fixed date, which failed once that day arrived. Always the next Friday after today (India time).
+  const istDay = new Date(Date.now() + 5.5 * HOUR);
+  const friAt = Date.UTC(istDay.getUTCFullYear(), istDay.getUTCMonth(), istDay.getUTCDate() + (((5 - istDay.getUTCDay() + 7) % 7) || 7));
+  const fri = new Date(friAt).toISOString().slice(0, 10); const sat = new Date(friAt + 24 * HOUR).toISOString().slice(0, 10);
   const added = sla.addWorking(ist(fri, '17:00'), 120, { ...cfg, escalation: { ...cfg.escalation, working_hours: { enabled: true, start: '09:30', end: '18:30', days: [1, 2, 3, 4, 5, 6] } } });
   const L10 = addLead({ owner_id: SE, assigned_at: now - 70 * MIN }); sla.startAssignmentCycle(L10, SE, now - 70 * MIN);
-  db.prepare('UPDATE lead_first_contact_sla_cycles SET deadline_at=? WHERE lead_id=?').run(ist(fri, '08:00') - 3 * HOUR, L10);
+  db.prepare('UPDATE lead_first_contact_sla_cycles SET deadline_at=? WHERE lead_id=?').run(ist(fri, '01:00'), L10);
   const night = sla.runSweep(ist(fri, '02:00'));
   const heldNotices = notices(SE, L10).length + notices(SM, L10).length;
   sla.runSweep(ist(fri, '10:00'));
   check('03 working hours: overdue flagged at night but notices held until 09:30; Friday 17:00 + 2 working hours = Saturday 10:00',
-    whSave.status === 200 && night.held_outside_hours >= 1 && heldNotices === 0 && notices(SE, L10).length >= 1 && notices(SM, L10).length === 1 && added === ist('2026-12-19', '10:00'),
+    whSave.status === 200 && night.held_outside_hours >= 1 && heldNotices === 0 && notices(SE, L10).length >= 1 && notices(SM, L10).length === 1 && added === ist(sat, '10:00'),
     JSON.stringify([whSave.status, night.held_outside_hours, heldNotices, new Date(added + 5.5 * HOUR).toISOString()]));
   await api('PUT', '/first-contact/config', SA, { ...body, reason: 'Working hours off again' });
 

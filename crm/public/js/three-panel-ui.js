@@ -101,11 +101,30 @@
   // Inside Sales: which screen a notice opens. Exception notices carry their type in the entity id ("is-exc:<id>:<type>:...").
   const IS_NOTICE_QUEUE = { details_missing: 'details', possible_duplicate: 'duplicates', location_verification: 'location', failed_capture: 'failed', unassigned: 'unassigned', assignment_exception: 'assignment_exceptions', language_handover: 'language', number_to_verify: 'number', department_routing: 'routing' };
   function isNotifOpen(x, probe) {
+    // 23 Dec 2026 (Batch C): dealer duplicate checks, dealer messages and their follow-ups open the Dealer Desk tab (same
+    // rule as the bell, app.js renderEntityLink).
+    const dk = String(x.entity_id || '').match(/^(dlmsg|dlclaim|dlfu):(?:(msg|claim|profile)[:-])?/);
+    if (dk && (dk[1] !== 'dlfu' || dk[2]) && typeof window.dealerAdminOpen === 'function') { if (!probe) window.dealerAdminOpen(dk[1] === 'dlclaim' || dk[2] === 'claim' ? 'claims' : 'messages'); return true; }
     const m = /^is-exc:\d+:([a-z_]+):/.exec(String(x.entity_id || ''));
     if (m && IS_NOTICE_QUEUE[m[1]]) { if (!probe) ISP.open('exceptions', { queue: IS_NOTICE_QUEUE[m[1]] }); return true; }
     if (/first_contact|is_escalation_unresolved/.test(String(x.type || '')) || /^is-fc:/.test(String(x.entity_id || ''))) { if (!probe) ISP.open('followups', { tab: 'overdue' }); return true; }
     if (x.lead_id) { if (!probe && typeof window.deskOpenLead === 'function') window.deskOpenLead(x.lead_id); return true; }
     return false;
+  }
+
+  /* ------------------------------------------------------------------ requests sent over by the Support Coordinator */
+  // 20 Dec 2026 (2.10 completion): "this is not a service request". The ticket stays open at Support until this desk accepts it
+  // with the number of the record that now carries it, or sends it back with a reason. Nothing disappears between desks.
+  function withCorrections(fn, who) {
+    return async (P, box) => {
+      await fn(P, box);
+      let d; try { d = await api('/service-ops/corrections'); } catch (_) { return; }
+      const rows = (d && d.rows) || []; if (!rows.length) return;
+      const sec = document.createElement('section'); sec.className = 'card tp-box tp-wide';
+      sec.innerHTML = `<h3>Sent over by Support (${n(rows.length)})</h3><p class="tp-note">Support says these are ${who}, not service complaints. Accept with the number of the record you made, or send back with a reason.</p>${table(['Ticket', 'Customer', 'Place', 'Problem', 'Why', 'From', ''], rows.map((x) => `<tr><td>${esc(x.ticket)}</td><td>${esc(x.customer)}<br><small>${esc(x.phone || '')}</small></td><td>${esc([x.city, x.state].filter(Boolean).join(', '))}</td><td><small>${esc(x.complaint)}</small></td><td><small>${esc(x.reason)}</small></td><td>${esc(x.raised_by || '')}<br><small>${fmtMs(x.at)}</small></td><td>${x.can_decide ? btn(`data-rtc="${x.id}"`, 'Answer', 'btn-primary') : ''}</td></tr>`))}`;
+      box.insertBefore(sec, box.firstChild);
+      wire(sec, '[data-rtc]', async (b) => { const v = await ask('Answer Support', [{ name: 'action', label: 'Decision', type: 'select', options: [['accept', 'Accept: I made the record'], ['return', 'Send back: it is a service complaint']], required: true }, { name: 'reference', label: 'Number of the record you made (enquiry / AMC request / contract)' }, { name: 'note', label: 'Note', type: 'textarea', required: true, min: 5 }], 'Save'); if (v) act(() => call('POST', `/service-ops/corrections/${b.dataset.rtc}/decision`, v), 'Saved; Support is told', () => P.render()); });
+    };
   }
 
   /* ------------------------------------------------------------------ panel framework */
@@ -125,6 +144,7 @@
       if (!P.allowed()) return;
       const sec = cfg.sections.some(([k]) => k === section) || cfg.hidden.includes(section) ? section : 'dashboard';
       if (sec !== P.st.section) { P.st.page = 1; }
+      if (sec !== P.st.section) { P.st.prev = P.st.section; P.st.prevExternal = P.st.external; }
       P.st.section = sec; P.st.params = params || {};
       if (params && params.page) P.st.page = params.page;
       if (cfg.external[sec]) { P.st.external = sec; cfg.external[sec](P, P.st.params); setTimeout(sync, 50); return; }
@@ -140,8 +160,11 @@
       if (cfg.onInternal) cfg.onInternal(P);
       r.hidden = false;
       const strip = !cfg.tiers.includes(tier()); // the Super Admin has no section sidebar for this panel: sections as a strip
-      const label = (cfg.sections.find(([k]) => k === P.current()) || [])[1] || '';
-      r.innerHTML = `<header class="prod-head tp-head"><div><h1>${esc(cfg.title)}${label && P.st.section !== 'dashboard' ? ` · ${esc(label)}` : ''}</h1><p class="prod-sub">${esc(cfg.sub())}</p></div></header>
+      const label = (cfg.titles || {})[P.st.section] || (cfg.sections.find(([k]) => k === P.current()) || [])[1] || '';
+      // 23 Dec 2026 (Inside Sales Batch C, DEF-IS-31): sections that draw their own title skip the panel title (no
+      // doubled headings); the Super Admin's strip view keeps it.
+      const ownHead = !strip && (cfg.ownHead || []).includes(P.st.section);
+      r.innerHTML = `${ownHead ? '' : `<header class="prod-head tp-head"><div><h1>${esc(cfg.title)}${label && P.st.section !== 'dashboard' ? ` · ${esc(label)}` : ''}</h1><p class="prod-sub">${esc(cfg.sub())}</p></div></header>`}
         ${strip ? `<nav class="tp-strip" aria-label="${esc(cfg.title)} sections">${cfg.sections.map(([k, l]) => `<button type="button" class="tp-strip-b${P.current() === k ? ' on' : ''}" data-sec="${k}">${esc(l)}</button>`).join('')}</nav>` : ''}
         <div class="prod-status prod-status-error" role="alert" hidden id="${cfg.rootId}Err"></div><section class="tp-body" aria-live="polite"><div class="prod-empty">Loading…</div></section>`;
       r.querySelectorAll('[data-sec]').forEach((b) => { b.onclick = () => P.open(b.dataset.sec); });
@@ -202,15 +225,14 @@
   const svcQ = (P, extra) => { const g = {}; GLOBAL_F.forEach((k) => { if (P.st.f[k]) g[k] = P.st.f[k]; }); return qs({ ...g, from: P.st.f.period === 'custom' ? P.st.f.from : '', to: P.st.f.period === 'custom' ? P.st.f.to : '', ...(extra || {}) }); };
 
   /* ================================================================== INSIDE SALES */
-  const IS_VALIDATION = ['details', 'duplicates', 'invalid', 'location', 'number', 'routing'];
   // 13 Dec 2026: 'attention' (Needs attention) left - it only repeated Details missing + Overdue first response.
   const IS_EXCEPTIONS = ['unassigned', 'overdue', 'details', 'duplicates', 'failed', 'language', 'location', 'invalid', 'assignment_exceptions', 'routing', 'number', 'missed'];
   const IS_ASSIGN = ['unassigned', 'assignment_exceptions', 'language'];
   const isRange = (P) => ({ from: P.st.f.from || `${istToday().slice(0, 8)}01`, to: P.st.f.to || istToday() });
   const isFilters = (P) => ({ ...isRange(P), source: P.st.f.source || '', state: P.st.f.state || '', city: P.st.f.city || '', product: P.st.f.product || '', owner_id: P.st.f.owner_id || '', status: P.st.f.status || '' });
   const deskFilters = (P) => { const f = isFilters(P); return { from: f.from, to: f.to, source: f.source, state: f.state, city: f.city, product: f.product, owner_id: f.owner_id, status: f.status }; };
-  const QLABEL = { unassigned: 'Unassigned', overdue: 'Overdue first response', attention: 'Needs attention', details: 'Details missing', duplicates: 'Possible duplicates', failed: 'Failed captures', language: 'Language reassignment', location: 'Location verification', invalid: 'Invalid enquiries', assignment_exceptions: 'Assignment exceptions', routing: 'Request type to confirm', number: 'Number to verify', missed: 'Missed calls' };
-  const deskOpen = (P, queue, only, title, mode) => { if (typeof window.deskOpenQueue === 'function') window.deskOpenQueue(queue, deskFilters(P), { only, title, mode }); };
+  const QLABEL = { unassigned: 'Unassigned', overdue: 'Overdue first response', attention: 'Needs attention', details: 'Older records: missing details', duplicates: 'Possible duplicates', failed: 'Failed captures', language: 'Language reassignment', location: 'Location verification', invalid: 'Invalid enquiries', assignment_exceptions: 'Assignment exceptions', routing: 'Request type to confirm', number: 'Number to verify', missed: 'Missed calls' };
+  const deskOpen = (P, queue, only, title, mode, extra) => { if (typeof window.deskOpenQueue === 'function') window.deskOpenQueue(queue, deskFilters(P), { only, title, mode, ...(extra || {}) }); };
 
   // Small consistent outline set for the Inside Sales dashboard; decorative only, with labels kept in text.
   const isIcon = (name) => {
@@ -251,39 +273,88 @@
     return `<div class="is-donut-row"><div class="is-donut" style="--is-donut:conic-gradient(${slices.join(',')})" role="img" aria-label="${n(total)} enquiries by source"><span><b>${n(total)}</b><small>Enquiries</small></span></div><ul class="is-legend">${list.map((x, i) => `<li><i style="--dot:${palette[i % palette.length]}"></i><span>${esc(x.source)}</span><b>${n(x.count)} <small>(${Math.round(Number(x.count) / total * 100)}%)</small></b></li>`).join('')}</ul></div>`;
   }
 
-  // Final Inside Sales dashboard renderer (13 Dec 2026): compact two-column monitoring layout.
+  // 23 Dec 2026 (owner, Inside Sales Batch C): one calm navy-and-white work page for one Inside Sales employee. Four headline
+  // figures, one Action Queue (oldest first, all dates) and the other queues / Assignment & Routing one click away. The
+  // charts moved to Reports & Analytics. Every action still happens on the queue that owns it (same rules and audit).
+  const ACTION_Q = ['unassigned', 'duplicates', 'location', 'routing', 'number', 'failed', 'language'];
+  const AQ_LABEL = { unassigned: 'Unassigned', duplicates: 'Possible duplicate', location: 'Location to verify', routing: 'Request type', number: 'Wrong number', failed: 'Failed capture', language: 'Language barrier' };
+  const AQ_TONE = { unassigned: 'navy', duplicates: 'purple', location: 'teal', routing: 'amber', number: 'rose', failed: 'red', language: 'blue' };
+  const age = (ms) => { if (!ms) return '—'; const m = Math.max(0, Math.round((Date.now() - Number(ms)) / 60000)); if (m < 60) return `${m} min`; const h = Math.floor(m / 60); if (h < 24) return `${h} h ${m % 60} min`; const dd = Math.floor(h / 24); return `${dd} day${dd === 1 ? '' : 's'} ${h % 24} h`; };
+  const dashQ = (P) => ({ source: P.st.f.source || '', state: P.st.f.state || '', city: P.st.f.city || '', product: P.st.f.product || '' });
   async function isDashboard(P, box) {
-    const d = await api(`/enquiry-desk/panel/dashboard?${qs(isFilters(P))}`); P.st.dash = d;
+    const d = await api(`/enquiry-desk/panel/dashboard?${qs(dashQ(P))}`); P.st.dash = d;
     const o = d.options || {}; const cities = (o.cities_by_state || {})[P.st.f.state] || [];
-    const tone = { total:'blue', today:'green', assigned:'blue', auto:'purple', manual:'orange', waiting:'red' };
-    const ico = { total:'users', today:'calendar', assigned:'layers', auto:'bolt', manual:'user', waiting:'hourglass' };
-    const extra = [['invalid','Invalid Enquiries'],['routing','Request Type to Confirm'],['missed','Missed Calls']];
-    const tiles = [['unassigned','Unassigned','user','blue'],['overdue','Overdue First Response','clock','red'],['details','Missing Details','edit','amber'],['duplicates','Possible Duplicates','copy','purple'],['location','Location Verification','pin','green'],['failed','Failed Captures','warning','red'],['language','Language Reassignment','languages','blue'],['number','Number to Verify','phone','green'],['assignment_exceptions','Assignment Exceptions','users2','purple']];
-    const count = k => n((d.exceptions || []).find(x => x.queue === k)?.count || 0);
-    const summary = `<div class="is-summary">${d.cards.map(c => `<button type="button" class="is-kpi is-tone-${tone[c.key] || 'blue'}" data-card="${esc(c.key)}"><span class="is-kpi-icon">${isIcon(ico[c.key])}</span><span class="is-kpi-copy"><span>${esc(c.label)}</span><b>${n(c.value)}</b><small>${esc(c.hint)}</small></span></button>`).join('')}</div>`;
-    const trendTime = new Date().toLocaleString('en-IN', { day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' });
-    const funnel = (d.funnel || []).map(x => ({ ...x, label:x.stage }));
-    const recent = (d.recent || []).slice(0, 6);
-    box.innerHTML = `<header class="is-page-head"><div><h1>Inside Sales Dashboard</h1><p>Enquiry management, assignment and monitoring</p></div><button type="button" class="is-updated" data-is-refresh>Last updated: ${esc(trendTime)} ${isIcon('refresh')}</button></header>
-      ${filterForm(P, [field('Date Range', `<div class="is-date-range"><input aria-label="From" type="date" name="from" value="${esc(isRange(P).from)}"><span>–</span><input aria-label="To" type="date" name="to" value="${esc(isRange(P).to)}"></div>`),field('Source',`<select name="source">${opt(o.sources,P.st.f.source,'All sources')}</select>`),field('State',`<select name="state">${opt(o.states,P.st.f.state,'All states')}</select>`),field('City',`<select name="city">${opt(cities,P.st.f.city,'All cities')}</select>`),field('Product',`<select name="product">${opt(o.products,P.st.f.product,'All products')}</select>`),field('Sales Engineer',`<select name="owner_id">${opt((o.engineers||[]).map(e=>[e.id,e.name]),P.st.f.owner_id,'All engineers')}</select>`),field('Status',`<select name="status">${opt(o.statuses,P.st.f.status,'All statuses')}</select>`)])}
-      ${summary}<div class="is-main-grid"><section class="card is-panel"><div class="is-panel-head"><h2>${isIcon('target')} Requires Your Attention</h2><span>All pending work — including past days</span></div><div class="is-exception-grid">${tiles.map(([k,l,i,t])=>`<button type="button" class="is-exception is-ex-${t}" data-is-q="${k}"><span class="is-ex-icon">${isIcon(i)}</span><span class="is-ex-copy"><span>${l}</span><b>${count(k)}</b></span>${isIcon('arrow')}</button>`).join('')}</div><div class="is-more-queues"><b>More queues</b>${extra.map(([k,l])=>`<button type="button" data-is-q="${k}">${l} <strong>${count(k)}</strong>${isIcon('arrow')}</button>`).join('')}<button type="button" data-is-all>View All Exceptions ${isIcon('arrow')}</button></div><small class="is-filter-note">Date range does not hide pending work. Other filters apply where relevant.</small></section>
-      <section class="card is-panel"><div class="is-panel-head"><h2>${isIcon('chart')} Enquiry Analytics</h2><small>${esc(d.period.from)} to ${esc(d.period.to)}</small></div><div class="is-analytics-grid"><article class="is-chart-card"><h3>${isIcon('funnel')} Enquiry Funnel</h3>${bars(funnel,'label','count')}<small>Distinct enquiries received in the period. Assigned = currently has engineer; Contacted = first contact or outcome recorded; Quoted = quote linked or quoted/won; Won = lead marked won.</small></article><article class="is-chart-card"><h3>${isIcon('funnel')} By Source</h3>${sourceDonut(d.by_source)}</article><article class="is-chart-card"><h3>${isIcon('map')} By State</h3>${bars(d.by_state,'state','count')}</article><article class="is-chart-card"><h3>${isIcon('building')} By City — Top 5 <button type="button" data-is-reports>Full city report</button></h3>${bars((d.by_city||[]).slice(0,5),'city','count')}</article></div></section></div>
-      <div class="is-lower-grid"><section class="card is-panel"><h2>${isIcon('phone')} First Contact Status <small>Assignment cycles in selected period</small></h2>${d.first_contact?`<ul class="is-status-list"><li>${isIcon('check')} Contacted in time <b>${n(d.first_contact.contacted_within_sla)}</b></li><li>${isIcon('clock')} Contacted late <b>${n(d.first_contact.contacted_after_sla)}</b></li><li>${isIcon('clock')} Still overdue <b>${n(d.first_contact.still_overdue)}</b></li></ul>`:empty('No first-contact cycles.')}</section><section class="card is-panel"><h2>${isIcon('trend')} Daily Enquiries Trend</h2><p class="is-caption">Receipts by IST calendar day</p>${columns(d.trend,'date','count')}</section></div>
-      <div class="is-bottom-grid"><section class="card is-panel"><div class="is-panel-head"><h2>${isIcon('layers')} Assignment Summary</h2><span>Distinct enquiries · selected period | Automatic ${n(d.assignment.automatic)} | Manual ${n(d.assignment.manual)} | Waiting all-time ${n(d.assignment.waiting)}</span></div>${d.assignment.by_engineer.length?table(['Sales Engineer','Assigned','Open','Contacted','First Contact Overdue'],d.assignment.by_engineer.map(e=>`<tr><td>${esc(e.employee)}</td><td>${n(e.assigned)}</td><td>${n(e.open)}</td><td>${n(e.contacted)}</td><td>${n(e.overdue)}</td></tr>`)):empty('No assigned enquiries in this period.')}</section><section class="card is-panel"><div class="is-panel-head"><h2>${isIcon('clock')} Recent Activity</h2><button type="button" data-is-history>View All</button></div>${recent.length?table(['Date and time','Activity','Enquiry','Customer','Employee'],recent.map(x=>`<tr><td>${fmtMs(x.at)}</td><td>${esc(x.what)}${x.detail?`<br><small>${esc(x.detail)}</small>`:''}</td><td><button type="button" class="pp-link" data-lead="${esc(x.lead_id)}">${esc(x.lead_id)}</button></td><td>${esc(x.customer||'')}</td><td>${esc(x.employee||'—')}</td></tr>`)):empty('No activity in this period.')}</section></div>`;
-    bindFilters(P, box, ['from','to','source','state','city','product','owner_id','status']);
-    wire(box, '[data-card]', b => { const c=d.cards.find(x=>x.key===b.dataset.card); const t=(c&&c.target)||{}; if(c&&c.key==='today'){const today=istToday();if(window.deskOpenQueue)window.deskOpenQueue('new',{...deskFilters(P),from:today,to:today},{only:['new'],title:'Received Today'});return;} if(c&&c.key==='total'){if(window.deskOpenQueue)window.deskOpenQueue('new',deskFilters(P),{only:['new'],title:'Sales enquiries received in selected period'});return;} P.open(t.section||'enquiries',t); });
-    wire(box, '[data-is-q]', b => P.open('exceptions',{queue:b.dataset.isQ}));
-    wire(box, '[data-is-all]', () => P.open('exceptions',{queue:'unassigned'})); wire(box, '[data-is-reports]', () => P.open('reports'));
-    wire(box, '[data-is-history]', () => P.open('assignment',{tab:'history'})); wire(box, '[data-is-refresh]', () => P.render());
-    wire(box, '[data-lead]', b => { if (typeof window.deskOpenLead==='function') window.deskOpenLead(b.dataset.lead); });
+    const aq = d.action_queue || { total: 0, counts: {}, items: [] };
+    const pick = ACTION_Q.includes(P.st.aq) ? P.st.aq : '';
+    // 23 Dec 2026 (Inside Sales Batch D): "Open the full queue" pages through every open item (100 a time); the summary
+    // lists the oldest 100. Totals always count every item.
+    const full = P.st.aqFull ? await api(`/enquiry-desk/panel/action-queue?${qs({ ...dashQ(P), type: pick, offset: P.st.aqOff || 0, limit: 100 })}`).catch(() => null) : null;
+    const rows = full ? (full.items || []) : (aq.items || []).filter((r) => !pick || r.queue === pick);
+    const shown = full ? rows.length : Math.max(10, Number(P.st.aqMore) || 15);
+    const off = full ? Number(full.offset) || 0 : 0;
+    const partial = !full && (pick ? Number((aq.counts || {})[pick]) || 0 : Number(aq.total) || 0) > rows.length;
+    const kIco = { new_today: 'calendar', attention: 'target', overdue: 'clock', dealer: 'users2' };
+    const kTone = { new_today: 'navy', attention: aq.total ? 'amber' : 'navy', overdue: (d.headline || []).find((x) => x.key === 'overdue')?.value ? 'red' : 'navy', dealer: 'navy' };
+    const nFilters = ['source', 'state', 'city', 'product'].filter((k) => P.st.f[k]).length;
+    const other = (d.other_queues || []).filter((x) => x.queue !== 'details' || x.count > 0);
+    const oLabel = { assignment_exceptions: 'Assignment exceptions', invalid: 'Invalid enquiries', missed: 'Missed calls', details: 'Older records: missing details' };
+    const u = me() || {}; const hour = Number(new Date(Date.now() + 5.5 * 3600000).toISOString().slice(11, 13));
+    const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+    box.innerHTML = `<div class="isd" data-isd>
+      <header class="isd-head"><div><h1>${esc(greet)}${u.name ? `, ${esc(String(u.name).split(' ')[0])}` : ''}</h1><p>${esc(fmtDay(istToday()))} · ${esc(isSA() ? 'All states' : (u.state || 'Your states'))} · enquiry desk</p></div>
+        <div class="isd-head-act"><button type="button" class="isd-btn isd-btn-ghost" data-is-refresh>${isIcon('refresh')}<span>Refresh</span></button></div></header>
+      <details class="isd-filters"${nFilters ? ' open' : ''}><summary>Filters${nFilters ? ` <b>${nFilters}</b>` : ''}</summary>${filterForm(P, [field('Source', `<select name="source">${opt(o.sources, P.st.f.source, 'All sources')}</select>`), field('State', `<select name="state">${opt(o.states, P.st.f.state, 'All states')}</select>`), field('City', `<select name="city" ${P.st.f.state ? '' : 'disabled'}>${opt(cities, P.st.f.city, P.st.f.state ? 'All cities' : 'Choose a state first')}</select>`), field('Product', `<select name="product">${opt(o.products, P.st.f.product, 'All products')}</select>`)])}</details>
+      <div class="isd-kpis" role="list">${(d.headline || []).map((c) => `<button type="button" role="listitem" class="isd-kpi isd-k-${kTone[c.key] || 'navy'}" data-isd-kpi="${esc(c.key)}"><span class="isd-kpi-ic">${isIcon(kIco[c.key])}</span><span class="isd-kpi-t"><span>${esc(c.label)}</span><b>${n(c.value)}</b><small>${esc(c.hint)}</small></span></button>`).join('')}</div>
+      <div class="isd-grid">
+        <section class="isd-card isd-aq" id="isdActionQueue" aria-labelledby="isdAqH"><header class="isd-card-h"><div><h2 id="isdAqH">Action Queue</h2><p>Work that needs a person, oldest first. Every date is included.</p></div><span class="isd-total">${n(aq.total)} open</span></header>
+          <div class="isd-chips" role="tablist" aria-label="Action types"><button type="button" role="tab" class="isd-chip${pick ? '' : ' on'}" aria-selected="${!pick}" data-aq="">All <b>${n(aq.total)}</b></button>${ACTION_Q.map((k) => `<button type="button" role="tab" class="isd-chip${pick === k ? ' on' : ''}${(aq.counts || {})[k] ? '' : ' zero'}" aria-selected="${pick === k}" data-aq="${k}">${esc(AQ_LABEL[k])} <b>${n((aq.counts || {})[k])}</b></button>`).join('')}</div>
+          ${rows.length ? `<div class="isd-table-wrap"><table class="isd-table"><thead><tr><th scope="col">Waiting</th><th scope="col">Type</th><th scope="col">Enquiry</th><th scope="col">Place</th><th scope="col">Why</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead><tbody>${rows.slice(0, shown).map((r) => `<tr><td data-label="Waiting"><b>${esc(age(r.since))}</b><small>${esc(fmtMs(r.since))}</small></td><td data-label="Type"><span class="isd-type isd-t-${AQ_TONE[r.queue] || 'navy'}">${esc(AQ_LABEL[r.queue] || r.type)}</span>${r.escalation_level ? ` <small class="isd-esc">Escalated L${n(r.escalation_level)}</small>` : ''}</td><td data-label="Enquiry">${r.lead_id ? `<button type="button" class="isd-link" data-lead="${esc(r.lead_id)}">${esc(r.lead_id)}</button>` : `<b>${esc(r.id)}</b>`}<small>${esc(r.customer || '')}</small></td><td data-label="Place">${esc(r.place || '—')}</td><td data-label="Why" class="isd-why">${esc(r.reason || '—')}</td><td class="isd-act"><button type="button" class="isd-btn isd-btn-primary isd-btn-sm" data-resolve="${esc(r.queue)}" data-key="${esc(r.queue === 'failed' ? r.id : (r.lead_id || r.id))}">Resolve</button></td></tr>`).join('')}</tbody></table></div>
+            ${full ? `<footer class="isd-card-f" data-aq-full><span>Full queue: items ${n(off + 1)}–${n(off + rows.length)} of ${n(full.filtered_total)}</span>${off > 0 ? '<button type="button" class="isd-btn isd-btn-ghost isd-btn-sm" data-aq-page="-1">Previous 100</button>' : ''}${off + rows.length < full.filtered_total ? '<button type="button" class="isd-btn isd-btn-ghost isd-btn-sm" data-aq-page="1">Next 100</button>' : ''}<button type="button" class="isd-btn isd-btn-ghost isd-btn-sm" data-aq-summary>Back to the summary</button></footer>`
+            : `<footer class="isd-card-f"><span>Showing ${n(Math.min(shown, rows.length))} of ${n(pick ? (aq.counts || {})[pick] : aq.total)}${partial ? ' · the oldest are listed here' : ''}</span>${rows.length > shown ? '<button type="button" class="isd-btn isd-btn-ghost isd-btn-sm" data-aq-more>Show more</button>' : ''}<button type="button" class="isd-btn isd-btn-${partial ? 'primary' : 'ghost'} isd-btn-sm" data-aq-open>Open the full queue${partial ? ` (${n(pick ? (aq.counts || {})[pick] : aq.total)})` : ''}</button></footer>`}`
+            : `<div class="isd-empty">${isIcon('check')}<b>Nothing waiting${pick ? ` in ${esc(AQ_LABEL[pick])}` : ''}.</b><span>New items appear here automatically.</span></div>`}
+        </section>
+        <aside class="isd-side">
+          <section class="isd-card" aria-labelledby="isdArH"><header class="isd-card-h"><div><h2 id="isdArH">Assignment &amp; Routing</h2><p>Automatic assignment with retries; you step in only for exceptions.</p></div></header>
+            <ul class="isd-list"><li><button type="button" data-oq="unassigned"><span>Waiting for assignment</span><b>${n(d.assignment && d.assignment.waiting)}</b></button></li><li><button type="button" data-oq="assignment_exceptions"><span>Assignment exceptions</span><b>${n(d.assignment && d.assignment.exceptions)}</b></button></li><li><button type="button" data-oq="language"><span>Language barrier</span><b>${n((aq.counts || {}).language)}</b></button></li></ul>
+            <button type="button" class="isd-btn isd-btn-navy isd-btn-block" data-isd-assign>Workload, pending attempts &amp; history</button></section>
+          <section class="isd-card" aria-labelledby="isdOqH"><header class="isd-card-h"><div><h2 id="isdOqH">Other queues</h2><p>All dates.</p></div></header>
+            <ul class="isd-list"><li><button type="button" data-isd-overdue><span>Overdue first contact</span><b>${n((d.headline || []).find((x) => x.key === 'overdue')?.value)}</b></button></li>${other.map((x) => `<li><button type="button" data-oq="${esc(x.queue)}"><span>${esc(oLabel[x.queue] || x.queue)}</span><b>${n(x.count)}</b></button></li>`).join('')}</ul>
+            <button type="button" class="isd-btn isd-btn-ghost isd-btn-block" data-isd-allq>All queues</button></section>
+        </aside>
+      </div></div>`;
+    bindFilters(P, box, ['source', 'state', 'city', 'product']);
+    const stSel = box.querySelector('[data-ff] select[name="state"]'); if (stSel) stSel.onchange = () => { P.st.f.state = stSel.value; P.st.f.city = ''; P.render(); };
+    wire(box, '[data-aq]', (b) => { P.st.aq = b.dataset.aq; P.st.aqMore = 0; P.st.aqOff = 0; P.render(); });
+    wire(box, '[data-aq-more]', () => { P.st.aqMore = shown + 25; P.render(); });
+    wire(box, '[data-aq-open]', () => { P.st.aqFull = true; P.st.aqOff = 0; P.render(); });
+    wire(box, '[data-aq-page]', (b) => { P.st.aqOff = Math.max(0, off + Number(b.dataset.aqPage) * 100); P.render(); });
+    wire(box, '[data-aq-summary]', () => { P.st.aqFull = false; P.st.aqOff = 0; P.render(); });
+    wire(box, '[data-resolve]', (b) => { const q = b.dataset.resolve; const row = (aq.items || []).find((r) => r.queue === q && String(q === 'failed' ? r.id : (r.lead_id || r.id)) === b.dataset.key) || {};
+      deskOpen(P, q, IS_EXCEPTIONS, 'Action Queue', 'exceptions', { search: b.dataset.key, locationStatus: q === 'location' ? (row.status || 'pending') : null }); });
+    wire(box, '[data-oq]', (b) => deskOpen(P, b.dataset.oq, IS_EXCEPTIONS, 'Action Queue', 'exceptions'));
+    wire(box, '[data-isd-allq]', () => deskOpen(P, 'unassigned', IS_EXCEPTIONS, 'All queues', 'exceptions'));
+    wire(box, '[data-isd-overdue]', () => P.open('followups', { tab: 'overdue' }));
+    wire(box, '[data-isd-assign]', () => P.open('assignment'));
+    wire(box, '[data-is-refresh]', () => P.render());
+    wire(box, '[data-lead]', (b) => { if (typeof window.deskOpenLead === 'function') window.deskOpenLead(b.dataset.lead); });
+    wire(box, '[data-isd-kpi]', (b) => { const k = b.dataset.isdKpi;
+      if (k === 'new_today') { const today = istToday(); if (window.deskOpenQueue) window.deskOpenQueue('new', { ...deskFilters(P), from: today, to: today }, { only: ['new'], title: 'New Enquiries Today', mode: 'exceptions' }); return; }
+      if (k === 'attention') { const el = document.getElementById('isdActionQueue'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+      if (k === 'overdue') { P.open('followups', { tab: 'overdue' }); return; }
+      if (k === 'dealer') P.open('dealer'); });
   }
 
-  async function isNew(P, box) {
-    box.innerHTML = `<section class="card tp-box"><h3>Register a sales enquiry</h3><p>Name, company, phone, e-mail, state, city, PIN, product, source and the customer's description. Only what the customer gave is needed; nothing is invented. The shared intake checks duplicates and assigns an eligible Sales Engineer.</p>
-      <p class="prod-mute">Service complaints and AMC requests are registered by the Support Coordinator and the AMC Coordinator.</p>${btn('data-newenq', '+ New Enquiry', 'btn-primary')}</section>`;
-    const open = () => { const b = document.getElementById('newEnquiryBtn2'); if (b) b.click(); else say('The enquiry form is not available.', true); };
-    wire(box, '[data-newenq]', open);
-    if (!P.st.params.noAuto) setTimeout(open, 50);
+  // 23 Dec 2026 (Batch C, DEF-IS-30): New Enquiry opens the form at once (no page in between); closing it returns the
+  // sidebar to the screen that was open.
+  function isNewOpen(P) {
+    const b = document.getElementById('newEnquiryBtn2'); const ov = document.getElementById('modalEnquiry');
+    const back = () => { P.st.section = P.st.prev || 'dashboard'; P.st.external = P.st.prevExternal || null; sync(); };
+    if (!b || !ov) { say('The enquiry form is not available for your role.', true); back(); return; }
+    b.click();
+    if (!ov.dataset.ispBack) {
+      ov.dataset.ispBack = '1';
+      new MutationObserver(() => { if (!ov.classList.contains('active') && P.st.section === 'new') back(); }).observe(ov, { attributes: true, attributeFilter: ['class'] });
+    }
   }
   async function isAssignment(P, box) {
     const [d, h] = await Promise.all([P.st.dash ? Promise.resolve(P.st.dash) : api(`/enquiry-desk/panel/dashboard?${qs(isFilters(P))}`), api(`/enquiry-desk/panel/assignments?${qs({ ...isFilters(P), method: P.st.params.method || P.st.f.method || '', unique: P.st.params.unique || '', ref: P.st.f.ref || '', customer: P.st.f.customer || '', page: P.st.page })}`)]);
@@ -296,14 +367,15 @@
       field('Sales Engineer', `<select name="owner_id">${opt((o.engineers || []).map((e) => [e.id, e.name]), P.st.f.owner_id, 'All engineers')}</select>`),
       field('Enquiry reference', `<input type="search" name="ref" value="${esc(P.st.f.ref || '')}" placeholder="ENQ-…">`), field('Customer', `<input type="search" name="customer" value="${esc(P.st.f.customer || '')}" placeholder="Name, company or phone">`)]);
     const pend = h.pending || []; const wl = h.workload || [];
-    box.innerHTML = `${aFilters}<p class="tp-note" data-fallback-note>State-level fallback (city not provided): <b>${h.state_level_fallback ? 'On' : 'Off'}</b>. Set by the Super Admin.</p><div class="tp-cards">${IS_ASSIGN.map((q) => `<button type="button" class="tp-card" data-q="${q}"><span class="tp-card-l">${esc(QLABEL[q])}</span><span class="tp-card-v">${n(c[q])}</span><span class="tp-card-h">Open the queue to assign or reassign (reason needed)</span></button>`).join('')}</div>
+    box.innerHTML = `<div class="isd-back">${btn('data-isd-dash', '&larr; Back to Dashboard')}<span class="prod-mute">Assignment &amp; Routing: workload, pending attempts and assignment history.</span></div>${aFilters}<p class="tp-note" data-fallback-note>State-level fallback (city not provided): <b>${h.state_level_fallback ? 'On' : 'Off'}</b>. Set by the Super Admin.</p><div class="tp-cards">${IS_ASSIGN.map((q) => `<button type="button" class="tp-card" data-q="${q}"><span class="tp-card-l">${esc(QLABEL[q])}</span><span class="tp-card-v">${n(c[q])}</span><span class="tp-card-h">Open the queue to assign or reassign (reason needed)</span></button>`).join('')}</div>
       <div class="tp-grid2"><section class="card tp-box" data-pending-attempts><h3>Pending assignment attempts (${n(pend.length)})</h3><p class="prod-mute">All dates. Retried automatically when an eligible engineer checks in or coverage changes.</p>${pend.length ? table(['Enquiry', 'Customer', 'Place / machine', 'Why not assigned'], pend.slice(0, 25).map((x) => `<tr><td><button type="button" class="pp-link" data-lead="${esc(x.lead_id)}">${esc(x.lead_id)}</button></td><td>${esc(x.customer || '')}</td><td>${esc([x.city || 'City not provided', x.state].filter(Boolean).join(', '))}<br><small>${esc(x.product || '')}</small></td><td>${esc(x.reason)}</td></tr>`)) : empty('Nothing waiting.')}</section>
       <section class="card tp-box" data-workload><h3>Engineer workload and availability</h3>${wl.length ? table(['Sales Engineer', 'Open enquiries', 'Receiving now', 'General enquiries'], wl.map((u) => `<tr><td>${esc(u.name)}</td><td>${n(u.open)}</td><td>${u.available ? pill('Yes', 'green') : `${pill('No', 'amber')} <small>${esc(u.why_not || '')}</small>`}</td><td>${u.accepts_general ? 'Accepts' : '—'}</td></tr>`)) : empty('No Sales Engineers.')}</section></div>
       <section class="card tp-box"><h3>Assignment history · ${fmtDay(h.period.from)} – ${fmtDay(h.period.to)}</h3>${tabs({ '': 'All', automatic: 'Automatic', manual: 'Manual', state_fallback: 'State-level fallback', general: 'General enquiry', unassigned: 'Not assigned' }, null, m, 'method')}
         ${h.rows.length ? table(['When', 'Enquiry', 'Customer', 'Place', 'From', 'To', 'How', 'Reason', 'By'], h.rows.map((x) => `<tr><td>${fmtMs(x.at)}</td><td><button type="button" class="pp-link" data-lead="${esc(x.lead_id)}">${esc(x.lead_id)}</button></td><td>${esc(x.customer)}</td><td>${esc([x.city, x.state].filter(Boolean).join(', '))}</td><td>${esc(x.from || '—')}</td><td>${esc(x.to || '—')}</td><td>${pill(x.method, x.method === 'Manual' ? 'amber' : x.method === 'Automatic' ? 'green' : 'red')}</td><td title="${esc(x.detail || x.reason || '')}">${esc(x.reason_label || x.reason || '')}</td><td>${esc(x.by || '')}</td></tr>`)) : empty('No assignments for these filters.')}${pager(h)}
         <p class="prod-mute">${esc(h.rules_note)}</p></section>`;
     bindFilters(P, box, ['from', 'to', 'state', 'city', 'owner_id', 'ref', 'customer']);
-    wire(box, '[data-q]', (b) => deskOpen(P, b.dataset.q, IS_ASSIGN, 'Assignment & Routing'));
+    wire(box, '[data-q]', (b) => deskOpen(P, b.dataset.q, IS_ASSIGN, 'Assignment & Routing', 'exceptions'));
+    wire(box, '[data-isd-dash]', () => P.open('dashboard'));
     wire(box, '[data-method]', (b) => { P.st.f.method = b.dataset.method; P.st.params = {}; P.st.page = 1; P.render(); });
     wire(box, '[data-lead]', (b) => { if (typeof window.deskOpenLead === 'function') window.deskOpenLead(b.dataset.lead); });
   }
@@ -315,14 +387,15 @@
     // own host element (moved with it) and the first load is awaited; later tab / filter renders update the host in place.
     const host = document.createElement('div'); box.appendChild(host);
     await window.fcFollowups(host, { listUrl: '/enquiry-desk/panel/followups', actionBase: '/enquiry-desk/panel/followups', csvUrl: '/api/enquiry-desk/panel/followups.csv',
-      tab: P.st.params.tab || 'overdue', title: 'Follow-up Monitoring', sub: 'Track Sales Engineer follow-ups and first contact on sales enquiries. Outcomes are read-only for Inside Sales.' });
+      tab: P.st.params.tab || 'overdue', title: 'Follow-ups & SLA', sub: 'First-contact deadlines and Sales Engineer follow-ups on sales enquiries. Outcomes are read-only for Inside Sales; Remind and Escalate send internal notices.' });
   }
   // 13 Dec 2026 (owner's reports redesign): compact cards in the Follow-up Monitoring style. Distinct enquiries and assignment
   // events are shown separately, open exceptions come from the same queues as Exception Queues (all dates), and the CSV link
   // appears only when the server says this login has the Export right.
   async function isReports(P, box) {
     const f = isFilters(P);
-    const [d, desk] = await Promise.all([api(`/enquiry-desk/reports?${qs(f)}`), api(`/enquiry-desk?${qs({ ...deskFilters(P), per_page: 10 })}`).catch(() => null)]);
+    // 23 Dec 2026 (Batch C): the charts that were on the Dashboard (funnel, source share, daily trend, recent activity) are here.
+    const [d, desk, dash] = await Promise.all([api(`/enquiry-desk/reports?${qs(f)}`), api(`/enquiry-desk?${qs({ ...deskFilters(P), per_page: 10 })}`).catch(() => null), api(`/enquiry-desk/panel/dashboard?${qs(f)}`).catch(() => null)]);
     const r = d.reports || {}; const e = r.enquiries || {}; const as = r.assignments || {}; const ru = as.rules || {};
     const sla = r.sla || {}; const dv = r.duplicate_verification || {}; const o = d.options || {}; const k = d.kpis || {};
     const cityOpts = P.st.f.state ? ((o.cities_by_state || {})[P.st.f.state] || []) : [];
@@ -339,15 +412,20 @@
         field('Source', `<select name="source">${opt(o.sources, P.st.f.source, 'All sources')}</select>`), field('State', `<select name="state">${opt(o.states, P.st.f.state, 'All states')}</select>`),
         field('City', `<select name="city" ${cityOpts.length ? '' : 'disabled'}>${opt(cityOpts, P.st.f.city, P.st.f.state ? 'All cities' : 'Choose a state first')}</select>`),
         field('Product', `<select name="product">${opt(o.products, P.st.f.product, 'All products')}</select>`), field('Sales Engineer', `<select name="owner_id">${opt(o.engineers, P.st.f.owner_id, 'All engineers')}</select>`)])}
-      <div class="prod-bar">${d.can_export ? `<a class="btn btn-ghost btn-sm" data-isr-csv href="/api/enquiry-desk/reports.csv?${qs(deskFilters(P))}" download>Download Excel (CSV)</a><span class="prod-mute">Every download is logged.</span>` : '<span class="prod-mute">Downloads need the Export right.</span>'}<span class="prod-mute">Period ${esc(fmtDay(f.from))} – ${esc(fmtDay(f.to))}. Service and AMC figures are in the coordinator panels.</span></div>
+      <div class="prod-bar">${d.can_export ? `<a class="btn btn-ghost btn-sm" data-isr-csv href="/api/enquiry-desk/reports.csv?${qs(deskFilters(P))}" download>Download report (CSV)</a><span class="prod-mute">Every download is logged.</span>` : '<span class="prod-mute">Downloads need the Export right.</span>'}<span class="prod-mute">Period ${esc(fmtDay(f.from))} – ${esc(fmtDay(f.to))}. Service and AMC figures are in the coordinator panels.</span></div>
       <div class="isr-kpis" data-isr-kpis>
         ${kpi('Enquiries received', e.total, 'distinct enquiries in the period')}
         ${kpi('Enquiries assigned', as.distinct_enquiries, `${n(as.events)} assignment events`)}
-        ${kpi('Waiting for assignment', k.waiting_for_assignment, 'received in the period', k.waiting_for_assignment ? 'amber' : '')}
-        ${kpi('First contact overdue', k.first_contact_overdue, 'same rule as Follow-up Monitoring', k.first_contact_overdue ? 'red' : '')}
-        ${kpi('Open exceptions', exc.reduce((s, x) => s + x.v, 0), 'all dates, as in Exception Queues', exc.length ? 'amber' : '')}
+        ${kpi('Automatically assigned', k.automatically_assigned, `distinct enquiries · ${n(k.automatic_assignment_events)} automatic events`)}
+        ${kpi('Manually assigned', k.manually_assigned, 'distinct enquiries; latest assignment in the period')}
+        ${kpi('Waiting for assignment', k.waiting_for_assignment, 'all open work, any date (same as the Dashboard)', k.waiting_for_assignment ? 'amber' : '')}
+        ${kpi('First contact overdue', k.first_contact_overdue, 'same rule as Follow-ups & SLA', k.first_contact_overdue ? 'red' : '')}
+        ${kpi('Needs manual attention', dash && dash.action_queue ? dash.action_queue.total : exc.reduce((s, x) => s + x.v, 0), 'all dates, same as the Dashboard Action Queue', exc.length ? 'amber' : '')}
       </div>
       <div class="isr-grid">
+        ${dash ? card('Enquiry funnel', `${bars((e.funnel || dash.funnel || []).map((x) => ({ l: x.stage, v: x.count })), 'l', 'v')}<p class="isr-note">Distinct enquiries received in the period. Assigned = has an engineer now; Contacted = first contact or outcome recorded; Quoted = quotation linked; Won = marked won.</p>`, false, 'data-isr-funnel') : ''}
+        ${dash ? card('Share by source', sourceDonut(e.by_source || dash.by_source), false, 'data-isr-donut') : ''}
+        ${dash ? card('Daily enquiries trend', columns(e.trend || dash.trend, 'date', 'count'), true, 'data-isr-trend') : ''}
         ${card('Enquiries by source', b(e.by_source, 'source'))}${card('Enquiries by state', b(e.by_state, 'state'))}
         ${card('Enquiries by city', b(e.by_city, 'city'))}${card('Machine requirement', bars((e.by_machine || []).map((x) => ({ l: x.label, v: x.count })), 'l', 'v'))}
         ${card('Assignment by Sales Engineer', engineers.length ? table(['Sales Engineer', 'Enquiries', 'Assignment events', 'Automatic', 'Manual', 'Open now'], engineers.map((x) => `<tr><td>${esc(x.employee)}</td><td><b>${n(x.enquiries)}</b></td><td>${n(x.events != null ? x.events : x.assigned)}</td><td>${n(x.automatic)}</td><td>${n(x.manual)}</td><td>${n(x.open)}</td></tr>`)) + '<p class="isr-note">Enquiries counts each enquiry once. An enquiry moved between engineers is one enquiry with several assignment events.</p>' : empty('No assignments for these filters.'), true, 'data-isr-engineers')}
@@ -358,24 +436,31 @@
         ${card('Failed captures', ((r.failed_captures || {}).by_reason || []).length ? b(r.failed_captures.by_reason, 'reason') : empty('No failed captures.'))}
         ${card('Duplicates and verification', `<ul class="tp-kv"><li>Possible duplicates open <b>${n(dv.possible_duplicates)}</b></li><li>Duplicates reviewed <b>${n(dv.reviewed_duplicates)}</b></li><li>Location checks open <b>${n(dv.location_pending)}</b></li><li>Customer details corrected <b>${n(dv.corrected_customer_details)}</b></li></ul>`)}
         ${card('Enquiries by status', b(e.by_status, 'status'))}
+        ${dash ? card('Recent activity', (dash.recent || []).length ? table(['When', 'Activity', 'Enquiry', 'Employee'], dash.recent.slice(0, 10).map((x) => `<tr><td>${fmtMs(x.at)}</td><td>${esc(x.what)}${x.detail ? `<br><small>${esc(x.detail)}</small>` : ''}</td><td><button type="button" class="pp-link" data-lead="${esc(x.lead_id)}">${esc(x.lead_id)}</button><br><small>${esc(x.customer || '')}</small></td><td>${esc(x.employee || '—')}</td></tr>`)) : empty('No activity in this period.'), true, 'data-isr-recent') : ''}
       </div></div>`;
     bindFilters(P, box, ['from', 'to', 'source', 'state', 'city', 'product', 'owner_id']);
     const stSel = box.querySelector('[data-ff] select[name="state"]'); if (stSel) stSel.onchange = () => { P.st.f.state = stSel.value; P.st.f.city = ''; P.st.page = 1; P.render(); };
-    wire(box, '[data-isr-q]', (x) => deskOpen(P, x.dataset.isrQ, IS_EXCEPTIONS, 'Exception Queues', 'exceptions'));
+    wire(box, '[data-isr-q]', (x) => deskOpen(P, x.dataset.isrQ, IS_EXCEPTIONS, 'Action Queue', 'exceptions'));
+    wire(box, '[data-lead]', (x) => { if (typeof window.deskOpenLead === 'function') window.deskOpenLead(x.dataset.lead); });
   }
   const ISP = makePanel({
     key: 'isp', view: 'ispanel', rootId: 'tpIsp', tiers: ['inside_sales'], title: 'Inside Sales',
     sub: () => { const u = me() || {}; return `${u.name || ''} · ${isSA() ? 'All states' : (u.state || '')} · enquiry desk: validation, assignment and monitoring (no calls, prices or orders)`; },
-    sections: [['dashboard', 'Dashboard'], ['enquiries', 'Enquiries'], ['new', 'New Enquiry'], ['validation', 'Enquiry Validation'], ['assignment', 'Assignment & Routing'], ['followups', 'Follow-up Monitoring'], ['exceptions', 'Exception Queues'], ['reports', 'Reports & Analytics'], ['notifications', 'Notifications']],
-    hidden: [], highlight: {},
-    panes: { dashboard: isDashboard, new: isNew, assignment: isAssignment, followups: isFollowups, reports: isReports, notifications: (P, b) => paneNotifications(P, b) },
+    // 23 Dec 2026 (owner, Batch C): six sections. Enquiry Validation, Exception Queues and Assignment & Routing live inside
+    // the Dashboard; their old keys stay (hidden) so notification links and other screens still open them.
+    sections: [['dashboard', 'Dashboard'], ['enquiries', 'Enquiries'], ['new', 'New Enquiry'], ['followups', 'Follow-ups & SLA'], ['dealer', 'Dealer Desk'], ['reports', 'Reports & Analytics'], ['notifications', 'Notifications']],
+    hidden: ['validation', 'exceptions', 'assignment'], highlight: { validation: 'dashboard', exceptions: 'dashboard', assignment: 'dashboard' },
+    titles: { assignment: 'Assignment & Routing' }, ownHead: ['dashboard', 'followups'],
+    panes: { dashboard: withCorrections(isDashboard, 'sales enquiries'), assignment: isAssignment, followups: isFollowups, reports: isReports, notifications: (P, b) => paneNotifications(P, b) },
     notifOpen: (x, probe) => isNotifOpen(x, probe),
     external: {
       enquiries: () => { if (typeof window.deskOpenFull === 'function') window.deskOpenFull(); },
-      validation: (P, p) => deskOpen(P, p.queue && IS_VALIDATION.includes(p.queue) ? p.queue : 'details', IS_VALIDATION, 'Enquiry Validation'),
-      exceptions: (P, p) => deskOpen(P, p.queue && IS_EXCEPTIONS.includes(p.queue) ? p.queue : 'unassigned', IS_EXCEPTIONS, 'Exception Queues', 'exceptions'),
+      new: (P) => isNewOpen(P),
+      dealer: () => { if (typeof window.dealerAdminOpen === 'function') window.dealerAdminOpen('claims'); },
+      validation: (P, p) => deskOpen(P, p.queue && IS_EXCEPTIONS.includes(p.queue) ? p.queue : 'duplicates', IS_EXCEPTIONS, 'Action Queue', 'exceptions'),
+      exceptions: (P, p) => deskOpen(P, p.queue && IS_EXCEPTIONS.includes(p.queue) ? p.queue : 'unassigned', IS_EXCEPTIONS, 'Action Queue', 'exceptions'),
     },
-    // The desk (Enquiries view) belongs to this panel for Inside Sales: keep the sidebar highlight on the section.
+    // The desk (Enquiries view) and the Dealer Desk belong to this panel for Inside Sales: keep the sidebar highlight.
     alsoActive: () => { const v = document.getElementById('view-enquiries'); return !!v && v.classList.contains('active') && tier() === 'inside_sales'; },
   });
 
@@ -394,6 +479,9 @@
     box.innerHTML = `${filterForm(P, [...periodFields(P), field('State', `<select name="state">${opt(o.states, P.st.f.state, 'All')}</select>`), field('City', `<select name="city">${opt(o.cities, P.st.f.city, 'All')}</select>`), field('Branch', `<select name="branch">${opt(o.branches, P.st.f.branch, 'All')}</select>`),
       field('Engineer', `<select name="engineer_id">${opt(o.engineers, P.st.f.engineer_id, 'All')}</select>`), field('Machine', `<input name="machine" value="${esc(P.st.f.machine || '')}" placeholder="Model or serial">`), field('Priority', `<select name="priority">${opt(o.priorities, P.st.f.priority, 'All')}</select>`),
       field('Coverage', `<select name="coverage">${opt(Object.entries(o.coverage), P.st.f.coverage, 'All')}</select>`), field('Status', `<select name="status">${opt(Object.entries(STATUS).map(([k, v]) => [k, v[0]]), P.st.f.status, 'All')}</select>`)])}
+      <section class="card tp-box tp-wide"><h3>Work queues</h3><div class="sc-queues">${(d.queues || []).map((q) => `<button type="button" class="sc-q${q.value && ['overdue', 'negative', 'reopened'].includes(q.key) ? ' hot' : ''}" data-queue="${esc(q.key)}" title="${esc(q.hint)}"><span>${esc(q.label)}</span><b>${n(q.value)}</b><small>${esc(q.hint)}</small></button>`).join('')}</div>
+        <p class="prod-mute">Calls: ${btn('data-calls', `${n(d.calls ? d.calls.due : 0)} planned calls due · ${n(d.calls ? d.calls.missed : 0)} missed customer calls`)}</p></section>
+      <section class="card tp-box tp-wide"><h3>Your next steps (${n(d.next_actions_total || 0)})</h3>${(d.next_actions || []).length ? table(['Ticket', 'Customer', 'Priority', 'Next step', 'Deadline'], d.next_actions.map((r) => `<tr><td>${tOpen(r.id)}</td><td>${esc(r.customer)}<br><small>${esc(r.phone || '')}</small></td><td>${pill(r.priority_label || r.priority, PTONE[r.priority])}</td><td>${esc(r.next_step ? r.next_step.label : '')}</td><td>${r.late && r.late.length ? pill('Late', 'red') : r.next_deadline ? `<small>${esc(r.next_deadline.label)} by ${fmtMs(r.next_deadline.due)}</small>` : '—'}</td></tr>`)) : empty('Nothing waits for you. Well done.')}</section>
       ${cards(d.cards)}
       <div class="tp-grid">
         <section class="card tp-box"><h3>Tickets by status</h3>${bars(d.charts.status.map((x) => ({ ...x, label: (STATUS[x.label] || [x.label])[0] })), 'label', 'value')}</section>
@@ -409,24 +497,29 @@
       </div>`;
     bindFilters(P, box, ['period', 'from', 'to', 'state', 'city', 'branch', 'engineer_id', 'machine', 'priority', 'coverage', 'status']);
     wire(box, '[data-card]', (b) => P.open('tickets', { card: b.dataset.card }));
+    wire(box, '[data-queue]', (b) => P.open('tickets', { queue: b.dataset.queue }));
+    wire(box, '[data-calls]', () => P.open('feedback', { calls: 1 }));
     wire(box, '[data-sec]', (b) => P.open(b.dataset.sec));
     linkTickets(P, box);
   }
   async function scTickets(P, box) {
-    const card = P.st.params.card != null ? P.st.params.card : (P.st.f.card || '');
-    P.st.f.card = card;
-    const d = await api(`/service-coordinator/v2/list?${svcQ(P, { card, search: P.st.f.search || '', page: P.st.page })}`);
-    const cardsMeta = (P.st.dash && P.st.dash.cards) || [];
-    box.innerHTML = `<form class="prod-fbar" data-fs>${field('Card', `<select name="card">${opt(cardsMeta.map((c) => [c.key, c.label]), card, 'All tickets')}</select>`)}${field('Search', `<input type="search" name="q" value="${esc(P.st.f.search || '')}" placeholder="Ticket, customer, phone, serial…">`)}<button class="btn btn-primary btn-sm">Apply</button></form>
-      ${d.rows.length ? table([...TICKET_HEAD, 'Visit', 'Coverage', 'Age'], d.rows.map((r) => `<tr>${ticketCells(r)}<td>${r.visit_date ? fmtDay(r.visit_date) : '—'}</td><td>${pill(r.coverage_label, COV_TONE[r.coverage])}</td><td>${n(r.age_hours)} h${r.delayed ? ` ${pill('Delayed', 'red')}` : ''}</td></tr>`)) : empty('No tickets for these filters.')}${pager(d)}`;
-    const fs = box.querySelector('[data-fs]'); fs.onsubmit = (e) => { e.preventDefault(); P.st.f.card = fs.elements.card.value; P.st.params = {}; P.st.f.search = fs.elements.q.value.trim(); P.st.page = 1; P.render(); };
-    fs.elements.card.onchange = () => fs.requestSubmit();
+    const queue = P.st.params.queue != null ? P.st.params.queue : (P.st.params.card != null ? '' : (P.st.f.queue || ''));
+    const card = queue ? '' : (P.st.params.card != null ? P.st.params.card : (P.st.f.card || ''));
+    P.st.f.card = card; P.st.f.queue = queue;
+    const d = await api(`/service-coordinator/v2/list?${svcQ(P, { card, queue, search: P.st.f.search || '', page: P.st.page })}`);
+    const cardsMeta = (P.st.dash && P.st.dash.cards) || []; const qMeta = (P.st.dash && P.st.dash.queues) || [];
+    box.innerHTML = `<form class="prod-fbar" data-fs>${field('Work queue', `<select name="queue">${opt(qMeta.map((q) => [q.key, q.label]), queue, 'None')}</select>`)}${field('Card', `<select name="card">${opt(cardsMeta.map((c) => [c.key, c.label]), card, 'All tickets')}</select>`)}${field('Search', `<input type="search" name="q" value="${esc(P.st.f.search || '')}" placeholder="Ticket, customer, phone, serial…">`)}<button class="btn btn-primary btn-sm">Apply</button></form>
+      ${d.rows.length ? table([...TICKET_HEAD, 'Next step', 'Coverage', 'Age'], d.rows.map((r) => `<tr>${ticketCells(r)}<td>${r.next_step ? `${r.next_step.mine ? '<b>' : ''}${esc(r.next_step.label)}${r.next_step.mine ? '</b>' : `<br><small>${esc(r.next_step.who || '')}</small>`}` : '—'}</td><td>${pill(r.coverage_label, COV_TONE[r.coverage])}</td><td>${n(r.age_hours)} h${r.late && r.late.length ? ` ${pill('Late', 'red')}` : r.delayed ? ` ${pill('Delayed', 'red')}` : ''}</td></tr>`)) : empty('No tickets for these filters.')}${pager(d)}`;
+    const fs = box.querySelector('[data-fs]'); fs.onsubmit = (e) => { e.preventDefault(); P.st.f.queue = fs.elements.queue.value; P.st.f.card = P.st.f.queue ? '' : fs.elements.card.value; P.st.params = {}; P.st.f.search = fs.elements.q.value.trim(); P.st.page = 1; P.render(); };
+    fs.elements.card.onchange = () => { fs.elements.queue.value = ''; fs.requestSubmit(); }; fs.elements.queue.onchange = () => fs.requestSubmit();
     linkTickets(P, box);
   }
   async function scValidation(P, box) {
-    const d = await api(`/service-coordinator/v2/validation?${svcQ(P, { page: P.st.page })}`);
-    box.innerHTML = `<p class="tp-note">New complaints not yet checked: ${n(d.counts.total)} · with missing details ${n(d.counts.missing)} · possible repeat on the same machine ${n(d.counts.duplicates)}. A repeat fault is not a duplicate: check before linking.</p>
-      ${d.rows.length ? table([...TICKET_HEAD, 'Missing', 'Warranty / AMC', ''], d.rows.map((r) => `<tr>${ticketCells(r)}<td>${r.missing.length ? r.missing.map((m) => pill(m, 'amber')).join(' ') : pill('Complete', 'green')}${r.possible_duplicate ? ` ${pill('Repeat machine', 'red')}` : ''}</td><td>${pill(r.coverage_label, COV_TONE[r.coverage])}</td><td>${btn(`data-verify="${esc(r.id)}"`, 'Mark validated', 'btn-primary')}</td></tr>`)) : empty('Every open complaint is validated.')}${pager(d)}`;
+    const kind = P.st.f.vKind || '';
+    const d = await api(`/service-coordinator/v2/validation?${svcQ(P, { kind, page: P.st.page })}`);
+    box.innerHTML = `${tabs({ '': 'All', ...d.kinds }, { '': d.counts.total, ...Object.fromEntries(Object.keys(d.kinds).map((k) => [k, d.counts[k]])) }, kind, 'vk')}<p class="tp-note">Complaints not yet checked: ${n(d.counts.total)} · missing details ${n(d.counts.details)} · possible duplicates ${n(d.counts.duplicate)} · not verified ${n(d.counts.verify)} · warranty / AMC to check ${n(d.counts.coverage)}. Nothing here is deleted: a person decides. A repeat fault is not a duplicate.</p>
+      ${d.rows.length ? table([...TICKET_HEAD, 'Missing', 'Warranty / AMC', ''], d.rows.map((r) => `<tr>${ticketCells(r)}<td>${r.missing.length ? r.missing.map((m) => pill(m, 'amber')).join(' ') : pill('Complete', 'green')}${r.possible_duplicate ? ` ${pill('Repeat machine', 'red')}` : ''}</td><td>${pill(r.coverage_label, COV_TONE[r.coverage])}</td><td>${!r.verified && !r.needs.length && !r.duplicate_open ? btn(`data-verify="${esc(r.id)}"`, 'Mark validated', 'btn-primary') : btn(`data-ticket="${esc(r.id)}"`, r.next_step ? esc(r.next_step.label) : 'Open', 'btn-primary')}</td></tr>`)) : empty('Nothing to check.')}${pager(d)}`;
+    wire(box, '[data-vk]', (b) => { P.st.f.vKind = b.dataset.vk; P.st.page = 1; P.render(); });
     linkTickets(P, box);
     wire(box, '[data-verify]', async (b) => { const v = await ask(`Validate ${b.dataset.verify}`, [{ name: 'note', label: 'What was checked (customer, machine / serial, location, warranty / AMC)', type: 'textarea', required: true, min: 3 }], 'Mark validated'); if (v) act(() => call('POST', `/service-coordinator/tickets/${encodeURIComponent(b.dataset.verify)}/verify`, v), 'Validated', () => P.render()); });
   }
@@ -470,10 +563,24 @@
     linkTickets(P, box);
     wire(box, '[data-remind]', async (b) => { const v = await ask(`Remind the engineer · ${b.dataset.remind}`, [{ name: 'note', label: 'Note (optional)', type: 'textarea' }], 'Send reminder'); if (v) act(() => call('POST', `/service-coordinator/v2/tickets/${encodeURIComponent(b.dataset.remind)}/remind-engineer`, v), 'Reminder sent', () => P.render()); });
   }
+  // 20 Dec 2026: one telephone list (missed customer calls, planned calls, first calls, follow-ups), most urgent first.
+  async function scCalls(P, box) {
+    const kind = P.st.f.cKind || '';
+    const d = await api(`/service-coordinator/v2/calls?${svcQ(P, { kind, page: P.st.page })}`);
+    box.innerHTML = `${tabs({ calls: 'Calls to make', pending: 'Awaiting customer', received: 'Feedback received', unhappy: 'Not satisfied' }, { calls: d.total }, 'calls', 'fb')}
+      ${tabs({ '': 'All', ...d.kinds }, { '': Object.values(d.counts).reduce((a, b) => a + b, 0), ...d.counts }, kind, 'ck')}<p class="tp-note">Overdue: ${n(d.overdue)}. Open the ticket to call and save the outcome. The CRM plans the next call after busy or no answer.</p>
+      ${d.rows.length ? table(['Due', 'Ticket', 'Customer', 'Phone', 'What', ''], d.rows.map((x) => `<tr><td>${fmtMs(x.due_at)}${x.overdue ? ` ${pill('Overdue', 'red')}` : x.due_today ? ` ${pill('Today', 'amber')}` : ''}</td><td>${x.id ? tOpen(x.id) : '—'}</td><td>${esc(x.customer || '')}</td><td>${esc(x.phone || '')}</td><td>${esc(x.label)}</td><td>${x.kind === 'missed' ? btn(`data-mdone="${esc(x.call_id)}"`, 'Called back') : x.id ? btn(`data-ticket="${esc(x.id)}"`, 'Open', 'btn-primary') : ''}</td></tr>`)) : empty('No calls to make.')}${pager(d)}`;
+    wire(box, '[data-fb]', (b) => { P.st.f.fbTab = b.dataset.fb; P.st.page = 1; P.render(); });
+    wire(box, '[data-ck]', (b) => { P.st.f.cKind = b.dataset.ck; P.st.page = 1; P.render(); });
+    wire(box, '[data-mdone]', async (b) => { const v = await ask('Customer called back', [{ name: 'note', label: 'What the customer wanted', type: 'textarea', required: true, min: 5 }, { name: 'ticket', label: 'Ticket number (if any)' }], 'Save'); if (v) act(() => call('POST', `/service-coordinator/v2/missed-calls/${encodeURIComponent(b.dataset.mdone)}/done`, v), 'Saved', () => P.render()); });
+    linkTickets(P, box);
+  }
   async function scFeedback(P, box) {
+    if (P.st.params.calls) { P.st.f.fbTab = 'calls'; P.st.params = {}; }
     const tab = P.st.f.fbTab || 'pending';
+    if (tab === 'calls') return scCalls(P, box);
     const d = await api(`/service-coordinator/v2/feedback?${svcQ(P, { tab, page: P.st.page })}`);
-    box.innerHTML = `${tabs({ pending: 'Awaiting customer', received: 'Feedback received', unhappy: 'Not satisfied' }, d.counts, tab, 'fb')}
+    box.innerHTML = `${tabs({ calls: 'Calls to make', pending: 'Awaiting customer', received: 'Feedback received', unhappy: 'Not satisfied' }, d.counts, tab, 'fb')}
       <div class="prod-bar"><span class="prod-mute">Average rating: ${d.average_rating == null ? '—' : `${d.average_rating} / 5`} · overdue ${n(d.counts.overdue)}. "Still not working" never closes a ticket: the Service Manager decides.</span>${btn('data-fu', 'Customer follow-ups')}</div>
       ${d.rows.length ? (tab === 'pending'
         ? table([...TICKET_HEAD, 'Resolved', 'Last answer', ''], d.rows.map((r) => `<tr>${ticketCells(r)}<td>${fmtMs(r.resolved_at)}<br><small>${n(r.days)} days</small> ${r.overdue ? pill('Overdue', 'red') : ''}</td><td>${esc(r.last || '—')}</td><td>${btn(`data-ticket="${esc(r.id)}"`, 'Record customer answer', 'btn-primary')}</td></tr>`))
@@ -498,7 +605,7 @@
       ${!d ? empty('Type at least 3 characters.') : `<p class="tp-note">${n(d.summary.tickets)} tickets · ${n(d.summary.open)} open · repeat machines ${n(d.summary.repeat_machines)}</p>
       <section class="card tp-box"><h3>Service tickets</h3>${d.tickets.length ? table([...TICKET_HEAD, 'Resolution', 'Feedback'], d.tickets.map((r) => `<tr>${ticketCells(r)}<td>${r.resolution_hours != null ? `${r.resolution_hours} h` : '—'}</td><td>${r.feedback ? `${r.feedback.rating} / 5` : '—'}</td></tr>`)) : empty('No tickets.')}</section>
       <section class="card tp-box"><h3>Visits</h3>${d.visits.length ? table(['Visit', 'Ticket', 'Date', 'Engineer', 'Status'], d.visits.map((v) => `<tr><td>${esc(v.id)}</td><td>${tOpen(v.service_complaint_id)}</td><td>${fmtDay(v.scheduled_date)}</td><td>${esc(v.engineer || '—')}</td><td>${esc(v.status)}</td></tr>`)) : empty('No visits.')}</section>
-      <section class="card tp-box"><h3>Machines</h3>${d.machines.length ? table(['Model', 'Serial', 'Customer', 'Installed', 'Warranty', 'AMC'], d.machines.map((m) => `<tr><td>${esc(m.model || '—')}</td><td>${esc(m.serial || '—')}</td><td>${esc(m.customer || '—')}</td><td>${fmtDay(m.installed)}</td><td>${m.warranty ? esc(`${m.warranty.status} · ${m.warranty.end_date || ''}`) : '—'}</td><td>${m.amc ? esc(`${m.amc.id} · ${m.amc.status}`) : '—'}</td></tr>`)) : empty('No machines.')}</section>`}`;
+      <section class="card tp-box"><h3>Machines</h3>${d.machines.length ? table(['Model', 'Serial', 'Customer', 'Installed', 'Warranty', 'AMC'], d.machines.map((m) => `<tr><td>${esc(m.model || '—')}</td><td>${esc(m.serial || '—')}</td><td>${esc(m.customer || '—')}</td><td>${fmtDay(m.installed)}</td><td>${m.warranty ? esc(`${m.warranty.status}${m.warranty.end_day ? ` · to ${fmtDay(m.warranty.end_day)}` : ''}`) : '—'}</td><td>${m.amc ? esc(`${m.amc.id} · ${m.amc.status}`) : '—'}</td></tr>`)) : empty('No machines.')}</section>`}`;
     box.querySelector('[data-fs]').onsubmit = (e) => { e.preventDefault(); P.st.f.hq = e.target.elements.q.value.trim(); P.render(); };
     linkTickets(P, box);
   }
@@ -553,7 +660,7 @@
     box.innerHTML = `${filterForm(P, [...periodFields(P), field('State', `<select name="state">${opt(o.states, P.st.f.state, 'All')}</select>`), field('City', `<select name="city">${opt(o.cities, P.st.f.city, 'All')}</select>`), field('Branch', `<select name="branch">${opt(o.branches, P.st.f.branch, 'All')}</select>`),
       field('Customer', `<input name="customer" value="${esc(P.st.f.customer || '')}" placeholder="Name or phone">`), field('Machine', `<input name="machine" value="${esc(P.st.f.machine || '')}" placeholder="Model or serial">`), field('Contract type', `<select name="coverage">${opt(Object.entries(o.coverage), P.st.f.coverage, 'All')}</select>`), field('Status', `<select name="status">${opt(o.statuses, P.st.f.status, 'All')}</select>`)])}
       ${cards(d.cards)}
-      <p class="tp-note">Expiry reminders at ${d.rules.amc_reminder_days.join(' / ')} days (Super Admin setting). Contracts are never renewed automatically.</p>
+      <p class="tp-note">Expiry reminders at ${d.rules.amc_reminder_days.join(' / ')} days (Super Admin setting). A renewal draft is made automatically; a renewal starts only after approval and the customer's acceptance.</p>
       <div class="tp-grid">
         <section class="card tp-box"><h3>Contracts by status</h3>${bars(d.charts.status, 'label', 'value')}</section>
         <section class="card tp-box"><h3>Expiries in the next 12 months</h3>${columns(d.charts.expiry_by_month, 'label', 'value')}</section>
@@ -594,12 +701,16 @@
           <td>${btn(`data-find="${esc(r.phone || r.customer)}"`, 'Find machine', 'btn-primary')}${btn(`data-ih="${esc(r.id)}"`, 'Done')}${btn(`data-ina="${esc(r.id)}"`, 'Not AMC')}</td></tr>`)) : empty('No AMC enquiries waiting from intake.')}`
     : rows.length ? table(['Request', 'Customer', 'Machine', 'Requested terms', 'From', 'Checks', ''], rows.map((r) => `<tr><td>${esc(r.id)}<br><small>${fmtMs(r.created_at)} · ${n(r.age_days)} days</small></td><td>${esc(r.customer)}<br><small>${esc([r.phone, r.city, r.state].filter(Boolean).join(' · '))}</small></td><td>${esc(r.machine || '—')}<br><small>${esc(r.order_id || '')}</small></td>
         <td><small>${esc(COVERAGE[r.coverage] || r.coverage || '')}<br>${n(r.visits_per_year)} visits a year · ${n(r.duration_months)} months</small></td><td>${esc(r.requested_by || '')}</td><td>${flags(r)}${r.decision_note ? `<br><small>${esc(r.decision_note)}</small>` : ''}${r.amc_id ? `<br>${cOpen(r.amc_id)}` : ''}</td>
-        <td>${r.status === 'pending' ? `${r.validated ? '' : btn(`data-val="${esc(r.id)}"`, 'Validate')}${d.can.convert && !r.active_amc ? btn(`data-conv="${esc(r.id)}"`, 'Create contract', 'btn-primary') : ''}${btn(`data-decl="${esc(r.id)}"`, 'Decline')}${r.type_correction ? '' : btn(`data-rt="${esc(r.id)}"`, 'Not AMC')}` : esc(r.status_label)}</td></tr>`)) : empty(onlyValidation ? 'No request needs checking.' : 'No requests here.')}${onlyValidation ? '' : pager(d)}`;
+        <td>${r.status === 'pending' ? `${r.validated ? '' : btn(`data-val="${esc(r.id)}"`, 'Validate')}${r.stage === 'prepared' ? (r.can_approve ? `${btn(`data-appr="${esc(r.id)}"`, 'Approve', 'btn-primary')}${btn(`data-ret="${esc(r.id)}"`, 'Send back')}` : `<span class="muted">Waiting for approval</span> `) : r.stage === 'approved' ? (d.can.convert ? btn(`data-acc="${esc(r.id)}"`, 'Customer accepted', 'btn-primary') : '<span class="muted">Waiting for the customer</span> ') : (d.can.convert && !r.active_amc ? btn(`data-conv="${esc(r.id)}"`, 'Prepare contract', 'btn-primary') : '')}${r.approval_note && !r.stage ? `<small class="muted" title="${esc(r.approval_note)}">Sent back</small> ` : ''}${btn(`data-decl="${esc(r.id)}"`, 'Decline')}${r.type_correction ? '' : btn(`data-rt="${esc(r.id)}"`, 'Not AMC')}` : esc(r.status_label)}</td></tr>`)) : empty(onlyValidation ? 'No request needs checking.' : 'No requests here.')}${onlyValidation ? '' : pager(d)}`;
     wire(box, '[data-rq]', (b) => { P.st.f.rqTab = b.dataset.rq; P.st.page = 1; P.render(); });
     const fs = box.querySelector('[data-fs]'); if (fs) fs.onsubmit = (e) => { e.preventDefault(); P.st.f.rqSearch = fs.elements.q.value.trim(); P.st.page = 1; P.render(); };
     linkContracts(P, box);
     wire(box, '[data-val]', async (b) => { const v = await ask(`Validate ${b.dataset.val}`, [{ name: 'note', label: 'What was checked (customer, machine, contact, location, existing AMC / warranty)', type: 'textarea', required: true, min: 3 }], 'Validate'); if (v) act(() => call('POST', `/amc-coordinator/v2/requests/${encodeURIComponent(b.dataset.val)}/validate`, v), 'Validated', () => P.render()); });
-    wire(box, '[data-conv]', async (b) => { const v = await ask(`Create the contract for ${b.dataset.conv}`, [{ name: 'start_date', label: 'Start date', type: 'date', value: istToday(), required: true }], 'Create contract'); if (v) act(() => call('POST', `/amc/requests/${encodeURIComponent(b.dataset.conv)}/convert`, v), 'Contract created on the requested terms', () => P.render()); });
+    // 21 Dec 2026 (D8): prepare → approval → customer acceptance; the contract activates itself after the acceptance.
+    wire(box, '[data-conv]', async (b) => { const v = await ask(`Prepare the contract for ${b.dataset.conv}`, [{ name: 'start_date', label: 'Start date', type: 'date', value: istToday(), required: true }, { name: 'billing', label: 'Billing', type: 'select', options: [['yearly_advance', 'Yearly, in advance'], ['half_yearly', 'Half-yearly'], ['quarterly', 'Quarterly']] }], 'Send for approval'); if (v) act(() => call('POST', `/amc/requests/${encodeURIComponent(b.dataset.conv)}/prepare`, v), 'Sent for approval', () => P.render()); });
+    wire(box, '[data-appr]', async (b) => { const v = await ask(`Approve the AMC contract ${b.dataset.appr}`, [{ name: 'note', label: 'Note (optional)', type: 'textarea' }], 'Approve'); if (v) act(() => call('POST', `/amc/requests/${encodeURIComponent(b.dataset.appr)}/approve`, { ...v, decision: 'approve' }), 'Approved; the AMC desk records the customer acceptance', () => P.render()); });
+    wire(box, '[data-ret]', async (b) => { const v = await ask(`Send ${b.dataset.ret} back`, [{ name: 'note', label: 'What must change', type: 'textarea', required: true, min: 5 }], 'Send back'); if (v) act(() => call('POST', `/amc/requests/${encodeURIComponent(b.dataset.ret)}/approve`, { ...v, decision: 'return' }), 'Sent back to the AMC desk', () => P.render()); });
+    wire(box, '[data-acc]', async (b) => { const v = await ask(`Customer acceptance for ${b.dataset.acc}`, [{ name: 'how', label: 'How the customer accepted', type: 'select', required: true, options: [['signed_copy', 'Signed copy received'], ['email', 'Customer e-mail'], ['whatsapp', 'Customer WhatsApp message'], ['purchase_order', 'Customer purchase order']] }, { name: 'reference', label: 'Reference (document no., mail date…)', required: true, min: 3 }], 'Activate contract'); if (v) act(() => call('POST', `/amc/requests/${encodeURIComponent(b.dataset.acc)}/accept`, v), 'Contract active: visits, bills and renewal reminders created', () => P.render()); });
     wire(box, '[data-decl]', async (b) => { const v = await ask(`Decline ${b.dataset.decl}`, [{ name: 'note', label: 'Why (the person who asked sees it)', type: 'textarea', required: true, min: 3 }], 'Decline'); if (v) act(() => call('POST', `/amc/requests/${encodeURIComponent(b.dataset.decl)}/decline`, v), 'Declined', () => P.render()); });
     wire(box, '[data-find]', (b) => { P.st.f.mq = b.dataset.find; P.st.pick = null; P.open('register'); });
     wire(box, '[data-ih]', async (b) => { const v = await ask(`What was done with ${b.dataset.ih}?`, [{ name: 'note', label: 'What was done (e.g. AMC request registered, customer told we have no machine on record)', type: 'textarea', required: true, min: 5 }, { name: 'amc_request_id', label: 'AMC request number, if one was registered (e.g. AMR-0007)' }], 'Save'); if (v) act(() => call('POST', `/amc-coordinator/v2/intake/${encodeURIComponent(b.dataset.ih)}/handled`, v), 'Recorded', () => P.render()); });
@@ -627,7 +738,7 @@
     const tab = P.st.f.qTab || 'to_prepare';
     const d = await api(`/amc-coordinator/v2/quotations?${qs({ tab, page: P.st.page })}`);
     box.innerHTML = `${tabs({ to_prepare: 'To prepare', to_approve: 'Awaiting approval', approved: 'Approved', returned: 'Sent back', decided: 'Customer decided', all: 'All' }, d.counts, tab, 'qt')}
-      <p class="tp-note">Renewal proposals are prepared by a manager and approved by someone with the AMC Approve right (never the preparer). The coordinator follows up, records the customer's answer and forwards it from the contract.</p>
+      <p class="tp-note">The coordinator prepares a renewal on the present terms; a new price or coverage is the Service Manager's. Someone with the AMC Approve right approves it (never the preparer). When the customer's acceptance is recorded on the contract, the renewal starts by itself.</p>
       ${d.rows.length ? table(['Proposal', 'Contract', 'Customer', 'Expiry', 'Current', 'Proposed', 'Status', 'Prepared / approved by', 'Waiting'], d.rows.map((r) => `<tr><td>${esc(r.id)}</td><td>${cOpen(r.amc_id)}</td><td>${esc(r.customer)}</td><td>${fmtDay(r.expiry)}</td><td><small>${r.current && r.current.value != null ? `₹${n(r.current.value)}` : '—'} · ${esc((r.current && r.current.coverage) || '')}</small></td><td><small>${r.proposed_value != null ? `₹${n(r.proposed_value)}` : '—'} ${esc(r.coverage_label || '')}</small></td><td>${pill(r.status_label, r.overdue ? 'red' : 'blue')}</td><td><small>${esc(r.prepared_by_name || '—')} / ${esc(r.approved_by_name || '—')}</small></td><td>${n(r.waiting_days)} days</td></tr>`)) : empty('Nothing here.')}${pager(d)}`;
     wire(box, '[data-qt]', (b) => { P.st.f.qTab = b.dataset.qt; P.st.page = 1; P.render(); });
     linkContracts(P, box);
@@ -666,10 +777,10 @@
   window.tpAcpManaged = true;
   const ACP = makePanel({
     key: 'acp', view: 'amccoord', rootId: 'tpAcp', tiers: ['amc_coordinator'], title: 'AMC Coordinator',
-    sub: () => { const u = me() || {}; return `${u.name || ''} · ${isSA() ? 'All states' : (u.state || '')} · no automatic renewal; prices, terms and engineer assignment are with the approvers and the Service Manager`; },
+    sub: () => { const u = me() || {}; return `${u.name || ''} · ${isSA() ? 'All states' : (u.state || '')} · a renewal needs approval and the customer's acceptance; prices, terms and engineer assignment are with the approvers and the Service Manager`; },
     sections: [['dashboard', 'Dashboard'], ['enquiries', 'AMC Enquiries'], ['register', 'Register AMC Request'], ['validation', 'Request Validation'], ['contracts', 'Active Contracts'], ['expiry', 'Expiring & Expired'], ['renewals', 'Renewals & Follow-ups'], ['quotations', 'AMC Quotations & Approvals'], ['pm', 'Preventive Maintenance Schedule'], ['visits', 'Maintenance Visit Tracking'], ['exceptions', 'Exception Queues & Escalations'], ['history', 'Customer & Machine History'], ['reports', 'Reports & Analytics'], ['notifications', 'Notifications']],
     hidden: ['cardlist', 'contract', 'handover'], highlight: { cardlist: 'dashboard', handover: 'visits' },
-    panes: { dashboard: acDashboard, cardlist: acCardList, enquiries: (P, b) => acRequests(P, b, false), validation: (P, b) => acRequests(P, b, true), register: acRegister, quotations: acQuotations, visits: acVisits, exceptions: acExceptions, history: acHistory, reports: (P, b) => reportsPane(P, b, '/amc-coordinator', 'active'), notifications: (P, b) => paneNotifications(P, b) },
+    panes: { dashboard: acDashboard, cardlist: acCardList, enquiries: (P, b) => acRequests(P, b, false), validation: withCorrections((P, b) => acRequests(P, b, true), 'AMC requests'), register: acRegister, quotations: acQuotations, visits: acVisits, exceptions: acExceptions, history: acHistory, reports: (P, b) => reportsPane(P, b, '/amc-coordinator', 'active'), notifications: (P, b) => paneNotifications(P, b) },
     external: {
       contracts: (P, p) => viewThen(P, () => acEmbed('contracts', p.id || null, p.card || '')),
       contract: (P, p) => { P.st.highlightBack = P.st.back || 'contracts'; viewThen(P, () => acEmbed('contracts', p.id)); },

@@ -110,24 +110,24 @@
   async function paneIntake(p) {
     const d = st.dash; const o = d.options;
     p.innerHTML = `<h3 class="prod-h3">1. Find the customer or machine first</h3>
-      <form class="prod-form prod-inline" id="scdFind">${field('Name, company, phone, e-mail or serial no.', '<input name="q" minlength="3" required>')}<button class="btn btn-ghost btn-sm">Search</button></form>
+      <form class="prod-form prod-inline" id="scdFind">${field('Phone, enquiry / customer no., order no., AMC no., serial no. or name', '<input name="q" minlength="3" required>')}<button class="btn btn-ghost btn-sm">Search</button></form>
       <div id="scdFound"></div>
       <h3 class="prod-h3">2. Complaint</h3>
       <form class="prod-form" id="scdIntake"><div class="svm-grid"><div>
         ${field('Customer name *', '<input name="name" required maxlength="120">')}${field('Company', '<input name="company" maxlength="160">')}
         ${field('Contact number *', '<input name="phone" required inputmode="tel" maxlength="20">')}${field('E-mail', '<input name="email" type="email" maxlength="120">')}
         ${field('City', '<input name="city" maxlength="80">')}${field('State', `<select name="state">${opt(o.states.length ? o.states : [me().state || ''], me().state || '')}</select>`)}
-        ${field('Location / address', '<input name="location" maxlength="300">')}
+        ${field('Location / address', '<input name="location" maxlength="300">')}${field('PIN code', '<input name="pincode" inputmode="numeric" maxlength="6" pattern="[0-9]{6}">')}
         <input type="hidden" name="lead_id"><input type="hidden" name="machine_id">
       </div><div>
         ${field('Machine', '<input name="product" maxlength="120">')}${field('Serial number', '<input name="machine_serial_number" maxlength="60">')}
-        ${field('Installation date (if known)', '<input type="date" name="installation_date">')}<p class="prod-mute" id="scdCover">Warranty / AMC: search the machine to see its cover.</p>
+        ${field('Installation date (if known)', `<input type="date" name="installation_date" max="${today()}">`)}<p class="prod-mute" id="scdCover">Warranty / AMC: search the machine to see its cover. Without papers it stays "Coverage requires verification", never "chargeable".</p>
         ${field('Received via *', `<select name="source" required>${opt(o.sources, 'Phone')}</select>`)}${field('Complaint category *', `<select name="complaint_category" required>${opt(o.categories, '', 'Choose')}</select>`)}
         ${field('Complaint date', `<input type="date" name="complaint_date" value="${today()}" max="${today()}">`)}${field('Priority asked', `<select name="priority">${opt(['low', 'normal', 'high', 'urgent'].map((k) => [k, d.rules.priority_labels[k]]), 'normal')}</select>`)}
       </div></div>
       ${field('Complaint description *', '<textarea name="complaint" rows="3" required minlength="10"></textarea>')}
       ${field('Photos, videos, documents', '<input type="file" name="files" multiple accept="image/*,video/*,application/pdf">')}
-      ${field('Next follow-up', '<input type="date" name="next_followup_date">')}
+      ${field('Next follow-up', `<input type="date" name="next_followup_date" min="${today()}">`)}
       <label class="prod-check"><input type="checkbox" name="verified"> I checked the customer and machine details</label>
       <div id="scdDup"></div>
       <button class="btn btn-primary btn-sm prod-btn-primary">Create ticket</button></form>`;
@@ -138,11 +138,11 @@
         const r = await api(`/service-coordinator/search?q=${encodeURIComponent(q)}`);
         const box = document.getElementById('scdFound');
         box.innerHTML = `${r.customers.length ? `<p><b>Customers</b></p>${table(['Customer', 'Phone', 'Place', ''], r.customers.map((c, i) => `<tr><td>${esc(c.company || c.name)}<br><small>${esc(c.name)}</small></td><td>${esc(c.phone || '')}</td><td>${esc([c.city, c.state].filter(Boolean).join(', '))}</td><td><button type="button" class="pp-link" data-cust="${i}">Use</button></td></tr>`))}` : '<p class="prod-mute">No customer found. Fill the form to log a new customer\'s complaint.</p>'}
-          ${r.machines.length ? `<p><b>Machines</b></p>${table(['Machine', 'Serial', 'Customer', 'Installed', 'Warranty', 'AMC', ''], r.machines.map((m, i) => `<tr><td>${esc(m.model || '')}</td><td>${esc(m.serial || '')}</td><td>${esc(m.customer || '')}</td><td>${fmtDay(m.installed)}</td><td>${m.warranty ? esc(m.warranty.status) : '—'}</td><td>${m.amc ? esc(`${m.amc.id} ${m.amc.status}`) : 'No AMC'}</td><td><button type="button" class="pp-link" data-mach="${i}">Use</button></td></tr>`))}` : ''}`;
+          ${r.machines.length ? `<p><b>Machines</b></p>${table(['Machine', 'Serial', 'Customer', 'Installed', 'Coverage', 'Before', ''], r.machines.map((m, i) => `<tr><td>${esc(m.model || '')}${m.order_id ? `<br><small>${esc(m.order_id)}</small>` : ''}</td><td>${esc(m.serial || '')}</td><td>${esc(m.customer || '')}</td><td>${fmtDay(m.installed)}</td><td>${pill(m.coverage_label || 'Coverage requires verification', { amc: 'green', warranty: 'teal', chargeable: 'amber' }[m.coverage] || 'red')}<br><small>${esc(m.coverage_reason || '')}</small></td><td><small>${Number(m.tickets || 0)} ticket(s), ${Number(m.visits || 0)} visit(s), ${Number(m.spare_requests || 0)} spare request(s)${(m.open_tickets || []).length ? `<br>Open: ${m.open_tickets.map(esc).join(', ')}` : ''}</small></td><td><button type="button" class="pp-link" data-mach="${i}">Use</button></td></tr>`))}` : ''}`;
         const form = document.getElementById('scdIntake');
         const set = (k, v) => { const el = form.querySelector(`[name="${k}"]`); if (el && v != null && v !== '') el.value = v; };
         box.querySelectorAll('[data-cust]').forEach((b) => { b.onclick = () => { const c = r.customers[Number(b.dataset.cust)]; set('name', c.name); set('company', c.company); set('phone', c.phone); set('email', c.email); set('city', c.city); set('state', c.state); set('lead_id', c.id); checkDup(); }; });
-        box.querySelectorAll('[data-mach]').forEach((b) => { b.onclick = () => { const m = r.machines[Number(b.dataset.mach)]; set('product', m.model); set('machine_serial_number', m.serial); set('machine_id', m.id); set('lead_id', m.lead_id); set('company', m.customer); set('phone', m.phone); set('city', m.city); set('state', m.state); if (m.installed) set('installation_date', m.installed); document.getElementById('scdCover').textContent = `Warranty: ${m.warranty ? `${m.warranty.status} (to ${fmtDay(m.warranty.end_date)})` : 'not recorded'} · AMC: ${m.amc ? `${m.amc.id} ${m.amc.status}` : 'none'}`; checkDup(); }; });
+        box.querySelectorAll('[data-mach]').forEach((b) => { b.onclick = () => { const m = r.machines[Number(b.dataset.mach)]; set('product', m.model); set('machine_serial_number', m.serial); set('machine_id', m.id); set('lead_id', m.lead_id); set('company', m.customer); set('phone', m.phone); set('city', m.city); set('state', m.state); if (m.installed) set('installation_date', m.installed); document.getElementById('scdCover').textContent = `${m.coverage_label || 'Coverage requires verification'}: ${m.coverage_reason || ''}`; checkDup(); }; });
       } catch (err) { say(errText(err), 'bad'); }
     };
     const form = p.querySelector('#scdIntake');
@@ -190,59 +190,194 @@
     links(p);
   }
 
+  /* 20 Dec 2026 (panel completion): one ticket on one page. Top: the next step and the deadlines. Left: the facts. Right: the
+     work, one form per step; the form of the next step is open. Forms save through the v2 endpoints (service-support.js). */
+  const COV = { amc: 'green', warranty: 'teal', chargeable: 'amber', unknown: 'red' };
+  const DUE = (x) => (x.done ? pill(`${x.label}: done${x.met === false ? ' (late)' : ''}`, x.met === false ? 'amber' : 'green') : pill(`${x.label}: ${x.overdue ? 'late, was due' : 'by'} ${fmtMsT(x.due)}`, x.overdue ? 'red' : 'slate'));
+  const localInput = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  const statesList = (cur) => { const all = typeof STATES !== 'undefined' && Array.isArray(STATES) && STATES.length ? STATES : ((st.dash && st.dash.options.states) || []); return cur && !all.includes(cur) ? [cur, ...all] : all; };
+  const li = (rows) => `<ul class="svm-list">${rows.join('')}</ul>`;
+  const words = (s) => String(s || '').replace(/_/g, ' ');
+  /* 21 Dec 2026 (owner decision B): a complaint without a state, seen by a coordinator of another state: only what is needed
+     to find the location. One coordinator at a time takes the check; the location change is kept in the history. */
+  function renderLocation(d, p, id) {
+    const t = d.ticket; const c = d.can; const cl = d.claim; const enc = encodeURIComponent(id);
+    const v2 = (path) => `/service-coordinator/v2/tickets/${enc}/${path}`;
+    const reached = (d.call_outcomes || []).filter((o) => ['confirmed', 'more_info', 'unavailable', 'no_answer', 'busy', 'call_later', 'wrong_number', 'language'].includes(o.key));
+    p.innerHTML = `<div class="prod-bar"><button type="button" class="btn btn-ghost btn-sm" id="scdBack">← Back</button><h2 class="prod-h2">${esc(t.id)} · ${esc(t.contact || t.customer || 'Customer')}</h2>${prPill(t)} ${pill('Location verification', 'amber')}</div>
+      <div class="sc-next mine" id="scdNext"><div><small>Your next step</small><b>Find the location: state, city or PIN code</b></div></div>
+      <div class="svm-grid sc-ticket">
+        <div class="svm-box"><h3 class="prod-h3">What you can see</h3>
+          <p class="prod-mute">The state of this complaint is not known yet, so you see only what is needed to find it. The complaint itself opens to the coordinators of the state once the location is saved.</p>
+          <dl class="svm-dl"><dt>Received</dt><dd>${fmtMsT(t.created_at)} · ${esc(t.source || '—')}</dd><dt>Customer</dt><dd>${esc(t.contact || t.customer || '—')}</dd><dt>Phone</dt><dd>${esc(t.phone || 'no number')}</dd>
+          <dt>Place given</dt><dd>${esc([t.address, t.city, t.pincode].filter(Boolean).join(', ') || 'Nothing given')}</dd><dt>Missing</dt><dd>${(d.needs_labels || []).map((x) => pill(x, 'amber')).join(' ') || '—'}</dd></dl></div>
+        <div class="svm-box" id="scdWork"><h3 class="prod-h3">Location check</h3>
+          ${cl && !c.mine ? `<div class="prod-status prod-status-error" id="scdLocBusy">${esc(cl.by_name || 'Another coordinator')} is checking this location (since ${fmtMsT(cl.at)}). Choose another complaint.</div>`
+    : c.mine ? `<p id="scdLocMine">This check is yours until ${fmtMsT(cl.until)}. <button type="button" class="pp-link" id="scdLocRel">Give it back</button></p>`
+      : `<p><button type="button" class="btn btn-primary btn-sm prod-btn-primary" id="scdLocTake">I will check it</button> <small class="prod-mute">One coordinator at a time, for ${esc(d.claim_minutes)} minutes.</small></p>`}
+          ${c.mine ? `<p>${c.call ? `<button type="button" class="btn btn-ghost btn-sm" id="scdDial" ${t.phone ? '' : 'disabled'}>Call Customer</button> ` : ''}${t.phone ? `<a class="btn btn-ghost btn-sm" href="tel:${esc(String(t.phone).replace(/[^\d+]/g, ''))}">Dial on this phone</a>` : ''}</p><p class="prod-mute" id="scdDialMsg" role="status"></p>
+          <form class="prod-form" id="scdLoc">${field('PIN code', `<input name="pincode" inputmode="numeric" maxlength="6" value="${esc(t.pincode || '')}" placeholder="Finds state and city">`)}${field('State', `<select name="state">${opt(statesList(''), '', 'Choose')}</select>`)}${field('City', `<input name="city" maxlength="80" value="${esc(t.city || '')}">`)}${field('Address', `<input name="address" maxlength="500" value="${esc(t.address || '')}">`)}<button class="btn btn-primary btn-sm prod-btn-primary">Save location</button></form>
+          ${c.call ? `<form class="prod-form prod-inline" id="scdCall"><input type="hidden" name="call_id" value="">${field('Outcome of the call', `<select name="outcome" required>${opt(reached.map((o) => [o.key, o.label]), '', 'Choose')}</select>`)}${field('What was said', '<input name="notes" maxlength="1500">')}<button class="btn btn-ghost btn-sm">Save call</button></form>` : ''}` : ''}</div>
+      </div>`;
+    const $1 = (s) => p.querySelector(s);
+    $1('#scdBack').onclick = () => { st.ticket = null; if (st.embedded && typeof window.tpScpBack === 'function') { window.tpScpBack(); return; } loadPane(); };
+    const again = async () => { await refreshDash(); if (st.ticket === id) loadPane({ quiet: true }); };
+    const act = async (url, body, okMsg) => { try { const r = await api(url, { method: 'POST', body }); say((r && r.message) || okMsg); return r; } catch (e) { say(errText(e), 'bad'); return null; } };
+    const take = $1('#scdLocTake'); if (take) take.onclick = async () => { await act(v2('location'), {}, 'The location check is yours.'); again(); };
+    const rel = $1('#scdLocRel'); if (rel) rel.onclick = async () => { await act(v2('location'), { release: true }, 'Given back.'); again(); };
+    const dial = $1('#scdDial'); if (dial) dial.onclick = async () => { const m = document.getElementById('scdDialMsg'); try { const r = await api(v2('call'), { method: 'POST', body: {} }); m.textContent = r.message; const h = p.querySelector('#scdCall [name="call_id"]'); if (h) h.value = r.call_id || ''; } catch (e) { m.textContent = errText(e); } };
+    const lf = $1('#scdLoc'); if (lf) lf.onsubmit = async (e) => { e.preventDefault(); const v = Object.fromEntries(new FormData(lf)); const body = {}; Object.entries(v).forEach(([k, x]) => { if (x && String(x) !== String(t[k] || '')) body[k] = x; });
+      if (!body.state && !body.pincode) { say('Choose the state or give the PIN code.', 'bad'); return; }
+      const r = await act(v2('details'), body, 'Location saved.'); if (r) { if (r.left_your_area) { st.ticket = null; loadPane(); } else again(); } };
+    const cf = $1('#scdCall'); if (cf) cf.onsubmit = async (e) => { e.preventDefault(); const v = Object.fromEntries(new FormData(cf)); if (!v.call_id) delete v.call_id; if (await act(v2('call-outcome'), v, 'Call saved.')) again(); };
+  }
   async function renderTicket(id, p) {
     const d = await api(`/service-coordinator/tickets/${encodeURIComponent(id)}`);
-    const t = d.ticket;
-    const confOpts = Object.entries({ proposed: 'Date proposed', confirmed: 'Customer confirmed', reschedule_requested: 'Customer asks another date', not_reachable: 'Not reachable', declined: 'Customer declined' });
-    p.innerHTML = `<div class="prod-bar"><button type="button" class="btn btn-ghost btn-sm" id="scdBack">← Back</button><h2 class="prod-h2">${esc(t.id)} · ${esc(t.customer)}</h2>${prPill(t)} ${stPill(t.status)}${t.verified_at ? pill(`Verified by ${t.verified_by_name || ''}`, 'green') : pill('Not verified', 'amber')}</div>
-      <div class="svm-grid">
-        <div class="svm-box"><h3 class="prod-h3">Customer, machine, status</h3><dl class="svm-dl">
-          <dt>Contact</dt><dd>${esc(t.contact || '—')} · ${esc(t.phone || '')} ${esc(t.email || '')}</dd><dt>Location</dt><dd>${esc([t.address, t.city, t.state].filter(Boolean).join(', ') || '—')}</dd>
-          <dt>Machine</dt><dd>${esc((t.machine && t.machine.model) || t.product || '—')} ${esc(t.serial || '')}</dd><dt>Warranty</dt><dd>${t.warranty ? esc(t.warranty.status) : '—'}</dd><dt>AMC</dt><dd>${t.amc ? esc(`${t.amc.id} · ${t.amc.status}`) : 'No AMC'}</dd>
-          <dt>Category / source</dt><dd>${esc(t.category || '—')} · ${esc(t.source || '—')}</dd><dt>Received</dt><dd>${fmtMsT(t.created_at)} by ${esc(t.logged_by_name || '—')}</dd><dt>Complaint</dt><dd>${esc(t.complaint_full)}</dd>
-          <dt>Engineer</dt><dd>${esc(t.engineer || (t.forwarded_at ? 'Waiting for the Service Manager to assign' : 'Not assigned'))}</dd><dt>Visit</dt><dd>${t.visit_date ? fmtDay(t.visit_date) : 'Not booked'}${t.visit_overdue ? ` ${pill('Overdue', 'red')}` : ''}</dd>
-          <dt>Engineer report</dt><dd>${d.report_status && d.report_status.has_report ? `Submitted · review: ${esc(d.report_status.review)}` : t.awaiting_report ? 'Pending' : '—'}</dd></dl>
-          <p class="prod-mute">The engineer and the Service Manager own the diagnosis and the assignment; this screen does not change them.</p>
-          <p><b>Attachments</b></p>${d.files.length ? `<ul class="svm-list">${d.files.map((f) => `<li><a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.original_name)}</a> <small>${esc(f.kind)} · ${esc(f.uploaded_by_name || '')}</small></li>`).join('')}</ul>` : '<p class="prod-mute">None.</p>'}
-          ${d.can.upload ? '<form class="prod-form prod-inline" id="scdUp"><input type="file" name="files" multiple accept="image/*,video/*,application/pdf"><button class="btn btn-ghost btn-sm">Upload</button></form>' : ''}</div>
-        <div class="svm-box"><h3 class="prod-h3">Actions</h3>
-          ${d.can.verify ? `<form class="prod-form prod-inline" id="scdVerify">${field('Verified (what was checked)', '<input name="note" required minlength="3">')}<button class="btn btn-ghost btn-sm">Mark verified</button></form>` : ''}
-          ${d.can.confirm_visit ? `<form class="prod-form prod-inline" id="scdVisit">${field('Visit confirmation', `<select name="status">${opt(confOpts, 'proposed')}</select>`)}${field('Proposed date', '<input type="date" name="proposed_date">')}${field('Confirmed date', '<input type="date" name="confirmed_date">')}${field('Customer availability', '<input name="availability" maxlength="300">')}${field('Visit address', '<input name="address" maxlength="500">')}${field('Remarks', '<input name="remarks" maxlength="1000">')}<label class="prod-check"><input type="checkbox" name="conflict"> Clashes with the engineer's booking (tell the Service Manager)</label><button class="btn btn-ghost btn-sm">Save</button></form>` : '<p class="prod-mute">Visit coordination starts after the Service Manager assigns an engineer.</p>'}
-          ${d.can.closure_confirmation ? `<form class="prod-form" id="scdClosure"><b>Customer confirmation of the work</b>${field('Customer says', `<select name="status">${opt([['confirmed', 'Problem solved'], ['partly', 'Solved, with concerns'], ['not_satisfied', 'Not satisfied'], ['unreachable', 'Not reachable']], 'confirmed')}</select>`)}${field('Who confirmed', '<input name="customer_name" maxlength="100">')}${field('How', `<select name="method">${opt([['phone', 'Phone'], ['whatsapp', 'WhatsApp'], ['email', 'E-mail'], ['in_person', 'In person']], 'phone')}</select>`)}${field('Date', `<input type="date" name="confirmed_on" value="${today()}" max="${today()}">`)}${field('Feedback (1-5)', '<input type="number" name="feedback_rating" min="1" max="5">')}${field('Pending concerns', '<input name="pending_concerns" maxlength="1000">')}${field('Remarks', '<input name="remarks" maxlength="1000">')}<button class="btn btn-primary btn-sm prod-btn-primary">Save confirmation</button></form>` : ''}
-          ${d.closure_confirmations.length ? `<ul class="svm-list">${d.closure_confirmations.map((c) => `<li>${fmtDay(c.confirmed_on)} · ${esc(c.status_label)}${c.customer_name ? ` (${esc(c.customer_name)}, ${esc(c.method)})` : ''}${c.feedback_rating ? ` · ${c.feedback_rating}/5` : ''}${c.pending_concerns ? ` · ${esc(c.pending_concerns)}` : ''}</li>`).join('')}</ul>` : ''}
-          ${d.can.close ? '<button type="button" class="btn btn-ghost btn-sm" id="scdClose">Close ticket with the customer\'s confirmation</button>' : ''}
-          <form class="prod-form prod-inline" id="scdEsc">${field('Escalate to the Service Manager (reason)', '<input name="reason" required minlength="10">')}${field('Urgency', `<select name="priority">${opt([['normal', 'Normal'], ['high', 'High'], ['urgent', 'Urgent']], 'normal')}</select>`)}<button class="btn btn-ghost btn-sm">Escalate</button></form>
-          ${d.escalations.length ? `<ul class="svm-list">${d.escalations.map((e) => `<li>${esc(e.id)} ${pill(e.status, e.status === 'open' ? 'red' : 'green')} ${esc(e.reason)}${e.response ? ` – ${esc(e.response)}` : ''}</li>`).join('')}</ul>` : ''}</div>
+    if (d.limited) { renderLocation(d, p, id); return; }
+    const t = d.ticket; const c = d.can; const nx = d.next_step || {}; const dup = d.duplicate;
+    const openForm = st.form || (nx.mine ? nx.form : '') || ''; st.form = '';
+    const box = (key, title, html, show = true) => (show ? `<details class="sc-act" data-form="${key}"${openForm === key ? ' open' : ''}><summary>${title}</summary><div class="sc-act-b">${html}</div></details>` : '');
+    const confOpts = Object.entries({ confirmed: 'Customer agreed the date', proposed: 'Date proposed, waiting for the customer', reschedule_requested: 'Customer asks for another date', not_reachable: 'Customer not reachable', declined: 'Customer does not want the visit' });
+    const needs = t.needs_check || []; const noOutcome = (d.calls_without_outcome || []).filter((x) => x.direction !== 'inbound');
+    const nextHtml = nx.label ? `<div class="sc-next${nx.mine ? ' mine' : ''}" id="scdNext"><div><small>${nx.mine ? 'Your next step' : nx.who ? `Now with: ${esc(nx.who)}` : 'Status'}</small><b>${esc(nx.label)}</b></div>${nx.mine && nx.form ? `<button type="button" class="btn btn-primary btn-sm prod-btn-primary" data-go="${esc(nx.form)}">Start</button>` : ''}</div>` : '';
+    const callForm = `<p>${esc(t.contact || t.customer)} · <b>${esc(t.phone || 'no number')}</b>${t.preferred_language ? ` · speaks ${esc(t.preferred_language)}` : ''}</p>
+      <p><button type="button" class="btn btn-primary btn-sm prod-btn-primary" id="scdDial" ${t.phone ? '' : 'disabled'}>Call Customer</button> ${t.phone ? `<a class="btn btn-ghost btn-sm" href="tel:${esc(String(t.phone).replace(/[^\d+]/g, ''))}">Dial on this phone</a>` : ''}</p>
+      <p class="prod-mute" id="scdDialMsg" role="status">${noOutcome.length ? `A call of ${fmtMsT(noOutcome[0].started_at)} has no outcome yet. Choose it below.` : ''}</p>
+      <form class="prod-form" id="scdCall"><input type="hidden" name="call_id" value="${noOutcome.length ? esc(noOutcome[0].id) : ''}">
+        ${field('Outcome of the call *', `<select name="outcome" required>${opt(d.call_outcomes.filter((o) => o.key !== 'appointment' || (t.engineer_id && t.open)).map((o) => [o.key, o.label]), '', 'Choose')}</select>`)}
+        <span data-need="callback" hidden>${field('Next call (empty = the CRM plans it)', `<input type="datetime-local" name="callback_at" min="${localInput(Date.now())}">`)}</span>
+        <span data-need="language" hidden>${field('Customer speaks', `<select name="language">${opt(d.languages || [], t.preferred_language, 'Choose')}</select>`)}</span>
+        <span data-need="visit_date" hidden>${field('Agreed visit date', `<input type="date" name="visit_date" min="${today()}" value="${esc(t.visit_date && t.visit_date >= today() ? t.visit_date : '')}">`)}</span>
+        <span data-need="rating" hidden>${field('Rating (1-5, if given)', '<input type="number" name="feedback_rating" min="1" max="5">')}</span>
+        ${field('What was said', '<textarea name="notes" rows="2" maxlength="1500"></textarea>')}<button class="btn btn-primary btn-sm prod-btn-primary">Save outcome</button></form>
+      <p class="prod-mute">Busy, no answer and not available: the CRM plans the next call by itself. Choose a time only if the customer asked for one.</p>`;
+    const detailsForm = `${needs.length ? `<p>Still missing: ${(d.needs_labels || []).map((x) => pill(x, 'amber')).join(' ')}</p>` : '<p class="prod-mute">Correct a wrong entry here. The old value stays in the history.</p>'}
+      <form class="prod-form" id="scdDetails">${field('Customer name', `<input name="name" maxlength="120" value="${esc(needs.includes('name') ? '' : t.contact || '')}">`)}${field('Company', `<input name="company" maxlength="160" value="${esc(t.company || '')}">`)}${field('Phone', `<input name="phone" inputmode="tel" maxlength="20" value="${esc(t.phone || '')}">`)}${field('E-mail', `<input name="email" type="email" maxlength="120" value="${esc(t.email || '')}">`)}
+        ${field('PIN code', `<input name="pincode" inputmode="numeric" maxlength="6" value="${esc(t.pincode || '')}" placeholder="Finds state and city">`)}${field('State', `<select name="state" ${t.engineer_id && t.state ? 'disabled' : ''}>${opt(statesList(t.state), t.state, 'Choose')}</select>`)}${field('City', `<input name="city" maxlength="80" value="${esc(t.city || '')}">`)}${field('Address', `<input name="address" maxlength="500" value="${esc(t.address || '')}">`)}
+        ${field('Machine serial number', `<input name="machine_serial_number" maxlength="60" value="${esc(t.serial || '')}">`)}${field('Installed on', `<input type="date" name="installation_date" max="${today()}" value="${esc(t.installation_date && /^\d{4}-\d\d-\d\d$/.test(t.installation_date) ? t.installation_date : '')}">`)}${field('Language', `<select name="preferred_language">${opt(d.languages || [], t.preferred_language, 'Not known')}</select>`)}
+        ${needs.includes('details') ? field('Problem in the customer\'s words', '<textarea name="complaint" rows="2" minlength="10"></textarea>') : ''}
+        ${needs.includes('machine_owner') ? '<label class="prod-check"><input type="checkbox" name="confirm_owner"> This customer really uses this machine</label>' : ''}${needs.includes('wrong_number') ? '<label class="prod-check"><input type="checkbox" name="number_checked"> I checked the number, it is correct</label>' : ''}
+        <button class="btn btn-primary btn-sm prod-btn-primary">Save details</button></form>`;
+    const dupForm = dup ? `<p><b>${esc(dup.kind_label || 'Possible duplicate')}</b>: ${dup.visible ? tLink(dup.id) : esc(dup.id)}${dup.status ? ` (${esc((STATUS[dup.status] || [dup.status])[0])}, ${fmtMsT(dup.created_at)})` : ''}</p>${dup.complaint ? `<div class="sc-cmp"><div><small>Earlier ticket</small>${esc(dup.complaint)}</div><div><small>This ticket</small>${esc(t.complaint_full)}</div></div>` : ''}
+      <form class="prod-form" id="scdDupe">${field('Decision', `<select name="decision" required>${opt([['same', 'Same complaint: join with the earlier ticket'], ['new_fault', 'New fault: keep as its own ticket']], '', 'Choose')}</select>`)}${field('How do you know', '<input name="note" required minlength="5" maxlength="500">')}<button class="btn btn-primary btn-sm prod-btn-primary">Save decision</button></form>` : '';
+    const covForm = `<p>${esc(t.coverage_reason || '')}</p><p class="prod-mute">Look at the invoice, warranty card or AMC copy. Missing papers are not a proof that the service is chargeable.</p>
+      <form class="prod-form" id="scdCov">${field('The papers show', `<select name="coverage" required>${opt([['warranty', 'Under warranty'], ['amc', 'Active AMC'], ['chargeable', 'Warranty and AMC are over (the Service Manager decides)']], '', 'Choose')}</select>`)}${field('Evidence', `<select name="evidence" required>${opt(Object.entries(d.evidence || {}), '', 'Choose')}</select>`)}${field('Which paper and what it says', '<input name="note" required minlength="10" maxlength="500">')}<button class="btn btn-primary btn-sm prod-btn-primary">Save check</button></form>`;
+    const visitForm = c.confirm_visit ? `<form class="prod-form" id="scdVisit">${field('Customer answer', `<select name="status">${opt(confOpts, 'confirmed')}</select>`)}<span data-v="confirmed">${field('Agreed date', `<input type="date" name="confirmed_date" min="${today()}" value="${esc(t.visit_date && t.visit_date >= today() ? t.visit_date : '')}">`)}</span><span data-v="proposed">${field('Proposed date', `<input type="date" name="proposed_date" min="${today()}">`)}</span>${field('Time the customer is available', '<input name="availability" maxlength="300">')}${field('Visit address', `<input name="address" maxlength="500" value="${esc(t.address || '')}">`)}${field('Remarks', '<input name="remarks" maxlength="1000">')}<label class="prod-check" data-v="proposed"><input type="checkbox" name="conflict"> The engineer is not free on this date (tell the Service Manager)</label><button class="btn btn-primary btn-sm prod-btn-primary">Save</button></form>
+      <p class="prod-mute">An agreed date is booked with the assigned engineer at once when the engineer is free, it is a working day and no advance payment is waiting. If not, the CRM says why; a clash with the engineer goes to the Service Manager.</p>` : '<p class="prod-mute">The visit date is agreed after the Service Manager assigns an engineer.</p>';
+    const closureForm = `<form class="prod-form" id="scdClosure">${field('Customer says', `<select name="status">${opt([['confirmed', 'Problem solved'], ['partly', 'Solved, with concerns'], ['not_satisfied', 'Not satisfied'], ['unreachable', 'Not reachable']], 'confirmed')}</select>`)}${field('Who confirmed', '<input name="customer_name" maxlength="100">')}${field('How', `<select name="method">${opt([['phone', 'Phone'], ['whatsapp', 'WhatsApp'], ['email', 'E-mail'], ['in_person', 'In person']], 'phone')}</select>`)}${field('Date', `<input type="date" name="confirmed_on" value="${today()}" max="${today()}">`)}${field('Rating (1-5)', '<input type="number" name="feedback_rating" min="1" max="5">')}${field('Concerns', '<input name="pending_concerns" maxlength="1000">')}${field('Remarks', '<input name="remarks" maxlength="1000">')}<button class="btn btn-primary btn-sm prod-btn-primary">Save answer</button></form>`;
+    const histRows = [
+      ...(d.visit_history || []).slice().reverse().map((v) => `<li>${fmtMsT(v.rescheduled_at)} · ${v.cancelled ? `visit of ${fmtDay(v.previous_date)} cancelled` : v.previous_date ? `moved from ${fmtDay(v.previous_date)} to ${fmtDay(v.new_date)}` : `booked for ${fmtDay(v.new_date)}`}${v.reason ? ` · ${esc(v.reason)}` : ''}</li>`),
+      ...d.visit_confirmations.map((x) => `<li>${fmtMsT(x.created_at)} · ${esc(words(x.status))}${x.proposed_date ? ` · proposed ${fmtDay(x.proposed_date)}` : ''}${x.confirmed_date ? ` · agreed ${fmtDay(x.confirmed_date)}` : ''}${x.remarks ? ` · ${esc(x.remarks)}` : ''} <small>${esc(x.recorded_by_name || '')}</small></li>`)];
+    p.innerHTML = `<div class="prod-bar"><button type="button" class="btn btn-ghost btn-sm" id="scdBack">← Back</button><h2 class="prod-h2">${esc(t.id)} · ${esc(t.customer)}</h2>${prPill(t)} ${stPill(t.status)} ${pill(t.coverage_label || 'Coverage requires verification', COV[t.coverage] || 'red')} ${t.verified_at ? pill(`Verified by ${t.verified_by_name || ''}`, 'green') : pill('Not verified', 'amber')}${t.reopened ? ` ${pill(`Reopened ${t.reopen_count}×`, 'amber')}` : ''}${t.unhappy ? ` ${pill('Customer not satisfied', 'red')}` : ''}</div>
+      ${nextHtml}<div class="sc-due" aria-label="Deadlines">${(t.deadlines || []).filter((x) => x.due).map(DUE).join(' ')}</div>${(d.missed_deadlines || []).length ? `<p class="prod-mute" id="scdMissed">Missed earlier (kept): ${d.missed_deadlines.map((m) => `${esc(m.label)} due ${fmtMsT(m.due_at)}${m.cause ? `, then ${esc(m.cause)}` : ''}`).join(' · ')}</p>` : ''}
+      <div class="svm-grid sc-ticket">
+        <div class="svm-box"><h3 class="prod-h3">Customer and machine</h3><dl class="svm-dl">
+          <dt>Contact</dt><dd>${esc(t.contact || '—')} · ${esc(t.phone || 'no number')} ${esc(t.email || '')}</dd><dt>Place</dt><dd>${esc([t.address, t.city, t.state, t.pincode].filter(Boolean).join(', ') || '—')}</dd>
+          <dt>Machine</dt><dd>${esc((t.machine && t.machine.model) || t.product || '—')} ${esc(t.serial || '')}</dd><dt>Installed</dt><dd>${t.installation_date ? (/^\d+$/.test(String(t.installation_date)) ? fmtMs(t.installation_date) : fmtDay(t.installation_date)) : 'Not known'}</dd>
+          <dt>Warranty</dt><dd>${t.warranty ? `${esc(t.warranty.status)}${t.warranty.end_day ? ` · to ${fmtDay(t.warranty.end_day)}` : t.warranty.end_date ? ` · to ${fmtMs(t.warranty.end_date)}` : ''}` : 'Not recorded'}</dd><dt>AMC</dt><dd>${t.amc ? `${esc(t.amc.id)} · ${esc(t.amc.status)}${t.amc.expiry_date ? ` · to ${fmtMs(t.amc.expiry_date)}` : ''}` : 'No AMC for this machine'}</dd><dt>Coverage</dt><dd>${esc(t.coverage_reason || t.coverage_label || '')}</dd>
+          <dt>Problem</dt><dd>${esc(t.complaint_full)}</dd><dt>Type / source</dt><dd>${esc(t.category || '—')} · ${esc(t.original_source || t.source || '—')}</dd><dt>Received</dt><dd>${fmtMsT(t.created_at)}${t.logged_by_name ? ` by ${esc(t.logged_by_name)}` : ''}</dd>
+          <dt>Engineer</dt><dd>${esc(t.engineer || (t.open && t.forwarded_at ? 'Waiting for the Service Manager to assign' : 'Not assigned'))}${!t.engineer && t.open && t.recommended_engineer ? ` <small>(CRM recommends ${esc(t.recommended_engineer)})</small>` : ''}${!t.engineer && !t.recommended_engineer && t.unassigned_reason ? ` <small>(${esc(t.unassigned_reason)})</small>` : ''}</dd>
+          <dt>Visit</dt><dd>${t.visit_date ? fmtDay(t.visit_date) : 'Not booked'}${t.visit_overdue ? ` ${pill('Missed', 'red')}` : ''}${t.visit_confirmation ? ` · ${esc({ confirmed: 'customer agreed', changed: 'date changed, ask the customer again' }[t.visit_confirmation.status] || words(t.visit_confirmation.status))}` : ''}</dd>
+          <dt>Engineer report</dt><dd>${d.report_status && d.report_status.has_report ? `Written · check: ${esc(words(d.report_status.review))}` : t.awaiting_report ? 'Pending' : '—'}</dd>
+          <dt>Payment</dt><dd id="scdSettle">${esc((t.settlement || {}).label || 'Nothing to settle')}${((t.settlement || {}).items || []).map((x) => ` <small>(${esc(x.estimate)}: ${esc(x.terms.toLowerCase())})</small>`).join('')}</dd></dl>
+          ${d.payment_block ? `<div class="prod-status prod-status-error">${esc(d.payment_block)}. The engineer starts after that.</div>` : ''}
+          ${d.charges_accepted ? `<p class="prod-mute">Charges accepted ${fmtMsT(d.charges_accepted.at)} (${esc(d.charges_accepted.by || '')}): ${esc(d.charges_accepted.note)}</p>` : ''}
+          ${(d.location_history || []).length ? `<h3 class="prod-h3">Location changes</h3>${li(d.location_history.map((h) => `<li>${fmtMsT(h.changed_at)}: ${esc(Object.values(h.before).filter(Boolean).join(', ') || 'unknown')} → ${esc(Object.values(h.after).filter(Boolean).join(', '))} <small>${esc(h.changed_by_name || '')}${h.reason ? ` · ${esc(h.reason)}` : ''}</small></li>`))}` : ''}
+          ${(d.spares || []).length ? `<h3 class="prod-h3">Spare parts</h3>${li(d.spares.map((s) => `<li>${esc(s.part)} × ${esc(s.qty)} ${pill(s.status_label, s.status === 'issued' ? 'green' : 'blue')}</li>`))}` : ''}
+          <h3 class="prod-h3">Photos and documents</h3>${d.files.length ? li(d.files.map((f) => `<li><a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.original_name)}</a> <small>${esc(f.uploaded_by_name || '')}</small></li>`)) : '<p class="prod-mute">None.</p>'}
+          ${c.upload ? '<form class="prod-form prod-inline" id="scdUp"><input type="file" name="files" multiple accept="image/*,video/*,application/pdf" aria-label="Choose files"><button class="btn btn-ghost btn-sm">Upload</button></form>' : ''}
+          <h3 class="prod-h3">Earlier tickets of this customer or machine</h3>${d.history.length ? li(d.history.map((h) => `<li>${tLink(h.id)} ${fmtMs(h.created_at)} · ${esc((STATUS[h.status] || [h.status])[0])} · ${esc(h.complaint)}</li>`)) : '<p class="prod-mute">None.</p>'}</div>
+        <div class="svm-box" id="scdWork"><h3 class="prod-h3">Work on this ticket</h3>
+          ${box('details', needs.length ? 'Complete the details' : 'Correct the details', detailsForm, c.edit)}
+          ${box('duplicate', 'Same complaint or new fault?', dupForm, !!dup && !dup.decision && t.duplicate_open && c.edit)}
+          ${box('call', 'Call the customer', callForm, c.call && t.status !== 'closed')}
+          ${box('verify', 'Verify', `<form class="prod-form prod-inline" id="scdVerify">${field('What was checked (customer, machine, problem)', '<input name="note" required minlength="3">')}<button class="btn btn-primary btn-sm prod-btn-primary">Mark verified</button></form>`, c.verify)}
+          ${box('coverage', 'Check warranty / AMC papers', covForm, c.check_coverage && !d.coverage_proposed)}
+          ${d.coverage_proposed ? '<p class="prod-mute" id="scdCovWait">Your finding is with the Service Manager. The coverage stays "requires verification" until the Service Manager decides.</p>' : ''}
+          ${box('charges', 'Customer accepts the charges', `<p>${esc(d.charges_block || '')}</p><form class="prod-form" id="scdAcc">${field('How the customer accepted', `<select name="channel" required>${opt([['call', 'Phone call'], ['email', 'E-mail'], ['whatsapp', 'WhatsApp'], ['in_person', 'In person'], ['letter', 'Letter']], 'call')}</select>`)}${field('What was accepted, and who said yes', '<input name="note" required minlength="10" maxlength="500">')}<button class="btn btn-primary btn-sm prod-btn-primary">Save acceptance</button></form>`, c.accept_charges)}
+          ${box('visit', 'Visit date with the customer', visitForm, t.open)}
+          ${box('closure', 'Customer answer after the work', closureForm, c.closure_confirmation)}
+          ${c.close ? '<p><button type="button" class="btn btn-primary btn-sm prod-btn-primary" id="scdClose">Close ticket with the customer\'s confirmation</button></p>' : ''}
+          ${box('reopen', 'Open this ticket again', `<form class="prod-form prod-inline" id="scdReopen">${field('Why (what is wrong again)', '<input name="reason" required minlength="5" maxlength="1000">')}<button class="btn btn-ghost btn-sm">Reopen</button></form><p class="prod-mute">${d.reopen_rule && d.reopen_rule.older ? `This work was finished more than ${esc(d.reopen_rule.days)} days ago. Your request goes to a review: the Service Manager writes why the old ticket is opened again. For a new fault, register a new complaint.` : 'The Service Manager decides. The first repair stays in the history.'}</p>`, c.reopen)}
+          ${t.reopen_request ? `<p class="prod-mute">Reopening asked: ${esc(t.reopen_request.reason)}. The ${esc(t.reopen_request.decider)} decides.</p>` : ''}
+          ${box('priority', 'Change the priority', `<form class="prod-form prod-inline" id="scdPrio">${field('Priority', `<select name="priority">${opt(['low', 'normal', 'high', 'urgent'].map((k) => [k, st.dash ? st.dash.rules.priority_labels[k] : k]), t.priority)}</select>`)}${field('Reason', '<input name="reason" required minlength="3" maxlength="300">')}<button class="btn btn-ghost btn-sm">Save</button></form>`, c.edit)}
+          ${box('remark', 'Write a message or remark', `<form class="prod-form" id="scdComm">${field('Channel', `<select name="channel">${opt([['internal', 'Internal remark'], ['whatsapp', 'WhatsApp'], ['email', 'E-mail'], ['sms', 'SMS'], ['visit', 'In person']], 'internal')}</select>`)}${field('What was said', '<textarea name="summary" rows="2" required minlength="3"></textarea>')}${field('Customer response', '<input name="customer_response" maxlength="1000">')}${field('Remind me on', `<input type="date" name="next_followup_date" min="${today()}">`)}<button class="btn btn-ghost btn-sm">Save</button></form><p class="prod-mute">This only records what you did; nothing is sent to the customer from here. Calls are saved with "Call the customer".</p>`)}
+          ${box('escalate', 'Ask the Service Manager for help', `<form class="prod-form prod-inline" id="scdEsc">${field('Reason', '<input name="reason" required minlength="10">')}${field('Urgency', `<select name="priority">${opt([['normal', 'Normal'], ['high', 'High'], ['urgent', 'Urgent']], 'normal')}</select>`)}<button class="btn btn-ghost btn-sm">Send</button></form>`, t.status !== 'closed')}
+          ${d.escalations.length ? li(d.escalations.map((e) => `<li>${esc(e.id)} ${pill(e.status, e.status === 'open' ? 'red' : 'green')} ${esc(e.reason)}${e.response ? ` – ${esc(e.response)}` : ''}</li>`)) : ''}</div>
       </div>
       <div class="svm-grid">
-        <div class="svm-box"><h3 class="prod-h3">Customer communication</h3>
-          <form class="prod-form" id="scdComm">${field('Channel', `<select name="channel">${opt([['call', 'Phone call'], ['whatsapp', 'WhatsApp'], ['email', 'E-mail'], ['visit', 'In person'], ['sms', 'SMS'], ['internal', 'Internal remark']], 'call')}</select>`)}${field('Type', `<select name="kind">${opt([['communication', 'Customer communication'], ['clarification', 'Complaint clarification'], ['visit_confirmation', 'Visit confirmation'], ['followup', 'Follow-up'], ['internal', 'Internal coordination remark']], 'communication')}</select>`)}${field('When', '<input type="datetime-local" name="contact_at">')}${field('What was said', '<textarea name="summary" rows="2" required minlength="3"></textarea>')}${field('Customer response', '<input name="customer_response" maxlength="1000">')}${field('Next follow-up', '<input type="date" name="next_followup_date">')}<button class="btn btn-ghost btn-sm">Save</button></form>
-          <p class="prod-mute">Entries are never edited or deleted; a correction is a new entry.</p>
-          ${d.comms.length ? `<ul class="svm-list">${d.comms.map((c) => `<li><b>${esc(c.channel_label)}</b> · ${esc(c.kind_label)} · ${fmtMsT(c.contact_at)} · ${esc(c.recorded_by_name || '')}<br>${esc(c.summary)}${c.customer_response ? `<br><i>${esc(c.customer_response)}</i>` : ''}${c.next_followup_date ? ` <small>(follow-up ${fmtDay(c.next_followup_date)}${c.followup_done_at ? ', done' : ''})</small>` : ''}</li>`).join('')}</ul>` : empty('Nothing recorded yet.')}</div>
-        <div class="svm-box"><h3 class="prod-h3">Visit confirmations</h3>${d.visit_confirmations.length ? `<ul class="svm-list">${d.visit_confirmations.map((c) => `<li>${fmtMsT(c.created_at)} · ${esc(c.status)}${c.proposed_date ? ` · proposed ${fmtDay(c.proposed_date)}` : ''}${c.confirmed_date ? ` · confirmed ${fmtDay(c.confirmed_date)}` : ''}${c.remarks ? ` · ${esc(c.remarks)}` : ''} <small>${esc(c.recorded_by_name || '')}</small></li>`).join('')}</ul>` : '<p class="prod-mute">None.</p>'}
-          <h3 class="prod-h3">Earlier tickets (same phone or machine)</h3>${d.history.length ? `<ul class="svm-list">${d.history.map((h) => `<li>${tLink(h.id)} ${fmtMs(h.created_at)} · ${esc(h.status)} · ${esc(h.complaint)}</li>`).join('')}</ul>` : '<p class="prod-mute">None.</p>'}</div>
+        <div class="svm-box"><h3 class="prod-h3">Calls</h3>${(d.calls || []).length ? li(d.calls.map((x) => `<li><b>${esc(x.label)}</b> ${x.reached ? '' : pill('Not reached', 'amber')} · ${fmtMsT(x.created_at)} · ${esc(x.by || '')} · ${esc(x.via)}${x.notes ? `<br>${esc(x.notes)}` : ''}${x.callback_at ? `<br><small>Next call ${fmtMsT(x.callback_at)}${x.callback_done_at ? ', done' : ''}</small>` : ''}</li>`)) : empty('No call recorded yet.')}</div>
+        <div class="svm-box"><h3 class="prod-h3">Everything that happened with the customer</h3>${d.comms.length ? li(d.comms.map((x) => `<li><b>${esc(x.channel_label)}</b> · ${esc(x.kind_label)} · ${fmtMsT(x.contact_at)} · ${esc(x.recorded_by_name || '')}<br>${esc(x.summary)}${x.customer_response ? `<br><i>${esc(x.customer_response)}</i>` : ''}${x.next_followup_date ? ` <small>(follow-up ${fmtDay(x.next_followup_date)}${x.followup_done_at ? ', done' : ''})</small>` : ''}</li>`)) : empty('Nothing recorded yet.')}</div>
+      </div>
+      <div class="svm-grid">
+        <div class="svm-box"><h3 class="prod-h3">Visit dates</h3>${histRows.length ? li(histRows) : '<p class="prod-mute">None.</p>'}</div>
+        <div class="svm-box"><h3 class="prod-h3">Customer answers and earlier repairs</h3>${d.closure_confirmations.length ? li(d.closure_confirmations.map((x) => `<li>${fmtDay(x.confirmed_on)} · ${esc(x.status_label)}${x.customer_name ? ` (${esc(x.customer_name)}, ${esc(x.method)})` : ''}${x.feedback_rating ? ` · ${x.feedback_rating}/5` : ''}${x.pending_concerns ? ` · ${esc(x.pending_concerns)}` : ''}</li>`)) : '<p class="prod-mute">No answer yet.</p>'}
+          ${(d.reopen_history || []).length ? li(d.reopen_history.map((h) => `<li><b>Reopened ${h.cycle}</b> · ${fmtMsT(h.at)} · ${esc(h.by || '')}: ${esc(h.reason)}<br><small>Before: ${esc(h.engineer || 'no engineer')}${h.resolved_at ? `, finished ${fmtMs(h.resolved_at)}` : ''}${h.resolution ? `, ${esc(h.resolution)}` : ''}${h.rating ? `, rated ${h.rating}/5` : ''}</small></li>`)) : ''}</div>
       </div>`;
-    p.querySelector('#scdBack').onclick = () => { st.ticket = null; if (st.embedded && typeof window.tpScpBack === 'function') { window.tpScpBack(); return; } loadPane(); };
+    const enc = encodeURIComponent(id); const $1 = (s) => p.querySelector(s);
+    $1('#scdBack').onclick = () => { st.ticket = null; if (st.embedded && typeof window.tpScpBack === 'function') { window.tpScpBack(); return; } loadPane(); };
     links(p);
-    const post = async (url, body, okMsg) => { try { const r = await api(url, { method: 'POST', body }); say(okMsg); await refreshDash(); if (st.ticket === id) loadPane({ quiet: true }); return r; } catch (e) { say(errText(e), 'bad'); return null; } };
-    const form = (sel, fn) => { const f = p.querySelector(sel); if (f) f.onsubmit = (e) => { e.preventDefault(); const v = Object.fromEntries(new FormData(f)); fn(v, f); }; };
-    form('#scdVerify', (v) => post(`/service-coordinator/tickets/${encodeURIComponent(id)}/verify`, v, 'Marked verified.'));
-    form('#scdVisit', (v) => post(`/service-coordinator/tickets/${encodeURIComponent(id)}/visit-confirmation`, { ...v, conflict: v.conflict === 'on' }, 'Visit confirmation saved.'));
-    form('#scdClosure', async (v) => {
-      const r = await post(`/service-coordinator/tickets/${encodeURIComponent(id)}/closure-confirmation`, v, 'Customer confirmation saved.');
-      if (r && r.may_close && confirm('The customer confirmed. Close the ticket now?')) closeTicket(r.close_with);
-    });
-    form('#scdEsc', (v) => post('/service-ops/escalations', { entity_type: 'ticket', entity_id: id, ...v }, 'Escalated to the Service Manager.'));
-    form('#scdComm', (v) => post('/service-ops/comms', { entity_type: 'ticket', entity_id: id, ...v, contact_at: v.contact_at ? new Date(v.contact_at).toISOString() : '' }, 'Saved.'));
-    form('#scdUp', async (v, f) => { const up = new FormData(); [...f.querySelector('input[type=file]').files].forEach((x) => up.append('files', x)); try { await api(`/service-jobs/tickets/${encodeURIComponent(id)}/files?kind=customer`, { method: 'POST', body: up }); say('Uploaded.'); loadPane({ quiet: true }); } catch (e) { say(errText(e), 'bad'); } });
+    const show = (key) => { const x = document.querySelector(`#scdPane [data-form="${key}"]`); if (!x) return; x.open = true; x.scrollIntoView({ block: 'center' }); const f = x.querySelector('form input:not([type=hidden]),form select,form textarea'); if (f) f.focus({ preventScroll: true }); };
+    p.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => show(b.dataset.go); });
+    const post = async (url, body, okMsg) => { try { const r = await api(url, { method: 'POST', body }); say(typeof okMsg === 'function' ? okMsg(r) : okMsg); await refreshDash(); if (st.ticket === id) loadPane({ quiet: true }); return r; } catch (e) { say(errText(e), 'bad'); return null; } };
+    const v2 = (path) => `/service-coordinator/v2/tickets/${enc}/${path}`;
+    // One submission at a time: a second click while the first one is saving does nothing.
+    const form = (sel, fn) => { const f = $1(sel); if (!f) return; f.onsubmit = async (e) => { e.preventDefault(); if (f.dataset.busy) return; f.dataset.busy = '1'; try { await fn(Object.fromEntries(new FormData(f)), f); } finally { delete f.dataset.busy; } }; };
+    const checked = (f, k) => { const x = f.querySelector(`[name="${k}"]`); return x ? x.checked : undefined; };
+    const dial = $1('#scdDial'); if (dial) dial.onclick = async () => {
+      dial.disabled = true; const m = document.getElementById('scdDialMsg');
+      try { const r = await api(v2('call'), { method: 'POST', body: {} }); m.textContent = r.message; const h = document.querySelector('#scdCall [name="call_id"]'); if (h) h.value = r.call_id || ''; }
+      catch (e) { m.textContent = errText(e); } finally { dial.disabled = false; }
+    };
+    const cf = $1('#scdCall'); if (cf) {
+      const needOf = Object.fromEntries(d.call_outcomes.map((o) => [o.key, o.needs]));
+      const sync = () => {
+        const o = cf.elements.outcome.value; const need = needOf[o];
+        const on = { callback: need === 'callback' || ['busy', 'no_answer', 'unavailable', 'language', 'more_info'].includes(o), language: need === 'language', visit_date: need === 'visit_date', rating: t.status === 'resolved' && ['solved', 'not_satisfied'].includes(o) };
+        cf.querySelectorAll('[data-need]').forEach((x) => { const s = !!on[x.dataset.need]; x.hidden = !s; x.querySelectorAll('input,select').forEach((i) => { i.disabled = !s; i.required = s && x.dataset.need === need; }); });
+        cf.elements.notes.required = need === 'notes';
+      };
+      cf.elements.outcome.onchange = sync; sync();
+    }
     async function closeTicket(w) {
-      const last = d.closure_confirmations.find((c) => c.status === 'confirmed');
+      const last = d.closure_confirmations.find((x) => x.status === 'confirmed');
       const who = w || (last ? { name: last.customer_name, method: last.method } : null);
-      if (!who || !who.name) { say('Record the customer\'s confirmation first.', 'bad'); return; }
-      try { await api(`/service-complaints/${encodeURIComponent(id)}/close`, { method: 'POST', body: { closure_notes: 'Closed on the customer\'s confirmation (coordinator)', customer_confirmation: { name: who.name, method: who.method === 'in_person' ? 'in_person' : who.method } } }); say('Ticket closed.'); await refreshDash(); loadPane({ quiet: true }); }
+      if (!who || !who.name) { say('Save the customer\'s answer first.', 'bad'); return; }
+      try { await api(`/service-complaints/${enc}/close`, { method: 'POST', body: { closure_notes: 'Closed on the customer\'s confirmation (coordinator)', customer_confirmation: { name: who.name, method: who.method === 'in_person' ? 'in_person' : who.method } } }); say('Ticket closed.'); await refreshDash(); loadPane({ quiet: true }); }
       catch (e) { say(errText(e), 'bad'); }
     }
-    const cb = p.querySelector('#scdClose'); if (cb) cb.onclick = () => { if (confirm('Close this ticket on the customer\'s confirmation?')) closeTicket(null); };
+    form('#scdCall', async (v) => {
+      const body = { ...v }; if (v.callback_at) body.callback_at = new Date(v.callback_at).toISOString(); else delete body.callback_at; if (!body.call_id) delete body.call_id;
+      const r = await post(v2('call-outcome'), body, (x) => ['Call saved.', ...(x.messages || [])].join(' '));
+      if (r && r.closure && r.closure.may_close && confirm('The customer confirmed. Close the ticket now?')) await closeTicket(r.closure.close_with);
+    });
+    form('#scdDetails', async (v, f) => {
+      const was = { name: needs.includes('name') ? '' : t.contact || '', company: t.company || '', phone: t.phone || '', email: t.email || '', pincode: t.pincode || '', state: t.state || '', city: t.city || '', address: t.address || '', machine_serial_number: t.serial || '', installation_date: t.installation_date || '', preferred_language: t.preferred_language || '' };
+      const body = {}; Object.entries(v).forEach(([k, x]) => { if (x !== '' && (!(k in was) || String(x) !== String(was[k]))) body[k] = x; }); ['confirm_owner', 'number_checked'].forEach((k) => { if (checked(f, k)) body[k] = true; });
+      if (!Object.keys(body).length) { say('Nothing was changed.', 'bad'); return; }
+      const ok = (r) => (r.needs_labels && r.needs_labels.length ? `Saved. Still missing: ${r.needs_labels.join(', ')}.` : r.routed ? 'Saved. The ticket is now with the Service Manager.' : 'Saved.');
+      try { const r = await api(v2('details'), { method: 'POST', body }); say(ok(r)); await refreshDash(); loadPane({ quiet: true }); }
+      catch (e) { if (/registered to/.test(errText(e)) && confirm(`${errText(e)}\n\nDoes the customer really use this machine?`)) await post(v2('details'), { ...body, confirm_owner: true }, ok); else say(errText(e), 'bad'); }
+    });
+    form('#scdDupe', (v) => post(v2('duplicate'), v, (r) => (r.joined_to ? `Joined with ${r.joined_to}.` : 'Kept as its own ticket.')));
+    form('#scdCov', (v) => post(v2('coverage-check'), v, (r) => r.message || 'Coverage saved.'));
+    form('#scdAcc', (v) => post(v2('accept-charges'), v, (r) => r.message || 'Saved.'));
+    form('#scdReopen', (v) => post(v2('reopen'), v, (r) => r.message || 'The ticket is open again.'));
+    form('#scdPrio', async (v) => { try { await api(`/service-panel/tickets/${enc}/priority`, { method: 'PATCH', body: v }); say('Priority saved.'); await refreshDash(); loadPane({ quiet: true }); } catch (e) { say(errText(e), 'bad'); } });
+    form('#scdVerify', (v) => post(`/service-coordinator/tickets/${enc}/verify`, v, 'Marked verified.'));
+    const vf = $1('#scdVisit'); if (vf) {
+      const sync = () => vf.querySelectorAll('[data-v]').forEach((x) => { const s = x.dataset.v === vf.elements.status.value || (x.dataset.v === 'proposed' && vf.elements.status.value === 'reschedule_requested'); x.hidden = !s; x.querySelectorAll('input').forEach((i) => { i.disabled = !s; if (i.type === 'date') i.required = s && x.dataset.v === 'confirmed'; }); });
+      vf.elements.status.onchange = sync; sync();
+    }
+    form('#scdVisit', (v) => post(`/service-coordinator/tickets/${enc}/visit-confirmation`, { ...v, conflict: v.conflict === 'on' }, (r) => r.message || 'Saved.'));
+    form('#scdClosure', async (v) => {
+      const r = await post(`/service-coordinator/tickets/${enc}/closure-confirmation`, v, 'Customer answer saved.');
+      if (r && r.may_close && confirm('The customer confirmed. Close the ticket now?')) await closeTicket(r.close_with);
+    });
+    form('#scdEsc', (v) => post('/service-ops/escalations', { entity_type: 'ticket', entity_id: id, ...v }, 'The Service Manager is asked.'));
+    form('#scdComm', (v) => post('/service-ops/comms', { entity_type: 'ticket', entity_id: id, kind: v.channel === 'internal' ? 'internal' : 'communication', ...v }, 'Saved.'));
+    form('#scdUp', async (v, f) => { const files = [...f.querySelector('input[type=file]').files]; if (!files.length) { say('Choose a file first.', 'bad'); return; } const up = new FormData(); files.forEach((x) => up.append('files', x)); try { await api(`/service-jobs/tickets/${enc}/files?kind=customer`, { method: 'POST', body: up }); say('Uploaded.'); loadPane({ quiet: true }); } catch (e) { say(errText(e), 'bad'); } });
+    const cb = $1('#scdClose'); if (cb) cb.onclick = () => { if (confirm('Close this ticket on the customer\'s confirmation?')) closeTicket(null); };
   }
 
   /* ---------------- visits */

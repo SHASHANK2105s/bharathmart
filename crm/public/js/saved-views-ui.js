@@ -43,6 +43,7 @@
   async function load() {
     if (typeof currentUser === 'undefined' || !currentUser) { if (++waits < 600) setTimeout(load, 1000); return; }
     if (['dealer', 'dealer_partner'].includes(currentUser.tier)) return; // dealer portal: no internal saved views (spec 2.18)
+    if (currentUser.tier === 'crm_admin') return; // 19 Dec 2026 (X2): saved enquiry views are business data, not for IT
     try { const r = await api(`/saved-views?screen=${SCREEN}`); views = r.views || []; } catch (_) { views = []; }
     render();
   }

@@ -113,17 +113,23 @@ async function run() {
   await size(1366, 768);
 
   /* ======================================================== INSIDE SALES */
-  await apiAs(S.IS, 'POST', '/attendance/status', { status: 'Active' });
+  await apiAs(S.IS, 'POST', '/attendance/check-in', { lat: 12.97, lng: 77.59 }); // 23 Dec 2026 (DEF-IS-08): the day starts with check-in
   await openAs(S.IS);
+  // 23 Dec 2026 (owner, Inside Sales Batch C): six menu items + Notifications / My Attendance. Enquiry Validation, Exception
+  // Queues and Assignment & Routing live inside the Dashboard (Action Queue + side cards) and still open by their old keys.
+  const open = (sec) => evaluate(`window.tpPanel.isp.open(${JSON.stringify(sec)}); true`);
+  async function inner(sec, label, expect, highlight) {
+    try { await open(sec); const ok = await waitFor(expect, label, 15000); await sleep(150); const act = await activeItem(); check(label, !!ok && act === highlight, `active=${act}`); } catch (e) { check(label, false, e.message); }
+  }
   try {
-    await waitFor(() => evaluate(`document.querySelectorAll('#tpIsp .is-kpi').length === 6`), 'Inside Sales dashboard cards', 20000);
-    check('IS: signs in to the Inside Sales dashboard with 6 summary cards', await visible('#view-ispanel'));
-  } catch (e) { check('IS: signs in to the Inside Sales dashboard with 6 summary cards', false, e.message); }
+    await waitFor(() => evaluate(`document.querySelectorAll('#tpIsp .isd-kpi').length === 4`), 'Inside Sales dashboard figures', 20000);
+    check('IS: signs in to the Inside Sales dashboard with 4 headline figures', await visible('#view-ispanel'));
+  } catch (e) { check('IS: signs in to the Inside Sales dashboard with 4 headline figures', false, e.message); }
   const isSide = await sidebar();
-  check('IS: sidebar has exactly the 10 brief sections in order', JSON.stringify(isSide) === JSON.stringify(['isp>dashboard', 'isp>enquiries', 'isp>new', 'isp>validation', 'isp>assignment', 'isp>followups', 'isp>exceptions', 'isp>reports', 'isp>notifications', 'attendance']), isSide.join(','));
+  check('IS: sidebar has the 6 approved sections in order, then Notifications and My Attendance (23 Dec owner approval)', JSON.stringify(isSide) === JSON.stringify(['isp>dashboard', 'isp>enquiries', 'isp>new', 'isp>followups', 'dealeradmin>claims', 'isp>reports', 'isp>notifications', 'attendance']), isSide.join(','));
   const isLabels = await evaluate(`[...document.querySelectorAll('#shdNav [data-shd-view]')].filter((b) => b.offsetParent !== null).map((b) => b.textContent.trim()).join('|')`);
   check('IS: no Service, AMC, Customer Communication or Masters & Settings item', !/Service|AMC|Communication|Masters/i.test(isLabels), isLabels);
-  await section('isp>dashboard', 'IS: Dashboard shows charts (funnel, trend, source, state, city, assignment, recent activity)', async () => (await loaded('tpIsp')) && /Enquiry funnel/i.test(await text('#tpIsp')) && /Assignment summary/i.test(await text('#tpIsp')) && /Recent activity/i.test(await text('#tpIsp')));
+  await section('isp>dashboard', 'IS: Dashboard shows the Action Queue, Assignment & Routing and the other queues', async () => (await loaded('tpIsp')) && /Action Queue/.test(await text('#tpIsp')) && /Assignment & Routing/.test(await text('#tpIsp')) && /Other queues/.test(await text('#tpIsp')));
   await shot('is-01-dashboard-1366.png');
   await section('isp>enquiries', 'IS: Enquiries opens the full sales enquiry list', async () => (await visible('#view-enquiries')) && /Enquiry Desk|Enquiries/.test(await text('#deskTitle')));
   const deskTiles = await evaluate(`document.querySelector('#view-enquiries').textContent`);
@@ -137,27 +143,27 @@ async function run() {
     await evaluate(`(() => { const m = document.getElementById('modalEnquiry'); const x = m && m.querySelector('[data-close], .modal-close, .close, button[aria-label="Close"]'); if (x) x.click(); else if (typeof closeModal === 'function') closeModal('modalEnquiry'); })()`);
     await sleep(300);
   } catch (e) { check('IS: New Enquiry opens the shared enquiry form', false, e.message); }
-  await section('isp>validation', 'IS: Enquiry Validation opens the validation queues', async () => (await visible('#view-enquiries')) && /Enquiry Validation/.test(await text('#deskTitle')));
+  await inner('validation', 'IS: the Enquiry Validation queues open as the Action Queue (Dashboard highlighted)', async () => (await visible('#view-enquiries')) && /Action Queue/.test(await text('#deskTitle')), 'isp>dashboard');
   await shot('is-04-validation-1366.png');
-  await section('isp>assignment', 'IS: Assignment & Routing shows queues and assignment history', async () => (await loaded('tpIsp')) && /Assignment history/.test(await text('#tpIsp')));
+  await inner('assignment', 'IS: Assignment & Routing shows queues and assignment history', async () => (await loaded('tpIsp')) && /Assignment history/.test(await text('#tpIsp')), 'isp>dashboard');
   await shot('is-05-assignment-1366.png');
-  await section('isp>followups', 'IS: Follow-up Monitoring shows tabs and is read-only', async () => (await loaded('tpIsp')) && (await evaluate(`document.querySelectorAll('#tpIsp .fc-tab').length`)) >= 5); // 13 Dec 2026: shared Follow-up Monitoring table (first-contact-ui.js)
-  check('IS: Follow-up Monitoring offers no call, outcome or date-change action', !(await evaluate(`[...document.querySelectorAll('#tpIsp button')].some((b) => /^(Call|Log call|Change date|Record outcome|Reschedule)/i.test(b.textContent.trim()))`)));
+  await section('isp>followups', 'IS: Follow-ups & SLA shows tabs and is read-only', async () => (await loaded('tpIsp')) && (await evaluate(`document.querySelectorAll('#tpIsp .fc-tab').length`)) >= 5);
+  check('IS: Follow-ups & SLA offers no call, outcome or date-change action', !(await evaluate(`[...document.querySelectorAll('#tpIsp button')].some((b) => /^(Call|Log call|Change date|Record outcome|Reschedule)/i.test(b.textContent.trim()))`)));
   await shot('is-06-followups-1366.png');
-  await section('isp>exceptions', 'IS: Exception Queues opens the exception queues', async () => (await visible('#view-enquiries')) && /Exception Queues/.test(await text('#deskTitle')));
+  await inner('exceptions', 'IS: the Exception Queues open as the Action Queue (Dashboard highlighted)', async () => (await visible('#view-enquiries')) && /Action Queue/.test(await text('#deskTitle')), 'isp>dashboard');
   check('IS: no Merge button anywhere on the desk', !(await evaluate(`[...document.querySelectorAll('#view-enquiries button')].some((b) => /^Merge/i.test(b.textContent.trim()))`)));
   await shot('is-07-exceptions-1366.png');
-  await section('isp>reports', 'IS: Reports & Analytics shows source / state / city / status tables', async () => (await loaded('tpIsp')) && /Enquiries by source/.test(await text('#tpIsp')) && /Assignment by Sales Engineer/.test(await text('#tpIsp')));
+  await section('isp>reports', 'IS: Reports & Analytics shows the moved charts and the source / state / city / engineer tables', async () => (await loaded('tpIsp')) && /Enquiry funnel/.test(await text('#tpIsp')) && /Recent activity/.test(await text('#tpIsp')) && /Enquiries by source/.test(await text('#tpIsp')) && /Assignment by Sales Engineer/.test(await text('#tpIsp')));
   await shot('is-08-reports-1366.png');
   await section('isp>notifications', 'IS: Notifications shows unread / all', async () => (await loaded('tpIsp')) && /Unread/.test(await text('#tpIsp')));
   await section('attendance', 'IS: Attendance opens', async () => visible('#view-attendance'));
-  // A dashboard card opens its list.
+  // A dashboard figure opens its list.
   try {
-    await nav('isp>dashboard'); await waitFor(() => evaluate(`document.querySelectorAll('#tpIsp .is-kpi').length === 6`), 'cards');
-    await click('#tpIsp .is-kpi[data-card="total"]');
-    await waitFor(() => visible('#view-enquiries'), 'card list');
-    check('IS: the Total card opens the enquiry list', true);
-  } catch (e) { check('IS: the Total card opens the enquiry list', false, e.message); }
+    await nav('isp>dashboard'); await waitFor(() => evaluate(`document.querySelectorAll('#tpIsp .isd-kpi').length === 4`), 'figures');
+    await click('#tpIsp .isd-kpi[data-isd-kpi="new_today"]');
+    await waitFor(() => visible('#view-enquiries'), 'figure list');
+    check('IS: the "New Enquiries Today" figure opens the enquiry list', true);
+  } catch (e) { check('IS: the "New Enquiries Today" figure opens the enquiry list', false, e.message); }
   problemsCheck('IS');
 
   /* ======================================================== SUPPORT / SERVICE COORDINATOR */
@@ -210,7 +216,7 @@ async function run() {
   check('AC: sidebar has the 15 brief sections in order', JSON.stringify(acSide) === JSON.stringify(['acp>dashboard', 'acp>enquiries', 'acp>register', 'acp>validation', 'acp>contracts', 'acp>expiry', 'acp>renewals', 'acp>quotations', 'acp>pm', 'acp>visits', 'acp>exceptions', 'acp>history', 'acp>reports', 'acp>notifications', 'attendance']), acSide.join(','));
   const acIn = async (re) => (await loaded('tpAcp')) && (await visible('#tpAcp')) && re.test(await text('#tpAcp'));
   const acEmb = async (re) => (await visible('#acdRoot')) && !(await visible('#tpAcp')) && (!re || re.test(await text('#acdRoot')));
-  await section('acp>dashboard', 'AC: Dashboard shows 12 cards, charts and the no-auto-renewal note', async () => (await acIn(/never renewed automatically/)) && (await evaluate(`document.querySelectorAll('#tpAcp .tp-card').length`)) === 12);
+  await section('acp>dashboard', 'AC: Dashboard shows 12 cards, charts and the renewal rule (draft automatic, start only after approval and acceptance)', async () => (await acIn(/a renewal starts only after approval and the customer's acceptance/)) && (await evaluate(`document.querySelectorAll('#tpAcp .tp-card').length`)) === 12);
   await shot('ac-01-dashboard-1366.png');
   await section('acp>enquiries', 'AC: AMC Enquiries lists the Karnataka request only', async () => (await acIn(/AMR-0001/)) && !/AMR-0002/.test(await text('#tpAcp')));
   try {
@@ -260,7 +266,7 @@ async function run() {
   for (const [key, view, root, label] of [['isp', 'ispanel', 'tpIsp', 'Inside Sales'], ['scp', 'svccoord', 'tpScp', 'Support Coordinator'], ['acp', 'amccoord', 'tpAcp', 'AMC Coordinator']]) {
     try {
       await evaluate(`window.tpPanel.${key}.open('dashboard')`);
-      await waitFor(async () => (await visible(`#view-${view}`)) && (await loaded(root)) && (await evaluate(`document.querySelectorAll('#${root} .tp-strip-b').length`)) >= 9, `${label} for SA`);
+      await waitFor(async () => (await visible(`#view-${view}`)) && (await loaded(root)) && (await evaluate(`document.querySelectorAll('#${root} .tp-strip-b').length`)) >= (key === 'isp' ? 7 : 9), `${label} for SA`); // Inside Sales: 7 sections since 23 Dec 2026 (Batch C)
       check(`SA: opens the ${label} panel with a section strip`, true);
       await shot(`sa-${key}-dashboard-1366.png`);
     } catch (e) { check(`SA: opens the ${label} panel with a section strip`, false, e.message); }
@@ -331,4 +337,7 @@ run().catch((err) => check('harness execution', false, err.stack || err.message)
   console.log(`Screenshots: ${shotDir()}`);
   console.log(`TOTAL: ${results.length} | PASSED: ${passed} | FAILED: ${results.length - passed}`);
   process.exitCode = passed === results.length && results.length > 0 ? 0 : 1;
+  // 24 Dec 2026 (acceptance audit): a Chrome that stopped answering kept this process alive until the runner killed it
+  // 25 minutes later; the results are printed, so leave now.
+  setTimeout(() => process.exit(process.exitCode), 2000).unref();
 });

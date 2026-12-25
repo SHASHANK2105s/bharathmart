@@ -15,21 +15,26 @@ function candidates(lead, language) {
   const users = db.prepare(`SELECT id,name,state,branch,branch_id,languages,assigned_products FROM users
     WHERE role='staff' AND tier='sales_engineer' AND is_active=1`).all()
     .filter((u) => eligibleIds.has(Number(u.id)) && languages.speaks(u, language) && (require('./assignment-policy').machineKind(lead.product) !== 'specific' || coversProduct(u, lead.product)) && Number(u.id) !== Number(lead.owner_id));
-  const sameState = users.filter((u) => String(u.state || '').trim().toLowerCase() === String(lead.state || '').trim().toLowerCase());
+  // 23 Dec 2026 (Inside Sales audit DEF-IS-16): eligibility already follows each engineer's structured coverage (every
+  // state / city / product they cover, services/assignment-policy). The extra "home state = enquiry state" filter dropped
+  // engineers who cover the enquiry's state from another base, so it is gone; the same branch is still tried first.
   const branchId = Number(lead.branch_id) || null; const branch = String(lead.branch || '').trim().toLowerCase();
-  const sameBranch = sameState.filter((u) => branchId && Number(u.branch_id) === branchId || !branchId && branch && String(u.branch || '').trim().toLowerCase() === branch);
-  return { sameBranch, sameState };
+  const sameBranch = users.filter((u) => branchId && Number(u.branch_id) === branchId || !branchId && branch && String(u.branch || '').trim().toLowerCase() === branch);
+  return { sameBranch, covering: users };
 }
 function selectEmployee(lead, language) {
-  const { sameBranch, sameState } = candidates(lead, language);
+  const { sameBranch, covering } = candidates(lead, language);
   const place = { city: lead.city, state: lead.state, pincode: lead.pincode, lat: lead.geo_lat, lng: lead.geo_lng };
+  // pickLeastLoadedStaff applies availability (checked in, not on break or leave), workload and rotation.
   const from = (pool) => pool.length ? leads.pickLeastLoadedStaff(lead.owner_id, pool.map((u) => u.id), { place }) : null;
-  return from(sameBranch) || from(sameState) || null;
+  return from(sameBranch) || from(covering) || null;
 }
 function notifyPending(lead, language, handoffId) {
-  const candidates = db.prepare(`SELECT id,tier,state,access_scope FROM users WHERE is_active=1 AND (tier IN ('inside_sales','super_admin','crm_admin') OR tier='state_head')`).all();
-  const users = candidates.filter((u) => ['super_admin','crm_admin'].includes(u.tier) ||
-    (u.tier === 'state_head' && String(u.state || '').trim().toLowerCase() === String(lead.state || '').trim().toLowerCase()) ||
+  // 23 Dec 2026 (DEF-IS-16): a language queue is a business matter - the Super Admin, the state's State Head and Sales
+  // Manager and Inside Sales are told; the IT Administrator (system work only) is not.
+  const candidates = db.prepare(`SELECT id,tier,state,access_scope FROM users WHERE is_active=1 AND tier IN ('inside_sales','super_admin','state_head','sales_manager')`).all();
+  const users = candidates.filter((u) => u.tier === 'super_admin' ||
+    (['state_head', 'sales_manager'].includes(u.tier) && String(u.state || '').trim().toLowerCase() === String(lead.state || '').trim().toLowerCase()) ||
     (u.tier === 'inside_sales' && (u.access_scope === 'all_india' || String(u.state || '').trim().toLowerCase() === String(lead.state || '').trim().toLowerCase())));
   for (const u of users) {
     try { require('../routes/notifications').insertNotification('language_reassignment_pending', 0, { entity_id: `language-pending:${handoffId}:${u.id}`, lead_id: lead.id, user_id: u.id, due_at: Date.now(),

@@ -27,7 +27,9 @@ function write(key, value) {
     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`).run(key, JSON.stringify(value), Date.now());
 }
 
-function getRules() {
+// Read once per order by the lists; kept until the database changes (db/statement-cache.js).
+const getRules = () => ({ ...db.memo('payment-rules', readRules) });
+function readRules() {
   const o = Number(read('payment_overdue_days'));
   const b = Number(read('collections_reminder_days_before'));
   const e = read('collections_escalation_days');

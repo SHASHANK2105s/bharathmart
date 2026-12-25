@@ -80,6 +80,24 @@ function uploadRoot() {
 }
 
 let schemaReady = false;
+// 23 Dec 2026 (owner decision G / dealer QA DEF-06): Production sees the dealer's delivery acknowledgement and delivery
+// issues on the order it dispatched, and answers them there (POST /api/dealer-admin/messages).
+function deliveryOf(orderId) {
+  try { const i = require('./delivery').info({ id: orderId }); return { ...i, evidence_url: i.has_evidence ? `/api/orders/${encodeURIComponent(orderId)}/delivery/evidence` : null }; } catch (_) { return { delivered: false }; }
+}
+function dealerDeliveryReports(orderId, nm) {
+  try {
+    const portal = require('./dealer-portal');
+    return db.prepare("SELECT m.*, d.name AS dealer_name FROM dealer_messages m JOIN dealers d ON d.id = m.dealer_id WHERE m.entity_type = 'order' AND m.entity_id = ? AND m.from_dealer = 1 AND m.kind IN ('delivery_ack','delivery_confirmed','delivery_issue') ORDER BY m.id DESC").all(String(orderId))
+      // 23 Dec 2026 (R3-DEF-01, department rule): Production sees the acknowledgements and the issues routed to it (damage,
+      // missing components, wrong machine, delay, transport documents, and older issues without a category); an invoice
+      // issue (Accounts) or "other" (Sales Engineer) is not shown here.
+      .filter((m) => m.kind !== 'delivery_issue' || !m.category || ['damaged', 'missing_components', 'wrong_machine', 'delay', 'transport_docs'].includes(m.category))
+      .map((m) => ({ id: m.id, kind: m.kind, label: m.kind === 'delivery_issue' ? (portal.DELIVERY_ISSUES[m.category] || 'Delivery issue') : portal.MSG_KINDS[m.kind], body: m.body, dealer: m.dealer_name, at: m.created_at, status: m.status,
+        by: nm ? (typeof nm.get === 'function' ? nm.get(m.author_id) : null) : null,
+        replies: db.prepare('SELECT body, author_id, created_at FROM dealer_messages WHERE parent_id = ? ORDER BY id').all(m.id).map((x) => ({ body: x.body, at: x.created_at, by: nm && typeof nm.get === 'function' ? nm.get(x.author_id) || null : null })) }));
+  } catch (_) { return []; }
+}
 function ensureSchema() {
   if (schemaReady) return;
   db.exec(`
@@ -377,7 +395,9 @@ function jobDetail(user, id) {
     spec, spec_recorded: !!td, approvals: approvalList, frozen, pending_approvals: summary.order_stage === 'Order Received' ? pendingApprovals(o.id) : [],
     advance: summary.order_stage === 'Order Received' ? gateOf(o) : null,
     materials, qc, issues, changes, documents: docs,
-    dispatch: { dispatched: summary.dispatched, date: summary.dispatch_date, reference: full.dispatch_reference || null, carrier: full.dispatch_carrier || null, vehicle: full.dispatch_vehicle_number || null, notes: full.dispatch_notes || null, has_file: !!full.dispatch_file },
+    dispatch: { dispatched: summary.dispatched, date: summary.dispatch_date, reference: full.dispatch_reference || null, carrier: full.dispatch_carrier || null, vehicle: full.dispatch_vehicle_number || null, notes: full.dispatch_notes || null, has_file: !!full.dispatch_file,
+      // 23 Dec 2026 (owner decision G): the official delivery (date + proof) and what the dealer reported on this order.
+      delivery: deliveryOf(o.id), can_record_delivery: summary.dispatched && require('./delivery').rightToRecord(user), dealer_reports: dealerDeliveryReports(o.id, nm) },
     installation: { ...summary.installation, engineer_id: o.installation_engineer_id || null, started_at: num(full.installation_started_at) || null, completed_at: num(o.installation_completed_at) || null, signoff_name: full.installation_customer_signoff_name || null, signoff_at: num(full.installation_customer_signoff_at) || null },
     engineers, can_edit: mayEdit(user), can_approve: mayApprove(user),
     options: { material_statuses: MATERIAL_STATUSES, issue_types: ISSUE_TYPES, qc_kinds: QC_KINDS, qc_results: QC_RESULTS, doc_types: DOC_TYPES, revised_doc_types: REVISED_DOC_TYPES, customer_approval: CUSTOMER_APPROVAL },

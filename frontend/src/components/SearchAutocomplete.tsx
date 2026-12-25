@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Package, Search, Tag, LayoutGrid } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Package, Search, Tag, LayoutGrid, Wrench, Building2 } from "lucide-react";
 import { api } from "../api/client";
 import { MACHINERY_CATEGORIES } from "../data/technopacCompany";
 
@@ -15,10 +16,24 @@ interface AutocompleteCategory {
   slug: string;
 }
 
+interface AutocompleteService {
+  id: string;
+  title: string;
+  pricingModel?: string;
+}
+
+interface AutocompleteSupplier {
+  id: string;
+  companyName: string;
+  city?: string | null;
+}
+
 interface AutocompleteResult {
   products: AutocompleteProduct[];
   brands: string[];
   categories: AutocompleteCategory[];
+  services?: AutocompleteService[];
+  suppliers?: AutocompleteSupplier[];
 }
 
 const EMPTY_RESULT: AutocompleteResult = { products: [], brands: [], categories: [] };
@@ -49,6 +64,7 @@ export default function SearchAutocomplete({
   onSelectBrand: (brand: string) => void;
   onSelectCategory: (slug: string) => void;
 }) {
+  const navigate = useNavigate();
   const [result, setResult] = useState<AutocompleteResult>(EMPTY_RESULT);
   const [loading, setLoading] = useState(false);
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -117,7 +133,11 @@ export default function SearchAutocomplete({
   }, [query]);
 
   const hasAnyResults =
-    result.products.length > 0 || result.brands.length > 0 || result.categories.length > 0;
+    result.products.length > 0 ||
+    result.brands.length > 0 ||
+    result.categories.length > 0 ||
+    (result.services?.length || 0) > 0 ||
+    (result.suppliers?.length || 0) > 0;
 
   if (!visible || query.trim().length < MIN_QUERY_LENGTH) return null;
   if (!loading && !hasAnyResults) return null;
@@ -157,6 +177,40 @@ export default function SearchAutocomplete({
             >
               <Tag size={14} className="text-cyan-400 shrink-0" />
               <span className="truncate">{brand}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {(result.services?.length || 0) > 0 && (
+        <div className="mb-2">
+          <p className="text-[10px] font-bold text-orange-400 uppercase tracking-wider px-2 py-1">Commercial Services</p>
+          {result.services!.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => navigate(`/services/${s.id}`)}
+              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold text-left text-slate-200 hover:bg-white/10 hover:text-orange-300 transition"
+            >
+              <Wrench size={14} className="text-orange-400 shrink-0" />
+              <span className="truncate">{s.title}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {(result.suppliers?.length || 0) > 0 && (
+        <div className="mb-2">
+          <p className="text-[10px] font-bold text-purple-400 uppercase tracking-wider px-2 py-1">Verified Suppliers</p>
+          {result.suppliers!.map((sup) => (
+            <button
+              key={sup.id}
+              type="button"
+              onClick={() => navigate(`/sellers/${sup.id}`)}
+              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold text-left text-slate-200 hover:bg-white/10 hover:text-purple-300 transition"
+            >
+              <Building2 size={14} className="text-purple-400 shrink-0" />
+              <span className="truncate">{sup.companyName} {sup.city ? `· ${sup.city}` : ""}</span>
             </button>
           ))}
         </div>

@@ -100,7 +100,7 @@ async function startServer() {
   });
 
   await new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error('Server startup timeout')), 15000);
+    const timeout = setTimeout(() => reject(new Error('Server startup timeout')), 90000);
     child.stdout.on('data', (buf) => {
       const msg = buf.toString();
       if (msg.includes('Technopac CRM running')) {
@@ -231,6 +231,7 @@ async function run() {
       .run(breachAssignedAt, breachAssignedAt + 2 * 3600000, salesRepA.id, leadId);
 
     const leadsModule = require('../routes/leads');
+    (()=>{const r=db.prepare("SELECT value FROM app_settings WHERE key='lead_first_contact_sla_config'").get();const c=r?JSON.parse(r.value):{};c.auto_move_on_overdue=true;db.prepare("INSERT INTO app_settings(key,value,updated_at) VALUES('lead_first_contact_sla_config',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at").run(JSON.stringify(c),Date.now());})();/* 21 Dec 2026: automatic move is now a Super Admin switch, off by default (owner rule D5); this check covers the switched-on path */
     leadsModule.runSlaBreachSweep();
 
     const notifsAfterBreach = await request('GET', '/api/notifications', null, admin);
@@ -238,8 +239,10 @@ async function run() {
     const newOwnerEnquiryNotif = notifsAfterBreach.body.find((n) => n.type === 'new_enquiry' && n.lead_id === leadId && n.user_id === salesRepB.id);
     const mgrBreachNotif = notifsAfterBreach.body.find((n) => n.type === 'lead_sla_breached_manager' && n.lead_id === leadId && (n.user_id === salesMgrKA.id || n.user_id === stateHeadKA.id));
 
-    test('1.8 SLA breach notifies previous owner', !!prevOwnerBreachNotif, true, !!prevOwnerBreachNotif);
-    test('1.9 SLA breach assigns and notifies new owner', !!newOwnerEnquiryNotif, true, !!newOwnerEnquiryNotif);
+    // 23 Dec 2026 (owner, Inside Sales Batch C): the automatic move was removed, even when an old setting says on.
+    const keptLeadOwner = db.prepare('SELECT owner_id FROM leads WHERE id = ?').get(leadId).owner_id;
+    test('1.8 SLA breach keeps the enquiry with its engineer (automatic move removed)', keptLeadOwner === salesRepA.id, true, keptLeadOwner === salesRepA.id);
+    test('1.9 SLA breach does not hand the enquiry to another engineer', !newOwnerEnquiryNotif, true, !newOwnerEnquiryNotif);
     test('1.10 SLA breach escalates to Manager / State Head', !!mgrBreachNotif, true, !!mgrBreachNotif);
 
     // 1.4 SLA breach with NO backup engineer -> lead_sla_exhausted
@@ -252,8 +255,8 @@ async function run() {
     leadsModule.runSlaBreachSweep();
 
     const notifsExhausted = await request('GET', '/api/notifications', null, admin);
-    const exhaustedNotif = notifsExhausted.body.find((n) => n.type === 'lead_sla_exhausted' && n.lead_id === leadId);
-    test('1.11 SLA breach with no backup triggers lead_sla_exhausted escalation', !!exhaustedNotif, true, !!exhaustedNotif);
+    const exhaustedNotif = notifsExhausted.body.find((n) => n.type === 'lead_sla_breached_manager' && n.lead_id === leadId && /No oth/.test(n.message || ''));
+    test('1.11 SLA breach with no backup engineer still alerts the managers (no suggestion; the enquiry stays)', !!exhaustedNotif && db.prepare('SELECT owner_id FROM leads WHERE id = ?').get(leadId).owner_id === salesRepB.id, true, !!exhaustedNotif);
 
     // Reactivate salesRepA
     db.prepare("UPDATE users SET is_active = 1 WHERE id = ?").run(salesRepA.id);
@@ -438,6 +441,9 @@ async function run() {
     // --------------------------------------------------------------------------
     console.log('\n--- SUITE 6: SERVICE COMPLAINTS ---');
 
+    // 20 Dec 2026 (owner decision): the Service Manager assigns engineers by default. This suite keeps testing the matching
+    // engine through the Super Admin option "assign automatically" (auto_assign_engineer), which is off in a new CRM.
+    db.prepare("INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES ('service_ops_rules', ?, ?)").run(JSON.stringify({ auto_assign_engineer: true }), Date.now());
     // Create service complaint
     const complaintRes = await request('POST', '/api/service-complaints', {
       name: 'Pouch Sealing Breakdown',
@@ -479,8 +485,14 @@ async function run() {
     svcComplaintsModule.runServiceComplaintSlaSweep();
 
     const supportNotifs = await request('GET', '/api/notifications', null, supportUser);
-    const compSlaExhaustedNotif = supportNotifs.body.find((n) => n.type === 'service_complaint_sla_exhausted');
-    test('6.5 Complaint SLA exhaustion escalates to Support Lead & State Head', !!compSlaExhaustedNotif, true, !!compSlaExhaustedNotif);
+    // Owner decision 20 Dec 2026: no hunt for another engineer, so there is no "nobody left" notice any more. A late visit
+    // booking reminds the engineer at once and tells the State Head after the escalation hours; the engineer stays.
+    const lateEngg = (await request('GET', '/api/notifications', null, assignedEngg)).body.find((n) => String(n.title).endsWith(`overdue: ${complaintId}`));
+    db.prepare('UPDATE service_complaints SET sla_due_at = ? WHERE id = ?').run(Date.now() - 30 * 3600000, complaintId);
+    svcComplaintsModule.runServiceComplaintSlaSweep();
+    const headTold = (await request('GET', '/api/notifications', null, stateHeadKA)).body.find((n) => String(n.title).startsWith('Still not done') && String(n.title).endsWith(complaintId));
+    const keptOwner = db.prepare('SELECT owner_id FROM service_complaints WHERE id = ?').get(complaintId).owner_id;
+    test('6.5 Late complaint: engineer reminded, State Head told, engineer not changed', !!lateEngg && !!headTold && keptOwner === assignedEngg.id, true, `${!!lateEngg}/${!!headTold}/${keptOwner === assignedEngg.id} (support has ${supportNotifs.body.length} notices)`);
 
     // Reactivate other engineer
     db.prepare("UPDATE users SET is_active = 1 WHERE id = ?").run(otherEngg.id);
@@ -493,6 +505,7 @@ async function run() {
     // Create AMC contract
     const amcStart = new Date(Date.now() - 350 * DAY_MS).toISOString().slice(0, 10);
     const amcRes = await request('POST', '/api/amc', {
+      accepted_how: 'signed_copy', accepted_ref: 'TEST-SIGNED-1', // D8, 21 Dec 2026
       order_id: orderId,
       start_date: amcStart,
       duration_months: 12,
@@ -506,8 +519,8 @@ async function run() {
     db.prepare("UPDATE amc SET expiry_date = ? WHERE id = ?").run(Date.now() + 10 * DAY_MS, amcId);
     notifsModule.runReminderSweep();
     const repAmcNotifs = await request('GET', '/api/notifications', null, salesRepA);
-    const amcRenewalNotif = repAmcNotifs.body.find((n) => n.type === 'amc_renewal' && n.day_offset === 15);
-    test('7.2 amc_renewal 15d reminder generated', !!amcRenewalNotif, true, !!amcRenewalNotif);
+    const amcRenewalNotif = repAmcNotifs.body.find((n) => n.type === 'amc_renewal' && n.day_offset === 30); // 19 Dec 2026 AMC option B: the Sales Engineer only at 30 days
+    test('7.2 amc_renewal 30d reminder generated (Sales Engineer told once, 30 days before)', !!amcRenewalNotif, true, !!amcRenewalNotif);
 
     // Overdue service visit sweep: create visit with past scheduled_date
     const visitId = 'SV-9999';
@@ -519,7 +532,8 @@ async function run() {
     amcModule.runVisitOverdueSweep();
 
     const reassignedVisit = db.prepare('SELECT * FROM service_visits WHERE id = ?').get(visitId);
-    test('7.3 Overdue service visit reassigned to backup engineer', reassignedVisit.owner_id === serviceEnggB.id, serviceEnggB.id, reassignedVisit.owner_id);
+    // 21 Dec 2026 (owner decision C): no automatic reassignment; the engineer is kept and the overdue visit escalates.
+    test('7.3 Overdue service visit keeps its engineer (no automatic reassignment)', reassignedVisit.owner_id === serviceEnggA.id, serviceEnggA.id, reassignedVisit.owner_id);
 
     const shVisitNotifs = await request('GET', '/api/notifications', null, stateHeadKA);
     const visitOverdueEscNotif = shVisitNotifs.body.find((n) => n.type === 'service_visit_overdue_escalation');

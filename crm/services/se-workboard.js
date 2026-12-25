@@ -44,6 +44,12 @@ function previousResponse(notes) {
 // Call status column: never called / last call not answered / spoken to.
 const NOT_REACHED = /no answer|not reachable|unreachable|busy|switched off|did not pick|not picked|rnr|ringing|disconnected|wrong number/i;
 function toMs(v) { if (v == null) return 0; if (typeof v === 'number') return v; const n = Number(v); if (Number.isFinite(n)) return n; const d = Date.parse(String(v).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(String(v)) ? '' : 'Z')); return Number.isFinite(d) ? d : 0; }
+// 18 Dec 2026 (Batch 1, B19): long notes end at a whole sentence, or at a whole word with "…" - never in the middle of a word.
+function shortText(text, max) {
+  const t = String(text || '').replace(/\s+/g, ' ').trim(); if (t.length <= max) return t;
+  const sentence = t.slice(0, max).match(/^.*[^\s.]{2}\.(?=\s)/); if (sentence) return sentence[0];
+  return `${t.slice(0, max).replace(/\s+\S*$/, '')}…`;
+}
 function callState(l, lc, previous) {
   if (!lc && !l.first_contacted_at) return 'not_contacted';
   if (lc && NOT_REACHED.test(previous || lc.notes || '')) return 'not_reachable';
@@ -52,11 +58,38 @@ function callState(l, lc, previous) {
 const WANTS_QUOTE = new Set(['quote_required', 'quotation_requested', 'price_too_high']);
 const INTERESTED = new Set(['interested', 'interested_followup', 'technical_specs']);
 
+const PAYMENT_CALL = 'Payment Follow-up Call';
+/**
+ * 18 Dec 2026 (D3): is an open follow-up still this person's work? One rule for My Day (the app reads it as
+ * `task.stale_reason` from GET /api/tasks) and for Calls & Follow-ups (this board):
+ *   'closed' the enquiry is lost;  'moved' the enquiry went to another engineer after this follow-up was set
+ *   (the new owner calls; this person cannot open it). A follow-up a manager handed over later is not 'moved'.
+ */
+function staleReason(task, lead) {
+  if (!lead) return null;
+  if (String(lead.status || '').toLowerCase() === 'lost') return 'closed';
+  if (lead.owner_id && Number(lead.owner_id) !== Number(task.owner_id)
+    && (Number(task.updated_at) || Number(task.created_at) || 0) < (Number(lead.assigned_at) || 0)) return 'moved';
+  return null;
+}
+
+function stillInterested(q, now) { try { return require('./se-day-plan').askStillInterested(q, now); } catch (_) { return false; } }
 function has(table) { return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table); }
 
-function board(user, now = Date.now()) {
+// opts.leadId (18 Dec 2026, Batch 2): the same rules for one customer only (the workspace's guided next step).
+function board(user, now = Date.now(), opts = {}) {
   const today = istToday(now);
-  const leads = db.prepare("SELECT * FROM leads WHERE owner_id = ? AND (status NOT IN ('won','lost') OR status = 'won')").all(user.id);
+  const only = opts && opts.leadId != null ? String(opts.leadId) : null;
+  const leads = db.prepare("SELECT * FROM leads WHERE owner_id = ? AND status != 'lost'").all(user.id).filter((l) => !only || String(l.id) === only);
+  // Open follow-ups this person can still act on. A follow-up a manager handed over on somebody else's enquiry is included.
+  const leadById = db.prepare('SELECT * FROM leads WHERE id = ?');
+  const tasks = db.prepare("SELECT * FROM tasks WHERE owner_id = ? AND status IN ('open','scheduled','overdue') AND lead_id IS NOT NULL ORDER BY due_date, due_at").all(user.id).filter((t) => {
+    if (only && String(t.lead_id) !== only) return false;
+    const own = leads.find((l) => l.id === t.lead_id); const l = own || leadById.get(t.lead_id);
+    if (!l || staleReason(t, l)) return false;
+    if (!own) leads.push(l);
+    return true;
+  });
   const byId = new Map(leads.map((l) => [l.id, l]));
   const ids = leads.map((l) => l.id);
   const inList = (arr) => arr.map(() => '?').join(',') || "''";
@@ -71,8 +104,12 @@ function board(user, now = Date.now()) {
     require('./design-requests').ensureSchema();
     designs = new Map(db.prepare(`SELECT lead_id, id, status FROM design_requests WHERE lead_id IN (${inList(ids)}) ORDER BY created_at ASC`).all(...ids).map((d) => [d.lead_id, d]));
   } catch (_) { designs = new Map(); }
-  const tasks = db.prepare("SELECT id, lead_id, type, due_date, due_at, status, notes FROM tasks WHERE owner_id = ? AND status IN ('open','scheduled','overdue') ORDER BY due_date, due_at").all(user.id);
-  const nextTask = new Map(); for (const t of tasks) if (t.lead_id && !nextTask.has(t.lead_id)) nextTask.set(t.lead_id, t);
+  // One follow-up per customer, the latest one set (owner rule of 30 Oct 2026, same as My Day); payment calls are separate.
+  const ts = (t) => Number(t.updated_at || t.created_at) || 0;
+  const nextTask = new Map(); const payTask = new Map();
+  for (const t of tasks) {
+    if (t.type === PAYMENT_CALL) { if (!payTask.has(t.lead_id)) payTask.set(t.lead_id, t); } else if (!nextTask.has(t.lead_id) || ts(t) > ts(nextTask.get(t.lead_id))) nextTask.set(t.lead_id, t);
+  }
 
   // Calls & Follow-ups table (12 Dec 2026): the customer's last recorded call, shown as "Previous response".
   const lastCall = new Map();
@@ -97,7 +134,7 @@ function board(user, now = Date.now()) {
   try {
     require('./lead-first-contact-sla').ensureSchema();
     for (const c of db.prepare("SELECT lead_id, assigned_at, deadline_at FROM lead_first_contact_sla_cycles WHERE status = 'overdue' AND owner_id = ?").all(user.id)) {
-      const l = byId.get(c.lead_id); if (l && Number(l.assigned_at) === Number(c.assigned_at)) fcOverdue.set(c.lead_id, Number(c.deadline_at));
+      const l = byId.get(c.lead_id); if (l && l.disposition !== 'wrong_number' && Number(l.assigned_at) === Number(c.assigned_at)) fcOverdue.set(c.lead_id, Number(c.deadline_at));
     }
   } catch (_) { /* no SLA tables */ }
   const rows = [];
@@ -112,8 +149,11 @@ function board(user, now = Date.now()) {
         if (due && !handover.handedOver(o)) { stage = 'payment'; money = { order_id: o.id, label: due.label, remaining: due.remaining, status: due.status }; break; }
       } catch (_) { /* no plan */ }
     }
-    if (l.status === 'won' && !stage) continue; // won and nothing left to collect: no longer on the engineer's board
-    if (l.status === 'lost') continue;
+    const mine = Number(l.owner_id) === Number(user.id);
+    if (!mine) stage = 'followup'; // only the follow-up handed over by a manager, not the rest of that enquiry
+    const pt = payTask.get(l.id);
+    // Won and nothing left to do: no longer on the engineer's board. An open follow-up (e.g. an AMC call) keeps it.
+    if (l.status === 'won' && !stage) { if (!nextTask.has(l.id) && !pt) continue; stage = 'followup'; }
     const q = latestQuote.get(l.id); const d = designs.get(l.id);
     if (!stage && q && (q.status === 'accepted' || q.customer_response === 'accepted') && !os.length) stage = 'po';
     if (!stage && pendingApproval.has(l.id)) stage = 'approval';
@@ -122,16 +162,24 @@ function board(user, now = Date.now()) {
     if (!stage && d && d.status === 'sent_to_se') stage = 'design_ready';
     if (!stage && d && d.status === 'shared') stage = 'design_customer';
     if (!stage && !q && ((d && d.status === 'customer_approved') || WANTS_QUOTE.has(l.disposition))) stage = 'quote_due';
+    // 19 Dec 2026: a quotation that is made but not sent yet is the engineer's next step (a refused price is not).
+    const ready = !stage && q && q.status === 'draft' && !['pending', 'rejected'].includes(q.approval_status);
+    if (ready) stage = 'quote_due';
     if (!stage && !q && INTERESTED.has(l.disposition) && !reqs.has(l.id)) stage = 'requirement';
     if (!stage && !l.first_contacted_at && !l.disposition && !['contacted', 'quoted'].includes(l.status)) stage = 'new';
     if (!stage) stage = 'followup';
-    const s = STAGES[stage]; const t = nextTask.get(l.id);
+    const s = STAGES[stage]; const t = nextTask.get(l.id) || pt;
     let action = s.action;
     if (stage === 'payment' && money) action = `Follow up for payment (₹${Number(money.remaining).toLocaleString('en-IN')} – ${money.label})`;
-    if (stage === 'followup' && t) action = String(t.notes || t.type || s.action).replace(/^Follow up:\s*/i, 'Last time: ').slice(0, 90);
+    if (ready) action = `Send quotation ${q.id} to the customer`;
+    if (stage === 'followup' && t) action = String(t.notes || t.type || s.action).replace(/^Follow up:\s*/i, 'Last time: ');
+    // 18 Dec 2026 (Batch 4, B9): from the last quotation follow-up day on, the question is whether they are still interested.
+    if (stage === 'quote_sent' && stillInterested(q, now)) action = 'Ask: still interested? If not, record the reason in the Call tab';
+    action = shortText(action, 110);
     const cands = [];
     if (t) cands.push([t.due_date, Number(t.due_at) > 0 ? Number(t.due_at) : null]);
-    else if (Number(l.callback_at) > 0) cands.push([istToday(Number(l.callback_at)), Number(l.callback_at)]);
+    else if (l.status !== 'won' && Number(l.callback_at) > 0) cands.push([istToday(Number(l.callback_at)), Number(l.callback_at)]);
+    if (t && pt && pt !== t) cands.push([pt.due_date, Number(pt.due_at) > 0 ? Number(pt.due_at) : null]);
     if (payDue.has(l.id)) cands.push([istToday(payDue.get(l.id)), payDue.get(l.id)]);
     if (!t && !(Number(l.callback_at) > 0) && ['new', 'assigned'].includes(String(l.status || '').toLowerCase()) && !l.first_contacted_at && !l.disposition) {
       const at = Number(l.assigned_at) || Number(l.created_at) || now; cands.push([istToday(at), at]);
@@ -149,8 +197,9 @@ function board(user, now = Date.now()) {
     const late = fc || !!(due && due < today);
     const cannotCall = l.disposition === 'wrong_number' ? 'number to verify' : (!String(l.phone || '').replace(/\D/g, '') ? 'e-mail only' : '');
     // D4 (13 Dec 2026): a number with Inside Sales to verify is not offered for calling or WhatsApp on any list.
-    let button = s.button;
+    let button = ready ? 'Send quotation' : s.button;
     if (cannotCall === 'number to verify') { action = 'Inside Sales is verifying the number: calling and WhatsApp resume when it is confirmed. E-mail the customer meanwhile.'; button = 'View'; }
+    if (cannotCall === 'e-mail only' && s.do === 'call') { action = 'No phone number: write to the customer by e-mail'; button = 'Write e-mail'; }
     rows.push({
       lead_id: l.id, customer: l.name, company: l.company || '', phone_last4: l.phone ? String(l.phone).slice(-4) : '',
       machine: l.machine_type || l.product || '', location: [l.city, l.state].filter(Boolean).join(', '), hot: l.priority === 'high',
@@ -160,7 +209,7 @@ function board(user, now = Date.now()) {
       machine_type: l.machine_type || '', product: l.product || '', task_id: t ? t.id : null, due_at: dueAt,
       purpose, purpose_label: PURPOSES[purpose], previous_response: previous, previous_at: lc ? lc.created_at : null,
       call_status: late ? 'overdue' : due ? 'pending' : 'open',
-      source: l.source || '', call_state: callState(l, lc, previous), called_today: !!(lc && istToday(toMs(lc.created_at)) === today),
+      task_type: t ? t.type || '' : '', source: l.source || '', call_state: callState(l, lc, previous), called_today: !!(lc && istToday(toMs(lc.created_at)) === today),
     });
     if (late) counters.overdue++; else if (due === today) counters.calls_today++;
     if (late || due === today) counters.due_now++;
@@ -184,4 +233,4 @@ function board(user, now = Date.now()) {
   return { counters, rows, purposes: PURPOSES, stages: Object.fromEntries(Object.entries(STAGES).map(([k, v]) => [k, v.label])), today };
 }
 
-module.exports = { board, STAGES, PURPOSES, previousResponse };
+module.exports = { board, staleReason, STAGES, PURPOSES, previousResponse };

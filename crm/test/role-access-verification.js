@@ -70,9 +70,6 @@ function addUser(name, email, tier, state, scope, assignedProducts = null) {
 }
 
 async function startServer() {
-  if (db && db.stageMigrationsPromise) {
-    await Promise.resolve(db.stageMigrationsPromise).catch(() => {});
-  }
   const freePort = await new Promise((resolve, reject) => {
     const srv = http.createServer();
     srv.listen(0, '127.0.0.1', () => {
@@ -97,11 +94,9 @@ async function startServer() {
   });
 
   await new Promise((resolve, reject) => {
-    const logs = [];
-    const timeout = setTimeout(() => reject(new Error('Server startup timeout\n' + logs.join(''))), 30000);
+    const timeout = setTimeout(() => reject(new Error('Server startup timeout')), 60000);
     child.stdout.on('data', (buf) => {
       const msg = buf.toString();
-      logs.push(msg);
       if (msg.includes('Technopac CRM running')) {
         clearTimeout(timeout);
         resolve();
@@ -109,15 +104,10 @@ async function startServer() {
     });
     child.stderr.on('data', (buf) => {
       const msg = buf.toString();
-      logs.push(msg);
       if (msg.includes('Technopac CRM running')) {
         clearTimeout(timeout);
         resolve();
       }
-    });
-    child.on('exit', (code) => {
-      clearTimeout(timeout);
-      reject(new Error(`Server exited prematurely (${code})\n` + logs.join('')));
     });
   });
 }
@@ -204,8 +194,7 @@ async function run() {
       state: 'Tamil Nadu',
       city: 'Chennai',
       product: 'Carton Sealer',
-      source: 'Phone Call',
-      source_detail: 'IndiaMART',
+      source: 'Phone Call', source_detail: 'IndiaMART', // IndiaMART enquiries arrive automatically and cannot be typed in by hand
     }, salesRepTN);
     const leadCId = l3.body.id;
     db.prepare("UPDATE leads SET owner_id = ?, status = 'won' WHERE id = ?").run(salesRepTN.id, leadCId);

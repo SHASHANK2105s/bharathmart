@@ -46,6 +46,7 @@ const DEFAULT_CONFIG = {
     service_due: [7, 3, 1],             // Days before scheduled maintenance visit
     installation_due: [3, 1],           // Days before scheduled installation
     pending_payment: [1, 3, 7, 15],     // Days after order/milestone invoice date
+    amc_payment: [1, 7, 15],            // 21 Dec 2026 (2.11): days after an AMC instalment's due date, until Accounts confirms it
   },
   channels: {
     whatsapp: true,
@@ -275,6 +276,7 @@ const REMINDER_EMAIL_LOOK = {
   service_due: ['calendar', 'Service Visit Scheduled', 'Your preventive maintenance visit is coming up.'],
   installation_due: ['calendar', 'Installation Scheduled', 'Please keep your site ready.'],
   pending_payment: ['notice', 'Payment Reminder', 'A friendly reminder about your order.'],
+  amc_payment: ['notice', 'AMC Payment Reminder', 'A friendly reminder about your maintenance contract.'],
 };
 
 function buildReminderMessage(template, ctx) {
@@ -319,6 +321,12 @@ function buildReminderMessage(template, ctx) {
       return {
         subject: `Machine Installation Scheduling: Order ${ctx.order_id} — Technopac`,
         body: `Dear ${company},\n\nMachine installation for Order ${ctx.order_id} (${ctx.item}) is scheduled for ${ctx.scheduled_date}.\n\nPlease ensure electrical supply, pneumatic air connections, and trial materials are ready at your site.\n\nTechnopac Engineering Installation Team`,
+      };
+
+    case 'amc_payment':
+      return {
+        subject: `AMC ${ctx.amc_id}: instalment due on ${ctx.due_date} — Technopac`,
+        body: `Dear ${company},\n\nThis is a friendly reminder that instalment ${ctx.instalment} of your Annual Maintenance Contract ${ctx.amc_id} (₹${ctx.amount}) was due on ${ctx.due_date}.${ctx.invoice_no ? ` Invoice: ${ctx.invoice_no}.` : ''}\n\nIf you have already paid, please reply with the payment reference so our Accounts team can match it. Thank you.\n\nTechnopac Service Accounts`,
       };
 
     case 'pending_payment':
@@ -596,6 +604,39 @@ async function runCustomerRemindersSweep(options = {}) {
       }
     }
   }
+
+  // -------------------------------------------------------------
+  // TYPE 4b (21 Dec 2026, AMC 2.11 decision 3): amc_payment - an AMC instalment past its due date that Accounts has not
+  // confirmed. Steps are days after the due date; each step goes once (outbound_messages), and nothing goes once paid.
+  // -------------------------------------------------------------
+  try {
+    require('./amc-payments').sync();
+    const payLadder = (config.ladders?.amc_payment || [1, 7, 15]).filter((n) => Number(n) > 0).sort((x, y) => x - y);
+    const todayIst = new Date(now + 5.5 * 3600000).toISOString().slice(0, 10);
+    const duePays = db.prepare(`
+      SELECT p.*, a.lead_id, l.name as customer_name, l.phone as customer_phone, l.email as customer_email,
+             l.company as lead_company, l.reminders_paused, l.opted_out
+      FROM amc_payments p JOIN amc a ON a.id = p.amc_id JOIN leads l ON l.id = a.lead_id
+      WHERE p.status != 'received' AND p.due_date < ? AND a.status IN ('active','expired')
+    `).all(todayIst);
+    for (const p of duePays) {
+      if (p.opted_out || p.reminders_paused) continue;
+      const daysLate = Math.round((Date.parse(`${todayIst}T00:00:00Z`) - Date.parse(`${p.due_date}T00:00:00Z`)) / oneDayMs);
+      // The latest step reached and not sent yet (so a late start does not send every missed step at once).
+      for (let stepIdx = payLadder.length - 1; stepIdx >= 0; stepIdx--) {
+        const stepNumber = stepIdx + 1;
+        if (stepNumber > config.max_attempts || daysLate < payLadder[stepIdx]) continue;
+        const sent = db.prepare(`SELECT id FROM outbound_messages WHERE entity_type = 'amc_payment' AND entity_id = ? AND template = 'amc_payment' AND step_number >= ?`).get(String(p.id), stepNumber);
+        if (!sent) {
+          const inv = db.prepare("SELECT invoice_no FROM invoices WHERE source = ? AND status = 'issued'").get(`amc:${p.id}`);
+          items.push({ template: 'amc_payment', entity_type: 'amc_payment', entity_id: String(p.id), lead_id: p.lead_id, step_number: stepNumber, step_day: payLadder[stepIdx],
+            recipient_phone: p.customer_phone, recipient_email: p.customer_email,
+            context: { amc_id: p.amc_id, instalment: `${p.period_no} of ${p.periods}`, amount: Math.round(Number(p.amount) || 0).toLocaleString('en-IN'), due_date: p.due_date, invoice_no: inv ? inv.invoice_no : null, lead_company: p.lead_company, customer_name: p.customer_name } });
+        }
+        break;
+      }
+    }
+  } catch (e) { console.error('[customer reminders] amc_payment:', e.message); }
 
   // -------------------------------------------------------------
   // TYPE 5: service_due (Upcoming scheduled quarterly maintenance)

@@ -593,4 +593,95 @@ export const api = {
     request('/api/panels/seller/nach-mandate', { method: 'PATCH', token, body }),
   submitPublicIntake: (body) =>
     request('/api/inquiries/public-intake', { method: 'POST', body }),
+
+  // --- Mobile Technician, Returns/Warranty, Service Quotes, Product CRUD, Notifications & Payout Bank ---
+  getWorkOrderDetail: (token, id) =>
+    request(`/api/services/work-orders/${encodeURIComponent(id)}`, { token }),
+  sendServiceQuotation: (token, bookingId, body) =>
+    request(`/api/services/bookings/${encodeURIComponent(bookingId)}/quotations`, { method: 'POST', token, body }),
+  respondServiceQuotation: (token, quotationId, action, note) =>
+    request(`/api/services/quotations/${encodeURIComponent(quotationId)}/respond`, {
+      method: 'POST',
+      token,
+      body: { action, ...(note ? { note } : {}) },
+    }),
+  rescheduleServiceBooking: (token, bookingId, preferredDate, timeSlot) =>
+    request(`/api/services/bookings/${encodeURIComponent(bookingId)}/reschedule`, {
+      method: 'PATCH',
+      token,
+      body: { preferredDate, timeSlot },
+    }),
+  cancelServiceBooking: (token, bookingId, reason) =>
+    request(`/api/services/bookings/${encodeURIComponent(bookingId)}/cancel`, {
+      method: 'POST',
+      token,
+      body: { reason },
+    }),
+  payServiceWorkOrder: (token, workOrderId) =>
+    request(`/api/services/work-orders/${encodeURIComponent(workOrderId)}/pay`, {
+      method: 'POST',
+      token,
+      body: { action: 'INITIATE' },
+    }),
+  getMyAmcs: (token) => request('/api/services/amc-contracts/mine', { token }),
+  updateAmcContract: (token, amcId, action, note) =>
+    request(`/api/services/amc-contracts/${encodeURIComponent(amcId)}`, {
+      method: 'PATCH',
+      token,
+      body: { action, ...(note ? { note } : {}) },
+    }),
+  getServiceTechnicians: (token) => request('/api/services/technicians', { token }),
+  getMyReturns: (token) => request('/api/returns/mine', { token }),
+  requestReturnWithDetails: (token, body) =>
+    request('/api/returns', { method: 'POST', token, body }),
+  getMyWarranty: (token) => request('/api/returns/warranty/mine', { token }),
+  registerWarranty: (token, body) =>
+    request('/api/returns/warranty/register', { method: 'POST', token, body }),
+  submitWarrantyClaim: (token, body) =>
+    request('/api/returns/warranty/claims', { method: 'POST', token, body }),
+  createPriceDropAlert: (token, productId, targetPrice) =>
+    request(`/api/stock-alerts/price-drop/${encodeURIComponent(productId)}`, {
+      method: 'POST',
+      token,
+      body: targetPrice ? { targetPrice } : {},
+    }),
+  createProduct: (token, body) => request('/api/products', { method: 'POST', token, body }),
+  updateProduct: (token, id, body) =>
+    request(`/api/products/${encodeURIComponent(id)}`, { method: 'PUT', token, body }),
+  deleteProduct: (token, id) =>
+    request(`/api/products/${encodeURIComponent(id)}`, { method: 'DELETE', token }),
+  getMyNotifications: (token) => request('/api/notifications', { token }),
+  markNotificationRead: (token, id) =>
+    request(`/api/notifications/${encodeURIComponent(id)}/read`, { method: 'PATCH', token, body: {} }),
+  markAllNotificationsRead: (token) =>
+    request('/api/notifications/read-all', { method: 'PATCH', token, body: {} }),
+  getSellerPayoutAccount: (token) => request('/api/sellers/me/payout-account', { token }),
+  updateSellerPayoutAccount: (token, body) =>
+    request('/api/sellers/me/payout-account', { method: 'PUT', token, body }),
+  getAdminServiceOverview: (token) => request('/api/services/admin/overview', { token }),
+  verifyServiceProvider: (token, providerId, verificationStatus) =>
+    request(`/api/services/admin/providers/${encodeURIComponent(providerId)}/verify`, {
+      method: 'PATCH',
+      token,
+      body: { verificationStatus },
+    }),
+  getProcurementPurchaseOrders: (token) => request('/api/procurement/purchase-orders', { token }),
+  decideProcurementRequisition: (token, id, decision, note) =>
+    request(`/api/procurement/requisitions/${encodeURIComponent(id)}/decide`, {
+      method: 'POST',
+      token,
+      body: { decision, ...(note ? { note } : {}) },
+    }),
+  convertRequisitionToPo: (token, id) =>
+    request(`/api/procurement/requisitions/${encodeURIComponent(id)}/convert-to-po`, {
+      method: 'POST',
+      token,
+      body: {},
+    }),
+  reconcileProcurementPo: (token, id, invoiceNumber) =>
+    request(`/api/commerce/b2b/purchase-orders/${encodeURIComponent(id)}/reconcile-invoice`, {
+      method: 'POST',
+      token,
+      body: { invoiceNumber },
+    }),
 };

@@ -100,8 +100,9 @@ function machineFacts({ machineId, orderId, leadId, serial }) {
     if (leadId) { q.push('lead_id = ?'); p.push(leadId); }
     if (q.length) amc = db.prepare(`SELECT id, status, expiry_date, start_date, visits_per_year FROM amc WHERE ${q.join(' OR ')} ORDER BY expiry_date DESC LIMIT 1`).get(...p);
   }
-  const amcExp = amc ? ts(amc.expiry_date) : null;
-  const amcStatus = !amc ? { status: 'No AMC', until: null } : (amc.status === 'cancelled' ? { status: 'Cancelled', until: dayOf(amc.expiry_date), id: amc.id } : (amcExp && amcExp >= now ? { status: 'Active', until: dayOf(amc.expiry_date), id: amc.id, visits_per_year: amc.visits_per_year } : { status: 'Expired', until: dayOf(amc.expiry_date), id: amc.id }));
+  // 20 Dec 2026 (audit F1): for a known machine only its own contract counts, not any contract of the customer.
+  if (m) { const own = require('../services/service-policy').machineCoverage({ machine_id: m.id, lead_id: leadId }).amc; amc = own ? db.prepare('SELECT id, status, expiry_date, start_date, visits_per_year FROM amc WHERE id = ?').get(own.id) : null; }
+  const amcStatus = !amc ? { status: 'No AMC', until: null } : (amc.status === 'cancelled' ? { status: 'Cancelled', until: dayOf(amc.expiry_date), id: amc.id } : (ts(amc.expiry_date) && ts(amc.expiry_date) >= now && (!ts(amc.start_date) || ts(amc.start_date) <= now) ? { status: 'Active', until: dayOf(amc.expiry_date), id: amc.id, visits_per_year: amc.visits_per_year } : { status: 'Expired', until: dayOf(amc.expiry_date), id: amc.id }));
   return {
     model: (m && m.model_name) || (order && order.item) || null,
     serial: (m && m.serial_number) || serial || null,
@@ -156,6 +157,7 @@ router.get('/dashboard', (req, res) => {
       signed: !!c.customer_signature_path, follow_up: c.follow_up_date ? { date: c.follow_up_date, reason: c.follow_up_reason } : null,
       completed_on: completed ? dayOf(c.closed_at || c.updated_at) : (c.status === 'resolved' ? dayOf(c.resolved_at || c.updated_at) : null),
       machine: mf, next: completed ? null : (step ? { key: step[0], label: step[1] } : { key: 'open', label: 'Open' }),
+      repeat: (() => { try { return sx().repeatOf(c); } catch (_) { return null; } })(), resolution_mode: c.resolution_mode || null,
     });
   }
   // 2. visits without a ticket (AMC / maintenance / service visits)
@@ -203,16 +205,21 @@ router.get('/dashboard', (req, res) => {
   jobs.sort((a, b) => rank(a) - rank(b) || String(a.scheduled || '9999').localeCompare(String(b.scheduled || '9999')) || String(b.completed_on || '').localeCompare(String(a.completed_on || '')));
   const open = jobs.filter((j) => j.bucket !== 'completed');
   const doneMonth = jobs.filter((j) => j.bucket === 'completed' && String(j.completed_on || '').slice(0, 7) === month);
-  const spareOpen = has('spare_part_requests') ? db.prepare(`SELECT r.id, r.status, r.qty, r.created_at, r.service_complaint_id, p.name AS part_name FROM spare_part_requests r LEFT JOIN spare_parts p ON p.id = r.part_id
-    WHERE r.requested_by = ? AND r.status IN ('pending', 'approved') ORDER BY r.created_at DESC LIMIT 20`).all(uid) : [];
+  // 21 Dec 2026 (2.09): dispatched spares stay listed until the engineer confirms they arrived.
+  try { sx().ensure(); } catch (_) { /* columns added on first use */ }
+  const spareOpen = has('spare_part_requests') ? db.prepare(`SELECT r.id, r.status, r.qty, r.created_at, r.decided_at, r.received_at, r.service_complaint_id, p.name AS part_name FROM spare_part_requests r LEFT JOIN spare_parts p ON p.id = r.part_id
+    WHERE r.requested_by = ? AND (r.status IN ('pending', 'approved') OR (r.status = 'dispatched' AND r.received_at IS NULL)) ORDER BY r.created_at DESC LIMIT 20`).all(uid) : [];
+  let perf = null; let cbs = [];
+  try { perf = sx().performance(u, uid); cbs = sx().callbacks(uid); } catch (e) { console.error('[service-jobs] month', e.message); }
   res.json({
     today, jobs,
     counts: {
       pending: open.filter((j) => j.bucket === 'pending').length, today: open.filter((j) => j.is_today).length, overdue: open.filter((j) => j.is_overdue).length,
       waiting_parts: open.filter((j) => j.waiting_parts > 0).length, awaiting_closure: open.filter((j) => j.bucket === 'awaiting_closure').length,
       completed_month: doneMonth.length, hours_on_site_month_ms: doneMonth.reduce((t, j) => t + (j.time_on_site_ms || 0), 0),
+      callbacks_due: cbs.filter((c) => c.due <= today).length,
     },
-    spare_requests: spareOpen, file_kinds: FILE_KINDS,
+    spare_requests: spareOpen, file_kinds: FILE_KINDS, performance: perf, callbacks: cbs,
   });
 });
 
@@ -313,6 +320,20 @@ router.post('/tickets/:id/follow-up', (req, res) => {
 });
 
 // ---------------------------------------------------------------- GPS check-out
+// ---------------------------------------------------------------- 21 Dec 2026 (2.09 completion): services/service-engineer-ext.js
+const sx = () => require('../services/service-engineer-ext');
+const sxSend = (res, fn, what, code = 200) => {
+  try { res.status(code).json(fn()); } catch (e) {
+    if (e.status) return res.status(e.status).json({ error: e.message, ...(e.extra || {}) });
+    console.error('[service-jobs]', e.message); res.status(500).json({ error: `Could not ${what}` });
+  }
+};
+// History, repeat marker, contact log, confirmations and (AMC visit) checklist for the job sheet.
+router.get('/context/:kind/:id', (req, res) => sxSend(res, () => sx().context(req.user, req.params.kind, req.params.id), 'load the job details'));
+router.post('/visits/:id/checklist', (req, res) => sxSend(res, () => sx().saveChecklist(req.user, req.params.id, req.body || {}), 'save the checklist'));
+router.post('/spares/:id/received', (req, res) => sxSend(res, () => sx().spareReceived(req.user, req.params.id), 'confirm the spare'));
+router.post('/tickets/:id/remote-fix', (req, res) => sxSend(res, () => sx().remoteFix(req.user, req.params.id, req.body || {}), 'record the remote fix'));
+
 router.post('/tickets/:id/check-out', (req, res) => {
   const row = loadTicket(req, res, { mutate: true }); if (!row) return;
   if (!row.visit_started_at) return res.status(409).json({ error: 'Check in at the site first' });

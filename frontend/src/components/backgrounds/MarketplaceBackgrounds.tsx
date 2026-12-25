@@ -76,7 +76,7 @@ function renderOverlay(overlay: OverlayTone, variant: BackgroundVariant) {
   // Default contrast-safe deep navy directional scrim for crisp white/orange foreground typography
   return (
     <>
-      <div className="absolute inset-0 bg-gradient-to-r from-[#091426]/92 via-[#0F1E3A]/78 to-[#091426]/72 pointer-events-none" />
+      <div className="absolute inset-0 bg-gradient-to-r from-[#091426]/90 via-[#0F1E3A]/75 to-[#091426]/70 pointer-events-none" />
       <div className="absolute inset-0 bg-gradient-to-b from-[#091426]/60 via-transparent to-[#091426]/90 pointer-events-none" />
       <div className="absolute inset-x-0 bottom-0 h-[2px] bg-gradient-to-r from-transparent via-[#F97316]/55 to-transparent pointer-events-none" />
     </>

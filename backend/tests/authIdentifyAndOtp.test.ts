@@ -1,6 +1,14 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { parseIdentifier, formatAuthUser } from "../src/routes/auth.routes";
 import { generateAndStoreOtp, verifyOtp, getStoredOtp } from "../src/utils/otp";
+
+vi.mock("../src/lib/prisma", () => ({
+  default: {
+    sellerProfile: { findUnique: vi.fn().mockResolvedValue(null) },
+    agentProfile: { findUnique: vi.fn().mockResolvedValue(null) },
+    sellerTeamMember: { findFirst: vi.fn().mockResolvedValue(null) },
+  },
+}));
 
 describe("Automatic Role Detection & Identity Rectification", () => {
   it("normalizes and parses standard emails case-insensitively", () => {

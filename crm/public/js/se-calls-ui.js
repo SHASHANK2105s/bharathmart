@@ -13,7 +13,7 @@
 
   const STATUS = { overdue: ['Overdue', 'red'], pending: ['Pending', 'blue'], open: ['Open', 'green'] };
   const CALL_STATE = { not_contacted: ['Not Contacted', 'nc'], not_reachable: ['Not Reachable', 'nr'], contacted: ['Contacted', 'ok'] };
-  const TABS = [['all', 'All'], ['fresh', 'Fresh Enquiries'], ['today', 'Today'], ['overdue', 'Overdue'], ['quotation', 'Quotation'], ['po', 'PO Awaited'], ['payment', 'Payment'], ['completed', 'Completed']];
+  const TABS = [['all', 'All'], ['fresh', 'New enquiries'], ['today', 'Today'], ['overdue', 'Overdue'], ['quotation', 'Quotation'], ['po', 'PO Awaited'], ['payment', 'Payment'], ['completed', 'Completed']];
   // Line icons (stroke = currentColor) so the page matches the approved design rather than emoji.
   const P = {
     phone: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/>',
@@ -67,6 +67,7 @@
     if (tab === 'quotation') return r.purpose === 'quotation';
     if (tab === 'payment') return r.purpose === 'payment';
     if (tab === 'po') return r.purpose === 'po';
+    if (tab === 'followup') return r.purpose === 'followup'; // 18 Dec 2026 (Batch 1, B20): a view like the others, not a hidden filter
     return true;
   }
   function order(rows) {
@@ -98,6 +99,8 @@
     const purposes = (st.data && st.data.purposes) || {};
     // 13 Dec 2026 (D3): customers to call now = overdue or due today, leaving out those that cannot be called (same as My Day).
     const toCall = order(base).filter((r) => (r.overdue || r.today) && !r.cannot_call);
+    const skipped = base.filter((r) => (r.overdue || r.today) && r.cannot_call).map((r) => r.cannot_call);
+    const note = typeof window.seSkippedText === 'function' ? window.seSkippedText(skipped) : '';
     const rows = order(filtered(false));
     const kpi = (key, icon, label, n, sub, tone) => `<button type="button" class="cf-kpi t-${tone}${st.tab === key ? ' on' : ''}" data-cf-tab="${key}"><span class="cf-kpi-ico">${ico(icon)}</span><span class="cf-kpi-txt"><span class="cf-kpi-l">${label}</span><span class="cf-kpi-n">${n}</span><span class="cf-kpi-s">${sub}</span></span></button>`;
     const sel = (name, label, opts) => `<label class="cf-fld"><span>${label}</span><select data-cf-f="${name}">${opts}</select></label>`;
@@ -117,14 +120,14 @@
           <td class="cf-prev">${esc(r.previous_response || '—')}</td>
           <td class="cf-when">${cb ? `${ico('cal', 'cf-cal')}${esc(cb)}` : '—'}</td>
           <td><span class="cf-st s-${stone}">${r.first_contact_overdue ? 'First contact overdue' : sl}</span></td>
-          <td class="cf-acts">${r.cannot_call ? `<span class="cf-st s-amber" title="${r.cannot_call === 'number to verify' ? 'Inside Sales is verifying this number. Calling and WhatsApp resume when it is confirmed; e-mail the customer meanwhile.' : 'No phone number: reply by e-mail.'}">${r.cannot_call === 'number to verify' ? 'Number being verified' : 'E-mail only'}</span>` : `<button type="button" class="cf-btn cf-ghost" data-cf-call="${esc(r.lead_id)}">${ico('phone')}Call Customer</button>`}<button type="button" class="cf-btn cf-primary" data-cf-log="${esc(r.lead_id)}">Log Response</button></td>
+          <td class="cf-acts">${r.cannot_call ? `<span class="cf-st s-amber" title="${r.cannot_call === 'number to verify' ? 'Inside Sales is verifying this number. Calling and WhatsApp resume when it is confirmed; e-mail the customer meanwhile.' : 'No phone number: reply by e-mail.'}">${r.cannot_call === 'number to verify' ? 'Number being verified' : 'E-mail only'}</span>` : `<button type="button" class="cf-btn cf-ghost" data-cf-call="${esc(r.lead_id)}">${ico('phone')}Call</button>`}<button type="button" class="cf-btn cf-primary" data-cf-log="${esc(r.lead_id)}" title="Open the customer: the next step is shown on top">Open</button></td>
         </tr>`;
       }).join('');
     page.innerHTML = `
       <div class="cf-head">
         <div class="cf-title"><span class="cf-title-ico">${ico('phone')}</span><div><h1>Calls &amp; Follow-ups</h1><p>Manage fresh enquiries, scheduled calls, follow-ups and pending actions.</p></div></div>
         <div class="cf-head-acts"><button type="button" class="cf-btn cf-ghost" data-cf="cards" title="Show the older card view">${ico('grid')}Card view</button>
-        <button type="button" class="cf-btn cf-start" data-cf="start"${toCall.length ? '' : ' disabled'}>Start Calling – ${toCall.length} Customer${toCall.length === 1 ? '' : 's'}</button></div>
+        <button type="button" class="cf-btn cf-start" data-cf="start"${toCall.length ? '' : ' disabled'}>Start Calling – ${toCall.length} Customer${toCall.length === 1 ? '' : 's'}</button>${note ? `<small class="cf-skip">${esc(note)}</small>` : ''}</div>
       </div>
       <div class="cf-filters">
         ${sel('machine', 'Machine Type', opt('', `All Machines (${all.length})`, st.f.machine) + Object.keys(machines).sort().map((m) => opt(m, `${m} (${machines[m]})`, st.f.machine)).join(''))}
@@ -136,10 +139,10 @@
         <button type="button" class="cf-btn cf-ghost cf-reset" data-cf="reset">${ico('reset')}Reset</button>
       </div>
       <div class="cf-kpis">
-        ${kpi('fresh', 'phone', 'Fresh Enquiries', count('fresh'), 'Not contacted yet', 'blue')}
+        ${kpi('fresh', 'phone', 'New enquiries', count('fresh'), 'Not contacted yet', 'blue')}
         ${kpi('today', 'calcheck', "Today's Calls", count('today'), 'Scheduled for today', 'green')}
         ${kpi('overdue', 'alarm', 'Overdue Calls', count('overdue'), 'Require immediate action', 'red')}
-        ${kpi('followup', 'refresh', 'Follow-ups', base.filter((r) => r.purpose === 'followup').length, 'Ongoing follow-ups', 'amber')}
+        ${kpi('followup', 'refresh', 'Follow-ups', count('followup'), 'Ongoing follow-ups', 'amber')}
         ${kpi('quotation', 'doc', 'Quotation Follow-ups', count('quotation'), 'Pending customer response', 'purple')}
         ${kpi('payment', 'rupee', 'Payment Follow-ups', count('payment'), 'Pending collections', 'teal')}
       </div>
@@ -153,7 +156,7 @@
 
   async function load() {
     if (st.loading) return; st.loading = true; st.error = ''; render();
-    try { st.data = await window.api('/se-workboard'); } catch (e) { st.error = (e && e.message) || 'Could not load your calls'; }
+    try { [st.data] = await Promise.all([window.api('/se-workboard'), window.seDayPlan ? window.seDayPlan.load(true) : null]); } catch (e) { st.error = (e && e.message) || 'Could not load your calls'; }
     st.loading = false; render();
   }
 
@@ -188,25 +191,43 @@
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.cfTab) {
       const k = b.dataset.cfTab;
-      if (k === 'followup') { st.f.purpose = st.f.purpose === 'followup' ? '' : 'followup'; st.tab = 'all'; } else st.tab = st.tab === k && b.classList.contains('cf-kpi') ? 'all' : k;
+      st.tab = st.tab === k && b.classList.contains('cf-kpi') ? 'all' : k;
       render(); return;
     }
     if (b.dataset.cfCall) { openCard(b.dataset.cfCall, true); return; }
     if (b.dataset.cfLog) { openCard(b.dataset.cfLog, false); return; }
     const a = b.dataset.cf;
-    if (a === 'reset') { st.f = { machine: '', purpose: '', status: 'open', from: '', to: '' }; st.tab = 'all'; render(); }
+    if (a === 'reset') { clearFilters(); render(); }
     else if (a === 'reload') load();
     else if (a === 'export') exportCsv();
     else if (a === 'cards') { st.mode = 'cards'; render(); if (typeof window.renderTasks === 'function') try { window.renderTasks(); } catch (_) { /* ignore */ } }
     else if (a === 'table') { st.mode = 'table'; render(); load(); }
-    else if (a === 'start') { const r = order(filtered(true)).find((x) => x.call_status !== 'open' || x.stage === 'new'); if (r) openCard(r.lead_id, false); }
+    else if (a === 'start') { startRun(); }
+  }
+  // 18 Dec 2026 (Batch 1, B7): runs the whole list the button counts, with the same "Call next" bar as My Day.
+  // 18 Dec 2026 (Batch 4): in the order of today's plan (first calls, call-backs, payments, quotations), as My Day shows it.
+  const inPlanOrder = (rows) => (window.seDayPlan ? window.seDayPlan.sort(rows) : rows);
+  const callList = () => inPlanOrder(order(filtered(true)).filter((x) => (x.overdue || x.today) && !x.cannot_call));
+  function startRun() {
+    const list = callList(); if (!list.length) return;
+    if (window.seMyDayRun && window.seMyDayRun.start) window.seMyDayRun.start(list.map((r) => ({ id: r.lead_id, name: r.customer || 'Customer' })));
+    else openCard(list[0].lead_id, false);
+  }
+  const clearFilters = () => { st.f = { machine: '', purpose: '', status: 'open', from: '', to: '' }; st.tab = 'all'; };
+  /** My Day "Start calling": open this page and run the list at once (no second press). Resolves to the number of customers. */
+  async function openAndRun() {
+    clearFilters(); st.mode = 'table';
+    const view = $('view-tasks');
+    if (view && !view.classList.contains('active')) { const nav = document.querySelector('#seNavList .nav-item[data-view="tasks"]') || document.querySelector('.nav-item[data-view="tasks"]'); if (nav) nav.click(); }
+    for (let i = 0; i < 50 && st.loading; i += 1) await new Promise((r) => setTimeout(r, 100)); // eslint-disable-line no-await-in-loop
+    await load(); const n = callList().length; startRun(); return n;
   }
   function onChange(e) { const k = e.target.dataset.cfF; if (!k || k === 'assigned') return; st.f[k] = e.target.value; render(); }
 
   function init() {
     const view = $('view-tasks'); if (!view || typeof window.api !== 'function') return;
     let was = view.classList.contains('active');
-    new MutationObserver(() => { const a = view.classList.contains('active'); if (a && !was && isSe()) { render(); load(); } was = a; }).observe(view, { attributes: true, attributeFilter: ['class'] });
+    new MutationObserver(() => { const a = view.classList.contains('active'); if (a && !was && isSe()) { render(); load(); } else if (!a && was) clearFilters(); /* B18: a new visit always starts with the full list */ was = a; }).observe(view, { attributes: true, attributeFilter: ['class'] });
     let wasSe = isSe();
     new MutationObserver(() => { const s = isSe(); if (s !== wasSe) { wasSe = s; st.data = null; st.mode = 'table'; render(); } }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
     // A focused queue requested by another screen (My Day board, notices) opens in the card view.
@@ -217,6 +238,6 @@
     if (typeof close === 'function' && !close.__cf) { window.closeQuickCall = function () { const r = close.apply(this, arguments); if (isSe() && view.classList.contains('active') && st.mode === 'table') setTimeout(load, 300); return r; }; window.closeQuickCall.__cf = true; }
     if (was && isSe()) { render(); load(); }
   }
-  window.seCallsPage = { reload: load, setMode: (m) => { st.mode = m === 'cards' ? 'cards' : 'table'; render(); } };
+  window.seCallsPage = { reload: load, ensureLead, openAndRun, setMode: (m) => { st.mode = m === 'cards' ? 'cards' : 'table'; render(); } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

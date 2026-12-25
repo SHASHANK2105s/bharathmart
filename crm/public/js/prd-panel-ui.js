@@ -142,7 +142,7 @@
     const issuesOpen = d.issues_v2.filter((i) => i.status === 'open').length;
     const counts = { cards: d.job_cards.filter((c) => !['completed', 'cancelled'].includes(c.status)).length, issues: issuesOpen, bom: d.bom.totals.short || null };
     box.innerHTML = `<div class="prod-bar">${back('Back')}${d.can_edit && !s.accepted && s.order_stage !== 'Order Received' ? btn('data-accept', 'Accept production responsibility', 'btn-primary') : ''}${btn('data-legacy', 'Full job workspace')}</div>
-      <section class="card tp-box prd-headbox"><div class="prd-headrow"><div><h2>${esc(s.id)} · ${esc(s.customer)}</h2><p class="prod-mute">${esc(s.item || '')}${s.machine_category ? ` · ${esc(s.machine_category)}` : ''} · quantity ${n(s.quantity)} · ${esc([s.city, s.state].filter(Boolean).join(', '))}</p></div>
+      <section class="card tp-box prd-headbox"><div class="prd-headrow"><div><h2>${esc(s.id)} · ${esc(s.customer)}</h2><p class="prod-mute">${esc(s.item || '')}${s.machine_category ? ` · ${esc(s.machine_category)}` : ''} · quantity ${n(s.quantity)} · ${esc([s.city, s.state].filter(Boolean).join(', '))}</p><p><a class="btn btn-ghost btn-sm" href="/api/production-panel/jobs/${encodeURIComponent(s.id)}/manufacturing-sheet" target="_blank" rel="noopener" title="What to build: item, quantity, dates, approved specification. No prices.">Manufacturing sheet</a></p></div>
         <div class="prd-headstat">${stPill(s.status_label)} ${priPill(s.priority)}<div>${progBar(d.progress_pct)}</div></div></div>
         <dl class="prd-dl"><dt>Project manager</dt><dd>${esc(s.project_manager || '—')}</dd><dt>Target date</dt><dd>${fmtD(s.target_date)}${s.late ? ` ${pill('Late', 'red')}` : ''}</dd><dt>Current stage</dt><dd>${esc(s.current_stage_label || '—')}</dd>
         <dt>Location</dt><dd>${esc(d.plan_v2.location || '—')} ${d.can_edit ? link('data-loc', 'Change') : ''}</dd><dt>Accepted by</dt><dd>${d.plan_v2.accepted_by ? `${esc(d.plan_v2.accepted_by)} · ${fmtD(d.plan_v2.accepted_at)}` : 'Not yet'}</dd><dt>Next step</dt><dd>${esc(s.next || '—')}</dd></dl></section>
@@ -337,6 +337,14 @@
   function dispatchChecks(ds) {
     return `<ul class="tp-kv prd-checks">${ds.checks.map((c) => `<li><span>${esc(c.label)}${c.detail && !c.ok ? `<br><small>${esc(typeof c.detail === 'string' ? c.detail : '')}</small>` : ''}</span>${c.ok ? pill('Done', 'green') : pill('Pending', 'amber')}</li>`).join('')}</ul>`;
   }
+  // 23 Dec 2026 (owner decision G): official delivery (recorded by authorised Dispatch staff) and the dealer's reports.
+  function deliverySection(x) {
+    const dv = x.delivery || {}; const reps = x.dealer_reports || []; const open = reps.filter((m) => m.kind === 'delivery_issue' && m.status === 'open').length;
+    return `<section class="card tp-box"><h3>Delivery ${dv.delivered ? pill('Delivered', 'green') : pill('Not recorded', 'amber')}</h3><dl class="prd-dl"><dt>Delivered on</dt><dd>${dv.delivered ? `${fmtD(dv.at)} · ${esc(dv.source_label || '')}` : 'Not recorded yet'}</dd>${dv.received_by ? `<dt>Received by</dt><dd>${esc(dv.received_by)}</dd>` : ''}
+      <dt>Proof</dt><dd>${dv.evidence_url ? `<a href="${esc(dv.evidence_url)}" target="_blank" rel="noopener">Proof of delivery</a>` : '—'}</dd><dt>From the dealer</dt><dd>${reps.length ? reps.map((m) => `${esc(m.label)} (${fmtD(m.at)})`).join('<br>') : '—'}${open ? `<br>${pill(`${n(open)} issue(s) to answer`, 'red')}` : ''}</dd></dl>
+      ${x.can_record_delivery && dv.source !== 'installation' ? `<div class="prod-bar">${btn('data-deliv', dv.delivered ? 'Correct the delivery / answer the dealer' : (open ? 'Record delivery / answer the dealer' : 'Record delivery'), 'btn-primary')}</div>` : open ? `<div class="prod-bar">${btn('data-deliv', 'Answer the dealer')}</div>` : ''}
+      <p class="prod-mute">The order shows as Delivered to the dealer, Sales and the AMC team only once the delivery is recorded. A dealer's acknowledgement does not change it.</p></section>`;
+  }
   function oDispatch(P, el, d, s) {
     const ds = d.dispatch_state; const job = d.plan_v2;
     el.innerHTML = `<div class="pur-grid2"><section class="card tp-box"><h3>Dispatch readiness ${pill(ds.label, ds.state === 'ready' || ds.state === 'dispatched' || ds.state === 'delivered' ? 'green' : ds.state === 'commercial_hold' ? 'red' : 'amber')} <small>${n(ds.readiness_pct)}%</small></h3>${dispatchChecks(ds)}
@@ -345,7 +353,10 @@
       <section class="card tp-box"><h3>Dispatch and installation</h3><dl class="prd-dl"><dt>Dispatched</dt><dd>${d.dispatch.dispatched ? `${fmtD(d.dispatch.date)} ${esc(d.dispatch.carrier || '')} ${esc(d.dispatch.vehicle || '')}` : 'Not yet'}</dd><dt>Reference</dt><dd>${esc(d.dispatch.reference || '—')}</dd>
         <dt>Installation</dt><dd>${esc((d.installation && (d.installation.status_label || d.installation.status)) || '—')}</dd><dt>Service handover</dt><dd>${job.handover_at ? `Handed over ${fmtD(job.handover_at)}` : 'Not yet'}</dd></dl>
         <div class="prod-bar">${d.dispatch.dispatched && !job.handover_at && d.can_edit ? btn('data-hand', 'Hand over to Service', 'btn-primary') : ''}${btn('data-pack-view', 'Handover pack')}</div>
-        <p class="prod-mute">Handover creates one machine record per serial number (never a duplicate). Installation is recorded by Service; the warranty is not started from here.</p></section></div>`;
+        <p class="prod-mute">Handover creates one machine record per serial number (never a duplicate). Installation is recorded by Service; the warranty is not started from here.</p></section>
+      ${d.dispatch.dispatched ? deliverySection(d.dispatch) : ''}</div>`;
+    // 23 Dec 2026 (owner decision G): the delivery form (date + proof file) is in the full job workspace.
+    wire(el, '[data-deliv]', () => { const nb = document.querySelector('.nav-item[data-view="production"]'); if (nb) nb.click(); setTimeout(() => { if (typeof window.prodPanelOpenJob === 'function') window.prodPanelOpenJob(s.id); }, 200); });
     wire(el, '[data-pack]', async () => { const v = await ask('Confirm packing', [{ name: 'note', label: 'Packing note (crates, packing list reference)', type: 'textarea' }], 'Confirm packing'); if (v) act(() => call('POST', `${B}/orders/${s.id}/packed`, v), 'Packing confirmed', () => P.render()); });
     wire(el, '[data-drel]', async () => { const v = await ask('Approve dispatch', [{ name: 'note', label: 'Note', type: 'textarea' }], 'Approve dispatch'); if (v) act(() => call('POST', `${B}/orders/${s.id}/dispatch-release`, v), 'Dispatch approved', () => P.render()); });
     wire(el, '[data-hand]', async () => { const v = await ask('Hand over to Service', [{ name: 'installation_note', label: 'Note for the Service team', type: 'textarea' }], 'Hand over'); if (v) act(() => call('POST', `${B}/orders/${s.id}/handover`, v), 'Handed over to Service', () => P.render()); });

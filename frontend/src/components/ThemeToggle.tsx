@@ -27,7 +27,7 @@ export default function ThemeToggle({ variant = "pill", className = "" }: ThemeT
                     dark:bg-dark-surface2/80 dark:ring-white/10 dark:text-dark-text dark:hover:bg-dark-surface2
                     ${className}`}
       >
-        {isDark ? <Sun size={18} /> : <Moon size={18} />}
+        {isDark ? <Sun size={15} /> : <Moon size={15} />}
       </button>
     );
   }

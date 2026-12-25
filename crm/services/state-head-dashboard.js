@@ -75,7 +75,7 @@ function teamIdsOf(user) {
 // lead visibility filter so a panel never shows more than /api/leads would.
 function scopeLeads(user, state) {
   const { visibleLeadsFilter } = require('../routes/leads');
-  if (user.tier === 'sales_manager') return visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), user);
+  if (user.tier === 'sales_manager') return require('../routes/leads').readVisibleLeads(user, 'rowid');
   return visibleLeadsFilter(db.prepare('SELECT * FROM leads WHERE lower(trim(state)) = lower(trim(?))').all(state), user);
 }
 // Team members shown as "Sales Engineers": a Sales Manager's team (any state); otherwise active SEs of the state,

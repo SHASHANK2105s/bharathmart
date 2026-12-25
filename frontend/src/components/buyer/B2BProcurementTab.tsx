@@ -160,6 +160,18 @@ export default function B2BProcurementTab() {
     }
   }
 
+  async function confirmPoGrn(poId: string, invoiceNumber?: string) {
+    try {
+      await api.post(`/commerce/b2b/purchase-orders/${poId}/reconcile-invoice`, {
+        invoiceNumber: invoiceNumber || `GRN-${Date.now().toString(36).toUpperCase()}`,
+      });
+      setMsg("Goods Receipt (GRN) confirmed & invoice reconciled.");
+      loadAll();
+    } catch (e: any) {
+      setErr(e?.response?.data?.error || "Could not confirm GRN receipt.");
+    }
+  }
+
   async function downloadPoPdf(id: string, poNumber: string) {
     try {
       const res = await api.get(`/procurement/purchase-orders/${id}/pdf`, { responseType: "blob" });
@@ -355,8 +367,13 @@ export default function B2BProcurementTab() {
               <div>
                 <p className="font-bold text-sm">{po.poNumber} · {po.seller?.companyName}</p>
                 <p className="text-gray-500">
-                  Status: <strong>{po.status}</strong> · Total: ₹{Number(po.totalAmountInr || 0).toLocaleString("en-IN")} (incl. GST ₹{Number(po.gstAmountInr || 0).toLocaleString("en-IN")})
+                  Status: <strong>{po.status}</strong> · Supplier: <strong>{po.supplierStatus || "PENDING"}</strong> · Total: ₹{Number(po.totalAmountInr || 0).toLocaleString("en-IN")} (incl. GST ₹{Number(po.gstAmountInr || 0).toLocaleString("en-IN")})
                 </p>
+                {Array.isArray(po.approvalSteps) && po.approvalSteps.length > 0 && (
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Approval Chain: {po.approvalSteps.map((s: any) => `L${s.level} (${s.requiredRole}: ${s.status})`).join(" → ")}
+                  </p>
+                )}
                 <p className="text-gray-400 mt-1">Deliver to: {po.shippingAddress}</p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -371,6 +388,14 @@ export default function B2BProcurementTab() {
                 )}
                 {canApprovePo && po.status === "APPROVED" && (
                   <button type="button" onClick={() => issuePo(po.id)} className="btn-primary text-xs">Issue to Supplier</button>
+                )}
+                {(po.status === "PARTIALLY_FULFILLED" || po.status === "ISSUED" || po.supplierStatus === "ACCEPTED") && !po.invoiceReconciled && (
+                  <button type="button" onClick={() => confirmPoGrn(po.id, po.poNumber)} className="btn-secondary text-xs text-emerald-700">
+                    Confirm GRN &amp; Reconcile Invoice
+                  </button>
+                )}
+                {po.invoiceReconciled && (
+                  <span className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 font-bold">✓ GRN &amp; Invoice Reconciled</span>
                 )}
               </div>
             </div>

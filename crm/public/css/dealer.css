@@ -12,6 +12,13 @@ body.dlr-nav #dlrRail { display: flex !important; }
   body.dlr-nav .slds-rail-brand, body.dlr-nav .slds-rail-bottom { display: none !important; }
   body.dlr-nav #navList { display: flex !important; flex-direction: row !important; align-items: stretch; justify-content: space-around; width: 100%; height: 56px; padding: 0; gap: 0; }
   body.dlr-nav #navList .nav-item, body.dlr-nav #dlrRail { flex: 1 1 0; min-width: 64px; height: 56px; padding: 6px 2px; border-left: 0; font-size: 10px; }
+  /* 23 Dec 2026 (Antigravity NEW-DEF-03/04): the bottom bar already scrolls sideways; a fade on the right shows that more
+     sections follow, until its end. The header chip shows only the initials. */
+  body.dlr-nav #shdNav { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); scroll-snap-type: x proximity; }
+  body.dlr-nav #shdNav.dlr-nav-end { -webkit-mask-image: none; mask-image: none; }
+  body.dlr-nav #shdNav .shd-nav-item { scroll-snap-align: start; }
+  body.dlr-nav .se-header-user-meta { display: none !important; }
+  body.dlr-nav .se-header-user-chip { padding: 2px !important; gap: 0 !important; }
 }
 /* Employee-only controls (presence status, action queue) do not apply to dealer logins. */
 body.dlr-nav #sldsPresencePillWrap, body.dlr-nav #sldsLiveStatusIndicator, body.dlr-nav #sldsUtilTodo { display: none !important; }
@@ -152,9 +159,13 @@ body.dlr-nav #sldsActiveBreakPill, body.dlr-nav #headerDialerBtn, body.dlr-nav #
 .dlr2 .dlr-kv dt { color: var(--d-muted); } .dlr2 .dlr-kv dd { margin: 0; }
 .dlr2 .dlr-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 
+/* hidden fields stay hidden (label.dlr-f sets display), locked fields look locked */
+.dlr2 [hidden] { display: none !important; }
+.dlr2 input:disabled, .dlr2 select:disabled, .dlr2 textarea:disabled { background: #eef1f5; color: #5b6475; cursor: not-allowed; }
+
 /* timeline (enquiry and order pages) */
 .dlr2 .dlr-timeline { list-style: none; display: flex; flex-wrap: wrap; gap: 0; padding: 0; margin: 14px 0 18px; }
-.dlr2 .dlr-timeline li { position: relative; flex: 1 1 120px; min-width: 110px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; font-size: 12.5px; color: var(--d-muted); padding: 0 4px; background: none; border-radius: 0; }
+.dlr2 .dlr-timeline li { position: relative; flex: 1 1 100px; min-width: 96px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; font-size: 12.5px; color: var(--d-muted); padding: 0 4px; background: none; border-radius: 0; }
 .dlr2 .dlr-timeline li::before { content: ''; position: absolute; top: 11px; left: -50%; width: 100%; height: 2px; background: #d7deea; z-index: 0; }
 .dlr2 .dlr-timeline li:first-child::before { display: none; }
 .dlr2 .dlr-timeline li.done::before { background: #16a34a; }
@@ -180,7 +191,7 @@ body.dlr-nav #sldsActiveBreakPill, body.dlr-nav #headerDialerBtn, body.dlr-nav #
 body.dlr-nav #shdNav .dlr-nav-n { margin-left: auto; min-width: 20px; height: 20px; border-radius: 10px; background: #e11d48; color: #fff; font-size: 11px; font-weight: 700; display: inline-grid; place-items: center; padding: 0 5px; }
 
 @media (max-width: 1280px) { .dlr2 .dlr-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .dlr2 .dlr-quick { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dlr2 .dlr-dash-3 { grid-template-columns: 1fr 1fr; } }
-@media (max-width: 900px) { .dlr2 .dlr-dash-row, .dlr2 .dlr-dash-3, .dlr2 .dlr-grid, .dlr2 .dlr-grid2, .dlr2 .dlr-grid3 { grid-template-columns: 1fr; } .dlr2 .dlr-kpis, .dlr2 .dlr-kpis-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 900px) { .dlr2 .dlr-kpis > :last-child:nth-child(odd) { grid-column: 1 / -1; } .dlr2 .dlr-dash-row > *, .dlr2 .dlr-dash-3 > * { min-width: 0; } .dlr2 .dlr-dash-row, .dlr2 .dlr-dash-3, .dlr2 .dlr-grid, .dlr2 .dlr-grid2, .dlr2 .dlr-grid3 { grid-template-columns: 1fr; } .dlr2 .dlr-kpis, .dlr2 .dlr-kpis-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* Dealer menu labels are shown in full (two lines when needed), never cut off. */
 body.dlr-nav #shdNav [data-shd-view] span:not(.dlr-nav-n) { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.2; }
 /* Catalogue pictures (12 Dec 2026): shown only when the product master has a real photo. */
@@ -197,3 +208,7 @@ body.dlr-nav #shdNav [data-shd-view] span:not(.dlr-nav-n) { white-space: normal;
 .dlr2 .dlr-inline-form input { flex: 1 1 260px; min-width: 0; height: 38px; padding: 0 12px; border: 1px solid var(--d-line, #d8dee8); border-radius: 8px; font: inherit; }
 .dlr2 .dlr-check { display: flex; gap: 8px; align-items: center; font-weight: 400; }
 .dlr2 .dlr-check input { width: auto; height: auto; }
+/* 23 Dec 2026 (dealer brief E): who handles the enquiry, on the enquiry detail */
+.dlr2 .dlr-eng { display: flex; gap: 12px; align-items: flex-start; background: #fff; border: 1px solid var(--d-line); border-left: 4px solid var(--d-navy); border-radius: 10px; padding: 12px 14px; margin: 8px 0 14px; }
+.dlr2 .dlr-eng b { color: var(--d-navy); }
+.dlr2 .dlr-eng .dlr-line { margin-top: 4px; }

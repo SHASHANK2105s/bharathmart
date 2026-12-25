@@ -5,7 +5,12 @@ import BharathMartLogo from "./BharathMartLogo";
 
 export default function Footer() {
   return (
-    <footer className="relative bg-[#0B1220] text-slate-300 mt-14 border-t border-slate-800 w-full min-w-full overflow-hidden">
+    <footer className="relative bg-gradient-to-br from-[#0B1220] via-[#10182C] to-[#0B1220] text-slate-300 mt-14 rounded-t-3xl border-t border-white/15 shadow-[0_-14px_44px_rgba(31,36,48,0.18)] w-full min-w-full overflow-hidden">
+      {/* Subtle Tricolour Crest Accent Line */}
+      <div
+        className="h-1 w-full bg-gradient-to-r from-[#FF9933] via-white to-[#138808]"
+        aria-hidden="true"
+      />
       {/* Institutional Commerce Assurance Bar */}
       <div className="border-b border-slate-800/90 bg-[#0F172A]/80">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
@@ -185,7 +190,7 @@ export default function Footer() {
             © {new Date().getFullYear()} <strong className="text-white">BharathMart</strong> • Powered by Technopac SP Automation. All rights reserved.
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-orange-400 font-semibold">India Manufactures • Bharat Connects</span>
+            <span className="text-[#FF9933] font-semibold">India Manufactures • BharathMart Connects</span>
           </div>
         </div>
       </div>

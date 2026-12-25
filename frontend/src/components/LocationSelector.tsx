@@ -79,21 +79,20 @@ export default function LocationSelector() {
   return (
     <div className="relative shrink-0">
       <button
+        type="button"
         onClick={() => setOpen((o) => !o)}
-        className="hidden md:flex items-center gap-1.5 text-xs font-medium text-slate-100 hover:text-white px-2 py-1.5 rounded-lg hover:bg-white/10 transition"
+        className="hidden md:inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-100 hover:text-white px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/15 border border-white/15 transition whitespace-nowrap"
       >
-        <MapPin size={15} className="text-[#F97316] shrink-0" />
-        <span className="flex flex-col items-start leading-tight text-left">
-          <span className="text-[10px] text-slate-400 font-normal">{t("nav.delivering_to")}</span>
-          <span className="max-w-[6rem] truncate font-semibold text-white">{city}</span>
-        </span>
-        <ChevronDown size={13} className="text-slate-300" />
+        <MapPin size={12} className="text-[#FF9933] shrink-0" />
+        <span className="text-slate-300 font-normal">{t("nav.delivering_to")}:</span>
+        <span className="max-w-[6.5rem] truncate font-semibold text-white">{city}</span>
+        <ChevronDown size={12} className="text-slate-300 shrink-0" />
       </button>
 
       {open && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute z-50 mt-2 w-64 card p-3 bg-white dark:bg-dark-surface2 shadow-glass-lg">
+          <div className="absolute left-0 z-50 mt-2 w-64 card p-3 bg-white dark:bg-dark-surface2 text-slate-900 dark:text-slate-100 shadow-glass-lg">
             <input
               autoFocus
               value={query}

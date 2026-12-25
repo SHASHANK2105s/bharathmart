@@ -31,6 +31,15 @@ async function json(method, route, body, userId) {
   let data = null; try { data = await res.json(); } catch (_) {}
   return { status: res.status, body: data };
 }
+let otpStub; const otpDeliveries = [];
+const pickCode = (sent, tail) => (sent.filter((x) => x.to.endsWith(tail) && /^\d{6}$/.test(String(x.code || ''))).pop() || {}).code;
+async function visitCodes(visitId, phase, userId) {
+  const before = otpDeliveries.length;
+  const r = await json('POST', `/api/hrms/visits/${visitId}/otp`, { phase }, userId);
+  if (r.status !== 200) throw new Error(`visit code request ${r.status} ${JSON.stringify(r.body)}`);
+  const sent = otpDeliveries.slice(before);
+  return { otp_challenge_id: r.body.challenge_id, customer_otp: pickCode(sent, '9876504001'), engineer_otp: pickCode(sent, '9876500002') };
+}
 async function multipart(route, fields, file, userId) {
   const form = new FormData();
   Object.entries(fields || {}).forEach(([k, v]) => form.append(k, String(v)));
@@ -68,10 +77,23 @@ async function run() {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   db.prepare(`INSERT INTO leads (id,name,company,phone,state,branch,source,product,status,owner_id,created_at)
     VALUES ('ENQ-VPH-1','Photo Customer','Photo Foods','9876504001','Karnataka','Karnataka','Website','Packing Machine','assigned',?,?)`).run(se, Date.now());
+  // 1 Dec 2026 rule: a Sales Engineer books a field visit only after recording the customer's technical requirement.
+  db.prepare("INSERT INTO technical_data (lead_id, product_sample_details, capacity_requirement, status, created_at, updated_at) VALUES ('ENQ-VPH-1', '500 g pouches of spices', '25 packs per minute', 'submitted', ?, ?)").run(Date.now(), Date.now());
   // Let this process finish its staged migrations before the server opens the same database;
   // otherwise both run them at once and one hits "database is locked".
   if (db.stageMigrationsPromise) await db.stageMigrationsPromise;
-  server = await tb.startTestServer({ env: { SMTP_HOST: '', WA_ACCESS_TOKEN: '' } });
+  // Arrival and departure codes (Batch 1 owner rule, 11 Dec 2026) go by WhatsApp to the customer and the engineer. A local
+  // stub stands in for the WhatsApp API so the test reads the delivered codes; nothing leaves the machine.
+  db.prepare("UPDATE users SET business_mobile_number = '9876500002' WHERE id = ?").run(se);
+  await new Promise((resolve) => { otpStub = require('http').createServer((req, res) => {
+    let raw = ''; req.on('data', (b) => { raw += b; }); req.on('end', () => {
+      let m = {}; try { m = JSON.parse(raw || '{}'); } catch (_) {}
+      otpDeliveries.push({ to: String(m.to || ''), code: m.template?.components?.find((x) => x.type === 'body')?.parameters?.[0]?.text });
+      res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ messages: [{ id: `wamid.photo.${otpDeliveries.length}` }] }));
+    });
+  }).listen(0, '127.0.0.1', resolve); });
+  server = await tb.startTestServer({ env: { SMTP_HOST: '', WA_ACCESS_TOKEN: 'isolated-test-token', WA_PHONE_NUMBER_ID: 'TEST-PHONE-ID',
+    WA_TEMPLATE_VISIT_OTP: 'technopac_visit_otp_test', WA_TEMPLATE_LANG: 'en', WA_API_BASE: `http://127.0.0.1:${otpStub.address().port}` } });
 
   const created = await json('POST', '/api/hrms/visits', { lead_id: 'ENQ-VPH-1', scheduled_date: today, purpose: 'Photo test visit' }, se);
   const vid = created.body && (created.body.id || (created.body.visit && created.body.visit.id));
@@ -82,11 +104,12 @@ async function run() {
   check('non-image upload rejected (400), visit not started', badType.status === 400 && visit(vid).status !== 'in_progress', `status=${badType.status} visit=${visit(vid).status}`);
   const big = await multipart(`/api/hrms/visits/${vid}/start`, { gps_lat: 12.97, gps_lng: 77.59 }, { buf: Buffer.alloc(5 * 1024 * 1024 + 10, 1), type: 'image/png', name: 'big.png' }, se);
   check('photo over 5 MB rejected (400)', big.status === 400, `status=${big.status}`);
-  const start = await multipart(`/api/hrms/visits/${vid}/start`, { gps_lat: 12.97, gps_lng: 77.59, photo_path: '../../server.js' }, { buf: PNG, type: 'image/png', name: 'site.png' }, se);
+  const arrival = await visitCodes(vid, 'check_in', se);
+  const start = await multipart(`/api/hrms/visits/${vid}/start`, { gps_lat: 12.97, gps_lng: 77.59, photo_path: '../../server.js', ...arrival }, { buf: PNG, type: 'image/png', name: 'site.png' }, se);
   const v1 = visit(vid);
   check('start with a photo: stored under a server-generated name, client photo_path ignored',
     start.status === 200 && v1.status === 'in_progress' && /^start-\d+-[a-f0-9]{12}\.png$/.test(v1.photo_path || '') && !String(v1.photo_path).includes('..'),
-    `status=${start.status} photo_path=${v1.photo_path}`);
+    `status=${start.status} photo_path=${v1.photo_path} ${(start.body && start.body.error) || ""}`);
   const ownStart = await getPhoto(vid, 'start', se);
   check('owner can view the start photo (same bytes)', ownStart.status === 200 && ownStart.buf.equals(PNG), `status=${ownStart.status} bytes=${ownStart.buf.length}`);
 
@@ -135,7 +158,12 @@ async function run() {
   const { root } = await cdp('DOM.getDocument', { depth: -1 });
   const { nodeId } = await cdp('DOM.querySelector', { nodeId: root.nodeId, selector: '#se_vis_end_photo' });
   await cdp('DOM.setFileInputFiles', { files: [photoFile], nodeId });
+  const sentBefore = otpDeliveries.length;
   await evaluate(`(() => { document.getElementById('se_vis_end_notes').value = 'Site inspected; photo attached'; submitSeEndVisit(); })()`);
+  // The departure codes window: the engineer types the two codes that arrived by WhatsApp.
+  await waitFor(() => evaluate(`!!document.getElementById('seVisitCustomerOtp')?.offsetParent`), 'departure codes window', 20000);
+  const sentOut = await waitFor(() => { const x = otpDeliveries.slice(sentBefore); return pickCode(x, '9876504001') && pickCode(x, '9876500002') ? x : null; }, 'departure codes', 15000);
+  await evaluate(`(() => { const c = document.getElementById('seVisitCustomerOtp'), e = document.getElementById('seVisitEngineerOtp'); c.value = ${JSON.stringify(pickCode(sentOut, '9876504001'))}; e.value = ${JSON.stringify(pickCode(sentOut, '9876500002'))}; [c, e].forEach((x) => x.dispatchEvent(new Event('input', { bubbles: true }))); confirmSeVisitOtp(); return true; })()`);
   await waitFor(() => visit(vid).status === 'completed', 'visit completed', 20000);
   const done = visit(vid);
   const completion = await getPhoto(vid, 'completion', se);
@@ -161,6 +189,7 @@ async function run() {
 run().catch((err) => check('harness execution', false, err.stack || err.message)).finally(async () => {
   try { ws?.close(); } catch (_) {}
   try { chrome?.kill(); } catch (_) {}
+  try { otpStub?.close(); } catch (_) {}
   if (server) await tb.stopChild(server.child);
   if (db.stageMigrationsPromise) await db.stageMigrationsPromise;
   try { db.close(); } catch (_) {}

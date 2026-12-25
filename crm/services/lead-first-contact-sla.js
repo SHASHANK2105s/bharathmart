@@ -24,6 +24,13 @@ const DEFAULT = Object.freeze({
   escalate_on_overdue: true,
   recipient_tiers: ['state_head','sales_manager','sales_head','sales_director'],
   calendar: 'elapsed_time',
+  // 18 Dec 2026 (owner): repeated wrong-number reports cannot stop the first-contact clock for ever. Each assignment gets
+  // at most this many pauses; a later wrong-number report still goes to Inside Sales, but the clock keeps running and the
+  // normal overdue escalation applies (audit: first_contact_pause_refused).
+  max_number_check_pauses: 2,
+  // 21 Dec 2026 (owner rule: do not reassign engineers solely because of inactivity; audit D5): an enquiry with no call by
+  // the deadline is NOT moved to another engineer unless the Super Admin switches this on. Managers get the suggestion.
+  auto_move_on_overdue: false,
 });
 const TIERS = new Set(['state_head','sales_manager','sales_head','sales_director','super_admin']);
 const LEVEL_KEYS = ['sales_manager', 'state_head', 'super_admin'];
@@ -71,6 +78,10 @@ function ensureSchema() {
   add('lead_first_contact_sla_cycles', 'next_escalation_at', 'INTEGER');
   add('lead_first_contact_sla_cycles', 'last_reminder_at', 'INTEGER');
   add('lead_first_contact_sla_cycles', 'last_reminder_by', 'TEXT');
+  // 18 Dec 2026 (owner decision D4): the clock stands still while Inside Sales verifies a wrong number.
+  add('lead_first_contact_sla_cycles', 'paused_at', 'INTEGER');
+  add('lead_first_contact_sla_cycles', 'pause_refused_at', 'INTEGER');
+  add('lead_first_contact_sla_cycles', 'pauses', 'TEXT'); // finished pauses: [[from, to], ...]
   add('lead_first_contact_sla_events', 'actor_id', 'INTEGER');
   add('lead_first_contact_sla_events', 'reason', 'TEXT');
   add('lead_first_contact_sla_events', 'retry_count', 'INTEGER NOT NULL DEFAULT 0');
@@ -123,9 +134,11 @@ const UNANSWERED = new Set(['rnr', 'switched_off', 'not_reachable', 'busy_callba
 function validContactAt(lead) {
   if (!lead) return null;
   if (Number(lead.first_valid_contact_at)) return Number(lead.first_valid_contact_at);
-  if (Number(lead.first_contacted_at) && !UNANSWERED.has(String(lead.disposition || ''))) return Number(lead.first_contacted_at);
+  // 18 Dec 2026 (D4): a verified number has no call outcome yet, and its earlier attempts were not a contact.
+  const checkedNumber = Number(lead.first_contacted_at) && !lead.disposition && db.prepare("SELECT 1 FROM lead_actions WHERE lead_id=? AND disposition='wrong_number' LIMIT 1").get(lead.id);
+  if (Number(lead.first_contacted_at) && !checkedNumber && !UNANSWERED.has(String(lead.disposition || ''))) return Number(lead.first_contacted_at);
   if (Number(lead.first_contacted_at)) {
-    try { const r = db.prepare("SELECT MIN(created_at) t FROM lead_activity_events WHERE lead_id=? AND event_type='customer_responded'").get(lead.id); if (r && r.t) return Number(r.t); } catch (_) { /* no table */ }
+    try { const r = db.prepare("SELECT MIN(created_at) t FROM lead_activity_events WHERE lead_id=? AND event_type='customer_responded' AND COALESCE(metadata,'') NOT LIKE '%\"disposition\":\"wrong_number\"%'").get(lead.id); if (r && r.t) return Number(r.t); } catch (_) { /* no table */ }
   }
   return null;
 }
@@ -165,18 +178,25 @@ function getConfig() {
   const tiers=Array.isArray(c.recipient_tiers)?[...new Set(c.recipient_tiers.filter(t=>TIERS.has(t)))]:[];
   const ladder = normLadder(c.escalation, raw && raw.escalation ? null : tiers);
   const wh = ladder.working_hours.enabled;
-  return {...c,enabled:c.enabled===true,deadline_hours:deadlineHours,escalate_on_overdue:c.escalate_on_overdue!==false,reminder_minutes_before_deadline:reminders,recipient_tiers:tiers,
+  const maxPauses=Number.isInteger(Number(c.max_number_check_pauses))&&Number(c.max_number_check_pauses)>=0&&Number(c.max_number_check_pauses)<=10?Number(c.max_number_check_pauses):DEFAULT.max_number_check_pauses;
+  // 23 Dec 2026 (owner, Inside Sales Batch C): automatic moving after the first-contact deadline was removed. An old saved
+  // 'true' is ignored: the enquiry always stays with its engineer (reminders, escalation and manager suggestions still run).
+  return {...c,max_number_check_pauses:maxPauses,auto_move_on_overdue:false,enabled:c.enabled===true,deadline_hours:deadlineHours,escalate_on_overdue:c.escalate_on_overdue!==false,reminder_minutes_before_deadline:reminders,recipient_tiers:tiers,
     escalation: ladder, calendar: wh ? 'working_hours' : 'elapsed_time', working_calendar_connected: wh};
 }
 function validateConfig(input) {
   if(!input||typeof input!=='object'||Array.isArray(input))return 'Submit SLA settings.';
   if(typeof input.enabled!=='boolean'||typeof input.escalate_on_overdue!=='boolean')return 'Enable and overdue escalation must be on or off.';
+  if(input.auto_move_on_overdue!==undefined&&typeof input.auto_move_on_overdue!=='boolean')return 'Automatic move after the deadline must be on or off.';
+  if(input.auto_move_on_overdue===true)return 'Automatic moving after the first-contact deadline has been removed. Managers get the overdue alert with a suggested engineer and reassign by hand with a reason.';
   const hours=input.deadline_hours;
   if(hours!==null&&hours!==undefined&&(!Number.isFinite(Number(hours))||Number(hours)<0.25||Number(hours)>720))return 'First-contact deadline must be 0.25 to 720 hours, or blank to use the existing source/product deadline.';
   if(!Array.isArray(input.reminder_minutes_before_deadline)||input.reminder_minutes_before_deadline.length>8)return 'Choose up to eight reminder intervals.';
   const reminders=[...new Set(input.reminder_minutes_before_deadline.map(Number))].sort((a,b)=>b-a);
   if(reminders.some(n=>!Number.isInteger(n)||n<1||n>43200))return 'Reminder intervals must be whole minutes from 1 to 43200.';
   if(hours!=null&&reminders.some(n=>n>=Number(hours)*60))return 'Each reminder must happen before the first-contact deadline.';
+  const mp=input.max_number_check_pauses;
+  if(mp!==undefined&&mp!==null&&mp!==''&&!(Number.isInteger(Number(mp))&&Number(mp)>=0&&Number(mp)<=10))return 'Wrong-number pauses per assignment must be a whole number from 0 to 10.';
   if(input.recipient_tiers!==undefined&&(!Array.isArray(input.recipient_tiers)||input.recipient_tiers.some(t=>!TIERS.has(t))))return 'One or more escalation recipient roles are not supported.';
   const e = input.escalation;
   if (e !== undefined) {
@@ -213,7 +233,9 @@ function saveConfig(input,actorId,reason) {
   const old=getConfig();const now=Date.now();
   const config={enabled:input.enabled,deadline_hours:input.deadline_hours==null||input.deadline_hours===''?null:Number(input.deadline_hours),
     reminder_minutes_before_deadline:[...new Set(input.reminder_minutes_before_deadline.map(Number))].sort((a,b)=>b-a),
-    escalate_on_overdue:input.escalate_on_overdue,recipient_tiers:[...new Set(input.recipient_tiers||old.recipient_tiers)],calendar:'elapsed_time'};
+    escalate_on_overdue:input.escalate_on_overdue,recipient_tiers:[...new Set(input.recipient_tiers||old.recipient_tiers)],calendar:'elapsed_time',
+    auto_move_on_overdue:false,
+    max_number_check_pauses:input.max_number_check_pauses===undefined||input.max_number_check_pauses===null||input.max_number_check_pauses===''?old.max_number_check_pauses:Number(input.max_number_check_pauses)};
   let storedLadder = null; try { const r = db.prepare("SELECT value FROM app_settings WHERE key='lead_first_contact_sla_config'").get(); storedLadder = r ? JSON.parse(r.value).escalation || null : null; } catch (_) { /* none */ }
   if (input.escalation) config.escalation = normLadder({ ...old.escalation, ...input.escalation }, null);
   else if (storedLadder) config.escalation = old.escalation;
@@ -262,6 +284,81 @@ function deadlineFor(lead,cfg=getConfig()) {
   if (cfg.escalation.working_hours.enabled) return addWorking(assignedAt, (hours != null ? hours : Number(lead.sla_hours || 4)) * 60, cfg);
   if(hours!=null)return assignedAt+hours*3600000;
   return Number(lead.sla_deadline)||(assignedAt+Number(lead.sla_hours||4)*3600000);
+}
+
+/* ------------------------------------------------------------------ pause while the number is verified (D4, 18 Dec 2026) */
+// A Sales Engineer cannot call a wrong number, so the first-contact clock stands still from the moment the number is
+// marked wrong until Inside Sales confirms or corrects it. On resume the deadline moves later by exactly the time spent
+// waiting: the engineer gets the remaining time back, never a fresh deadline. A deadline that was already missed stays
+// missed (status, breached_at and the escalation level are untouched) and is overdue by the same amount as before.
+const isPaused = (cycle) => !!(cycle && Number(cycle.paused_at) > 0);
+const numberHeld = (lead) => !!lead && lead.disposition === 'wrong_number';
+/** True when this assignment has used all its number-check pauses (Super Admin setting max_number_check_pauses). */
+function pauseLimitReached(cycle) { return !!cycle && !isPaused(cycle) && pausesOf(cycle).length >= getConfig().max_number_check_pauses; }
+function pausesOf(cycle) { try { const p = JSON.parse((cycle && cycle.pauses) || '[]'); return Array.isArray(p) ? p : []; } catch (_) { return []; } }
+/** Time of finished pauses that fall after `since` (the waits between escalation levels do not run during a pause). */
+function pausedAfter(cycle, since) { return pausesOf(cycle).reduce((t, [a, b]) => t + Math.max(0, Number(b) - Math.max(Number(a), Number(since) || 0)), 0); }
+function shiftDeadline(deadline, from, to, cfg) {
+  if (!cfg.escalation.working_hours.enabled || deadline <= from) return deadline + Math.max(0, to - from);
+  // Working hours: give back the working minutes that were left when the clock stopped.
+  let lo = 0; let hi = Math.ceil((deadline - from) / 60000) + 1;
+  while (lo < hi) { const mid = Math.floor((lo + hi) / 2); if (addWorking(from, mid, cfg) >= deadline) hi = mid; else lo = mid + 1; }
+  return addWorking(to, lo, cfg);
+}
+function cycleOf(lead) {
+  return lead && lead.owner_id ? db.prepare('SELECT * FROM lead_first_contact_sla_cycles WHERE lead_id=? AND owner_id=? AND assigned_at=?').get(lead.id, lead.owner_id, Number(lead.assigned_at) || 0) : null;
+}
+/** Stops the clock. Returns { paused, remaining_ms, overdue } or null when there is no running first-contact deadline. */
+function pauseForNumberCheck(leadId, actorId = null, at = Date.now()) {
+  ensureSchema();
+  const lead = db.prepare('SELECT * FROM leads WHERE id=?').get(String(leadId));
+  if (!lead || !lead.owner_id || !lead.assigned_at || Number(lead.first_valid_contact_at)) return null;
+  let cycle = cycleOf(lead);
+  if (!cycle) { startAssignmentCycle(lead.id, lead.owner_id, at); cycle = cycleOf(lead); }
+  if (!cycle || isPaused(cycle) || !['active', 'overdue'].includes(cycle.status)) return null;
+  if (pauseLimitReached(cycle)) {
+    if (!Number(cycle.pause_refused_at)) {
+      db.prepare('UPDATE lead_first_contact_sla_cycles SET pause_refused_at=?, updated_at=? WHERE id=?').run(Number(at), Date.now(), cycle.id);
+      try { require('../routes/audit-log').audit(actorId, 'first_contact_pause_refused', 'lead', lead.id, { cycle_id: cycle.id, reason: 'Wrong number reported again after the pause limit: the first-contact clock keeps running', pauses: pausesOf(cycle).length, limit: getConfig().max_number_check_pauses, deadline_at: Number(cycle.deadline_at), owner_id: cycle.owner_id }); } catch (_) { /* never block */ }
+    }
+    return { paused: false, limit_reached: true, remaining_ms: Math.max(0, Number(cycle.deadline_at) - Number(at)), overdue: Number(cycle.deadline_at) < Number(at) };
+  }
+  const from = Math.max(Number(at), Number(cycle.assigned_at));
+  db.prepare('UPDATE lead_first_contact_sla_cycles SET paused_at=?, updated_at=? WHERE id=?').run(from, Date.now(), cycle.id);
+  const remaining = Number(cycle.deadline_at) - from;
+  try { require('../routes/audit-log').audit(actorId, 'first_contact_sla_paused', 'lead', lead.id, { cycle_id: cycle.id, reason: 'Wrong number: waiting for Inside Sales', deadline_at: Number(cycle.deadline_at), remaining_ms: Math.max(0, remaining), already_overdue: remaining < 0, owner_id: cycle.owner_id }); } catch (_) { /* never block */ }
+  return { paused: true, remaining_ms: Math.max(0, remaining), overdue: remaining < 0 };
+}
+/** Starts the clock again with the time that was left. The owner, the violation and the escalation level are not changed. */
+function resumeAfterNumberCheck(leadId, actorId = null, at = Date.now()) {
+  ensureSchema();
+  const lead = db.prepare('SELECT * FROM leads WHERE id=?').get(String(leadId));
+  const cycle = cycleOf(lead);
+  if (!isPaused(cycle)) return null;
+  const cfg = getConfig();
+  const from = Number(cycle.paused_at); const to = Math.max(Number(at), from);
+  const before = Number(cycle.deadline_at); const after = shiftDeadline(before, from, to, cfg);
+  db.prepare('UPDATE lead_first_contact_sla_cycles SET paused_at=NULL, pauses=?, deadline_at=?, next_escalation_at=CASE WHEN next_escalation_at IS NULL THEN NULL ELSE next_escalation_at+? END, updated_at=? WHERE id=?')
+    .run(JSON.stringify([...pausesOf(cycle), [from, to]]), after, to - from, Date.now(), cycle.id);
+  if (Number(lead.sla_deadline)) db.prepare('UPDATE leads SET sla_deadline=? WHERE id=?').run(Number(lead.sla_deadline) === before ? after : Number(lead.sla_deadline) + (after - before), lead.id);
+  const overdue = before < from;
+  try { require('../routes/audit-log').audit(actorId, 'first_contact_sla_resumed', 'lead', lead.id, { cycle_id: cycle.id, paused_ms: to - from, previous_deadline_at: before, deadline_at: after, remaining_ms: overdue ? 0 : Math.max(0, before - from), still_overdue: overdue, owner_id: cycle.owner_id }); } catch (_) { /* never block */ }
+  return { resumed: true, deadline_at: after, remaining_ms: overdue ? 0 : Math.max(0, before - from), overdue };
+}
+/** Deadline that counts now for the automatic hand-over: never while paused, later by the pauses after it. */
+function effectiveDeadline(lead, cfg = getConfig()) {
+  if (numberHeld(lead)) return Infinity;
+  ensureSchema();
+  const cycle = cycleOf(lead);
+  if (isPaused(cycle)) return Infinity;
+  return cycle && pausesOf(cycle).length ? Number(cycle.deadline_at) : deadlineFor(lead, cfg);
+}
+/** True when the deadline was missed before the number check: the enquiry goes back to the same engineer, so the
+ *  automatic hand-over to someone else is not applied after the verification (managers already have the escalation). */
+function overdueBeforeNumberCheck(lead) {
+  ensureSchema();
+  const cycle = cycleOf(lead); const p = pausesOf(cycle);
+  return !!(p.length && Number(cycle.deadline_at) - pausedAfter(cycle, 0) < Number(p[0][0]));
 }
 
 /* ------------------------------------------------------------------ recipients */
@@ -330,7 +427,7 @@ function advanceLadder(cycle, lead, cfg, now, { manual = null } = {}) {
   let skipped = false;
   for (let i = step + 1; i < levels.length; i += 1) {
     const lv = levels[i];
-    const dueAt = skipped ? now : addWorking(lastAt, lv.wait_minutes, cfg);
+    const dueAt = skipped ? now : addWorking(lastAt, lv.wait_minutes, cfg) + pausedAfter(cycle, lastAt);
     if (!manual && (now < dueAt || !isWorkingTime(now, cfg))) {
       db.prepare('UPDATE lead_first_contact_sla_cycles SET next_escalation_at=?, updated_at=? WHERE id=?').run(dueAt, now, cycle.id);
       return fired;
@@ -393,7 +490,7 @@ function runSweep(now=Date.now()) {
   const find=(leadId,ownerId,assignedAt)=>findStmt.get(leadId,ownerId,assignedAt);
   for(const lead of leads) {
     const assignedAt=Number(lead.assigned_at);if(!assignedAt)continue;
-    const contactAt = validContactAt(lead);
+    const contactAt = numberHeld(lead) ? (Number(lead.first_valid_contact_at) || null) : validContactAt(lead);
     if(contactAt&&contactAt<assignedAt)continue;
     const deadline=deadlineFor(lead,cfg);
     let cycle=find(lead.id,lead.owner_id,assignedAt);
@@ -407,6 +504,14 @@ function runSweep(now=Date.now()) {
       if(cycle.status==='active'||cycle.status==='overdue') {db.prepare('UPDATE lead_first_contact_sla_cycles SET status=?,first_contact_at=?,next_escalation_at=NULL,updated_at=? WHERE id=?').run(status,contactAt,now,cycle.id);result.resolved++;closeOverdueTasks(lead.id,'completed','Valid customer contact recorded');}
       continue;
     }
+    // D4: nothing becomes overdue, is reminded or is escalated while Inside Sales verifies the number.
+    // After the pause limit the number is still checked by Inside Sales, but the clock and the escalation go on.
+    if (numberHeld(lead) && !pauseLimitReached(cycle)) {
+      if (!isPaused(cycle)) pauseForNumberCheck(lead.id, null, Math.max(assignedAt, Number(lead.disposition_updated_at) || now));
+      closeOverdueTasks(lead.id, 'cancelled', 'Number with Inside Sales to verify');
+      result.paused = (result.paused || 0) + 1; continue;
+    }
+    if (isPaused(cycle)) { resumeAfterNumberCheck(lead.id, null, now); cycle = db.prepare('SELECT * FROM lead_first_contact_sla_cycles WHERE id=?').get(cycle.id); }
     if(now>Number(cycle.deadline_at)) {
       if(cycle.status!=='overdue') {
         // Flood guard: only deadlines missed after the ladder was introduced, or enquiries assigned within the day before.
@@ -470,6 +575,7 @@ function escalateManual(leadId, user, reason) {
   if (why.length < 10) return { status: 400, error: 'Give the reason for escalating (at least 10 characters).' };
   const { lead, cycle } = currentCycle(leadId);
   if (!lead) return { status: 404, error: 'Enquiry not found' };
+  if (cycle && isPaused(cycle)) return { status: 409, error: 'The first-contact deadline is paused: Inside Sales is verifying the phone number. Escalate the number check instead.' };
   if (!cycle || cycle.status !== 'overdue') return { status: 409, error: 'Only an enquiry whose first-contact deadline has passed can be escalated.' };
   const levels = enabledLevels(cfg);
   if (!levels.length) return { status: 409, error: 'No escalation level is switched on.' };
@@ -486,10 +592,13 @@ function escalateManual(leadId, user, reason) {
  *  count as contact); an enquiry without one keeps the older rule (no contact time and no call outcome, deadline passed). */
 function overdueRule(now = Date.now()) {
   let cycles = new Map();
-  try { ensureSchema(); db.prepare("SELECT lead_id, owner_id, assigned_at, status, deadline_at FROM lead_first_contact_sla_cycles WHERE status IN ('active','overdue','contacted_within','contacted_late')").all().forEach((c) => cycles.set(`${c.lead_id}|${c.owner_id}|${c.assigned_at}`, c)); } catch (_) { cycles = new Map(); }
+  try { ensureSchema(); db.prepare("SELECT lead_id, owner_id, assigned_at, status, deadline_at, paused_at, pause_refused_at FROM lead_first_contact_sla_cycles WHERE status IN ('active','overdue','contacted_within','contacted_late')").all().forEach((c) => cycles.set(`${c.lead_id}|${c.owner_id}|${c.assigned_at}`, c)); } catch (_) { cycles = new Map(); }
   return (l) => {
     if (!l || ['won', 'lost'].includes(String(l.status || '').toLowerCase())) return false;
     const c = l.owner_id ? cycles.get(`${l.id}|${l.owner_id}|${Number(l.assigned_at) || 0}`) : null;
+    // D4: listed under "Number to verify" with its own deadline while the clock is paused; after the pause limit
+    // (pause_refused_at) the clock runs and an overdue enquiry counts as overdue like any other.
+    if (numberHeld(l) && !(c && Number(c.pause_refused_at) && !Number(c.paused_at))) return false;
     if (c) return c.status === 'overdue' || (c.status === 'active' && Number(c.deadline_at) < now && !validContactAt(l));
     return !l.first_contacted_at && !l.disposition && (Number(l.sla_breached) === 1 || (Number(l.sla_deadline) > 0 && Number(l.sla_deadline) < now));
   };
@@ -516,7 +625,8 @@ function facts(leadIds, now = Date.now()) {
     const final = c.status === 'overdue' && levels.length > 0 && (idx >= 0 ? idx : step) >= levels.length - 1;
     out.set(id, {
       cycle_id: c.id, status: c.status, assigned_at: Number(c.assigned_at), deadline_at: Number(c.deadline_at),
-      overdue_ms: c.status === 'overdue' ? Math.max(0, now - Number(c.deadline_at)) : 0,
+      paused: isPaused(c), paused_at: Number(c.paused_at) || null, pauses_used: pausesOf(c).length, pause_limit_reached: !!Number(c.pause_refused_at) && !isPaused(c), remaining_ms: c.status === 'active' ? Math.max(0, Number(c.deadline_at) - (isPaused(c) ? Number(c.paused_at) : now)) : 0,
+      overdue_ms: c.status === 'overdue' ? Math.max(0, (isPaused(c) ? Number(c.paused_at) : now) - Number(c.deadline_at)) : 0,
       last_reminder_at: Number(c.last_reminder_at) || null, last_reminder_by: c.last_reminder_by || null,
       level: c.escalation_level || null, level_label: cur ? cur.label : null, level_number: idx >= 0 ? idx + 1 : null,
       recipients: curRecipients, final, ladder: Number(c.ladder) === 1,
@@ -572,5 +682,5 @@ function retryFailed(ids, actorId) {
   return { requested: rows.length, sent, failed };
 }
 
-module.exports={DEFAULT,DEFAULT_LADDER,LEVEL_KEYS,LEVEL_LABEL,MANUAL_TIERS,ensureSchema,getConfig,validateConfig,saveConfig,deadlineFor,startAssignmentCycle,runSweep,report,
-  markValidContact,overdueRule,isWorkingTime,addWorking,facts,remindManual,escalateManual,mayRemind,mayEscalate,failedNotices,retryFailed,ladderSince};
+module.exports={validContactAt,DEFAULT,DEFAULT_LADDER,LEVEL_KEYS,LEVEL_LABEL,MANUAL_TIERS,ensureSchema,getConfig,validateConfig,saveConfig,deadlineFor,startAssignmentCycle,runSweep,report,
+  markValidContact,pauseForNumberCheck,resumeAfterNumberCheck,effectiveDeadline,overdueBeforeNumberCheck,overdueRule,isWorkingTime,addWorking,facts,remindManual,escalateManual,mayRemind,mayEscalate,failedNotices,retryFailed,ladderSince};

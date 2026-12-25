@@ -62,6 +62,8 @@
       j.files ? badge(`${j.files} file${j.files > 1 ? 's' : ''}`, 'mute') : '',
       j.follow_up ? badge(`Follow-up ${day(j.follow_up.date)}`, 'info') : '',
       j.signed ? badge('Customer signed', 'ok') : '',
+      j.repeat && j.repeat.is_repeat ? badge(j.repeat.reopened ? `Reopened ${j.repeat.reopened}×` : `Repeat: ${j.repeat.earlier_90d} earlier in ${j.repeat.window_days || 90} days`, 'bad') : '',
+      j.resolution_mode === 'remote' ? badge('Fixed remotely', 'info') : '',
     ].join('');
     return `<article class="sed-job ${tone}" data-job="${esc(j.kind)}:${esc(j.id)}">
       <div class="sed-job-top">
@@ -112,6 +114,12 @@
       <div id="sedDiscountOffers">${st.discountError ? `<p class="sed-empty">${esc(st.discountError)}</p>` : rows || '<p class="sed-empty">No demo spare discount offers yet.</p>'}</div>
     </section>`;
   }
+  // 21 Dec 2026 (2.09): the engineer's own month.
+  function monthStrip(d) {
+    const p = d.performance; if (!p) return '';
+    const items = [['Tickets done', p.tickets_done], ['Maintenance visits', p.maintenance_visits_done], ['First-visit fixes', p.first_fix_rate == null ? '—' : `${p.first_fix_rate}%`], ['Fixed remotely', p.remote_fixes], ['Reopened', p.reopened], ['Customer rating', p.rating ? `${p.rating.average} / 5 (${p.rating.answers})` : '—']];
+    return `<div class="sed-note" aria-label="My month"><b>My month:</b> ${items.map(([l, v]) => `${esc(l)} <b>${esc(v)}</b>`).join(' · ')}</div>`;
+  }
   function render() {
     const root = $('sedRoot'); const d = st.data; if (!root) return;
     if (!d) { root.innerHTML = '<div class="sed-empty">Loading your jobs…</div>'; return; }
@@ -123,8 +131,11 @@
       <div class="sed-bar"><input type="search" id="sedSearch" placeholder="Search customer, ticket, machine or serial no." value="${esc(st.q)}" aria-label="Search jobs">
         <button type="button" class="btn btn-ghost btn-sm" id="sedDocs">📘 Manuals &amp; guides</button>
         <button type="button" class="btn btn-ghost btn-sm" id="sedRefresh">Refresh</button></div>
+      ${monthStrip(d)}
+      ${(d.callbacks || []).filter((x) => x.due <= d.today).length ? `<div class="sed-note"><b>Callbacks due:</b> ${(d.callbacks || []).filter((x) => x.due <= d.today).map((x) => `<button type="button" class="btn btn-ghost btn-sm" data-sed-sheet="${esc(x.job)}">${esc(x.entity_id)} · ${esc(day(x.due))}${x.overdue ? ' (late)' : ''}</button>`).join(' ')}</div>` : ''}
+      ${(d.spare_requests || []).some((r) => r.status === 'dispatched') ? `<div class="sed-note"><b>Spares on the way:</b> ${(d.spare_requests || []).filter((r) => r.status === 'dispatched').map((r) => `${esc(r.part_name || r.id)} × ${esc(r.qty)} <button type="button" class="btn btn-outline btn-sm" data-sed-recv="${esc(r.id)}">Received</button>`).join(' · ')}</div>` : ''}
       ${discountPanel()}
-      ${d.spare_requests && d.spare_requests.length && st.filter === 'parts' ? `<div class="sed-note">Open spare requests: ${d.spare_requests.map((r) => `${esc(r.part_name || r.id)} × ${esc(r.qty)} (${esc(r.status)})${r.service_complaint_id ? ` for ${esc(r.service_complaint_id)}` : ''}`).join(' · ')}</div>` : ''}
+      ${d.spare_requests && d.spare_requests.length && st.filter === 'parts' ? `<div class="sed-note">Open spare requests: ${d.spare_requests.map((r) => `${esc(r.part_name || r.id)} × ${esc(r.qty)} (${esc(r.status === 'dispatched' ? 'dispatched by Stores' : r.status)})${r.service_complaint_id ? ` for ${esc(r.service_complaint_id)}` : ''}`).join(' · ')}</div>` : ''}
       <div class="sed-list">${list.length ? list.map(jobCard).join('') : `<div class="sed-empty">${st.q ? 'No job matches your search.' : ({ pending: '✓ No pending jobs.', today: 'Nothing planned for today.', overdue: '✓ Nothing overdue.', parts: 'No job is waiting for parts.', closure: 'No report is waiting for closure.', done: 'No job completed this month yet.' }[st.filter])}</div>`}</div>`;
     root.querySelectorAll('[data-sed-filter]').forEach((b) => { b.onclick = () => { st.filter = b.dataset.sedFilter; render(); }; });
     const s = $('sedSearch'); s.oninput = () => { st.q = s.value; const pos = s.selectionStart; render(); const n = $('sedSearch'); n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) { /* ignore */ } };
@@ -133,6 +144,7 @@
     $('sedDiscountRefresh').onclick = () => load();
     root.querySelectorAll('[data-sed-next]').forEach((b) => { b.onclick = () => runNext(find(b.dataset.sedNext)); });
     root.querySelectorAll('[data-sed-sheet]').forEach((b) => { b.onclick = () => openSheet(find(b.dataset.sedSheet)); });
+    root.querySelectorAll('[data-sed-recv]').forEach((b) => { b.onclick = async () => { try { await api(`/service-jobs/spares/${encodeURIComponent(b.dataset.sedRecv)}/received`, { method: 'POST', body: {} }); if (typeof toast === 'function') toast('Receipt confirmed; Stores is told', 'ok'); load(); } catch (e) { if (typeof toast === 'function') toast(e.message, 'err'); } }; });
     root.querySelectorAll('[data-sed-discount]').forEach((b) => {
       b.onclick = () => { if (typeof window.openSpareDiscountRequest === 'function') window.openSpareDiscountRequest(b.dataset.sedDiscount); };
     });
@@ -203,6 +215,11 @@
         ${canEdit ? `<div class="sed-up"><select id="sedFileKind" aria-label="File type"><option value="photo">Site photo</option><option value="video">Video</option><option value="report">Service report (signed)</option><option value="other">Other</option></select><input type="file" id="sedFileIn" multiple accept="image/*,video/*,application/pdf" aria-label="Choose files"><button type="button" class="btn btn-ghost btn-sm" id="sedFileUp">Upload</button></div><p class="sub">Up to 6 files, 50 MB each (JPG/PNG, MP4/MOV, PDF).</p>` : ''}</section>
       <section><h4>Follow-up visit</h4>${j.follow_up ? `<p>Recommended for <b>${esc(day(j.follow_up.date))}</b>: ${esc(j.follow_up.reason || '')}</p>` : '<p class="sub">No follow-up recommended.</p>'}
         ${ticket && j.bucket !== 'completed' ? `<div class="sed-fu"><input type="date" id="sedFuDate" min="${esc(st.data.today)}" aria-label="Follow-up date"><input id="sedFuWhy" maxlength="300" placeholder="Why is another visit needed?"><button type="button" class="btn btn-ghost btn-sm" id="sedFuSave">Recommend</button></div><p class="sub">The Service Manager is told and plans it.</p>` : ''}</section>` : ''}
+      <section><h4>Customer contact &amp; callbacks</h4><div id="sedComms"><p class="sub">Loading…</p></div>
+        ${j.bucket !== 'completed' && j.kind !== 'installation' ? `<div class="sed-fu"><select id="sedCommOut" aria-label="Call outcome"><option value="reached">Spoke to the customer</option><option value="not_reached">Not reachable</option><option value="callback">Customer asked to call back</option><option value="confirmed">Visit date confirmed</option></select>
+          <input id="sedCommWhat" maxlength="500" placeholder="What was said"><input type="date" id="sedCommNext" min="${esc(st.data.today)}" aria-label="Call back on"><button type="button" class="btn btn-ghost btn-sm" id="sedCommSave">Save</button></div>` : ''}</section>
+      ${j.kind !== 'installation' ? '<section id="sedChkWrap" hidden><h4>Maintenance checklist</h4><div id="sedChk"></div></section>' : ''}
+      <section><h4>Earlier service for this customer / machine</h4><div id="sedHist"><p class="sub">Loading…</p></div></section>
       <section><h4>Manuals for this machine</h4><div id="sedDocsFor"><p class="sub">Loading…</p></div></section>
       <div class="sed-foot">${j.next ? `<button type="button" class="btn btn-primary btn-sm" id="sedSheetNext">${esc(j.next.label)}</button>` : ''}${ticket ? '<button type="button" class="btn btn-ghost btn-sm" id="sedHistory">Full history</button>' : ''}${ticket && j.bucket !== 'completed' && typeof window.openServiceRepairEstimate === 'function' ? '<button type="button" class="btn btn-ghost btn-sm" id="sedEstimate">Repair estimate</button>' : ''}<span class="sed-msg" id="sedMsg" role="status"></span></div>`);
     const msg = (t, bad) => { const el = $('sedMsg'); if (el) { el.textContent = t; el.className = `sed-msg ${bad ? 'bad' : 'ok'}`; } };
@@ -240,6 +257,47 @@
       };
       const fu = $('sedFuSave'); if (fu) fu.onclick = async () => {
         try { const r = await api(`/service-jobs/tickets/${encodeURIComponent(j.id)}/follow-up`, { method: 'POST', body: { date: $('sedFuDate').value, reason: $('sedFuWhy').value } }); msg(`Follow-up recommended; ${r.notified} manager(s) told`); again(); } catch (e) { msg(e.message, true); }
+      };
+    }
+    // 21 Dec 2026 (2.09): contact log, history, checklist and remote fix from /service-jobs/context.
+    if (j.kind === 'ticket' || j.kind === 'visit') {
+      const ctxKind = j.kind === 'ticket' ? 'ticket' : 'visit';
+      api(`/service-jobs/context/${ctxKind}/${encodeURIComponent(j.id)}`).then((cx) => {
+        const cm = $('sedComms'); if (cm) cm.innerHTML = cx.comms.length ? `<ul class="sed-ul">${cx.comms.slice(0, 8).map((c) => `<li>${esc(new Date(Number(c.contact_at)).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }))} · ${esc(c.channel_label)} · ${esc(c.recorded_by_name || '')}: ${esc(c.summary)}${c.next_followup_date && !c.followup_done_at ? ` ${badge(`Call back ${day(c.next_followup_date)}`, 'info')}` : ''}</li>`).join('')}</ul>` : '<p class="sub">No contact recorded yet.</p>';
+        const hs = $('sedHist'); if (hs) hs.innerHTML = `${cx.repeat && cx.repeat.is_repeat ? `<p>${badge('Repeat complaint', 'bad')} ${cx.repeat.reopened ? `reopened ${cx.repeat.reopened}×` : ''} ${cx.repeat.earlier_90d ? `${cx.repeat.earlier_90d} other ticket(s) in the ${cx.repeat.window_days || 90} days before` : ''}</p>` : ''}${cx.history.length ? `<ul class="sed-ul">${cx.history.map((h) => `<li>${esc(day(new Date(Number(h.date)).toISOString()))} · ${esc(h.id)} · ${esc(h.what || '')}${h.cause ? ` · cause: ${esc(h.cause)}` : ''}${h.work ? ` · done: ${esc(h.work)}` : ''}${h.engineer ? ` <span class="sub">(${esc(h.engineer)})</span>` : ''}</li>`).join('')}</ul>` : '<p class="sub">No earlier service on record.</p>'}`;
+        const ck = cx.checklist; const wrap = $('sedChkWrap');
+        if (ck && ck.items.length && wrap) {
+          wrap.hidden = false; const saved = ck.saved || [];
+          $('sedChk').innerHTML = `${ck.source === 'machine_type' && ck.machine_type ? `<p class="sub">Checklist for ${esc(ck.machine_type)} machines.</p>` : ''}${ck.saved_at ? `<p class="sub">Saved ${esc(new Date(Number(ck.saved_at)).toLocaleString('en-IN'))}. You can update it until the visit is completed.</p>` : '<p class="sub">Needed before the visit can be completed.</p>'}
+            ${ck.items.map((it, i) => { const s = saved.find((x) => x.item === it) || {}; return `<div class="sed-fu"><span>${esc(it)}</span><select data-chk-st="${i}" aria-label="${esc(it)}"><option value="">Choose…</option>${Object.entries(ck.statuses).map(([k, l]) => `<option value="${k}" ${s.status === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select><input data-chk-note="${i}" maxlength="300" placeholder="Note" value="${esc(s.note || '')}"></div>`; }).join('')}
+            ${j.bucket !== 'completed' ? '<button type="button" class="btn btn-ghost btn-sm" id="sedChkSave">Save checklist</button>' : ''}`;
+          const sv = $('sedChkSave'); if (sv) sv.onclick = async () => {
+            const items = ck.items.map((it, i) => ({ item: it, status: document.querySelector(`[data-chk-st="${i}"]`).value, note: document.querySelector(`[data-chk-note="${i}"]`).value }));
+            try { await api(`/service-jobs/visits/${encodeURIComponent(j.id)}/checklist`, { method: 'POST', body: { items } }); msg('Checklist saved'); } catch (e) { msg(e.message, true); }
+          };
+        }
+        const foot = w.querySelector('.sed-foot');
+        if (cx.can_remote_fix && foot && !$('sedRemote')) {
+          foot.insertAdjacentHTML('afterbegin', '<button type="button" class="btn btn-outline btn-sm" id="sedRemote">Fixed remotely</button>');
+          $('sedRemote').onclick = async () => {
+            if (typeof window.tpFormDialog !== 'function') return;
+            const v = await window.tpFormDialog({ title: `Fixed remotely: ${j.ref}`, confirmLabel: 'Submit the report',
+              fields: [{ name: 'how', label: 'How', type: 'select', required: true, options: [['phone', 'Phone call'], ['video', 'Video call'], ['whatsapp', 'WhatsApp'], ['email', 'E-mail']] },
+                { name: 'problem_cause', label: 'Cause found', type: 'textarea', rows: 2, required: true, minlength: 5, maxlength: 1000 },
+                { name: 'action_taken', label: 'What the customer was guided to do', type: 'textarea', rows: 3, required: true, minlength: 5, maxlength: 2000 }], onSubmit: (x) => x });
+            if (!v) return;
+            try { await api(`/service-jobs/tickets/${encodeURIComponent(j.id)}/remote-fix`, { method: 'POST', body: v }); msg('Report submitted; the usual review and customer confirmation follow'); again(); } catch (e) { msg(e.message, true); }
+          };
+        }
+      }).catch((e) => { const cm = $('sedComms'); if (cm) cm.innerHTML = `<p class="sub">${esc(e.message)}</p>`; });
+      const cs = $('sedCommSave'); if (cs) cs.onclick = async () => {
+        const out = $('sedCommOut').value; const what = $('sedCommWhat').value.trim(); const next = $('sedCommNext').value;
+        const label = { reached: 'Spoke to the customer', not_reached: 'Customer not reachable', callback: 'Customer asked to call back', confirmed: 'Visit date confirmed with the customer' }[out];
+        if (out === 'callback' && !next) { msg('Choose the call-back date', true); return; }
+        try {
+          await api('/service-ops/comms', { method: 'POST', body: { entity_type: ctxKind, entity_id: j.id, channel: 'call', kind: out === 'confirmed' ? 'visit_confirmation' : out === 'callback' ? 'followup' : 'communication', direction: 'out', reached: out !== 'not_reached', summary: what ? `${label}: ${what}` : label, next_followup_date: next || undefined } });
+          msg('Saved'); again();
+        } catch (e) { msg(e.message, true); }
       };
     }
     // manuals for this model

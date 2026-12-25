@@ -8,6 +8,7 @@ import { notify } from "../lib/notify";
 import { auditLogger } from "../services/auditLogger.service";
 import { resolveEffectiveUnitPrice, validateMoq } from "../utils/b2bPricing";
 import { toPaise, percentOfPaise, roundInr } from "../utils/money";
+import { createPaymentOrder, verifyPaymentSignature } from "../utils/paymentAdapter";
 import { recordOrderCaptureLedger, recordImmutableLedgerEntry } from "../services/ledger.service";
 import { recordCheckoutReservationInTx } from "../services/stockReservation.service";
 
@@ -499,13 +500,16 @@ router.delete("/saved-carts/:id", requireAuth, async (req: AuthedRequest, res, n
 // Unified Product + Service Checkout (Product Order(s) + Linked ServiceBooking/WorkOrder under common MarketplaceTransaction)
 const unifiedCheckoutSchema = z.object({
   addressId: z.string().min(1),
-  paymentMethod: z.enum(["ONLINE", "COD"]).default("ONLINE"),
+  paymentMethod: z.enum(["ONLINE", "COD", "UPI_DIRECT"]).default("ONLINE"),
+  upiUtr: z.string().trim().min(6).max(60).optional(),
   items: z
     .array(
       z.object({
         productId: z.string().min(1),
         quantity: z.coerce.number().int().positive(),
         variantId: z.string().optional().nullable(),
+        giftWrap: z.boolean().optional(),
+        giftMessage: z.string().trim().max(300).optional(),
       })
     )
     .default([]),
@@ -534,11 +538,15 @@ router.post("/unified-checkout", requireAuth, requireVerifiedBuyer, async (req: 
       return res.status(404).json({ error: "Delivery/service address not found" });
     }
 
+    if (data.paymentMethod === "UPI_DIRECT" && data.upiUtr) {
+      const conflict = await prisma.order.findFirst({
+        where: { razorpayPaymentId: `upi_${data.upiUtr}`, status: { notIn: ["CANCELLED", "REFUNDED"] } },
+      });
+      if (conflict) return res.status(409).json({ error: "Duplicate UPI UTR already submitted on another order." });
+    }
+
     const isMockMode =
       process.env.NODE_ENV !== "production" && (process.env.PAYMENT_PROVIDER || "mock").toLowerCase() === "mock";
-    if (data.paymentMethod === "ONLINE" && !isMockMode) {
-      return res.status(400).json({ error: "Online unified checkout requires configured payment gateway session." });
-    }
 
     const products = data.items.length
       ? await prisma.product.findMany({
@@ -619,8 +627,21 @@ router.post("/unified-checkout", requireAuth, requireVerifiedBuyer, async (req: 
         : "SERVICE_ONLY";
 
     const refCode = `TXN-${Date.now().toString(36).toUpperCase()}-${randomUUID().slice(0, 4).toUpperCase()}`;
-    const paymentStatus = data.paymentMethod === "COD" ? "cod_pending" : isMockMode ? `mock_paid:unified_${Date.now()}` : "pending";
+    const grandTotal = roundInr(productGrand + serviceGrand);
+    const paymentOrder =
+      data.paymentMethod === "ONLINE" && !isMockMode ? await createPaymentOrder(grandTotal, refCode) : null;
+    const paymentStatus =
+      data.paymentMethod === "COD"
+        ? "cod_pending"
+        : data.paymentMethod === "UPI_DIRECT"
+        ? data.upiUtr
+          ? "upi_pending_verification"
+          : "upi_awaiting_payment"
+        : isMockMode
+        ? `mock_paid:unified_${Date.now()}`
+        : "pending";
 
+    const dbPaymentMethod = data.paymentMethod === "COD" ? ("COD" as const) : ("ONLINE" as const);
     const result = await prisma.$transaction(async (tx) => {
       const txn = await tx.marketplaceTransaction.create({
         data: {
@@ -630,7 +651,7 @@ router.post("/unified-checkout", requireAuth, requireVerifiedBuyer, async (req: 
           productTotal: productGrand,
           serviceTotal: serviceGrand,
           grandTotal: roundInr(productGrand + serviceGrand),
-          paymentMethod: data.paymentMethod,
+          paymentMethod: dbPaymentMethod,
           paymentStatus,
         },
       });
@@ -651,8 +672,10 @@ router.post("/unified-checkout", requireAuth, requireVerifiedBuyer, async (req: 
             sellerId: grp.sellerId,
             addressId: address.id,
             totalAmount: grp.total,
-            paymentMethod: data.paymentMethod,
+            paymentMethod: dbPaymentMethod,
             paymentStatus,
+            razorpayOrderId: paymentOrder?.provider === "razorpay" ? paymentOrder.orderId : null,
+            razorpayPaymentId: data.paymentMethod === "UPI_DIRECT" && data.upiUtr ? `upi_${data.upiUtr}` : null,
             checkoutGroupId: groupId,
             transactionRefId: txn.id,
             requestInstallation: data.serviceAddons.some((s) => s.addonType === "INSTALLATION"),
@@ -708,7 +731,7 @@ router.post("/unified-checkout", requireAuth, requireVerifiedBuyer, async (req: 
             pricingModel: svc.pricingModel,
             quotedTotal: svcPrice,
             advancePaid: data.paymentMethod === "ONLINE" && isMockMode ? svcPrice : 0,
-            paymentMethod: data.paymentMethod,
+            paymentMethod: dbPaymentMethod,
             paymentStatus,
             status: "ACCEPTED",
           },
@@ -744,7 +767,73 @@ router.post("/unified-checkout", requireAuth, requireVerifiedBuyer, async (req: 
       }
     }
 
-    res.status(201).json(result);
+    res.status(201).json({
+      ...result,
+      payment: paymentOrder
+        ? {
+            provider: paymentOrder.provider,
+            requiresAction: true,
+            orderId: paymentOrder.orderId,
+            keyId: paymentOrder.keyId,
+            amount: paymentOrder.amount,
+            currency: paymentOrder.currency,
+          }
+        : { provider: data.paymentMethod.toLowerCase(), requiresAction: false },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/unified-checkout/:referenceCode/verify-payment", requireAuth, async (req: AuthedRequest, res, next) => {
+  try {
+    const body = z
+      .object({
+        razorpayOrderId: z.string().min(1),
+        razorpayPaymentId: z.string().min(1),
+        razorpaySignature: z.string().min(1),
+      })
+      .parse(req.body);
+
+    const txn = await prisma.marketplaceTransaction.findFirst({
+      where: { referenceCode: req.params.referenceCode, buyerId: req.user!.id },
+      include: { orders: true, serviceBookings: true },
+    });
+    if (!txn) return res.status(404).json({ error: "Marketplace transaction not found" });
+
+    const valid = verifyPaymentSignature(body.razorpayOrderId, body.razorpayPaymentId, body.razorpaySignature);
+    if (!valid) return res.status(400).json({ error: "Invalid payment verification signature" });
+
+    const paidStatus = `razorpay_paid:${body.razorpayPaymentId}`;
+    await prisma.$transaction(async (tx) => {
+      await tx.marketplaceTransaction.update({
+        where: { id: txn.id },
+        data: { paymentStatus: paidStatus },
+      });
+      await tx.order.updateMany({
+        where: { transactionRefId: txn.id },
+        data: { paymentStatus: paidStatus, razorpayOrderId: body.razorpayOrderId, razorpayPaymentId: body.razorpayPaymentId },
+      });
+      await tx.serviceBooking.updateMany({
+        where: { transactionRefId: txn.id },
+        data: { paymentStatus: paidStatus, paymentRef: body.razorpayPaymentId },
+      });
+      for (const b of txn.serviceBookings) {
+        await tx.serviceWorkOrder.updateMany({ where: { bookingId: b.id }, data: { paymentStatus: paidStatus } });
+      }
+    });
+
+    for (const ord of txn.orders) {
+      await recordOrderCaptureLedger({
+        id: ord.id,
+        buyerId: ord.buyerId,
+        sellerId: ord.sellerId,
+        totalAmount: ord.totalAmount,
+        platformCommission: roundInr(ord.totalAmount * 0.05),
+      }).catch(() => undefined);
+    }
+
+    res.json({ verified: true, referenceCode: txn.referenceCode, paymentStatus: paidStatus });
   } catch (err) {
     next(err);
   }
@@ -1138,7 +1227,14 @@ router.post("/monetisation/subscriptions/subscribe", requireAuth, async (req: Au
     const isMockMode =
       process.env.NODE_ENV !== "production" && (process.env.PAYMENT_PROVIDER || "mock").toLowerCase() === "mock";
     if (plan.priceInr > 0 && !isMockMode) {
-      return res.status(402).json({ error: "Paid subscription requires verified gateway checkout", code: "PAYMENT_REQUIRED" });
+      const paymentOrder = await createPaymentOrder(plan.priceInr, `sub_${body.planCode}_${req.user!.id.slice(-6)}`);
+      return res.json({
+        status: "PAYMENT_REQUIRED",
+        requiresAction: true,
+        targetRole: body.targetRole,
+        planCode: plan.planCode,
+        payment: paymentOrder,
+      });
     }
 
     const now = new Date();
@@ -1168,6 +1264,59 @@ router.post("/monetisation/subscriptions/subscribe", requireAuth, async (req: Au
         pricePaidInr: plan.priceInr,
         invoiceNumber,
         paymentRef: plan.priceInr > 0 ? `mock_sub_${Date.now()}` : null,
+      },
+    });
+    res.json(sub);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/monetisation/subscriptions/verify-payment", requireAuth, async (req: AuthedRequest, res, next) => {
+  try {
+    const body = z
+      .object({
+        targetRole: z.enum(["BUYER", "SELLER", "SERVICE_PROVIDER"]),
+        planCode: z.string().min(2).max(80),
+        razorpayOrderId: z.string().min(1),
+        razorpayPaymentId: z.string().min(1),
+        razorpaySignature: z.string().min(1),
+      })
+      .parse(req.body);
+
+    const dbPlan = await prisma.commercialPlanConfig.findUnique({ where: { planCode: body.planCode } });
+    const plan = dbPlan || DEFAULT_PLANS.find((p) => p.planCode === body.planCode);
+    if (!plan) return res.status(404).json({ error: "Plan not found" });
+    if (!verifyPaymentSignature(body.razorpayOrderId, body.razorpayPaymentId, body.razorpaySignature)) {
+      return res.status(400).json({ error: "Invalid payment signature" });
+    }
+
+    const now = new Date();
+    const endsAt = new Date(now.getTime() + plan.durationDays * 86_400_000);
+    const invoiceNumber = `SUB-INV-${Date.now().toString(36).toUpperCase()}`;
+    const sub = await prisma.commercialEntitlementSubscription.upsert({
+      where: { userId_targetRole: { userId: req.user!.id, targetRole: body.targetRole } },
+      update: {
+        planCode: plan.planCode,
+        status: "ACTIVE",
+        startsAt: now,
+        endsAt,
+        graceUntil: null,
+        pricePaidInr: plan.priceInr,
+        invoiceNumber,
+        paymentRef: body.razorpayPaymentId,
+        cancelledAt: null,
+      },
+      create: {
+        userId: req.user!.id,
+        targetRole: body.targetRole,
+        planCode: plan.planCode,
+        status: "ACTIVE",
+        startsAt: now,
+        endsAt,
+        pricePaidInr: plan.priceInr,
+        invoiceNumber,
+        paymentRef: body.razorpayPaymentId,
       },
     });
     res.json(sub);
@@ -1211,12 +1360,69 @@ router.post("/monetisation/sponsored-services", requireAuth, async (req: AuthedR
     }
     const isMockMode =
       process.env.NODE_ENV !== "production" && (process.env.PAYMENT_PROVIDER || "mock").toLowerCase() === "mock";
+    const amountPaid = body.days * (body.planType === "CATEGORY_FEATURED" ? 299 : 199);
     if (!isMockMode) {
-      return res.status(402).json({ error: "Paid sponsored service boost requires verified gateway payment" });
+      const paymentOrder = await createPaymentOrder(amountPaid, `sboost_${listing.id.slice(-8)}`);
+      return res.json({
+        status: "PAYMENT_REQUIRED",
+        requiresAction: true,
+        serviceListingId: listing.id,
+        planType: body.planType,
+        days: body.days,
+        amountPaid,
+        payment: paymentOrder,
+      });
     }
     const endAt = new Date(Date.now() + body.days * 86_400_000);
-    const amountPaid = body.days * (body.planType === "CATEGORY_FEATURED" ? 299 : 199);
 
+    const boost = await prisma.$transaction(async (tx) => {
+      const b = await tx.sponsoredServiceBoost.create({
+        data: {
+          serviceListingId: listing.id,
+          providerId: provider.id,
+          planType: body.planType,
+          amountPaid,
+          disclosureLabel: "Sponsored Service",
+          status: "ACTIVE",
+          endAt,
+        },
+      });
+      await tx.serviceListing.update({
+        where: { id: listing.id },
+        data: { isSponsored: true, sponsoredUntil: endAt },
+      });
+      return b;
+    });
+    res.status(201).json(boost);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/monetisation/sponsored-services/verify-payment", requireAuth, async (req: AuthedRequest, res, next) => {
+  try {
+    const body = z
+      .object({
+        serviceListingId: z.string().min(1),
+        planType: z.enum(["SEARCH_TOP", "CATEGORY_FEATURED"]).default("SEARCH_TOP"),
+        days: z.coerce.number().int().min(1).max(90).default(7),
+        razorpayOrderId: z.string().min(1),
+        razorpayPaymentId: z.string().min(1),
+        razorpaySignature: z.string().min(1),
+      })
+      .parse(req.body);
+
+    const provider = await prisma.serviceProviderProfile.findUnique({ where: { userId: req.user!.id } });
+    const listing = await prisma.serviceListing.findUnique({ where: { id: body.serviceListingId } });
+    if (!provider || !listing || listing.providerId !== provider.id) {
+      return res.status(404).json({ error: "Service listing not owned by provider" });
+    }
+    if (!verifyPaymentSignature(body.razorpayOrderId, body.razorpayPaymentId, body.razorpaySignature)) {
+      return res.status(400).json({ error: "Invalid payment signature" });
+    }
+
+    const endAt = new Date(Date.now() + body.days * 86_400_000);
+    const amountPaid = body.days * (body.planType === "CATEGORY_FEATURED" ? 299 : 199);
     const boost = await prisma.$transaction(async (tx) => {
       const b = await tx.sponsoredServiceBoost.create({
         data: {
@@ -1252,12 +1458,33 @@ router.get("/search/unified", optionalAuth, async (req: AuthedRequest, res, next
     const qLower = rawQ.toLowerCase();
 
     let detectedIntent: "SERVICE" | "SUPPLIER" | "SPARE_PART" | "HYBRID" | "PRODUCT" = "PRODUCT";
-    if (/(install|commissioning|repair|service|amc|technician|calibration|maintenance|consultancy|fabrication|inspection|rental|erection|overhaul)/i.test(qLower)) {
+    let commercialIntent:
+      | "RETAIL_PRODUCT"
+      | "BULK_B2B"
+      | "MANUFACTURER_SUPPLIER"
+      | "PROFESSIONAL_SERVICE"
+      | "TECHNICIAN"
+      | "SPARE_PART"
+      | "INSTALLATION_REPAIR" = "RETAIL_PRODUCT";
+
+    if (/(technician|engineer|mechanic|electrician|field visit|on-site support)/i.test(qLower)) {
+      detectedIntent = "SERVICE";
+      commercialIntent = "TECHNICIAN";
+    } else if (/(install|commissioning|repair|maintenance|amc|calibration|overhaul)/i.test(qLower)) {
       detectedIntent = /(machine|product|plant|equipment)/i.test(qLower) ? "HYBRID" : "SERVICE";
-    } else if (/(bulk|wholesale|supplier|manufacturer|factory|distributor|quote|rfq)/i.test(qLower)) {
+      commercialIntent = "INSTALLATION_REPAIR";
+    } else if (/(service|consultancy|fabrication|inspection|rental|erection)/i.test(qLower)) {
+      detectedIntent = "SERVICE";
+      commercialIntent = "PROFESSIONAL_SERVICE";
+    } else if (/(manufacturer|supplier|factory|distributor|vendor)/i.test(qLower)) {
       detectedIntent = "SUPPLIER";
+      commercialIntent = "MANUFACTURER_SUPPLIER";
+    } else if (/(bulk|wholesale|quote|rfq|moq|pallet|container)/i.test(qLower)) {
+      detectedIntent = "SUPPLIER";
+      commercialIntent = "BULK_B2B";
     } else if (/(spare|part|jaw|sensor|belt|gasket|replacement|accessory|kit|bundle)/i.test(qLower)) {
       detectedIntent = "SPARE_PART";
+      commercialIntent = "SPARE_PART";
     }
 
     const synonyms = rawQ
@@ -1268,7 +1495,7 @@ router.get("/search/unified", optionalAuth, async (req: AuthedRequest, res, next
       : [];
     const terms = Array.from(new Set([rawQ, ...synonyms.flatMap((s) => s.synonyms)].filter(Boolean)));
 
-    const [products, services, suppliers] = await Promise.all([
+    const [products, services, suppliers, technicians] = await Promise.all([
       prisma.product.findMany({
         where: {
           status: "ACTIVE",
@@ -1279,6 +1506,8 @@ router.get("/search/unified", optionalAuth, async (req: AuthedRequest, res, next
                   { description: { contains: t, mode: "insensitive" as const } },
                   { brand: { contains: t, mode: "insensitive" as const } },
                   { modelNumber: { contains: t, mode: "insensitive" as const } },
+                  { sku: { contains: t, mode: "insensitive" as const } },
+                  { barcode: { contains: t, mode: "insensitive" as const } },
                 ]),
               }
             : {}),
@@ -1333,7 +1562,34 @@ router.get("/search/unified", optionalAuth, async (req: AuthedRequest, res, next
         },
         take: 10,
       }),
+      prisma.technicianProfile.findMany({
+        where: {
+          isAvailable: true,
+          ...(terms.length
+            ? {
+                OR: terms.flatMap((t) => [
+                  { name: { contains: t, mode: "insensitive" as const } },
+                  { skills: { has: t } },
+                  { serviceAreas: { has: t } },
+                ]),
+              }
+            : {}),
+        },
+        select: {
+          id: true,
+          name: true,
+          qualifications: true,
+          skills: true,
+          serviceAreas: true,
+          avgRating: true,
+          completedJobsCount: true,
+          provider: { select: { id: true, businessName: true, city: true } },
+        },
+        take: 8,
+      }),
     ]);
+
+    const spares = products.filter((p) => p.productType === "SPARE_PART" || p.productType === "ACCESSORY");
 
     // Typo tolerance fallback when exact matches are empty
     let didYouMean: string | null = null;
@@ -1354,15 +1610,18 @@ router.get("/search/unified", optionalAuth, async (req: AuthedRequest, res, next
     res.json({
       query: rawQ,
       detectedIntent,
+      commercialIntent,
       didYouMean,
       aiSafetyNote: "Results sourced directly from verified database catalog & providers; zero fabricated specifications.",
       products,
+      spares,
       services: services.map((s) => ({
         ...s,
         isSponsoredDisplay: s.isSponsored && (!s.sponsoredUntil || s.sponsoredUntil > now),
         disclosureLabel: s.isSponsored && (!s.sponsoredUntil || s.sponsoredUntil > now) ? "Sponsored Service" : null,
       })),
       suppliers,
+      technicians,
     });
   } catch (err) {
     next(err);

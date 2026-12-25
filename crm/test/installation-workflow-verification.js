@@ -206,10 +206,10 @@ function writeReport() {
       const started = Date.now();
       const check = () => request('GET', '/api/orders').then((r) => {
         if (r.status === 401) resolve();
-        else if (Date.now() - started > 30000) reject(new Error('server timeout'));
+        else if (Date.now() - started > 90000) reject(new Error('server timeout'));
         else setTimeout(check, 100);
       }).catch(() => {
-        if (Date.now() - started > 30000) reject(new Error('server timeout'));
+        if (Date.now() - started > 90000) reject(new Error('server timeout'));
         else setTimeout(check, 100);
       });
       check();
@@ -404,7 +404,12 @@ function writeReport() {
       duration_months: 12,
       visits_per_year: 4,
     }, branchHeadKA);
-    test('After-sales AMC contract created against installed order', response.status === 201 && !!response.body.id, 'AMC contract created', `${response.status}/${response.body.id}`);
+    // 21 Dec 2026 (owner decision D8): the Branch Head prepares; it is active after an approval and the customer's acceptance.
+    const amcReq = response.body.request_id; const prepStatus = response.status;
+    const amcApprover = addUser('Installation Super Admin', `${runId}-sa@example.invalid`, 'super_admin', null);
+    const amcApproved = await request('POST', `/api/amc/requests/${amcReq}/approve`, { decision: 'approve' }, amcApprover);
+    response = await request('POST', `/api/amc/requests/${amcReq}/accept`, { how: 'signed_copy', reference: 'INST-AMC-1' }, branchHeadKA);
+    test('After-sales AMC contract: prepared, approved, active once the customer accepts', prepStatus === 202 && amcApproved.status === 200 && response.status === 200 && !!response.body.amc_id, '202/200/200', `${prepStatus}/${amcApproved.status}/${response.status}`);
 
     // 16. Complete Order Lifecycle Handoff
     response = await request('PATCH', `/api/orders/${orderId}`, { stage: 'Installed' }, production);

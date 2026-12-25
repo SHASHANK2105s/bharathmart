@@ -53,7 +53,7 @@ router.get('/messages', (req, res) => {
   // Scoping: non-admin users only see messages for leads within their visibility scope
   if (req.user.role !== 'admin' && req.user.tier !== 'super_admin') {
     const visibleLeadIds = new Set(
-      visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), req.user).map((l) => l.id)
+      require('./leads').readVisibleLeads(req.user, 'rowid').map((l) => l.id)
     );
     if (lead_id && !visibleLeadIds.has(lead_id)) {
       return res.status(403).json({ error: 'This lead is outside your access scope' });

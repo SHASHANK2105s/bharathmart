@@ -1029,6 +1029,7 @@ model Product {
 
   // --- Hybrid Amazon + IndiaMART Catalogue & Regional Pricing Extensions ---
   sku               String?
+  barcode           String?
   manufacturer      String?
   countryOfOrigin   String?
   unitOfMeasurement String?  @default("pcs")
@@ -1085,6 +1086,7 @@ model ProductVariant {
   // schema change per seller/category.
   attributes Json
   sku       String?
+  barcode   String?
   // Each variant is itself a sellable line item, so its own price/stock
   // are required (unlike Product.priceFixed/stock, which become
   // informational display-only once a product has variants — see
@@ -1192,6 +1194,8 @@ model CartItem {
   quantity      Int             @default(1)
   savedForLater Boolean         @default(false)
   reservedUntil DateTime?
+  giftWrap      Boolean         @default(false)
+  giftMessage   String?
   createdAt     DateTime        @default(now())
   updatedAt     DateTime        @updatedAt
 
@@ -1883,6 +1887,8 @@ model OrderItem {
   offer        ProductOffer?   @relation(fields: [offerId], references: [id], onDelete: SetNull)
   fulfillmentStatus String     @default("PLACED")
   trackingNumber    String?
+  giftWrap          Boolean    @default(false)
+  giftMessage       String?
 
   returnRequests ReturnRequest[]
 
@@ -2563,13 +2569,15 @@ enum SellerCertificationStatus {
 // --- Phase 6: stock alerts & Subscribe & Save ---
 
 model StockAlert {
-  id         String    @id @default(cuid())
-  userId     String
-  user       User      @relation(fields: [userId], references: [id])
-  productId  String
-  product    Product   @relation(fields: [productId], references: [id])
-  createdAt  DateTime  @default(now())
-  notifiedAt DateTime?
+  id                  String    @id @default(cuid())
+  userId              String
+  user                User      @relation(fields: [userId], references: [id])
+  productId           String
+  product             Product   @relation(fields: [productId], references: [id])
+  priceDropTarget     Float?
+  priceDropNotifiedAt DateTime?
+  createdAt           DateTime  @default(now())
+  notifiedAt          DateTime?
 
   @@unique([userId, productId])
   @@index([productId])
@@ -5472,6 +5480,8 @@ model TechnicianProfile {
   skills             String[]               @default([])
   serviceAreas       String[]               @default([])
   availabilityNote   String?
+  shiftScheduleJson  Json?
+  maxDailyJobs       Int                    @default(4)
   isAvailable        Boolean                @default(true)
   activeJobsCount    Int                    @default(0)
   completedJobsCount Int                    @default(0)

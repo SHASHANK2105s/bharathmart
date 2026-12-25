@@ -219,7 +219,7 @@ function leadPipeline(lead, { lossReason = null, now = Date.now(), showMoney = t
     const tries = Math.max(unanswered, Number(lead.no_connect_count) || 0, 1);
     const last = { rnr: 'RNR', no_answer: 'no answer', not_reachable: 'not reachable', switched_off: 'switched off', wrong_number: 'wrong number', not_responding: 'not responding', not_connected: 'not connected', invalid_number: 'invalid number' }[lead.disposition] || 'not answered';
     detail = `Called ${tries} time${tries === 1 ? '' : 's'}, not answered yet (last: ${last})`;
-    next = lead.disposition === 'wrong_number' || lead.disposition === 'invalid_number' ? 'Find the right number (e-mail or WhatsApp the customer).' : 'Try again: call at a different time of day.';
+    next = lead.disposition === 'wrong_number' || lead.disposition === 'invalid_number' ? 'Inside Sales is checking the number. Calls and WhatsApp start again when it is confirmed; e-mail the customer meanwhile.' : 'Try again: call at a different time of day.';
   }
   // A visit booked at a later stage (demo / price discussion on site) is still worth seeing on the card.
   if (!won && !lost && current !== 'visit' && openVisits.length) {

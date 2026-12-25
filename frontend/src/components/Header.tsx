@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, Suspense, lazy, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Search,
@@ -33,25 +33,29 @@ import {
 import { useAuthStore } from "../store/authStore";
 import { useCartStore } from "../store/cartStore";
 import { useCompareStore } from "../store/compareStore";
-import { api } from "../api/client";
 import { Category } from "../types";
 import { MACHINERY_CATEGORIES, TECHNOPAC_COMPANY } from "../data/technopacCompany";
 import NotificationBell from "./NotificationBell";
 import LocationSelector from "./LocationSelector";
 import { resolveCrmPublicBaseUrl } from "./crm/UnifiedCrmHub";
 import LanguageToggle from "./LanguageToggle";
-import VisualSearchModal from "./VisualSearchModal";
 import SearchAutocomplete from "./SearchAutocomplete";
 import ThemeToggle from "./ThemeToggle";
 import BharathMartLogo from "./BharathMartLogo";
+import { useOptionalTheme } from "../context/ThemeContext";
 import { useGstMode } from "../context/GstModeContext";
+import { coalescedGet, readSwr } from "../utils/swrCache";
 
-type SearchScope = "all" | "b2c" | "b2b" | "suppliers" | "services";
+const VisualSearchModal = lazy(() => import("./VisualSearchModal"));
+
+type SearchScope = "all" | "b2c" | "b2b" | "suppliers" | "services" | "spares" | "technicians";
 
 function roleDashboardPath(role?: string): string {
   if (role === "SELLER") return "/dashboard/seller";
   if (role === "AGENT") return "/dashboard/agent";
-  if (role === "ENGINEER") return "/dashboard/service";
+  if (role === "ENGINEER" || role === "TECHNICIAN") return "/dashboard/service";
+  if (role === "AFFILIATE") return "/dashboard/affiliate";
+  if (role === "DELIVERY_PARTNER") return "/dashboard/delivery";
   if (role === "CLIENT") return "/dashboard/client";
   if (role === "SUPPLIER") return "/dashboard/supplier";
   if (role === "DISTRIBUTOR") return "/dashboard/distributor";
@@ -70,19 +74,25 @@ export default function Header() {
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [solutionsOpen, setSolutionsOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [categories, setCategories] = useState<Category[]>([]);
+  const [categories, setCategories] = useState<Category[]>(() => readSwr<Category[]>("/categories") || []);
 
   const categoriesMenuRef = useRef<HTMLDivElement>(null);
   const solutionsMenuRef = useRef<HTMLDivElement>(null);
 
   const navigate = useNavigate();
   const { user, logout } = useAuthStore();
+  const themeCtx = useOptionalTheme();
+  const isDarkHeader = themeCtx?.theme === "dark";
   const { businessMode, toggleBusinessMode } = useGstMode();
   const cartCount = useCartStore((state) => state.totalItems());
   const compareCount = useCompareStore((state) => state.items.length);
 
   useEffect(() => {
-    api.get<Category[]>("/categories").then((res) => setCategories(res.data || [])).catch(() => {});
+    coalescedGet<Category[]>("/categories", undefined, { timeoutMs: 4500 })
+      .then((cats) => {
+        if (Array.isArray(cats)) setCategories(cats);
+      })
+      .catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -102,14 +112,17 @@ export default function Header() {
     const q = rawTerm.trim();
     if (!q) {
       if (searchScope === "suppliers") navigate("/suppliers");
-      else if (searchScope === "services") navigate("/services");
+      else if (searchScope === "services" || searchScope === "technicians") navigate("/services");
       else if (searchScope === "b2b") navigate("/products?mode=B2B");
       else if (searchScope === "b2c") navigate("/products?mode=B2C");
+      else if (searchScope === "spares") navigate("/search?q=spare&scope=spares");
       return;
     }
     const encoded = encodeURIComponent(q);
     if (searchScope === "suppliers") navigate(`/suppliers?q=${encoded}`);
     else if (searchScope === "services") navigate(`/services?q=${encoded}`);
+    else if (searchScope === "technicians") navigate(`/search?q=${encoded}&scope=technicians`);
+    else if (searchScope === "spares") navigate(`/search?q=${encoded}&scope=spares`);
     else if (searchScope === "b2b") navigate(`/search?q=${encoded}&mode=B2B`);
     else if (searchScope === "b2c") navigate(`/search?q=${encoded}&mode=B2C`);
     else navigate(`/search?q=${encoded}`);
@@ -157,23 +170,30 @@ export default function Header() {
   const topLevelCategories = categories.filter((c) => !c.parentId).slice(0, 6);
 
   return (
-    <div className="w-full min-w-full">
-      {/* 1. Compact Top Utility Strip */}
-      <div className="bg-[#0B1528] text-slate-300 text-[11px] py-1.5 px-4 sm:px-6 lg:px-8 border-b border-slate-800/80 hidden md:block">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
-          <div className="flex items-center gap-4 min-w-0">
+    <>
+      {/* Tricolour Institutional Accent Hairline */}
+      <div
+        className="h-[3px] w-full bg-gradient-to-r from-[#FF9933] via-white to-[#138808]"
+        aria-hidden="true"
+      />
+
+      {/* 1. Compact Top Utility Strip (z-50 so Location/Language menus clear Header below) */}
+      <div className="relative z-50 bg-gradient-to-r from-[#091534] via-[#132554] to-[#091534] text-slate-100 text-[11px] h-10 px-4 sm:px-6 lg:px-8 border-b border-white/10 hidden md:flex items-center">
+        <div className="max-w-7xl w-full mx-auto flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5 min-w-0">
             <a
               href={`tel:${TECHNOPAC_COMPANY.contact.phonePrimary}`}
-              className="inline-flex items-center gap-1.5 text-slate-200 hover:text-orange-400 font-medium whitespace-nowrap transition-colors"
+              className="inline-flex items-center gap-1.5 text-white hover:text-[#FFC93C] font-medium whitespace-nowrap transition-colors"
             >
-              <Phone size={12} className="text-orange-400 shrink-0" />
+              <Phone size={12} className="text-[#FF9933] shrink-0" />
               <span>{TECHNOPAC_COMPANY.contact.phonePrimary}</span>
             </a>
+            <span className="text-white/20 hidden lg:inline" aria-hidden="true">|</span>
             <a
               href={`mailto:${TECHNOPAC_COMPANY.contact.emailPrimary}`}
-              className="hidden lg:inline-flex items-center gap-1.5 text-slate-400 hover:text-white whitespace-nowrap transition-colors"
+              className="hidden lg:inline-flex items-center gap-1.5 text-slate-200 hover:text-white whitespace-nowrap transition-colors"
             >
-              <Mail size={12} className="shrink-0" />
+              <Mail size={12} className="text-blue-300 shrink-0" />
               <span>{TECHNOPAC_COMPANY.contact.emailPrimary}</span>
             </a>
             <div className="hidden xl:block">
@@ -181,26 +201,26 @@ export default function Header() {
             </div>
           </div>
 
-          <div className="flex items-center gap-4 shrink-0">
+          <div className="flex items-center gap-3 shrink-0">
             <Link
               to="/sell"
-              className="inline-flex items-center gap-1 text-orange-300 hover:text-orange-200 font-semibold whitespace-nowrap transition-colors"
+              className="inline-flex items-center gap-1.5 text-[#FFC93C] hover:text-white font-semibold whitespace-nowrap transition-colors"
             >
               <Store size={12} />
               <span>Sell Products &amp; Services</span>
             </Link>
             <Link
               to="/app"
-              className="inline-flex items-center gap-1 text-slate-300 hover:text-white font-medium whitespace-nowrap transition-colors"
+              className="inline-flex items-center gap-1 text-slate-100 hover:text-white font-medium whitespace-nowrap transition-colors"
               title="Download Official BharathMart Mobile App"
             >
               <Smartphone size={12} />
               <span>Mobile App</span>
             </Link>
-            <span className="hidden lg:inline-flex items-center gap-1 text-emerald-400 whitespace-nowrap">
-              <ShieldCheck size={12} /> ISO 9001:2015 &amp; CE Verified
+            <span className="hidden lg:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 font-medium whitespace-nowrap">
+              <ShieldCheck size={11} /> ISO 9001:2015 &amp; CE Verified
             </span>
-            <div className="border-l border-slate-700 pl-3 flex items-center gap-2">
+            <div className="border-l border-white/15 pl-3 flex items-center gap-2">
               <button
                 type="button"
                 onClick={toggleBusinessMode}
@@ -208,25 +228,48 @@ export default function Header() {
                 title="Toggle Business Mode to view prices Excl. GST and Input Tax Credit (ITC) savings"
                 className={`px-2.5 py-1 rounded-md text-[10px] font-bold border transition whitespace-nowrap ${
                   businessMode
-                    ? "bg-emerald-600/20 text-emerald-300 border-emerald-500/50"
-                    : "bg-slate-800/80 text-slate-300 border-slate-700 hover:border-slate-500"
+                    ? "bg-emerald-500/20 text-emerald-200 border-emerald-400/60"
+                    : "bg-white/10 text-white border-white/20 hover:bg-white/20"
                 }`}
               >
                 {businessMode ? "GST ITC ON (Excl. Tax)" : "Business GST Mode"}
               </button>
-              <LanguageToggle />
+              <LanguageToggle
+                buttonClassName="flex items-center gap-1 text-[11px] font-semibold text-white bg-white/10 hover:bg-white/20 border border-white/20 px-2.5 py-1 rounded-md transition whitespace-nowrap"
+              />
               <ThemeToggle
                 variant="icon"
-                className="!h-7 !w-7 !bg-slate-800/90 !text-slate-200 !ring-white/15 hover:!bg-slate-700"
+                className="!h-7 !w-7 !bg-white/10 !text-white !ring-1 !ring-white/25 hover:!bg-white/20"
               />
             </div>
           </div>
         </div>
       </div>
 
-      {/* 2. Executive Brand + Scoped Universal Search + Actions Header */}
-      <header className="sticky top-0 z-40 bg-[#0F172A]/95 backdrop-blur-xl border-b border-slate-800/90 shadow-[0_4px_20px_rgba(2,6,23,0.28)]">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3 sm:gap-5">
+      {/* 2. Classic Frosted Ashoka Chakra Banner + Scoped Universal Search + Actions Header */}
+      <header className="sticky top-0 z-40 glass-nav overflow-visible">
+        {/* Ashoka Chakra Tricolour Backdrop Layer */}
+        <div className="absolute inset-0 overflow-hidden pointer-events-none z-0" aria-hidden="true">
+          <img
+            src="/media/ashoka-chakra-poster.jpg"
+            alt=""
+            className="w-full h-full object-cover opacity-85 dark:opacity-25"
+          />
+          <video
+            className="ashoka-chakra-video absolute inset-0 w-full h-full object-cover opacity-75 dark:opacity-20"
+            autoPlay
+            muted
+            loop
+            playsInline
+            poster="/media/ashoka-chakra-poster.jpg"
+          >
+            <source src="/media/ashoka-chakra-banner.webm" type="video/webm" />
+            <source src="/media/ashoka-chakra-banner.mp4" type="video/mp4" />
+          </video>
+          <div className="absolute inset-0 bg-white/75 dark:bg-slate-950/88 backdrop-blur-md" />
+        </div>
+
+        <div className="relative z-10 max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3 sm:gap-5">
           {/* Brand Logo */}
           <Link to="/" className="shrink-0 flex items-center gap-2 group">
             <BharathMartLogo
@@ -234,8 +277,18 @@ export default function Header() {
               height={34}
               className="transition-transform duration-200 group-hover:scale-105 rounded-lg"
             />
-            <BharathMartLogo variant="full" theme="dark" height={32} className="hidden sm:inline-flex" />
-            <BharathMartLogo variant="compact" theme="dark" height={26} className="sm:hidden" />
+            <BharathMartLogo
+              variant="full"
+              theme={isDarkHeader ? "dark" : "light"}
+              height={32}
+              className="hidden sm:inline-flex"
+            />
+            <BharathMartLogo
+              variant="compact"
+              theme={isDarkHeader ? "dark" : "light"}
+              height={26}
+              className="sm:hidden"
+            />
           </Link>
 
           {/* Central Universal Marketplace Search (Desktop >= lg; dedicated full-width bar on <= md/tablet) */}
@@ -252,6 +305,8 @@ export default function Header() {
                 <option value="b2b">Bulk &amp; OEM</option>
                 <option value="suppliers">Suppliers</option>
                 <option value="services">Services</option>
+                <option value="spares">Spares &amp; Parts</option>
+                <option value="technicians">Technicians</option>
               </select>
               <input
                 aria-label="Search products, wholesale machinery, suppliers, or services"
@@ -320,10 +375,10 @@ export default function Header() {
 
             {user ? (
               <div className="flex items-center gap-1 sm:gap-1.5">
-                <NotificationBell buttonClassName="w-8 h-8 rounded-lg flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/10 transition relative" />
+                <NotificationBell buttonClassName="w-8 h-8 rounded-lg flex items-center justify-center text-slate-700 dark:text-slate-300 hover:text-brand-blue dark:hover:text-white hover:bg-brand-blue/10 dark:hover:bg-white/10 transition relative" />
                 <Link
                   to="/chat"
-                  className="hidden sm:flex w-8 h-8 rounded-lg items-center justify-center text-slate-300 hover:text-white hover:bg-white/10 transition"
+                  className="hidden sm:flex w-8 h-8 rounded-lg items-center justify-center text-slate-700 dark:text-slate-300 hover:text-brand-blue dark:hover:text-white hover:bg-brand-blue/10 dark:hover:bg-white/10 transition"
                   title="Messages"
                   aria-label="Messages"
                 >
@@ -332,7 +387,7 @@ export default function Header() {
                 {user.role === "BUYER" && (
                   <Link
                     to="/wishlist"
-                    className="hidden sm:flex w-8 h-8 rounded-lg items-center justify-center text-slate-300 hover:text-red-400 hover:bg-white/10 transition"
+                    className="hidden sm:flex w-8 h-8 rounded-lg items-center justify-center text-slate-700 dark:text-slate-300 hover:text-brand-red dark:hover:text-red-400 hover:bg-brand-red/10 dark:hover:bg-white/10 transition"
                     title="Wishlist"
                     aria-label="Wishlist"
                   >
@@ -341,7 +396,7 @@ export default function Header() {
                 )}
                 <Link
                   to="/compare"
-                  className="hidden sm:flex w-8 h-8 rounded-lg items-center justify-center text-slate-300 hover:text-blue-400 hover:bg-white/10 transition relative"
+                  className="hidden sm:flex w-8 h-8 rounded-lg items-center justify-center text-slate-700 dark:text-slate-300 hover:text-brand-blue dark:hover:text-blue-400 hover:bg-brand-blue/10 dark:hover:bg-white/10 transition relative"
                   title="Compare Products"
                   aria-label="Compare"
                 >
@@ -355,7 +410,7 @@ export default function Header() {
                 {user.role === "BUYER" && (
                   <Link
                     to="/cart"
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-200 hover:text-orange-400 hover:bg-white/10 transition relative"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-800 dark:text-slate-200 hover:text-brand-red dark:hover:text-orange-400 hover:bg-brand-blue/10 dark:hover:bg-white/10 transition relative"
                     title="Shopping Cart"
                     aria-label="Shopping Cart"
                   >
@@ -379,7 +434,7 @@ export default function Header() {
                   onClick={logout}
                   title="Sign Out"
                   aria-label="Sign Out"
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-300 hover:text-red-400 hover:bg-white/10 transition"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-700 dark:text-slate-300 hover:text-brand-red dark:hover:text-red-400 hover:bg-brand-red/10 dark:hover:bg-white/10 transition"
                 >
                   <LogOut size={15} />
                 </button>
@@ -388,7 +443,7 @@ export default function Header() {
               <div className="flex items-center gap-1.5">
                 <Link
                   to="/cart"
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-200 hover:text-orange-400 hover:bg-white/10 transition relative"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-800 dark:text-slate-200 hover:text-brand-red dark:hover:text-orange-400 hover:bg-brand-blue/10 dark:hover:bg-white/10 transition relative"
                   title="Shopping Cart"
                   aria-label="Shopping Cart"
                 >
@@ -401,7 +456,7 @@ export default function Header() {
                 </Link>
                 <Link
                   to="/login"
-                  className="hidden sm:inline-block text-xs font-semibold text-slate-200 hover:text-white px-2.5 py-1.5 rounded-lg hover:bg-white/10 transition whitespace-nowrap"
+                  className="hidden sm:inline-block text-xs font-semibold text-slate-800 dark:text-slate-200 hover:text-brand-blue dark:hover:text-white px-2.5 py-1.5 rounded-lg hover:bg-brand-blue/10 dark:hover:bg-white/10 transition whitespace-nowrap"
                 >
                   Log In
                 </Link>
@@ -418,7 +473,7 @@ export default function Header() {
               type="button"
               onClick={() => setMobileMenuOpen((o) => !o)}
               aria-label="Toggle Navigation Menu"
-              className="lg:hidden w-8 h-8 rounded-lg flex items-center justify-center text-slate-200 hover:text-white bg-white/10 hover:bg-white/15 transition shrink-0"
+              className="lg:hidden w-8 h-8 rounded-lg flex items-center justify-center text-slate-800 dark:text-slate-200 hover:text-brand-blue dark:hover:text-white bg-white/60 dark:bg-white/10 hover:bg-white dark:hover:bg-white/15 border border-slate-200/70 dark:border-white/10 transition shrink-0"
             >
               {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
             </button>
@@ -428,34 +483,34 @@ export default function Header() {
         {/* 3. Primary Marketplace Navigation Bar (Desktop >= lg) */}
         <nav
           aria-label="Primary Marketplace Navigation"
-          className="hidden lg:block border-t border-slate-800/80 bg-[#131C31]/95 text-slate-200"
+          className="relative z-10 hidden lg:block border-t border-slate-200/75 dark:border-slate-800/80 bg-white/75 dark:bg-[#131C31]/90 backdrop-blur-md text-slate-800 dark:text-slate-200"
         >
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-10 flex items-center justify-between gap-4 text-xs font-medium">
             <div className="flex items-center gap-1">
               <Link
                 to="/"
                 className={`px-2.5 py-1.5 rounded-md transition whitespace-nowrap ${
-                  pathname === "/" ? "bg-white/15 text-white font-semibold border-b-2 border-[#F97316]" : "hover:bg-white/10 hover:text-white"
+                  pathname === "/" ? "bg-brand-blue/10 text-brand-blue dark:bg-white/15 dark:text-white font-semibold border-b-2 border-brand-red" : "hover:bg-brand-blue/10 hover:text-brand-blue dark:hover:bg-white/10 dark:hover:text-white"
                 }`}
               >
                 Home
               </Link>
               <Link
                 to="/products?mode=B2C"
-                className="px-2.5 py-1.5 rounded-md hover:bg-white/10 hover:text-white transition whitespace-nowrap"
+                className="px-2.5 py-1.5 rounded-md hover:bg-brand-blue/10 hover:text-brand-blue dark:hover:bg-white/10 dark:hover:text-white transition whitespace-nowrap"
               >
                 Shop Products
               </Link>
               <Link
                 to="/products?mode=B2B"
-                className="px-2.5 py-1.5 rounded-md hover:bg-white/10 hover:text-white transition whitespace-nowrap"
+                className="px-2.5 py-1.5 rounded-md hover:bg-brand-blue/10 hover:text-brand-blue dark:hover:bg-white/10 dark:hover:text-white transition whitespace-nowrap"
               >
                 Buy in Bulk
               </Link>
               <Link
                 to="/suppliers"
                 className={`px-2.5 py-1.5 rounded-md transition whitespace-nowrap ${
-                  pathname.startsWith("/suppliers") ? "bg-white/15 text-white font-semibold border-b-2 border-[#F97316]" : "hover:bg-white/10 hover:text-white"
+                  pathname.startsWith("/suppliers") ? "bg-brand-blue/10 text-brand-blue dark:bg-white/15 dark:text-white font-semibold border-b-2 border-brand-red" : "hover:bg-brand-blue/10 hover:text-brand-blue dark:hover:bg-white/10 dark:hover:text-white"
                 }`}
               >
                 Find Suppliers
@@ -463,7 +518,7 @@ export default function Header() {
               <Link
                 to="/services"
                 className={`px-2.5 py-1.5 rounded-md transition whitespace-nowrap inline-flex items-center gap-1 ${
-                  pathname.startsWith("/services") ? "bg-white/15 text-white font-semibold border-b-2 border-[#F97316]" : "hover:bg-white/10 hover:text-orange-300"
+                  pathname.startsWith("/services") ? "bg-brand-blue/10 text-brand-blue dark:bg-white/15 dark:text-white font-semibold border-b-2 border-brand-red" : "hover:bg-brand-blue/10 hover:text-brand-red dark:hover:bg-white/10 dark:hover:text-orange-300"
                 }`}
               >
                 <Wrench size={12} className="text-orange-400" />
@@ -478,9 +533,9 @@ export default function Header() {
                     setCategoriesOpen((o) => !o);
                     setSolutionsOpen(false);
                   }}
-                  className="px-2.5 py-1.5 rounded-md hover:bg-white/10 hover:text-white transition inline-flex items-center gap-1 whitespace-nowrap"
+                  className="px-2.5 py-1.5 rounded-md hover:bg-brand-blue/10 hover:text-brand-blue dark:hover:bg-white/10 dark:hover:text-white transition inline-flex items-center gap-1 whitespace-nowrap"
                 >
-                  <Layers size={12} className="text-blue-400" />
+                  <Layers size={12} className="text-brand-blue dark:text-blue-400" />
                   <span>Categories</span>
                   <ChevronDown size={12} className={categoriesOpen ? "rotate-180 transition-transform" : ""} />
                 </button>
@@ -551,7 +606,7 @@ export default function Header() {
               <Link
                 to="/deals"
                 className={`px-2.5 py-1.5 rounded-md transition whitespace-nowrap inline-flex items-center gap-1 ${
-                  pathname.startsWith("/deals") ? "bg-white/15 text-white font-semibold" : "hover:bg-white/10 text-orange-300"
+                  pathname.startsWith("/deals") ? "bg-brand-red/10 text-brand-red dark:bg-white/15 dark:text-white font-semibold" : "hover:bg-brand-red/10 text-brand-red dark:hover:bg-white/10 dark:text-orange-300"
                 }`}
               >
                 <Tag size={12} />
@@ -560,7 +615,7 @@ export default function Header() {
               <Link
                 to={accountHref}
                 className={`px-2.5 py-1.5 rounded-md transition whitespace-nowrap ${
-                  pathname.startsWith("/dashboard") ? "bg-white/15 text-white font-semibold" : "hover:bg-white/10 hover:text-white"
+                  pathname.startsWith("/dashboard") ? "bg-brand-blue/10 text-brand-blue dark:bg-white/15 dark:text-white font-semibold" : "hover:bg-brand-blue/10 hover:text-brand-blue dark:hover:bg-white/10 dark:hover:text-white"
                 }`}
               >
                 My Account
@@ -575,7 +630,7 @@ export default function Header() {
                   setSolutionsOpen((o) => !o);
                   setCategoriesOpen(false);
                 }}
-                className="px-2.5 py-1.5 rounded-md hover:bg-white/10 text-slate-300 hover:text-white transition inline-flex items-center gap-1 whitespace-nowrap"
+                className="px-2.5 py-1.5 rounded-md hover:bg-brand-blue/10 text-slate-700 dark:text-slate-300 hover:text-brand-blue dark:hover:bg-white/10 dark:hover:text-white transition inline-flex items-center gap-1 whitespace-nowrap"
               >
                 <span>Solutions &amp; Portals</span>
                 <ChevronDown size={12} className={solutionsOpen ? "rotate-180 transition-transform" : ""} />
@@ -802,14 +857,18 @@ export default function Header() {
             )}
 
             <div className="pt-3 border-t border-slate-800 flex items-center justify-between">
-              <LanguageToggle />
+              <LanguageToggle buttonClassName="flex items-center gap-1 text-xs font-semibold text-slate-200 bg-white/10 border border-white/15 px-2.5 py-1.5 rounded-lg" />
               <ThemeToggle />
             </div>
           </div>
         )}
       </header>
 
-      {lensOpen && <VisualSearchModal onClose={() => setLensOpen(false)} />}
-    </div>
+      {lensOpen && (
+        <Suspense fallback={null}>
+          <VisualSearchModal onClose={() => setLensOpen(false)} />
+        </Suspense>
+      )}
+    </>
   );
 }

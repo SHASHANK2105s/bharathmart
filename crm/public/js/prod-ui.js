@@ -330,6 +330,21 @@
   }
 
   const field = (label, html, cls) => `<label class="prod-f ${cls || ''}"><span>${label}</span>${html}</label>`;
+  // 23 Dec 2026 (owner decision G): the OFFICIAL delivery (date + proof), recorded here by authorised Dispatch staff; the
+  // dealer's acknowledgement and delivery issues on this order, answered here.
+  function deliveryBlock(ds) {
+    const dv = ds.delivery || {}; const reps = ds.dealer_reports || [];
+    const rec = dv.delivered ? `<dl class="prod-kv"><dt>Delivered on</dt><dd>${esc(fmtDay(dv.at))}</dd><dt>Source</dt><dd>${esc(dv.source_label || '')}${dv.recorded_by ? ` · ${esc(dv.recorded_by)}` : ''}</dd>${dv.received_by ? `<dt>Received by</dt><dd>${esc(dv.received_by)}</dd>` : ''}${dv.note ? `<dt>Note</dt><dd>${esc(dv.note)}</dd>` : ''}</dl>${dv.evidence_url ? `<a href="${esc(dv.evidence_url)}" target="_blank" rel="noopener">${icon('file', 14)} Proof of delivery</a>` : ''}`
+      : '<p class="prod-muted">Delivery not recorded yet. The order shows as Delivered (to the dealer, Sales and the AMC team) only after it is recorded here.</p>';
+    const canFix = ds.can_record_delivery && dv.delivered && dv.source === 'recorded';
+    const form = ds.can_record_delivery && (!dv.delivered || dv.source !== 'installation') ? `<form id="prodDelForm" class="prod-form">${field(canFix ? 'Corrected delivery date' : 'Delivery date', `<input type="date" id="pdlDate" value="${esc(isoDay(dv.at || Date.now()))}" max="${esc(isoDay(Date.now()))}">`)}${field('Received by (customer)', `<input type="text" id="pdlBy" maxlength="120" value="${esc(dv.received_by || '')}">`)}
+        ${field('Note', '<input type="text" id="pdlNote" maxlength="500">', 'prod-f-wide')}${field(dv.delivered && dv.source === 'recorded' ? 'Proof of delivery (optional: keeps the earlier one)' : 'Proof of delivery (signed LR / challan / photo)', '<input type="file" id="pdlFile" accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx">', 'prod-f-wide')}
+        ${canFix ? field('Reason for the correction', '<input type="text" id="pdlWhy" maxlength="300">', 'prod-f-wide') : ''}<button type="submit" class="btn btn-primary prod-btn-primary">${icon('check', 16)} ${canFix ? 'Correct the delivery' : 'Record delivery'}</button></form>` : '';
+    const list = reps.length ? `<h3>From the dealer</h3><ul class="prod-checks">${reps.map((m) => `<li class="${m.kind === 'delivery_issue' && m.status === 'open' ? 'no' : 'ok'}"><b>${esc(m.label)}</b> · ${esc(m.dealer)} · ${esc(fmtDay(m.at))}${m.body && m.kind === 'delivery_issue' ? `<div>${esc(m.body)}</div>` : ''}
+        ${(m.replies || []).map((x) => `<div class="prod-muted">Reply${x.by ? ` by ${esc(x.by)}` : ''}: ${esc(x.body)}</div>`).join('')}
+        ${m.kind === 'delivery_issue' && m.status === 'open' ? `<form class="prod-inline" data-dlrrep="${m.id}"><input type="text" maxlength="2000" placeholder="Reply to the dealer" aria-label="Reply to the dealer"><button type="submit" class="prod-act">Send reply</button></form>` : ''}</li>`).join('')}</ul>` : '';
+    return `<h3>Delivery</h3>${rec}${form}${list}`;
+  }
   const opts = (map, cur) => Object.entries(map).map(([k, v]) => `<option value="${esc(k)}" ${String(k) === String(cur) ? 'selected' : ''}>${esc(v)}</option>`).join('');
   const staffOpts = (cur, none) => `${none ? `<option value="">${esc(none)}</option>` : ''}${detail.staff.map((u) => `<option value="${u.id}" ${Number(cur) === Number(u.id) ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}`;
   const ro = () => (detail.can_edit ? '' : '<p class="prod-muted">You can view this job but not change it.</p>');
@@ -473,7 +488,8 @@
             : j.phase === 'dispatch' && d.can_dispatch ? `<form id="prodDispForm" class="prod-form">${field('Dispatch date', `<input type="date" id="pxDate" value="${esc(isoDay(Date.now()))}">`)}${field('Carrier / transporter', '<input type="text" id="pxCarrier" maxlength="120">')}${field('Vehicle number', '<input type="text" id="pxVehicle" maxlength="30">')}${field('Reference / LR number', '<input type="text" id="pxRef" maxlength="80">')}
               ${field('Notes', '<input type="text" id="pxNotes" maxlength="500">', 'prod-f-wide')}${field('Dispatch document (optional)', '<input type="file" id="pxFile" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx">', 'prod-f-wide')}
               <button type="submit" class="btn btn-primary prod-btn-primary">${icon('truck', 16)} Record dispatch</button></form><p class="prod-muted">The sales owner is told. Accounts payment rules for dispatch still apply.</p>`
-            : `<p class="prod-muted">${j.phase === 'dispatch' ? 'Dispatch is recorded by users the Super Admin has authorised (Dispatch & installation right).' : 'Dispatch opens when the job is marked Ready for dispatch.'}</p>`}</div>
+            : `<p class="prod-muted">${j.phase === 'dispatch' ? 'Dispatch is recorded by users the Super Admin has authorised (Dispatch & installation right).' : 'Dispatch opens when the job is marked Ready for dispatch.'}</p>`}
+          ${ds.dispatched ? deliveryBlock(ds) : ''}</div>
         <div><h3>Installation and commissioning</h3>
           ${ds.dispatched ? `<dl class="prod-kv"><dt>Status</dt><dd>${esc(String(ins.progress || ins.status || 'pending').replace(/_/g, ' '))}</dd><dt>Scheduled</dt><dd>${esc(fmtDay(ins.scheduled))}</dd><dt>Engineer</dt><dd>${esc(ins.engineer || 'Not assigned')}</dd>${ins.completed_at ? `<dt>Completed</dt><dd>${esc(fmtDay(ins.completed_at))}</dd>` : ''}${ins.signoff_name ? `<dt>Customer sign-off</dt><dd>${esc(ins.signoff_name)} · ${esc(fmtDay(ins.signoff_at))}</dd>` : ''}</dl>
             ${edit && d.can_dispatch && !ins.completed_at ? `<form id="prodInsForm" class="prod-form">${field(ins.scheduled ? 'Reschedule to' : 'Installation date', `<input type="date" id="piDate" value="${esc(isoDay(ins.scheduled))}">`)}${ins.scheduled ? field('Reason for rescheduling', '<input type="text" id="piWhy" maxlength="300">', 'prod-f-wide') : ''}<button type="submit" class="btn btn-primary prod-btn-primary">${ins.scheduled ? 'Reschedule' : 'Schedule installation'}</button></form>
@@ -632,6 +648,16 @@
       const f = document.getElementById('pxFile').files[0]; if (f) fd.append('file', f);
       err(''); try { await api(`/orders/${encodeURIComponent(st.job)}/dispatch`, { method: 'PATCH', body: fd }); if (typeof toast === 'function') toast('Dispatch recorded', 'ok'); await openJob(st.job, true); } catch (e) { err(e.message || 'Could not record the dispatch.'); }
     });
+    on('prodDelForm', async () => {
+      if (!val('pdlDate')) { err('Choose the delivery date.'); return; }
+      const fd = new FormData(); fd.append('delivered_on', val('pdlDate')); fd.append('received_by', val('pdlBy')); fd.append('note', val('pdlNote')); if (document.getElementById('pdlWhy')) fd.append('correction_reason', val('pdlWhy'));
+      const f = document.getElementById('pdlFile').files[0]; if (f) fd.append('evidence', f);
+      err(''); try { await api(`/orders/${encodeURIComponent(st.job)}/delivery`, { method: 'POST', body: fd }); if (typeof toast === 'function') toast('Delivery recorded', 'ok'); await openJob(st.job, true); } catch (e) { err(e.message || 'Could not record the delivery.'); }
+    });
+    document.querySelectorAll('#prodPane form[data-dlrrep]').forEach((f) => f.addEventListener('submit', async (e) => {
+      e.preventDefault(); const t = f.querySelector('input').value.trim(); if (t.length < 2) { err('Write the reply.'); return; }
+      err(''); try { await api('/dealer-admin/messages', { method: 'POST', body: { parent_id: Number(f.dataset.dlrrep), body: t } }); if (typeof toast === 'function') toast('Reply sent to the dealer', 'ok'); await openJob(st.job, true); } catch (x) { err(x.message || 'Could not send the reply.'); }
+    }));
     on('prodInsForm', async () => {
       if (!val('piDate')) { err('Choose the installation date.'); return; }
       err(''); try { await api(`/orders/${encodeURIComponent(st.job)}/installation`, { method: 'POST', body: { installation_date: val('piDate'), reason: val('piWhy') || null } }); if (typeof toast === 'function') toast('Installation scheduled', 'ok'); await openJob(st.job, true); } catch (e) { err(e.message || 'Could not schedule the installation.'); }

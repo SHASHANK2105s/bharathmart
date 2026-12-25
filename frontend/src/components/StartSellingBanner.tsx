@@ -1,58 +1,90 @@
 import { Link } from "react-router-dom";
-import { UserPlus, Building2, PackagePlus, ShieldCheck, Users, TrendingUp } from "lucide-react";
-import { IndustrialBackground } from "./backgrounds/MarketplaceBackgrounds";
+import { ArrowRight, Store, Wrench, CheckCircle2 } from "lucide-react";
 
-const steps = [
-  { icon: UserPlus, title: "Create Account", desc: "Sign up as a seller in under a minute." },
-  { icon: Building2, title: "Add Business", desc: "Tell buyers about your company & GST details." },
-  { icon: PackagePlus, title: "Add Products & Services", desc: "List your catalog and start receiving inquiries." },
-];
-
-const trustBadges = [
-  { icon: Users, text: "Trusted by 40,000+ sellers" },
-  { icon: ShieldCheck, text: "Verified sellers get 3x more leads" },
-  { icon: TrendingUp, text: "Increase buyer engagement" },
+const STEPS = [
+  { step: "1", title: "Verify Business KYC / GST", desc: "Instant TrustSeal & bank onboarding" },
+  { step: "2", title: "Publish Products & Services", desc: "B2C SKUs, B2B bulk tiers, or AMC plans" },
+  { step: "3", title: "Receive Orders, RFQs & Bookings", desc: "Smart CRM leads & automated payouts" },
 ];
 
 export default function StartSellingBanner() {
   return (
-    <div className="relative bg-[#0B1528] rounded-3xl p-8 text-white overflow-hidden shadow-xl border border-slate-200/20">
-      {/* Clean industrial & commercial facility backdrop (no distracting video) */}
-      <IndustrialBackground className="absolute inset-0 w-full h-full rounded-3xl" />
+    <section className="max-w-7xl mx-auto px-4 my-10">
+      <div className="relative overflow-hidden rounded-3xl bg-[#2E1666] bg-premium-gradient text-white p-7 sm:p-10 md:p-12 shadow-[0_24px_60px_rgba(108,62,201,0.35)] border border-white/25 ring-1 ring-white/20">
+        {/* Crisp studio factory photo wash + violet-rose gradient (zero <video> elements) */}
+        <img
+          src="/images/backgrounds/ecosystem-scene-1-manufacturing.webp"
+          alt=""
+          loading="lazy"
+          decoding="async"
+          className="absolute inset-0 w-full h-full object-cover opacity-20 mix-blend-luminosity pointer-events-none"
+          aria-hidden="true"
+        />
+        <div className="absolute inset-0 bg-gradient-to-br from-[#3D1D82]/85 via-[#6C3EC9]/70 to-[#9B277B]/85 pointer-events-none" aria-hidden="true" />
+        <div
+          className="absolute inset-0 bg-glass-sheen-soft opacity-60 pointer-events-none"
+          aria-hidden="true"
+        />
+        <div className="decor-blob w-64 h-64 bg-white/15 -top-16 -right-12" aria-hidden="true" />
+        <div className="decor-blob w-56 h-56 bg-brand-yellow/25 -bottom-20 -left-10" aria-hidden="true" />
 
-      <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 mb-6">
-        <div>
-          <h3 className="font-display font-bold text-xl md:text-2xl text-white">Get a free listing in 3 simple steps</h3>
-          <p className="text-slate-200 text-sm mt-1">Join thousands of Indian manufacturers, machinery OEM partners, retail sellers, and service providers on BharathMart.</p>
-        </div>
-        <Link
-          to="/signup"
-          className="relative shrink-0 bg-[#F97316] hover:bg-[#EA580C] text-white font-semibold px-6 py-3 rounded-xl shadow-md hover:-translate-y-0.5 transition-all duration-200"
-        >
-          Start Selling
-        </Link>
-      </div>
+        <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="lg:col-span-7 space-y-4">
+            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 border border-white/25 text-[11px] font-bold uppercase tracking-wider">
+              <Store size={13} />
+              <span>Unified Seller &amp; Service Partner Hub</span>
+            </span>
 
-      <div className="relative z-10 grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-        {steps.map((s, i) => (
-          <div key={s.title} className="bg-slate-900/75 border border-white/15 rounded-2xl p-4">
-            <div className="flex items-center gap-2 mb-2">
-              <span className="w-6 h-6 rounded-full bg-[#F97316] text-white flex items-center justify-center text-xs font-bold">{i + 1}</span>
-              <s.icon size={18} className="text-slate-100" />
+            <h2 className="font-display font-extrabold text-2xl sm:text-3xl md:text-4xl leading-tight text-white">
+              Start Selling on BharathMart Today
+            </h2>
+
+            <p className="text-sm sm:text-base text-white/90 max-w-2xl leading-relaxed">
+              Get a free listing in 3 simple steps — sell B2C retail goods, quote bulk B2B machinery orders, or take service bookings from lakhs of verified buyers across India.
+            </p>
+
+            <div className="flex flex-wrap items-center gap-3 pt-2">
+              <Link
+                to="/sell"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-white text-brand-purple font-bold text-sm shadow-lg hover:bg-slate-100 hover:-translate-y-0.5 transition"
+              >
+                <span>Start Selling Now</span>
+                <ArrowRight size={16} />
+              </Link>
+              <Link
+                to="/services"
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white font-semibold text-sm backdrop-blur-md transition"
+              >
+                <Wrench size={15} />
+                <span>Offer Engineering Services</span>
+              </Link>
             </div>
-            <p className="font-semibold text-sm text-white">{s.title}</p>
-            <p className="text-slate-300 text-xs mt-0.5">{s.desc}</p>
           </div>
-        ))}
-      </div>
 
-      <div className="relative z-10 flex flex-wrap gap-x-6 gap-y-2">
-        {trustBadges.map((b) => (
-          <span key={b.text} className="flex items-center gap-1.5 text-xs text-slate-200">
-            <b.icon size={14} className="text-[#F97316]" /> {b.text}
-          </span>
-        ))}
+          <div className="lg:col-span-5">
+            <div className="rounded-2xl bg-white/15 backdrop-blur-lg border border-white/30 p-5 space-y-3.5 shadow-inner">
+              <div className="text-xs font-bold uppercase tracking-wider text-brand-yellow flex items-center gap-1.5">
+                <CheckCircle2 size={14} />
+                <span>How Onboarding Works</span>
+              </div>
+              {STEPS.map((item) => (
+                <div
+                  key={item.step}
+                  className="flex items-start gap-3 rounded-xl bg-black/15 border border-white/15 px-3.5 py-2.5"
+                >
+                  <span className="w-6 h-6 rounded-full bg-white text-brand-purple font-extrabold text-xs flex items-center justify-center shrink-0 mt-0.5">
+                    {item.step}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs sm:text-sm font-bold text-white">{item.title}</div>
+                    <div className="text-[11px] text-white/80">{item.desc}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       </div>
-    </div>
+    </section>
   );
 }

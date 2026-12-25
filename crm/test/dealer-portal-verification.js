@@ -100,7 +100,9 @@ async function run() {
   check('Enquiry: registered through the CRM enquiry flow, linked to dealer A, details kept, reference returned', cr.status === 201 && /^ENQ-/.test(NEW) && nl.dealer_id === 'DLR-SA' && db.prepare('SELECT COUNT(*) n FROM leads').get().n === before + 1 && !!db.prepare('SELECT 1 FROM dealer_enquiry_details WHERE lead_id = ?').get(NEW), `${cr.status} ${JSON.stringify(cr.body).slice(0, 160)}`);
   check('Enquiry: Inside Sales (Karnataka) and the dealer users are notified; audited', notes(IS, 'Dealer enquiry:%') === 1 && notes(UA, 'Enquiry received:%') === 1 && notes(UA2, 'Enquiry received:%') === 1 && audits('dealer_enquiry_registered') === 1, `${notes(IS, 'Dealer enquiry:%')} ${notes(UA, 'Enquiry received:%')}`);
   const mine = await call('POST', '/dealer-portal/enquiries', UA, { ...base, company: 'Another name' });
-  check('Duplicate: the same phone as the dealer\'s own enquiry is refused with its reference (no new enquiry)', mine.status === 409 && mine.body.code === 'DUPLICATE_YOURS' && mine.body.your_enquiry === NEW, `${mine.status} ${mine.body.code}`);
+  // 19 Dec 2026 (owner decision D-1): the same customer + same machine again within the guard time is an accidental double
+  // entry (DUPLICATE_SUBMISSION, was DUPLICATE_YOURS); genuine returning-customer enquiries are covered in dealer-decisions-verification.
+  check('Duplicate: the same phone + machine as the dealer\'s own enquiry minutes ago is refused with its reference (no new enquiry)', mine.status === 409 && mine.body.code === 'DUPLICATE_SUBMISSION' && mine.body.your_enquiry === NEW && db.prepare('SELECT COUNT(*) n FROM leads').get().n === before + 1, `${mine.status} ${mine.body.code}`);
   const dupBody = { ...base, name: 'Other Person', company: 'Direct Sample Spices', phone: '9811100003', email: '' };
   const chk = await call('POST', '/dealer-portal/enquiries/check', UA, dupBody); const dup = await call('POST', '/dealer-portal/enquiries', UA, dupBody);
   const leak = JSON.stringify(chk.body) + JSON.stringify(dup.body);
@@ -136,9 +138,14 @@ async function run() {
   const ack = await call('POST', '/dealer-portal/messages', UA, { entity_type: 'quotation', entity_id: 'QT-DA1', kind: 'acknowledged' }); const ack2 = await call('POST', '/dealer-portal/messages', UA, { entity_type: 'quotation', entity_id: 'QT-DA1', kind: 'acknowledged' });
   const ackB = await call('POST', '/dealer-portal/messages', UA, { entity_type: 'quotation', entity_id: 'QT-DB1', kind: 'acknowledged' }); const badK = await call('POST', '/dealer-portal/messages', UA, { entity_type: 'quotation', entity_id: 'QT-DA1', kind: 'approve_discount', body: 'please' });
   check('Quotation: acknowledged once (second refused), B\'s quotation 404, internal actions (e.g. approve) not available', ack.status === 201 && ack2.status === 409 && ackB.status === 404 && badK.status === 400, `${ack.status} ${ack2.status} ${ackB.status} ${badK.status}`);
-  const dl0 = await call('POST', '/dealer-portal/messages', UA, { entity_type: 'order', entity_id: 'ORD-DA1', kind: 'delivery_confirmed' });
+  // 23 Dec 2026 (decision G): the dealer only acknowledges; Production / Dispatch records the official delivery with evidence.
+  const dlOld = await call('POST', '/dealer-portal/messages', UA, { entity_type: 'order', entity_id: 'ORD-DA1', kind: 'delivery_confirmed' });
+  const dl0 = await call('POST', '/dealer-portal/messages', UA, { entity_type: 'order', entity_id: 'ORD-DA1', kind: 'delivery_ack' });
+  const dlv0 = await call('GET', '/dealer-portal/dispatch', UA);
+  const dForm = new FormData(); dForm.append('delivered_on', new Date(Date.now() + 19800000).toISOString().slice(0, 10)); dForm.append('received_by', 'Sample Receiver'); dForm.append('evidence', new Blob([Buffer.from('%PDF-1.4 signed LR sample')], { type: 'application/pdf' }), 'pod.pdf');
+  const rec = await call('POST', '/orders/ORD-DA1/delivery', users.production, dForm);
   const dlv = await call('GET', '/dealer-portal/dispatch', UA);
-  check('Order: delivery confirmed after dispatch; dispatch list shows it delivered with transporter + LR', dl0.status === 201 && dlv.body.rows[0].status === 'delivered' && dlv.body.rows[0].tracking === 'LR-1001', `${dl0.status} ${dlv.body.rows && dlv.body.rows[0].status}`);
+  check('Order: old dealer confirmation refused, acknowledgement does not mark delivery; Production records it and the dispatch list shows delivered with transporter + LR', dlOld.status === 400 && dl0.status === 201 && dlv0.body.rows[0].status !== 'delivered' && rec.status === 200 && dlv.body.rows[0].status === 'delivered' && dlv.body.rows[0].tracking === 'LR-1001', `${dlOld.status} ${dl0.status} ${dlv0.body.rows && dlv0.body.rows[0].status} ${rec.status} ${JSON.stringify(rec.body).slice(0, 120)} ${dlv.body.rows && dlv.body.rows[0].status}`);
   const ur = await call('POST', '/dealer-portal/messages', UA, { entity_type: 'enquiry', entity_id: 'ENQ-DA1', kind: 'update_request', body: 'Customer asks for the visit date' });
   const msgs = await call('GET', '/dealer-admin/messages?status=open', SA); const parent = (msgs.body.rows || []).find((m) => m.id === ur.body.id);
   const rp = await call('POST', '/dealer-admin/messages', SA, { parent_id: ur.body.id, body: 'Visit planned for next Monday' });
@@ -176,7 +183,7 @@ async function run() {
 
   // ---------------- admin: overview, logins
   const ovD = await call('GET', '/dealer-admin/overview', UA); const ovA = await call('GET', '/dealer-admin/overview', ACC); const ov = await call('GET', '/dealer-admin/overview', SA);
-  check('Admin: dealers and Accounts refused; Super Admin sees both dealers with performance and the queues', ovD.status === 403 && ovA.status === 403 && ov.status === 200 && ov.body.dealers.length >= 2 && ov.body.dealers.find((d) => d.id === 'DLR-SA').enquiries >= 3, `${ovD.status} ${ovA.status} ${ov.status}`);
+  check('Admin: dealers refused; Accounts (answers routed invoice issues, 23 Dec) sees no dealers; Super Admin sees both dealers with performance and the queues', ovD.status === 403 && ovA.status === 200 && !(ovA.body.dealers || []).length && ov.status === 200 && ov.body.dealers.length >= 2 && ov.body.dealers.find((d) => d.id === 'DLR-SA').enquiries >= 3, `${ovD.status} ${ovA.status} ${ov.status}`);
   const lgX = await call('POST', '/dealer-admin/dealers/DLR-SB/logins', SE, { email: 'beta.two@sample.test', reason: 'Sample test change' }); const lg = await call('POST', '/dealer-admin/dealers/DLR-SB/logins', SA, { email: 'beta.two@sample.test', name: 'Sample Beta Two', reason: 'Sample test change' });
   const lgDup = await call('POST', '/dealer-admin/dealers/DLR-SB/logins', SA, { email: 'BETA.TWO@sample.test', reason: 'Sample test change' });
   const li = await fetch(`${server.baseUrl}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'beta.two@sample.test', password: lg.body.temporary_password }) });

@@ -15,21 +15,45 @@ export async function notifyWishlistersOnPriceDrop(
   const dropPct = Math.round(((oldPrice - newPrice) / oldPrice) * 100);
   if (dropPct < 1) return 0;
 
-  const [wishlisters, savedCartUsers] = await Promise.all([
+  const [wishlisters, savedCartUsers, priceAlerts] = await Promise.all([
     prisma.wishlistItem.findMany({ where: { productId }, select: { buyerId: true } }),
     prisma.cartItem.findMany({
       where: { productId, savedForLater: true },
       select: { cart: { select: { userId: true } } },
     }),
+    prisma.stockAlert.findMany({
+      where: {
+        productId,
+        priceDropTarget: { not: null },
+        OR: [{ priceDropNotifiedAt: null }, { priceDropNotifiedAt: { lt: new Date(Date.now() - 24 * 3600 * 1000) } }],
+      },
+      select: { id: true, userId: true, priceDropTarget: true },
+    }),
   ]);
+
+  const eligiblePriceAlertIds: string[] = [];
+  const priceAlertUserIds: string[] = [];
+  for (const pa of priceAlerts) {
+    if (pa.priceDropTarget == null || newPrice <= pa.priceDropTarget) {
+      eligiblePriceAlertIds.push(pa.id);
+      priceAlertUserIds.push(pa.userId);
+    }
+  }
 
   const userIds = Array.from(
     new Set([
       ...wishlisters.map((w) => w.buyerId),
       ...savedCartUsers.map((c) => c.cart.userId),
+      ...priceAlertUserIds,
     ])
   );
   if (userIds.length === 0) return 0;
+
+  if (eligiblePriceAlertIds.length > 0) {
+    await prisma.stockAlert
+      .updateMany({ where: { id: { in: eligiblePriceAlertIds } }, data: { priceDropNotifiedAt: new Date() } })
+      .catch(() => undefined);
+  }
 
   const message = `Price Drop (${dropPct}% off): "${productName}" dropped from ₹${oldPrice.toLocaleString("en-IN")} to ₹${newPrice.toLocaleString("en-IN")}.`;
   let sent = 0;

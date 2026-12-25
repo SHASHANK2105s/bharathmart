@@ -29,6 +29,8 @@ const mock = http.createServer((req, res) => {
 
 (async () => {
   try {
+    // 18 Dec 2026: let the database's background set-up finish before the suite ends and removes its temp folder.
+    { const db0 = require('../db'); if (db0.stageMigrationsPromise) await db0.stageMigrationsPromise; }
     await new Promise((r) => mock.listen(0, '127.0.0.1', r));
     const base = `http://127.0.0.1:${mock.address().port}`;
     Object.assign(process.env, { WA_API_BASE: base, WA_ACCESS_TOKEN: 'test-token', WA_PHONE_NUMBER_ID: 'PHONE1', WA_TEMPLATE_UPDATE: '', WA_TEMPLATE_QUOTATION: '' });

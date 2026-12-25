@@ -68,7 +68,7 @@ function build({ user, visibleLeadsFilter, period = 'all', state = '', owner = '
   const today = istDayStart(now);
   const users = new Map(safe(() => db.prepare('SELECT id, name, tier, state, is_active FROM users').all(), []).map((u) => [Number(u.id), u]));
 
-  const visible = visibleLeadsFilter(db.prepare('SELECT * FROM leads').all(), user);
+  const visible = require('../routes/leads').readVisibleLeads(user, 'rowid');
   // Filter options come from everything visible, so a filter never hides its own choices.
   const options = {
     states: [...new Set(visible.map((l) => l.state || 'No state'))].sort(),

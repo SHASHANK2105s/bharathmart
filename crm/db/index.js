@@ -15,6 +15,8 @@ if (!fs.existsSync(dbDir)) {
   fs.mkdirSync(dbDir, { recursive: true });
 }
 const db = new Database(DB_PATH);
+// Statement reuse and db.memo for lookups repeated per record (21 Dec 2026, acceptance load test): see statement-cache.js.
+require('./statement-cache').install(db);
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
 // A concurrent BEGIN IMMEDIATE assignment waits for the current short transaction instead of
@@ -708,7 +710,7 @@ BRANCH_STATES.forEach((state) => {
     });
 
   ['users', 'leads', 'service_complaints', 'dealers', 'pilot_feedback']
-    .forEach((table) => backfill(table, table !== 'users'));
+    .forEach((table) => backfill.immediate(table, table !== 'users')); // takes the write lock first: a read-then-write start-up transaction failed at once when another process opening the same file wrote in between (21 Dec 2026)
 
   // A user whose branch label is present but whose branch_id did not resolve above. Resolve it
   // from the LABEL ONLY — deliberately never from `state`.
@@ -878,6 +880,7 @@ CREATE INDEX IF NOT EXISTS idx_telephony_calls_salesperson_id ON telephony_calls
 CREATE INDEX IF NOT EXISTS idx_telephony_calls_provider_call_id ON telephony_calls(provider_call_id);
 CREATE INDEX IF NOT EXISTS idx_telephony_calls_status ON telephony_calls(status);
 CREATE INDEX IF NOT EXISTS idx_telephony_calls_created_at ON telephony_calls(created_at);
+CREATE INDEX IF NOT EXISTS idx_telephony_calls_started_at ON telephony_calls(started_at); -- 24 Dec 2026 (NEW-IS-03): missed-call matching reads calls by start time
 `);
 
 // Ensure outbound_messages table exists
@@ -1365,6 +1368,9 @@ function nextSequentialId(table, prefix) {
   }
   return prefix + String(maxNum + 1).padStart(4, '0');
 }
+
+// 21 Dec 2026 (owner decision F): settings changes by a person need a reason and are logged (db/config-change-guard.js).
+require('./config-change-guard').install(db);
 
 module.exports = db;
 module.exports.nextSequentialId = nextSequentialId;

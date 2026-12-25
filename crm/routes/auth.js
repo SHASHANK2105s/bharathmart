@@ -144,6 +144,7 @@ router.post('/login', async (req, res) => {
         audit(row.id, 'account_locked', 'user', row.id, { failed_attempts: fails, minutes: LOCKOUT_MINUTES });
         security.noteIpFailure(req);
         security.sendAlert(row, 'account_locked', req);
+        require('../services/system-failure-alerts').accountLocked(row, LOCKOUT_MINUTES); // 17 Dec 2026: IT is told
         return res.status(429).json({ error: `Too many failed sign-in attempts. The account is locked for ${LOCKOUT_MINUTES} minutes.`, code: 'ACCOUNT_LOCKED' });
       }
       db.prepare('UPDATE users SET failed_login_attempts = ? WHERE id = ?').run(fails, row.id);
@@ -490,6 +491,12 @@ router.get('/me', requireAuth, (req, res) => {
       employee_code: row?.employee_code || req.user.employee_code || null,
       avatar_url: row?.avatar_url || null,
       account_status: row?.account_status || 'active',
+      // 23 Dec 2026 (Inside Sales Batch D, DEF-IS-32): the master administrator is the account designated in
+      // Setup > Users (app_settings master_super_admin_user_id, Super Admin 2.1), never an e-mail address in the page.
+      is_master_admin: (row ? row.tier : req.user.tier) === 'super_admin' && (() => {
+        try { const m = db.prepare("SELECT value FROM app_settings WHERE key = 'master_super_admin_user_id'").get(); const id = m ? JSON.parse(m.value) : null; return id != null && Number(id) === Number(req.user.id); }
+        catch (_) { return false; }
+      })(),
       // 11 Dec 2026: the saved presence (Active / In Meeting / On Break ...), so the header and the call workspace show it after a reload.
       availability_status: row?.availability_status || 'Active',
       break_type: row?.break_type || null,

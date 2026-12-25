@@ -68,20 +68,27 @@ assert(!anyDocLeaked, 'Zero documentation files in docs/ leak literal secret val
 
 // 3. Rotation Script Verification
 console.log('\n--- 3. Rotation Script Functionality & Output Sanitization ---');
-const scriptPath = path.join(rootDir, 'scripts', 'rotate-jwt-secret.js');
+// 20 Dec 2026: the script changes the .env next to it, so it runs as a copy in a throwaway folder;
+// running it here used to change the real .env and sign everybody out.
+const workDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'technopac-jwt-rotation-'));
+fs.mkdirSync(path.join(workDir, 'scripts'));
+fs.writeFileSync(path.join(workDir, '.env'), 'PORT=1\nJWT_SECRET=old-fictional-secret\n');
+process.on('exit', () => fs.rmSync(workDir, { recursive: true, force: true }));
+const scriptPath = path.join(workDir, 'scripts', 'rotate-jwt-secret.js');
+fs.copyFileSync(path.join(rootDir, 'scripts', 'rotate-jwt-secret.js'), scriptPath);
 assert(fs.existsSync(scriptPath), 'scripts/rotate-jwt-secret.js exists');
 
 // Execute rotation script and capture output
 let runOutput = '';
 try {
-  runOutput = execSync(`node "${scriptPath}"`, { cwd: rootDir, encoding: 'utf8' });
+  runOutput = execSync(`node "${scriptPath}"`, { cwd: workDir, encoding: 'utf8' });
   assert(true, 'rotate-jwt-secret.js executed successfully (exit code 0)');
 } catch (e) {
   assert(false, `rotate-jwt-secret.js failed: ${e.message}`);
 }
 
 // Read .env without printing it
-const envPath = path.join(rootDir, '.env');
+const envPath = path.join(workDir, '.env');
 assert(fs.existsSync(envPath), '.env file exists');
 const envContent = fs.readFileSync(envPath, 'utf8');
 
@@ -100,7 +107,7 @@ if (secretMatch) {
 
 // Test consecutive rotation changes the secret
 const firstSecret = secretMatch ? secretMatch[1] : '';
-execSync(`node "${scriptPath}"`, { cwd: rootDir, encoding: 'utf8' });
+execSync(`node "${scriptPath}"`, { cwd: workDir, encoding: 'utf8' });
 const envContent2 = fs.readFileSync(envPath, 'utf8');
 const secretMatch2 = envContent2.match(/^JWT_SECRET=([^\r\n]+)/m);
 const secondSecret = secretMatch2 ? secretMatch2[1] : '';

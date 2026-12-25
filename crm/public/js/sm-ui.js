@@ -22,7 +22,7 @@
   const say = (t, tone) => { if (typeof toast === 'function') toast(t, tone === 'bad' ? 'error' : 'ok'); };
   const errText = (e) => (e && e.message) || 'Something went wrong';
 
-  const TABS = [['dashboard', 'Dashboard'], ['enquiries', 'Enquiries'], ['assignment', 'Assignment'], ['pipeline', 'Pipeline'], ['performance', 'Performance'], ['activity', 'Activity'], ['quotations', 'Quotations'], ['highvalue', 'High value'], ['reports', 'Reports']];
+  const TABS = [['dashboard', 'Dashboard'], ['enquiries', 'Enquiries'], ['assignment', 'Assignment'], ['pipeline', 'Pipeline'], ['engineers', 'Sales Engineers'], ['performance', 'Performance'], ['activity', 'Activity'], ['quotations', 'Quotations'], ['highvalue', 'High value'], ['reports', 'Reports']];
   const TONE = { total: 'blue', new: 'teal', unassigned: 'amber', assigned: 'blue', in_progress: 'teal', due_today: 'amber', overdue: 'amber', visits: 'green', quote_prep: 'submitted', quote_approval: 'amber', quote_sent: 'green', high_value: 'submitted', won: 'green', lost: 'amber' };
   const st = { tab: 'dashboard', card: 'unassigned', period: 'month', from: '', to: '', managerId: '', data: null, dash: null, sel: new Set(), enqF: { flag: 'open', search: '', owner_id: '', stage: '' }, pf: {}, af: {}, qf: 'pending_approval', report: 'source', escFor: null, qHist: {} };
   const base = () => qs({ period: st.period, from: st.period === 'custom' ? st.from : '', to: st.period === 'custom' ? st.to : '', manager_id: st.managerId });
@@ -84,6 +84,7 @@
     const m = st.managerId ? `&manager_id=${encodeURIComponent(st.managerId)}` : '';
     try {
       if (st.tab === 'dashboard') { pane.innerHTML = dashPane(); }
+      else if (st.tab === 'engineers') { st.data = {}; await window.seControl.render(pane); return; }
       else if (st.tab === 'enquiries') { st.data = await api(`/sales-manager/enquiries?${qs(st.enqF)}${m}`); pane.innerHTML = enqPane(); }
       else if (st.tab === 'assignment') { st.data = await api(`/sales-manager/assignment?${m.slice(1)}`); pane.innerHTML = assignPane(); }
       else if (st.tab === 'pipeline') { st.data = await api(`/sales-manager/pipeline?${qs({ owner_id: st.pf.pipeOwner || '' })}${m}`); pane.innerHTML = pipePane(); }

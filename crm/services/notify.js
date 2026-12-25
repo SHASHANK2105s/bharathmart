@@ -42,6 +42,13 @@ function brand() {
   try { const lh = require('./quotation-letterhead').get(); return require('./email-layout').brandName(lh && lh.company_name); } catch (_) { return 'Technopac'; }
 }
 
+// Live send failures tell IT, then Super Admin (services/system-failure-alerts.js, 17 Dec 2026); never blocks a send.
+function failureAlerts(source, err) {
+  try { const a = require('./system-failure-alerts'); if (err) a.noteFailure(source, err); else a.noteSuccess(source); } catch (_) { /* optional */ }
+  // 23 Dec 2026 (Inside Sales Batch D): a live send the provider accepted (or refused) is the evidence for the status.
+  try { require('./integration-health').record(source === 'email_send' ? 'email_smtp' : source, !err, err ? `send failed: ${err.message || err}` : 'message accepted by the provider'); } catch (_) { /* optional */ }
+}
+
 // sendEmail({to, subject, text, html, attachments, replyTo, fromName}) -> {sent, mode: 'live'|'log', error?}
 // html: the branded layout (services/email-layout.js); text stays as the plain-text copy for every mail app.
 // replyTo / fromName: from replyToFor(salesperson); the sending address itself never changes.
@@ -63,9 +70,11 @@ async function sendEmail({ to, subject, text, html, attachments, replyTo, fromNa
       ...(headers && Object.keys(headers).length ? { headers } : {}),
       attachments: attachments || [],
     });
+    failureAlerts('email_send', null);
     return { sent: true, mode: 'live' };
   } catch (e) {
     console.log(`[EMAIL:error] to=${to} — ${e.message}`);
+    failureAlerts('email_send', e);
     return { sent: false, mode: 'log', error: e.message };
   }
 }
@@ -103,11 +112,20 @@ async function uploadWaMedia(buffer, filename, mime = 'application/pdf') {
   return j.id;
 }
 
+function numberBeingVerified(number) {
+  try {
+    const ten = String(number).replace(/\D/g, '').slice(-10);
+    return ten.length === 10 && require('../db').prepare("SELECT phone FROM leads WHERE disposition = 'wrong_number' AND COALESCE(status,'') NOT IN ('won','lost')").all()
+      .some((l) => String(l.phone || '').replace(/\D/g, '').slice(-10) === ten);
+  } catch (_) { return false; }
+}
 // sendWhatsApp({to, message, template, document}) -> {sent, mode: 'live'|'log', kind?, error?}
 async function sendWhatsApp({ to, message, template, document }) {
   const token = process.env.WA_ACCESS_TOKEN;
   const phoneId = process.env.WA_PHONE_NUMBER_ID;
   const number = normalizeWaNumber(to);
+  // 18 Dec 2026 (D4): nothing goes to a customer number that Inside Sales is verifying, whichever screen or job sends it.
+  if (number && numberBeingVerified(number)) return { sent: false, mode: 'blocked', error: 'Inside Sales is verifying this number; WhatsApp starts again when it is confirmed or corrected.' };
   if (!token || !phoneId || !number) {
     console.log(`[WHATSAPP:log] to=${number || to || '(no phone on file)'} — ${message || (template && template.name) || ''}`);
     return { sent: false, mode: 'log', ...(to && !number ? { error: 'Not a valid mobile number' } : {}) };
@@ -134,11 +152,15 @@ async function sendWhatsApp({ to, message, template, document }) {
       signal: AbortSignal.timeout(WHATSAPP_REQUEST_TIMEOUT_MS),
     });
     if (!res.ok) throw new Error(`WhatsApp API responded ${res.status}`);
+    failureAlerts('whatsapp', null);
     return { sent: true, mode: 'live', kind: payload.type };
   } catch (e) {
     console.log(`[WHATSAPP:error] to=${number} — ${e.message}`);
+    failureAlerts('whatsapp', e);
     return { sent: false, mode: 'log', error: e.message };
   }
 }
 
-module.exports = { sendEmail, sendWhatsApp, normalizeWaNumber, waTemplateFor, replyToFor };
+/** True when an e-mail account is connected, so sendEmail can really send (otherwise it only logs). */
+const emailConfigured = () => Boolean(nodemailer && process.env.SMTP_HOST);
+module.exports = { emailConfigured, sendEmail, sendWhatsApp, normalizeWaNumber, waTemplateFor, replyToFor };

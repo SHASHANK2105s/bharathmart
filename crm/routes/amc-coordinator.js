@@ -9,6 +9,8 @@ const express = require('express');
 const svc = require('../services/amc-coordinator-panel');
 
 const router = express.Router();
+// 23 Dec 2026 (DEF-IS-17): AMC work moved out of Inside Sales (12 Dec); refused at the router for every endpoint.
+router.use(require('../middleware/inside-sales-separation').blockInsideSales('amc'));
 const send = (res, fn, what, code = 200) => {
   try { res.status(code).json(fn()); } catch (e) {
     if (e.status) return res.status(e.status).json({ error: e.message, ...(e.extra || {}) });
@@ -64,6 +66,8 @@ const csvOut = (res, fn) => { try { const o = fn(); res.setHeader('Content-Type'
   const x = () => require('../services/amc-coordinator-ext');
   router.get('/v2/dashboard', (req, res) => ext(res, () => x().dashboard(req.user, req.query), 'load the dashboard'));
   router.get('/v2/list', (req, res) => ext(res, () => x().list(req.user, req.query), 'load the list'));
+  // 21 Dec 2026: AMC payment status, read-only for the coordinator (Accounts confirms; services/amc-payments.js).
+  router.get('/v2/payments', (req, res) => ext(res, () => require('../services/amc-payments').list(req.user, req.query), 'load the AMC payments'));
   router.get('/v2/requests', (req, res) => ext(res, () => x().requests(req.user, req.query), 'load the AMC requests'));
   router.post('/v2/requests/:id/validate', (req, res) => ext(res, () => x().validateRequest(req.user, req.params.id, req.body || {}), 'validate the request'));
   router.post('/v2/requests/:id/correct-type', (req, res) => ext(res, () => x().correctRequestType(req.user, req.params.id, req.body || {}), 'send the request to the right desk'));

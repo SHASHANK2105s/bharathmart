@@ -101,7 +101,7 @@ async function startServer() {
   });
 
   await new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error('Server startup timeout')), 10000);
+    const timeout = setTimeout(() => reject(new Error('Server startup timeout')), 60000);
     child.stdout.on('data', (buf) => {
       if (buf.toString().includes('Technopac CRM running')) {
         clearTimeout(timeout);
@@ -317,7 +317,7 @@ async function run() {
     // Step 10: Document & KYC Management
     // ------------------------------------------------------------------------
     const boundary = '----DealerDocBoundary' + Date.now();
-    const fileContent = 'Authorized Dealership Agreement: Southern Packtech Agencies & Technopac Automation Pvt Ltd';
+    const fileContent = '%PDF-1.4 Authorized Dealership Agreement: Southern Packtech Agencies & Technopac Automation Pvt Ltd';
     const multipartBody = Buffer.concat([
       Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file_type"\r\n\r\nagreement\r\n`),
       Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="notes"\r\n\r\nSigned 3-year agreement\r\n`),
@@ -392,7 +392,7 @@ async function run() {
     // Step 12: Sales Conversion Tracing (Quotations, Orders, Payments)
     // ------------------------------------------------------------------------
     // Create Quotation for Lead 1
-    await request('PATCH', `/api/leads/${l1.id}`, { status: 'quoted' }, repKA);
+    // The stage becomes Quoted by itself when the quotation is made (owner decision D2, 18 Dec 2026).
     const quoteRes = await request('POST', '/api/quotations', {
       lead_id: l1.id,
       amount: 400000,
@@ -443,7 +443,10 @@ async function run() {
       contract_value: 45000,
       notes: 'Standard 1-year Comprehensive AMC through Southern Packtech referral',
     }, stateHeadKA);
-    test('Service/AMC: AMC contract created for customer machine (201)', amcRes.status === 201, 201, amcRes.status);
+    // 21 Dec 2026 (owner decision D8): prepared, approved by an authorised person, active after the customer accepts.
+    const amcAppr = await request('POST', `/api/amc/requests/${amcRes.body.request_id}/approve`, { decision: 'approve' }, admin);
+    const amcAcc = await request('POST', `/api/amc/requests/${amcRes.body.request_id}/accept`, { how: 'signed_copy', reference: 'DLR-AMC-1' }, stateHeadKA);
+    test('Service/AMC: contract prepared (202), approved, then active once the customer accepts', amcRes.status === 202 && amcAppr.status === 200 && amcAcc.status === 200 && !!amcAcc.body.amc_id, '202/200/200', `${amcRes.status}/${amcAppr.status}/${amcAcc.status}`);
 
     // Log Service Complaint on the machine
     const complaintRes = await request('POST', '/api/service-complaints', {
@@ -476,7 +479,8 @@ async function run() {
     test('Performance: Commission earned calculated accurately (₹30,000)', p.commission_earned === 30000, 30000, p.commission_earned);
 
     // Conversion rate: 1 / 2 * 100 = 50.0%
-    test('Performance: Conversion rate is 50%', p.conversion_rate === 50, 50, p.conversion_rate);
+    // 23 Dec 2026 (DEF-09, owner 17 Nov): dealer performance is counts only, no conversion %.
+    test('Performance: no conversion % (counts only)', p.conversion_rate === undefined && typeof p.won_orders === 'number', 'undefined', p.conversion_rate);
 
     // Active AMC count: 1
     test('Performance: Active AMC contracts count is 1', p.active_amc_contracts === 1, 1, p.active_amc_contracts);

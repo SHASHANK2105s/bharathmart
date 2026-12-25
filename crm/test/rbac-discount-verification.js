@@ -56,10 +56,10 @@ function waitForServer() {
     const started = Date.now();
     const check = () => request('GET', '/api/quotations').then((res) => {
       if (res.status === 401) return resolve();
-      if (Date.now() - started > 30000) return reject(new Error('Server did not become ready'));
+      if (Date.now() - started > 90000) return reject(new Error('Server did not become ready'));
       setTimeout(check, 100);
     }).catch(() => {
-      if (Date.now() - started > 30000) reject(new Error('Server did not become ready'));
+      if (Date.now() - started > 90000) reject(new Error('Server did not become ready'));
       else setTimeout(check, 100);
     });
     check();

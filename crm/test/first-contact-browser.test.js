@@ -4,6 +4,7 @@
  * Reminders / escalations + Follow-up Monitoring / Exception Queues / Reports redesign + Notifications and own Attendance
  * (owner's combined job, 13 Dec 2026). Headless Chrome against a throw-away copy of the automation preview
  * (scripts/inside-sales-automation-preview.js on a free port, isolated DB, fictional data, nothing sent).
+ * Isolated: the preview is loaded in this process and calls tb.setup({ isolate: true }) + tb.initIsolatedDb().
  * Screens: Inside Sales Follow-up Monitoring (columns, level badges, Remind / Escalate / View, final level disabled, CSV),
  * Remind + Escalate through the modal, Exception Queues (exceptions mode), Reports (distinct vs events), Notifications
  * (All / Unread / Read, click-through), own Attendance; Super Admin SLA rules + unresolved escalations; IT Administrator
@@ -57,15 +58,20 @@ async function loginAs(email) {
   await sleep(800);
   for (let i = 0; i < 15; i += 1) { if (await ev(`(() => { const b = document.querySelector('button[data-a="0"]'); if (b && b.offsetParent) { b.click(); return true; } return false; })()`)) break; await sleep(150); }
 }
-async function nav(view) { await ev(`document.querySelector('#shdNav [data-shd-view="${view}"]').click()`); await sleep(900); }
+// 23 Dec 2026 (Batch C): Exception Queues and Assignment & Routing moved into the Dashboard (no menu item of their own);
+// the same sections open through the panel, as the Dashboard buttons do.
+async function nav(view) { await ev(`(() => { const b = document.querySelector('#shdNav [data-shd-view="${view}"]'); if (b) { b.click(); return true; } const m = /^isp>(.+)$/.exec(${JSON.stringify(view)}); if (m && window.tpPanel && window.tpPanel.isp) { window.tpPanel.isp.open(m[1]); return true; } throw new Error('no menu item ${view}'); })()`); await sleep(900); }
 const text = (sel) => ev(`(() => { const e = document.querySelector(${J(sel)}); return e ? e.innerText : ''; })()`);
 const realProblems = () => problems.filter((p) => !/favicon|\/api\/notifications\/stream/.test(p));
 
 async function run() {
   const port = await freePort();
-  preview = spawn(process.execPath, [path.join(REPO, 'scripts', 'inside-sales-automation-preview.js')], { cwd: REPO, env: { ...process.env, PREVIEW_PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
-  let log = ''; preview.stdout.on('data', (d) => { log += d; }); preview.stderr.on('data', (d) => { log += d; });
-  await waitFor(() => /PREVIEW READY/.test(log) || /Error/.test(log), 'preview ready', 240000);
+  // 23 Dec 2026 (Inside Sales Batch C): isolated in this process. The preview calls tb.setup({ isolate: true }) and
+  // tb.initIsolatedDb() (a throw-away database with fictional records) and its server is stopped at the end.
+  process.env.PREVIEW_PORT = String(port);
+  preview = require(path.join(REPO, 'scripts', 'inside-sales-automation-preview.js'));
+  let log = ''; const origLog = console.log; console.log = (...a) => { log += `${a.join(' ')}\n`; };
+  try { await preview.start(); } catch (e) { log += String(e && e.stack || e); } finally { console.log = origLog; }
   if (!/PREVIEW READY/.test(log)) throw new Error(`preview failed: ${log.slice(-600)}`);
   base = `http://127.0.0.1:${port}`;
   check('setup: SLA demo seeded (ENQ-SLA-02 escalated to Super Admin)', /ENQ-SLA-02 escalated -> Super Admin/.test(log), (log.match(/SLA demo:.*$/m) || [''])[0]);
@@ -202,7 +208,7 @@ async function run() {
 run().catch((err) => check('harness execution', false, err.stack || err.message)).finally(async () => {
   try { if (ws) ws.close(); } catch (_) { /* ignore */ }
   try { if (chrome) chrome.kill(); } catch (_) { /* ignore */ }
-  try { if (preview) preview.kill(); } catch (_) { /* ignore */ }
+  try { if (preview) await preview.stop(); } catch (_) { /* ignore */ }
   const passed = results.filter(Boolean).length;
   console.log(`\nScreenshots: ${SHOTS}`);
   console.log(`TOTAL: ${results.length} | PASSED: ${passed} | FAILED: ${results.length - passed}`);

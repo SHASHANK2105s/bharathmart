@@ -36,6 +36,10 @@
   // Counts: My Day counts its open calls; Enquiries counts the salesman's enquiries.
   function counts(where) {
     const m = new Map(); let rows = leads();
+    // 18 Dec 2026 (Batch 1, B19): the list hides customers with a later call-back unless "Show follow-ups scheduled for
+    // later" is ticked; the buttons count the same customers as the list.
+    const later = document.getElementById('showScheduled');
+    if (where !== 'myday' && later && !later.checked) { const now = Date.now(); rows = rows.filter((l) => !(l.callback_at && l.callback_at > now && !['won', 'lost'].includes(l.status))); }
     if (where === 'myday' && typeof window.buildMyDayItems === 'function') {
       const byLead = new Map(rows.map((l) => [String(l.id), normalizeCode(l.machine_type)]));
       const open = (t) => (typeof isTaskActive === 'function' ? isTaskActive(t) : true);
@@ -70,6 +74,7 @@
   document.addEventListener('change', (event) => {
     const select = event.target && event.target.closest && event.target.closest('#smtMyDaySelect');
     if (select) setFilter(select.value, 'myday');
+    if (event.target && event.target.id === 'showScheduled') setTimeout(paint, 0);
   });
   window.applySeMachineFilter = (code) => setFilter(code, 'myday');
   function paint() {
@@ -112,6 +117,8 @@
       };
       sel.onchange = () => done(true); sel.onblur = () => { if (sel.isConnected) done(false); };
     };
+    const meta = ov.querySelector('.qq-ws .qq-ws-meta'); // Sales Engineer's window: beside the stage, so the line below never wraps for it
+    if (meta) { if (meta.querySelector('.smt-pill, .smt-select')) return; meta.appendChild(btn); return; }
     sub.appendChild(document.createTextNode(' ')); sub.appendChild(btn);
   }
   // The screens redraw themselves at different moments (My Day on its own timer, the card when opened): keep the chips

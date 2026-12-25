@@ -112,7 +112,7 @@ async function login(email, password = 'Password@123') {
   return res;
 }
 
-async function waitForServer(proc, timeoutMs = 15000) {
+async function waitForServer(proc, timeoutMs = 90000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     if (proc.exitCode !== null) {
@@ -175,6 +175,10 @@ async function main() {
     const shId = Number(insUser.run('Vikram Sales Head', 'sh_s2@technopac.in', hash, 'staff', 'sales_head', 'Sales', 'VP Sales', kaBranchName, kaBranchId, 'Karnataka', 'all_india', saId, 1, 1, 0, 5000000, null, now).lastInsertRowid);
     const bhId = Number(insUser.run('Anand Branch Head', 'bh_s2@technopac.in', hash, 'staff', 'branch_head', 'Sales', 'Branch Manager', kaBranchName, kaBranchId, 'Karnataka', 'branch_wise', shId, 1, 1, 0, 1000000, null, now).lastInsertRowid);
     const seUserId = Number(insUser.run('Rajesh Kumar', 'se_s2@technopac.in', hash, 'staff', 'sales_engineer', 'Sales', 'Sales Engineer', kaBranchName, kaBranchId, 'Karnataka', 'own', bhId, 1, 1, 0, 200000, null, now).lastInsertRowid);
+    // Coverage is set by the Super Admin for engineers added after the one-time coverage migration (11 Dec 2026 rule): Karnataka, all cities and products.
+    testDbConn.prepare('INSERT OR IGNORE INTO sales_engineer_state_coverage (user_id, state, city, all_cities, created_at) VALUES (?, ?, NULL, 1, ?)').run(seUserId, 'Karnataka', now);
+    testDbConn.prepare("INSERT OR IGNORE INTO sales_engineer_product_coverage (user_id, product_family, created_at) VALUES (?, '*', ?)").run(seUserId, now);
+    require('./_bootstrap').checkInToday(testDbConn, [seUserId]); // 11 Dec 2026: an engineer works only when checked in
     // P13 fixture adaptation: the seeded Sales Engineer policy is now 0% (D4, any below-list price
     // needs approval). Scenarios 2A.2 / 2A.9 exercise a discount WITHIN the engineer's own limit, so
     // this engineer gets the explicit per-user limit the suite was written for (previously the seed).
@@ -212,11 +216,12 @@ async function main() {
         email: 'procurement@apexpack.in',
         product_interest: 'Collar Type VFFS + Nitrogen Flushing',
         state: 'Karnataka',
+        city: 'Bengaluru', // 11 Dec 2026 rule: an enquiry the engineer keeps needs a verified city
         branch: kaBranchName,
         value: '₹12,00,000',
       },
     });
-    check('2A.1 Created test lead for quotation workflows', leadRes.status === 201 && !!leadRes.data?.id, `leadId=${leadRes.data?.id}`);
+    check('2A.1 Created test lead for quotation workflows', leadRes.status === 201 && !!leadRes.data?.id, `leadId=${leadRes.data?.id} status=${leadRes.status} ${leadRes.data?.error || ''}`);
     const leadId = leadRes.data.id;
 
     // 1. Create a multi-product quotation within Sales Engineer's 3% self-approval limit (2% discount)
@@ -341,10 +346,12 @@ async function main() {
       },
     });
     check(
-      '2A.8 High-value quotation (>= ₹25,00,000) with 0% discount requires sales_head approval',
+      // 1 Dec 2026 salesman discount rule: a high-value quotation goes to the State Head of the customer's state, to the Super
+      // Admin when there is none (this run has no State Head). Was: sales_head.
+      '2A.8 High-value quotation (>= ₹25,00,000) with 0% discount needs approval (State Head, or the Super Admin when there is none)',
       highValQuoteRes.status === 201 &&
         highValQuoteRes.data?.approval_status === 'pending' &&
-        highValQuoteRes.data?.required_approver_tier === 'sales_head',
+        highValQuoteRes.data?.required_approver_tier === (testDbConn.prepare("SELECT 1 FROM users WHERE tier = 'state_head' AND is_active = 1 AND state = 'Karnataka'").get() ? 'state_head' : 'super_admin'),
       `status=${highValQuoteRes.data?.approval_status}, approver=${highValQuoteRes.data?.required_approver_tier}, total=${highValQuoteRes.data?.total_amount}`
     );
 

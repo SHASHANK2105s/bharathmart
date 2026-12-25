@@ -209,11 +209,19 @@
         <button class="it-admin-tab-btn ${state.currentTab === 'overview' ? 'active' : ''}" data-tab="overview">📊 Overview Dashboard</button>
         <button class="it-admin-tab-btn ${state.currentTab === 'help' ? 'active' : ''}" data-tab="help">🛟 Help requests<span id="itHelpOpen"></span></button>
         <button class="it-admin-tab-btn ${state.currentTab === 'users' ? 'active' : ''}" data-tab="users">👥 User & Access Management</button>
+        <button class="it-admin-tab-btn ${state.currentTab === 'dealerlogins' ? 'active' : ''}" data-tab="dealerlogins">🔐 Dealer logins</button>
+        <button class="it-admin-tab-btn ${state.currentTab === 'dropdowns' ? 'active' : ''}" data-tab="dropdowns">🔽 Dropdown lists</button>
         <button class="it-admin-tab-btn ${state.currentTab === 'integrations' ? 'active' : ''}" data-tab="integrations">🔌 Integrations Status</button>
+        <button class="it-admin-tab-btn ${state.currentTab === 'captures' ? 'active' : ''}" data-tab="captures">📥 Failed captures</button>
+        <button class="it-admin-tab-btn ${state.currentTab === 'locations' ? 'active' : ''}" data-tab="locations">📍 Location master</button>
+        <button class="it-admin-tab-btn ${state.currentTab === 'notifhealth' ? 'active' : ''}" data-tab="notifhealth">🔔 Notification delivery</button>
         <button class="it-admin-tab-btn ${state.currentTab === 'health' ? 'active' : ''}" data-tab="health">🖥️ System Health & Workers</button>
+        <button class="it-admin-tab-btn ${state.currentTab === 'healthreport' ? 'active' : ''}" data-tab="healthreport">📨 Daily health report</button>
+        <button class="it-admin-tab-btn ${state.currentTab === 'resources' ? 'active' : ''}" data-tab="resources">📚 Company & product resources</button>
         <button class="it-admin-tab-btn ${state.currentTab === 'automation' ? 'active' : ''}" data-tab="automation">⏱️ Automation by panel</button>
+        <button class="it-admin-tab-btn ${state.currentTab === 'sepanel' ? 'active' : ''}" data-tab="sepanel">🧑‍💼 Sales Engineer panel</button>
         <button class="it-admin-tab-btn ${state.currentTab === 'logs' ? 'active' : ''}" data-tab="logs">📜 Technical & Audit Logs</button>
-        <button class="it-admin-tab-btn ${state.currentTab === 'backups' ? 'active' : ''}" data-tab="backups">💾 Backup Archives</button>
+        <button class="it-admin-tab-btn ${state.currentTab === 'backups' ? 'active' : ''}" data-tab="backups">💾 Backups</button>
         <button class="it-admin-tab-btn ${state.currentTab === 'duplicates' ? 'active' : ''}" data-tab="duplicates">🔍 Duplicate Records</button>
         <button class="it-admin-tab-btn ${state.currentTab === 'notes' ? 'active' : ''}" data-tab="notes">📝 Maintenance Notes</button>
       </div>
@@ -268,11 +276,21 @@
       case 'users': loadUsersTab(content); break;
       case 'integrations': loadIntegrationsTab(content); break;
       case 'health': loadHealthTab(content); break;
+      case 'sepanel': if (window.seControl) window.seControl.render(content); else content.innerHTML = '<p>The Sales Engineer check did not load. Refresh the page.</p>'; break; // 19 Dec 2026
       case 'logs': loadLogsTab(content); break;
       case 'backups': loadBackupsTab(content); break;
+      // 23 Dec 2026 (Inside Sales Batch D, DEF-IS-25): technical Inside Sales screens (it-inside-sales-ui.js).
+      case 'captures': case 'locations': case 'notifhealth': {
+        const fn = window.itIs && window.itIs[tabKey === 'notifhealth' ? 'notifications' : tabKey];
+        if (fn) fn(content); else content.innerHTML = '<p>This screen did not load. Refresh the page.</p>'; break;
+      }
       case 'duplicates': loadDuplicatesTab(content); break;
       case 'notes': loadNotesTab(content); break;
+      case 'dealerlogins': loadDealerLoginsTab(content); break; // 19 Dec 2026 (owner decision D-6)
       case 'help': loadHelpTab(content); break;
+      case 'healthreport': if (typeof window.tpItHealthReportUI === 'function') window.tpItHealthReportUI(content); else content.innerHTML = '<p>The daily report screen did not load. Refresh the page.</p>'; break;
+      case 'resources': if (window.tpResources) window.tpResources.admin(content); else content.innerHTML = '<p>The resources screen did not load. Refresh the page.</p>'; break; // 19 Dec 2026: same screen as the Super Admin's
+      case 'dropdowns': if (typeof window.tpDropdownListsUI === 'function') window.tpDropdownListsUI(content); else content.innerHTML = '<p>The dropdown list editor did not load. Refresh the page.</p>'; break;
       case 'automation': if (typeof window.fcItAutomation === 'function') window.fcItAutomation(content); else content.innerHTML = '<p>Automation monitor did not load. Refresh the page.</p>'; break;
       default: loadOverviewTab(content); break;
     }
@@ -301,8 +319,8 @@
           </div>
           <div class="it-kpi-tile">
             <div class="label">Integrations Status</div>
-            <div class="value" style="color: #0d9488;">${data.integrations.live_or_active} <span style="font-size: 14px; font-weight: 500; color: #64748b;">/ ${data.integrations.total} active</span></div>
-            <div class="subtext">${data.integrations.unconfigured} awaiting config • ${data.integrations.simulation_or_default} simulation mode</div>
+            <div class="value" style="color: #0d9488;">${data.integrations.verified} <span style="font-size: 14px; font-weight: 500; color: #64748b;">/ ${data.integrations.total} verified working</span></div>
+            <div class="subtext">${data.integrations.failed} failed • ${data.integrations.unverified} not verified • ${data.integrations.not_configured} not configured • ${data.integrations.not_implemented} not implemented</div>
           </div>
           <div class="it-kpi-tile">
             <div class="label">Latest Database Backup</div>
@@ -813,78 +831,10 @@
   // ============================================================================
   // TAB 3: INTEGRATIONS MANAGEMENT
   // ============================================================================
+  // 23 Dec 2026 (Inside Sales Batch D, DEF-IS-26): six honest statuses from the shared list (it-inside-sales-ui.js).
   async function loadIntegrationsTab(container) {
-    try {
-      const res = await fetch('/api/it-admin/integrations');
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const data = await res.json();
-
-      container.innerHTML = `
-        <div style="margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center;">
-          <div>
-            <h2 style="margin: 0 0 4px 0; font-size: 16px; color: #0f172a;">External API & Communication Integrations</h2>
-            <p style="margin: 0; font-size: 13px; color: #64748b;">Monitors configuration completeness, connectivity health, and encrypted secret storage. Zero plaintext secrets are exposed.</p>
-          </div>
-          <span class="it-admin-badge badge-primary">${data.count} Total Services</span>
-        </div>
-
-        <div class="it-integrations-grid">
-          ${data.integrations.map(intg => {
-            let badgeClass = 'badge-slate';
-            if (intg.health_indicator === 'green') badgeClass = 'badge-success';
-            else if (intg.health_indicator === 'amber') badgeClass = 'badge-warning';
-            else if (intg.health_indicator === 'blue') badgeClass = 'badge-primary';
-
-            return `
-              <div class="it-integration-card">
-                <div>
-                  <div class="it-integration-head">
-                    <div>
-                      <div class="it-integration-name">${escapeHtml(intg.name)}</div>
-                      <div class="it-integration-provider">${escapeHtml(intg.provider)}</div>
-                    </div>
-                    <span class="it-admin-badge ${badgeClass}">${escapeHtml(intg.status_label)}</span>
-                  </div>
-
-                  <p style="font-size: 12px; color: #475569; margin: 0 0 10px 0;">${escapeHtml(intg.notes)}</p>
-
-                  <div class="it-integration-meta">
-                    <div class="it-integration-meta-row">
-                      <span style="color: #64748b;">Completeness:</span>
-                      <strong>${escapeHtml(intg.completeness)}</strong>
-                    </div>
-                    ${intg.last_sync ? `
-                      <div class="it-integration-meta-row">
-                        <span style="color: #64748b;">Last Sync:</span>
-                        <span>${escapeHtml(intg.last_sync)}</span>
-                      </div>
-                    ` : ''}
-                    <div style="margin-top: 6px; padding-top: 6px; border-top: 1px dashed #e2e8f0;">
-                      <span style="font-size: 11px; font-weight: 600; color: #475569;">Credential Protection:</span>
-                      ${Object.entries(intg.secrets_masked).map(([k, v]) => `
-                        <div style="font-size: 11px; display: flex; justify-content: space-between; margin-top: 2px;">
-                          <span style="color: #64748b;">${escapeHtml(k)}:</span>
-                          <span style="font-family: monospace; color: ${v.includes('configured') ? '#15803d' : '#94a3b8'};">${escapeHtml(v)}</span>
-                        </div>
-                      `).join('')}
-                    </div>
-                  </div>
-                </div>
-
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px;">
-                  <span style="font-size: 11px; color: #94a3b8;">Category: ${escapeHtml(intg.category)}</span>
-                  <button class="it-btn it-btn-secondary it-btn-sm" onclick="alert('Integration configuration and credential updates require Super Admin elevation.')">
-                    Manage Credentials
-                  </button>
-                </div>
-              </div>
-            `;
-          }).join('')}
-        </div>
-      `;
-    } catch (err) {
-      container.innerHTML = renderErrorState('Failed to load integrations status: ' + err.message);
-    }
+    if (window.itIs) return window.itIs.integrations(container);
+    container.innerHTML = renderErrorState('The integrations screen did not load. Refresh the page.');
   }
 
   // ============================================================================
@@ -1032,6 +982,7 @@
             <option value="role_changed">Role Changes</option>
             <option value="rbac_permission_matrix_updated">Matrix Updates</option>
             <option value="integration_credentials_updated">Integration Updates</option>
+            <option value="panel:2-7">Inside Sales (2.7): connections, captures, locations, jobs, settings</option>
           </select>
         </div>
         <button class="it-btn it-btn-secondary" onclick="window.itAdminFetchLogs(0)">
@@ -1082,7 +1033,9 @@
 
     try {
       let url = `/api/it-admin/logs?limit=${state.logsData.limit}&offset=${offset}`;
-      if (state.activeFilters.logAction) url += `&action=${encodeURIComponent(state.activeFilters.logAction)}`;
+      // 23 Dec 2026 (DEF-IS-25): "panel:2-7" asks for the Inside Sales technical log.
+      if (/^panel:/.test(state.activeFilters.logAction)) url += `&panel=${encodeURIComponent(state.activeFilters.logAction.slice(6))}`;
+      else if (state.activeFilters.logAction) url += `&action=${encodeURIComponent(state.activeFilters.logAction)}`;
       if (state.activeFilters.logSearch) url += `&search=${encodeURIComponent(state.activeFilters.logSearch)}`;
 
       const res = await fetch(url);
@@ -1171,57 +1124,11 @@
   // ============================================================================
   // TAB 6: BACKUP ARCHIVES (READ-ONLY)
   // ============================================================================
+  // 23 Dec 2026 (Inside Sales Batch D, DEF-IS-25): real check results, Back up now and the second-copy check replace
+  // the fixed "Header Validated" badge (it-inside-sales-ui.js, services/backup-status.js).
   async function loadBackupsTab(container) {
-    try {
-      const res = await fetch('/api/it-admin/backups');
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const data = await res.json();
-
-      container.innerHTML = `
-        <div class="it-admin-card">
-          <div class="it-admin-card-head">
-            <h2>💾 SQLite Database Backup Archives (Read-Only)</h2>
-            <span class="it-admin-badge badge-primary">${data.total_backups} Archives Stored</span>
-          </div>
-          <div class="it-admin-card-body">
-            <div style="background: #f8fafc; border-left: 4px solid #0284c7; padding: 12px 16px; border-radius: 4px; margin-bottom: 20px; font-size: 13px; color: #0369a1;">
-              <strong>🛡️ Disaster Recovery Governance:</strong>
-              Hot database backup archives are generated automatically by scheduled cron jobs and pre-migration safeguards.
-              Direct database restore operations require elevated Super Admin credentials, explicit confirmation, and automatic pre-restore snapshots to prevent data loss.
-            </div>
-
-            <div class="it-table-wrap">
-              <table class="it-table">
-                <thead>
-                  <tr>
-                    <th>Archive Filename</th>
-                    <th>Storage Size</th>
-                    <th>Created At (IST)</th>
-                    <th>Format</th>
-                    <th>Integrity Verification</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${data.backups.length === 0 ? `
-                    <tr><td colspan="5" style="text-align: center; padding: 24px; color: #64748b;">No backup archives recorded in backup directory.</td></tr>
-                  ` : data.backups.map(b => `
-                    <tr>
-                      <td><strong style="font-family: monospace; color: #0f172a;">${escapeHtml(b.filename)}</strong></td>
-                      <td>${escapeHtml(b.size_formatted)}</td>
-                      <td>${escapeHtml(b.created_at_formatted)}</td>
-                      <td><span class="it-admin-badge badge-slate">SQLite Hot Backup</span></td>
-                      <td><span class="it-admin-badge badge-success">Header Validated</span></td>
-                    </tr>
-                  `).join('')}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      `;
-    } catch (err) {
-      container.innerHTML = renderErrorState('Failed to load backup archives: ' + err.message);
-    }
+    if (window.itIs) return window.itIs.backups(container);
+    container.innerHTML = renderErrorState('The backups screen did not load. Refresh the page.');
   }
 
   // ============================================================================
@@ -1285,6 +1192,16 @@
           </div>
         </div>
       `;
+      // 19 Dec 2026 (X2): record check - technical fields of one enquiry / quotation / order (no names, phones or amounts).
+      container.insertAdjacentHTML('afterbegin', `<div class="it-admin-card"><div class="it-admin-card-head"><h2>🧪 Record check</h2></div><div class="it-admin-card-body">
+        <p style="font-size:13px;color:#475569">For a reported problem: the stage, assignment, timestamps and last actions of one record. Business details (customer, contact, amounts, conversations) are not shown to IT.</p>
+        <form id="itRecCheck" style="display:flex;gap:8px;flex-wrap:wrap"><input name="id" placeholder="ENQ-0001, QT-0001 or ORD-0001" maxlength="40" required aria-label="Record id"><button type="submit" class="it-admin-btn">Check</button></form>
+        <pre id="itRecOut" style="white-space:pre-wrap;font-size:12px;margin-top:8px"></pre></div></div>`);
+      container.querySelector('#itRecCheck').addEventListener('submit', async (e) => {
+        e.preventDefault(); const out = container.querySelector('#itRecOut'); const id = e.target.querySelector('[name="id"]').value.trim();
+        try { const r = await fetch('/api/it-admin/record-check/' + encodeURIComponent(id)); const j = await r.json(); out.textContent = r.ok ? JSON.stringify(j, null, 2) : (j.error || ('HTTP ' + r.status)); }
+        catch (err) { out.textContent = err.message; }
+      });
     } catch (err) {
       container.innerHTML = renderErrorState('Failed to load duplicate candidates: ' + err.message);
     }
@@ -1355,6 +1272,43 @@
     } catch (err) {
       container.innerHTML = `<div class="it-admin-card"><div class="it-admin-card-body">Could not load help requests: ${escapeHtml(err.message)}</div></div>`;
     }
+  }
+
+  // 19 Dec 2026 (owner decision D-6): unlock a dealer login locked after wrong passwords, or reset it. Reason required,
+  // audited. Technical fields only: no enquiries, messages or amounts.
+  async function loadDealerLoginsTab(container) {
+    const draw = async (search) => {
+      let data;
+      try { const res = await fetch('/api/it-admin/dealer-logins' + (search ? '?search=' + encodeURIComponent(search) : '')); data = await res.json(); if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status)); }
+      catch (e) { container.innerHTML = '<div class="it-admin-card"><div class="it-admin-card-body"><p role="alert">' + escapeHtml(e.message) + '</p></div></div>'; return; }
+      const when = (v) => (v ? new Date(Number(v)).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
+      container.innerHTML = `<div class="it-admin-card"><div class="it-admin-card-head"><h2>🔐 Dealer logins</h2><span class="it-admin-badge ${data.rows.some((r) => r.locked) ? 'badge-warning' : 'badge-success'}">${data.rows.filter((r) => r.locked).length} locked</span></div>
+        <div class="it-admin-card-body"><p style="font-size:13px;color:#475569">Unlock a login locked after wrong passwords, or reset it (a temporary password; the dealer must change it at sign-in and open sessions end). A reason is required and kept in the audit log. Creating, disabling or enabling dealer logins stays with the Super Admin.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0"><input type="search" id="itDlSearch" placeholder="Search name, e-mail or dealer" value="${escapeHtml(search || '')}" aria-label="Search dealer logins">
+        <input type="text" id="itDlReason" maxlength="300" placeholder="Reason for the change (required)" aria-label="Reason for the change" style="flex:1;min-width:240px"></div>
+        <div id="itDlMsg" role="status" aria-live="polite"></div>
+        <div class="it-table-wrap"><table class="it-table"><thead><tr><th>Login</th><th>Dealer</th><th>Status</th><th>Failed attempts</th><th>Last sign-in</th><th></th></tr></thead><tbody>
+        ${data.rows.map((r) => `<tr><td>${escapeHtml(r.name)}<div style="color:#64748b;font-size:12px">${escapeHtml(r.email)}</div></td><td>${escapeHtml(r.dealer_name || r.dealer_id || '—')}</td>
+          <td>${r.locked ? '<span class="it-admin-badge badge-warning">Locked until ' + escapeHtml(when(r.lockout_until)) + '</span>' : r.is_active ? 'Active' : 'Disabled'}${r.must_change_password ? '<div style="color:#64748b;font-size:12px">Must change password</div>' : ''}</td>
+          <td>${r.locked ? 'Locked after 5 wrong passwords' : (Number(r.failed_login_attempts) || 0)}</td><td>${escapeHtml(when(r.last_login_at))}</td>
+          <td>${r.locked ? `<button type="button" class="it-admin-btn" data-dl="unlock" data-uid="${r.id}">Unlock</button>` : ''} ${r.is_active ? `<button type="button" class="it-admin-btn" data-dl="reset" data-uid="${r.id}">Reset password</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6">No dealer logins.</td></tr>'}
+        </tbody></table></div></div></div>`;
+      const msg = container.querySelector('#itDlMsg');
+      container.querySelector('#itDlSearch').addEventListener('change', (e) => draw(e.target.value.trim()));
+      container.querySelectorAll('[data-dl]').forEach((b) => b.addEventListener('click', async () => {
+        const reason = container.querySelector('#itDlReason').value.trim();
+        if (reason.length < 5) { msg.textContent = 'Write the reason for the change first (at least 5 characters).'; return; }
+        b.disabled = true;
+        try {
+          const res = await fetch('/api/it-admin/dealer-logins/' + b.dataset.uid + '/' + b.dataset.dl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }) });
+          const out = await res.json(); if (!res.ok) throw new Error(out.error || ('HTTP ' + res.status));
+          await draw(search);
+          const m2 = container.querySelector('#itDlMsg');
+          m2.innerHTML = out.temporary_password ? 'Password reset. Temporary password (give it to the dealer once): <code>' + escapeHtml(out.temporary_password) + '</code>' : 'Login unlocked.';
+        } catch (e) { msg.textContent = e.message; b.disabled = false; }
+      }));
+    };
+    await draw('');
   }
 
   async function loadNotesTab(container) {

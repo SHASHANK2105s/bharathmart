@@ -13,11 +13,11 @@
   const clock = (ms) => new Date(ms).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
 
   const TEXT = {
-    not_started: ['Start your work day', 'You have not started work today. Set yourself Active to open your work.', 'Start work: set me Active'],
+    not_started: ['Start your work day', 'You have not started work today. Check in (location and selfie) to open your work.', 'Check in and start work'],
     on_break: ['You are on a break', '', 'End break: set me Active'],
     in_meeting: ['You are In Meeting', 'Your work is paused while you are in a meeting.', 'Back to work: set me Active'],
     inactive: ['Your status is Inactive', 'Your work is paused while you are Inactive.', 'Set me Active'],
-    checked_out: ['You have checked out for today', 'Your work day is closed. Set yourself Active only if you are working again today.', 'Start again: set me Active'],
+    checked_out: ['You have checked out for today', 'Your work day is closed. Check in again only if you are working again today.', 'Check in again'],
   };
 
   function style() {
@@ -64,6 +64,12 @@
     const btn = document.getElementById('isLockGo'); const err = document.querySelector('#isWorkLock .isl-err');
     if (btn) btn.disabled = true;
     try {
+      // 23 Dec 2026 (DEF-IS-08): the server no longer starts or resumes a day from the status switch; a day that has not
+      // started (or was checked out) begins with the real check-in, which records location and resumes a checked-out day.
+      if (state && (state.state === 'not_started' || state.state === 'checked_out')) {
+        const loc = await new Promise((done) => (typeof withGps === 'function' ? withGps(done) : done({})));
+        await api('/attendance/check-in', { method: 'POST', body: loc || {} });
+      }
       if (typeof window.changePresenceStatus === 'function') await window.changePresenceStatus('Active');
       else await api('/attendance/status', { method: 'POST', body: { status: 'Active' } });
       await refresh();

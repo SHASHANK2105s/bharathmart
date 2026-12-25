@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 html {
-  overflow-x: hidden;
+  overflow-x: clip;
   width: 100%;
   min-width: 100%;
   max-width: 100vw;
@@ -37,7 +37,7 @@ body {
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  overflow-x: hidden;
+  overflow-x: clip;
   width: 100%;
   min-width: 100%;
   margin: 0;
@@ -68,7 +68,7 @@ body {
   min-width: 100%;
   margin: 0;
   padding: 0;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 .dark body {
@@ -76,8 +76,10 @@ body {
   color: #f8fafc;
 }
 
-h1, h2, h3, h4 {
-  @apply font-display text-slate-900 dark:text-white;
+@layer base {
+  h1, h2, h3, h4 {
+    @apply font-display text-slate-900 dark:text-white;
+  }
 }
 
 /* ============================================================
@@ -86,16 +88,32 @@ h1, h2, h3, h4 {
 
 /* ---- Enterprise surface card ---- */
 .card {
-  @apply relative bg-white text-slate-900 rounded-2xl border border-slate-200/85
-         shadow-[0_1px_2px_rgba(15,23,42,0.04),0_4px_16px_rgba(15,23,42,0.03)]
-         dark:bg-slate-900 dark:text-slate-100 dark:border-slate-800/90
+  @apply relative bg-white/75 backdrop-blur-md text-slate-900 rounded-2xl border border-white/60
+         shadow-[0_8px_32px_rgba(31,36,48,0.10)] ring-1 ring-white/40
+         dark:bg-slate-900/85 dark:text-slate-100 dark:border-slate-800/90 dark:ring-white/5
          dark:shadow-[0_4px_20px_rgba(0,0,0,0.35)]
-         transition-all duration-200 ease-out overflow-hidden;
+         transition-all duration-300 ease-out overflow-hidden;
   isolation: isolate;
 }
 
+.card::before {
+  content: "";
+  @apply absolute inset-x-0 top-0 h-1/2 pointer-events-none z-0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0) 100%);
+}
+
+.dark .card::before {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0) 100%);
+}
+
+.card > * {
+  position: relative;
+  z-index: 1;
+}
+
 .card:hover {
-  @apply border-slate-300/95 shadow-[0_8px_24px_rgba(15,23,42,0.07),0_2px_6px_rgba(15,23,42,0.04)]
+  @apply bg-white/90 border-white/80
+         shadow-[0_20px_48px_rgba(26,63,160,0.16)]
          dark:bg-slate-900 dark:border-slate-700
          dark:shadow-[0_10px_28px_rgba(0,0,0,0.45)];
 }
@@ -169,10 +187,16 @@ h1, h2, h3, h4 {
 
 /* ---- Sticky navigation bar ---- */
 .glass-nav {
-  @apply sticky top-0 z-30 bg-white/95 backdrop-blur-md
-         border-b border-slate-200
-         shadow-sm
-         dark:bg-dark-surface/95 dark:border-dark-border;
+  @apply sticky top-0 z-30 bg-white/75 backdrop-blur-lg
+         border-b border-white/50
+         shadow-[0_4px_24px_rgba(31,36,48,0.08)]
+         dark:bg-dark-surface/90 dark:border-dark-border;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ashoka-chakra-video {
+    display: none;
+  }
 }
 
 /* ---- Frosted modal sheet + dimmed blurred backdrop ---- */
@@ -282,7 +306,7 @@ input[type="password"]::-ms-clear {
 
 .tab-glass-active {
   @apply px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-150
-         bg-[#0F172A] text-white border border-[#0F172A] shadow-sm ring-2 ring-slate-900/10
+         bg-hero-gradient text-white border border-white/40 shadow-[0_8px_20px_rgba(26,63,160,0.32)] ring-1 ring-white/40
          dark:bg-brand-blue dark:border-brand-blue dark:ring-blue-500/20;
 }
 

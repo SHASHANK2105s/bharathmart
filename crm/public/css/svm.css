@@ -63,3 +63,26 @@ body.shd-wide #shdNav:has([data-shd-view^="acc>"]) .shd-nav-item span { white-sp
 /* Accounts dialogs open on <body>, outside .prod-root where the button colours are defined: without these the Save
    button was white on transparent (invisible). Found by the 13 Dec 2026 browser evidence. */
 .fin-dialog { --prod-navy: var(--slds-text-navy, #0b2a5b); --prod-blue: #1a6fe0; }
+
+/* Support Coordinator ticket page (20 Dec 2026, panel 2.10 completion): next step, deadlines, one form per step. */
+.scd-root .sc-next { display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid #d6e0ef; border-left: 5px solid #64748b; border-radius: 10px; background: #f8fafc; padding: 10px 14px; margin: 8px 0; }
+.scd-root .sc-next.mine { border-left-color: #0b2a5b; background: #eef4ff; }
+.scd-root .sc-next small { display: block; color: #475569; font-size: 12px; }
+.scd-root .sc-next b { color: #0b2a5b; font-size: 15px; }
+.scd-root .sc-due { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 6px; }
+.scd-root .sc-act { border: 1px solid #e2e8f0; border-radius: 8px; margin: 6px 0; background: #fff; }
+.scd-root .sc-act > summary { cursor: pointer; padding: 9px 12px; font-weight: 600; color: #0b2a5b; list-style-position: inside; }
+.scd-root .sc-act[open] > summary { border-bottom: 1px solid #e2e8f0; background: #f5f8fd; }
+.scd-root .sc-act-b { padding: 8px 12px 10px; }
+.scd-root .sc-act-b .prod-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.scd-root .sc-act-b [data-need][hidden], .scd-root .sc-act-b [data-v][hidden] { display: none !important; }
+.scd-root .sc-cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0; }
+.scd-root .sc-cmp > div { border: 1px solid #e2e8f0; border-radius: 6px; padding: 6px 8px; font-size: 13px; }
+.scd-root .sc-cmp small { display: block; color: #64748b; }
+@media (max-width: 700px) { .scd-root .sc-cmp { grid-template-columns: 1fr; } .scd-root .sc-next { flex-direction: column; align-items: flex-start; } }
+/* Support Coordinator home (work queues and next actions). */
+.tp-root .sc-queues { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 8px 0 12px; }
+.tp-root .sc-q { all: unset; box-sizing: border-box; cursor: pointer; border: 1px solid #e3e8f0; border-radius: 10px; background: #fff; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+.tp-root .sc-q:focus-visible, .tp-root .sc-q:hover { outline: 2px solid #1d5fd1; outline-offset: 1px; }
+.tp-root .sc-q b { font-size: 22px; color: #0b2147; } .tp-root .sc-q span { font-size: 12.5px; font-weight: 600; color: #0b2147; } .tp-root .sc-q small { font-size: 11px; color: #5b6678; }
+.tp-root .sc-q.hot { border-left: 4px solid #dc2626; }

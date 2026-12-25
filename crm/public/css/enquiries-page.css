@@ -173,3 +173,5 @@ body.se-workspace #view-enquiries .enq-row-top .enq-field-quick select { height:
   #view-enquiries #execPipelineRibbon .exec-stage-val { font-size: 13px; }
 }
 @media (max-width: 1000px) { #view-enquiries #execPipelineRibbon { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); } }
+/* 23 Dec 2026, Inside Sales Batch C (DEF-IS-31): a little space between the Stage pill and the sticky Actions column. */
+#view-enquiries #leadsTable tr > :nth-last-child(2) { padding-right: 18px; }

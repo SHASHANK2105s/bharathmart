@@ -24,6 +24,10 @@ try {
   run([path.join('scripts', 'seed-demo-data.js')]);
   // Price list for quotations: selling prices only (data/demo/price-list.json has no purchase cost).
   run(['-e', "const db=require('./db'); Promise.resolve(db.stageMigrationsPromise).then(()=>{ const f=require('./data/demo/price-list.json'); const cols=new Set(db.prepare('PRAGMA table_info(product_price_list)').all().map((c)=>c.name)); if (db.prepare('SELECT COUNT(*) AS n FROM product_price_list').get().n === 0) { const tx=db.transaction((rows)=>{ for (const r of rows) { const k=Object.keys(r).filter((c)=>cols.has(c) && c !== 'id' && c !== 'purchase_cost'); db.prepare('INSERT INTO product_price_list ('+k.join(',')+') VALUES ('+k.map(()=>'?').join(',')+')').run(...k.map((c)=>r[c])); } }); tx(f.rows); console.log('[demo] price list loaded: '+f.rows.length+' products (no purchase cost)'); } db.close(); });"]);
+  // 19 Dec 2026 owner decisions, stored as the Super Admin settings they are (changeable on Setup > Price list &
+  // discounts and Production rules): discounts SE 3% / Branch Head 5% / State Head 7% / Super Admin above; dispatch
+  // clearance by Accounts ON. Only written when not set yet.
+  run(['-e', "const db=require('./db'); Promise.resolve(db.stageMigrationsPromise).then(()=>{ const ins=db.prepare('INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)'); ins.run('salesman_discount_rule', JSON.stringify({ enabled: true, self_max_pct: 3, branch_head_max_pct: 5, state_head_max_pct: 7 }), Date.now()); ins.run('require_dispatch_clearance', 'true', Date.now()); console.log('[demo] approved settings: discounts 3/5/7, dispatch clearance ON'); })"]);
 } catch (e) {
   if (e.status === 3) console.log('[demo] test accounts already exist: no seeding');
   else { console.error('[demo] seeding failed:', e.message); process.exit(1); }

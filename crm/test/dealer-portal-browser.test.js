@@ -93,7 +93,9 @@ async function run() {
   check("API: the portal shows only the dealer's own enquiries, quotations released to the customer and orders", p.status === 200 && b.leads.map((l) => l.id).join() === 'ENQ-D1' && b.quotations.map((q) => q.id).join() === 'QT-D1' && b.orders.map((o) => o.id).join() === 'ORD-D1', JSON.stringify({ l: b.leads && b.leads.map((l) => l.id), q: b.quotations && b.quotations.map((q) => q.id) }));
   const raw = JSON.stringify(b);
   check('API: the quotation carries the customer price only: no cost, margin, discount or internal approval', b.quotations[0].price === 590000 && !/unit_cost|margin|discount|approval_status|566400/.test(raw), raw.slice(0, 80));
-  check('API: the order shows dispatch and a payment status label without amounts', b.orders[0].dispatch && b.orders[0].dispatch.carrier === 'VRL Logistics' && /Payment pending|Part paid|Paid/.test(b.orders[0].payment_status || '') && !('amount' in b.orders[0]), JSON.stringify(b.orders[0]));
+  // 19 Dec 2026 (dealer audit F1): the payment label is financial information; "Show payment status" is off by default,
+  // so the dealer gets no payment label (the label with the switch on is checked in dealer-security-fixes-verification).
+  check('API: the order shows dispatch, and no payment status or amount while payment status is not allowed', b.orders[0].dispatch && b.orders[0].dispatch.carrier === 'VRL Logistics' && b.orders[0].payment_status == null && !('amount' in b.orders[0]), JSON.stringify(b.orders[0]));
   check('API: the dealer sees their dealership, sales manager and authorised products', b.dealer.name === 'Alpha Packaging Traders' && b.dealer.sales_manager && b.dealer.sales_manager.name === 'Rajesh Kumar' && b.dealer.products.length === 2);
   const se = await json('GET', '/api/dealer-portal', null, SE);
   check('API: the portal is refused to a non-dealer', se.status === 403, String(se.status));

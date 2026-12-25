@@ -33,7 +33,7 @@ function normalizeQueryCacheKey(query: Record<string, string | undefined>, ver: 
 }
 
 function scoreSearchRelevance(
-  product: { name: string; brand?: string | null; sku?: string | null; description?: string | null; views?: number; stock?: number | null; createdAt?: Date },
+  product: { name: string; brand?: string | null; sku?: string | null; barcode?: string | null; description?: string | null; views?: number; stock?: number | null; createdAt?: Date },
   rawQuery: string,
 ): number {
   const q = rawQuery.trim().toLowerCase();
@@ -41,6 +41,7 @@ function scoreSearchRelevance(
   const name = product.name.toLowerCase();
   const brand = (product.brand || "").toLowerCase();
   const sku = (product.sku || "").toLowerCase();
+  const barcode = (product.barcode || "").toLowerCase();
   const tokens = q.split(/\s+/).filter(Boolean);
 
   let score = 0;
@@ -48,7 +49,7 @@ function scoreSearchRelevance(
   else if (name.startsWith(q)) score += 140;
   else if (name.includes(q)) score += 100;
 
-  if (sku === q) score += 160;
+  if (sku === q || (barcode && barcode === q)) score += 160;
   else if (brand === q || brand.includes(q)) score += 70;
 
   if (tokens.length > 1) {
@@ -181,6 +182,7 @@ function buildProductWhere(
           { description: { contains: token, mode: "insensitive" } },
           { brand: { contains: token, mode: "insensitive" } },
           { sku: { contains: token, mode: "insensitive" } },
+          { barcode: { contains: token, mode: "insensitive" } },
           { hsnCode: { contains: token, mode: "insensitive" } },
           { manufacturer: { contains: token, mode: "insensitive" } },
           { category: { name: { contains: token, mode: "insensitive" } } },
@@ -729,6 +731,7 @@ export const variantSchema = z.object({
     .record(z.string().trim().min(1))
     .refine((obj) => Object.keys(obj).length > 0, { message: "A variant needs at least one attribute (e.g. Size, Color)" }),
   sku: z.string().trim().max(64).optional(),
+  barcode: z.string().trim().max(64).optional().nullable(),
   priceFixed: z.number().positive(),
   compareAtPrice: z.number().positive().optional(),
   stock: z.number().int().min(0).default(0),
@@ -776,6 +779,7 @@ export const productSchema = z.object({
   hsnCode: z.string().trim().max(10).optional(),
   gstRatePercent: z.number().min(0).max(28).optional(),
   sku: z.string().trim().max(80).optional().nullable(),
+  barcode: z.string().trim().max(64).optional().nullable(),
   manufacturer: z.string().trim().max(120).optional().nullable(),
   countryOfOrigin: z.string().trim().max(80).optional().nullable(),
   unitOfMeasurement: z.string().trim().max(32).optional().nullable(),
@@ -1109,7 +1113,14 @@ export async function prewarmCatalogCache(): Promise<void> {
     const specs: Array<{ query: Record<string, string>; paginated?: boolean; limit: number; sort: string }> = [
       { query: { sort: "popular", hasImage: "1", limit: "8" }, limit: 8, sort: "popular" },
       { query: { paginated: "1", page: "1", limit: "24", hasImage: "1", sort: "newest" }, paginated: true, limit: 24, sort: "newest" },
+      { query: { paginated: "1", page: "1", limit: "24" }, paginated: true, limit: 24, sort: "newest" },
+      { query: { paginated: "1", page: "1", limit: "24", mode: "B2C" }, paginated: true, limit: 24, sort: "newest" },
+      { query: { paginated: "1", page: "1", limit: "24", mode: "B2B" }, paginated: true, limit: 24, sort: "newest" },
     ];
+
+    // Also prewarm category tree so mega-menu & homepage categories serve from memory at <5ms
+    const catTree = await prisma.category.findMany({ where: { parentId: null }, include: { children: true }, orderBy: { name: "asc" } });
+    await cacheSet("categories:tree", catTree, 300);
 
     await Promise.all(
       specs.map(async ({ query, paginated, limit, sort }) => {
