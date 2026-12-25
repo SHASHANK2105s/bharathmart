@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import { Product } from "../types";
 import ProductCard from "../components/ProductCard";
 import { useAuthStore } from "../store/authStore";
+import { useSeo } from "../utils/useSeo";
 
 interface WishlistItem {
   id: string;
@@ -12,6 +13,10 @@ interface WishlistItem {
 }
 
 export default function Wishlist() {
+  useSeo({
+    title: "Saved Wishlist",
+    robots: "noindex,nofollow",
+  });
   const { user } = useAuthStore();
   const [items, setItems] = useState<WishlistItem[] | null>(null);
   const [loadError, setLoadError] = useState("");

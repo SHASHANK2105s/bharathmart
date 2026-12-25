@@ -5,6 +5,7 @@ import NotFound from "../src/pages/NotFound";
 import Signup from "../src/pages/Signup";
 import Header from "../src/components/Header";
 import ProductCard from "../src/components/ProductCard";
+import DealCard from "../src/components/DealCard";
 import LoginPromptModal from "../src/components/LoginPromptModal";
 import { useAuthStore } from "../src/store/authStore";
 import { api } from "../src/api/client";
@@ -130,6 +131,25 @@ describe("Phase 17 Frontend Audit & Hardening Regressions", () => {
     expect(container.querySelectorAll("a button").length).toBe(0);
     expect(screen.getByText(/Store 4\.6/i)).toBeTruthy();
     expect(screen.queryByText(/Free delivery/i)).toBeNull();
+  });
+
+  it("DealCard never nests <button> inside <a>", () => {
+    const dealProd: any = {
+      id: "deal_1",
+      name: "Industrial Shrink Tunnel Deal",
+      images: [],
+      status: "ACTIVE",
+      priceFixed: 15000,
+      compareAtPrice: 20000,
+      stock: 5,
+      seller: { id: "sel_1", companyName: "Verified Maker", accountType: "B2C" },
+    };
+    const { container } = render(
+      <MemoryRouter>
+        <DealCard product={dealProd} />
+      </MemoryRouter>
+    );
+    expect(container.querySelectorAll("a button").length).toBe(0);
   });
 
   it("LoginPromptModal dismisses cleanly on Escape key press", () => {

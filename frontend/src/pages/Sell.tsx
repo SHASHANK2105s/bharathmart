@@ -3,6 +3,8 @@ import { Check, ArrowRight, ShieldCheck, Crown, Factory, Wrench } from "lucide-r
 import StartSellingBanner from "../components/StartSellingBanner";
 import { useAuthStore } from "../store/authStore";
 
+import { useSeo } from "../utils/useSeo";
+
 const SELLER_TIERS = [
   {
     name: "Free Starter",
@@ -67,6 +69,11 @@ const SELLER_TIERS = [
 ];
 
 export default function Sell() {
+  useSeo({
+    title: "Sell Products & Services on BharathMart",
+    description: "Launch your GST-verified B2B wholesale, B2C retail, or technical service storefront on BharathMart.",
+    canonical: "/sell",
+  });
   const { user } = useAuthStore();
   const actionPath = user?.role === "SELLER" ? "/dashboard/seller?tab=subscription" : "/signup?role=SELLER";
 

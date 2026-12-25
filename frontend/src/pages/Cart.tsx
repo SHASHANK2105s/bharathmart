@@ -10,8 +10,13 @@ import { EmptyState } from "../components/ui";
 import { api } from "../api/client";
 import { Coupon } from "../types";
 import { useGstMode, computeGstBreakdown } from "../context/GstModeContext";
+import { useSeo } from "../utils/useSeo";
 
 export default function Cart() {
+  useSeo({
+    title: "Shopping Cart",
+    robots: "noindex,nofollow",
+  });
   const { items, savedItems, updateQuantity, remove, totalAmount, sellerIds, saveForLater, moveToCart, removeSaved, lastError, clearError } =
     useCartStore();
   const navigate = useNavigate();

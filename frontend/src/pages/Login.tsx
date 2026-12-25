@@ -22,6 +22,7 @@ import { identifierError, loginPasswordError } from "../utils/validation";
 import { TECHNOPAC_COMPANY } from "../data/technopacCompany";
 import BharathMartLogo from "../components/BharathMartLogo";
 import { AuthBackground } from "../components/backgrounds/MarketplaceBackgrounds";
+import { useSeo } from "../utils/useSeo";
 
 export type PortalType = "client" | "service" | "supplier" | "distributor" | "admin";
 
@@ -114,6 +115,10 @@ const PORTAL_ALIASES: Record<string, PortalType> = {
 };
 
 export default function Login() {
+  useSeo({
+    title: "Sign In",
+    robots: "noindex,nofollow",
+  });
   const [searchParams] = useSearchParams();
   const rawPortal = (searchParams.get("portal") || "").toLowerCase();
   const resolvedPortal = (PORTAL_ALIASES[rawPortal] || rawPortal || "client") as PortalType;

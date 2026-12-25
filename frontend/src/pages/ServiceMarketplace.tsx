@@ -19,6 +19,7 @@ import { useAuthStore } from "../store/authStore";
 import { ServicesBackground } from "../components/backgrounds/MarketplaceBackgrounds";
 import { CardGridSkeleton, EmptyState } from "../components/ui";
 import SeoStructuredData from "../components/SeoStructuredData";
+import { useSeo } from "../utils/useSeo";
 
 interface ServiceCategory {
   id: string;
@@ -73,6 +74,11 @@ interface ServiceListingItem {
 
 export default function ServiceMarketplace() {
   const { id } = useParams<{ id?: string }>();
+  useSeo({
+    title: "Commercial & Industrial Services Marketplace",
+    description: "Book verified installation engineers, preventive AMC, machinery repair, calibration, and turnkey commissioning across India.",
+    canonical: id ? `/services/${id}` : "/services",
+  });
   const [searchParams] = useSearchParams();
   const initialQuery = searchParams.get("q") || "";
   const navigate = useNavigate();

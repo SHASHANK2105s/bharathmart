@@ -1,3 +1,5 @@
+import { useSeo } from "../utils/useSeo";
+
 const FAQS = [
   {
     q: "Is BharathMart free for buyers?",
@@ -22,6 +24,11 @@ const FAQS = [
 ];
 
 export default function Faq() {
+  useSeo({
+    title: "Help & Frequently Asked Questions",
+    description: "Answers on buyer accounts, GST verification, B2B quotations, escrow orders, and seller plans on BharathMart.",
+    canonical: "/faq",
+  });
   return (
     <div className="max-w-3xl mx-auto px-4 py-12">
       <div className="card p-8">

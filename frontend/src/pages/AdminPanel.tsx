@@ -41,6 +41,7 @@ import {
 import { api } from "../api/client";
 import { useAuthStore } from "../store/authStore";
 import { AdminStats, Role } from "../types";
+import { useSeo } from "../utils/useSeo";
 import AdminLayout, { AdminNavGroup } from "../components/admin/AdminLayout";
 const OverviewTab = lazy(() => import("../components/admin/OverviewTab"));
 const AnalyticsTab = lazy(() => import("../components/admin/AnalyticsTab"));
@@ -215,6 +216,10 @@ const OPERATIONAL_ROLES = new Set<Role>([
 ]);
 
 export default function AdminPanel() {
+  useSeo({
+    title: "Admin Command Centre",
+    robots: "noindex,nofollow",
+  });
   const { user } = useAuthStore();
   const isSuperAdmin = user?.role === "SUPER_ADMIN";
   const isFullAdmin = user?.role === "ADMIN" || isSuperAdmin;

@@ -47,9 +47,8 @@ export default function DealCard({ product }: { product: Product }) {
   }
 
   return (
-    <Link
-      to={`/products/${product.id}`}
-      className="group relative bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl p-3.5 hover:shadow-md hover:border-brand-blue/50 transition-all duration-200 flex flex-col justify-between block"
+    <div
+      className="group relative bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl p-3.5 hover:shadow-md hover:border-brand-blue/50 transition-all duration-200 flex flex-col justify-between"
     >
       <div className="absolute top-3 left-3 flex flex-col gap-1 z-10 pointer-events-none">
         {product.earlyAccess && (
@@ -70,23 +69,25 @@ export default function DealCard({ product }: { product: Product }) {
       </div>
 
       <div>
-        <div className="relative aspect-[4/3] w-full bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 rounded-lg mb-3 flex items-center justify-center p-3 overflow-hidden">
-          {product.images && product.images.length > 0 && !imgFailed ? (
-            <img
-              src={product.images[0]}
-              alt={product.name}
-              onError={() => setImgFailed(true)}
-              loading="lazy"
-              className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
-            />
-          ) : (
-            <Package size={40} className="text-slate-300 dark:text-slate-600" />
-          )}
-        </div>
+        <Link to={`/products/${product.id}`} className="block">
+          <div className="relative aspect-[4/3] w-full bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 rounded-lg mb-3 flex items-center justify-center p-3 overflow-hidden">
+            {product.images && product.images.length > 0 && !imgFailed ? (
+              <img
+                src={product.images[0]}
+                alt={product.name}
+                onError={() => setImgFailed(true)}
+                loading="lazy"
+                className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
+              />
+            ) : (
+              <Package size={40} className="text-slate-300 dark:text-slate-600" />
+            )}
+          </div>
 
-        <h3 className="font-semibold text-sm text-slate-900 dark:text-white leading-snug line-clamp-2 min-h-[2.5rem] group-hover:text-brand-blue transition-colors">
-          {product.name}
-        </h3>
+          <h3 className="font-semibold text-sm text-slate-900 dark:text-white leading-snug line-clamp-2 min-h-[2.5rem] group-hover:text-brand-blue transition-colors">
+            {product.name}
+          </h3>
+        </Link>
 
         <div className="flex items-baseline gap-2 mt-1.5 flex-wrap">
           <p className="text-base sm:text-lg text-slate-900 dark:text-white font-bold tabular-nums">
@@ -127,6 +128,6 @@ export default function DealCard({ product }: { product: Product }) {
           </p>
         )}
       </div>
-    </Link>
+    </div>
   );
 }

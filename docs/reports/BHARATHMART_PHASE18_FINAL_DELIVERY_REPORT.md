@@ -42,11 +42,12 @@ Following the Phase 1 full-codebase and SEO/performance baseline audit (`docs/re
 - **Header Accessibility & Contrast (`src/components/Header.tsx`):** Routed `sellerTeamAccess` members to `/dashboard/seller`, fixed invisible light-mode Account button (`text-slate-800 dark:text-white`), and added `aria-haspopup` / `aria-expanded` on desktop dropdowns and mobile navigation toggle.
 - **Signup Validation & Parameter Support (`src/pages/Signup.tsx`):** Wired `?role=` alongside `?portal=`, removed false HTML `required` on optional buyer mobile numbers, wired Indian 10-digit mobile + 15-character GSTIN checks, and rendered the live `passwordChecks` checklist.
 - **Product Card & Detail Honesty / MOQ (`src/components/ProductCard.tsx`, `src/pages/ProductDetail.tsx`, `src/store/cartStore.ts`, `src/pages/Cart.tsx`):**
-  - Eliminated invalid `<button>` nested inside `<Link>` on `ProductCard` by scoping `<Link>` to media and title elements alongside sibling action buttons.
+  - Eliminated invalid `<button>` nested inside `<Link>` on both `ProductCard` and `DealCard` by scoping `<Link>` to media and title elements alongside sibling action buttons.
   - Labelled zero-review listings with store rating transparently (`Store <rating> ★`), removed hardcoded `"Free delivery"` promises below threshold, enforced product/offer `moq` minimums in `ProductDetail`, `cartStore`, and `Cart` (surfacing server errors via `lastError`), added `TECHNOPAC_PRODUCTS` fallback lookup on API 404, and scoped Technopac factory copy strictly to Technopac sellers.
 - **Forms, Admin & Modal Accessibility:** Added 6-digit Indian PIN and 10-digit mobile validation in `AddressBook.tsx`; added error handling/rejection confirmation in `FacilityAndCertifications.tsx` and `admin/ProductsTab.tsx`; added `Escape` dismissal and `role="dialog"`/`aria-modal="true"` across `LoginPromptModal.tsx`, `InquiryModal.tsx`, `VisualSearchModal.tsx`, `UpiPaymentModal.tsx`, and `ProductDetail.tsx` modals.
-- **Canonical SEO & Trust (`src/utils/useSeo.ts`, `public/robots.txt`, `public/sitemap.xml`, `backend/src/utils/indexNow.ts`, `src/pages/Home.tsx`, `src/pages/About.tsx`, `src/pages/Contact.tsx`, `src/pages/Testimonials.tsx`):**
-  - Standardized all canonical URLs and sitemaps to `https://bharathmart-frontend.onrender.com`, prevented `App.tsx` from overwriting `useSeo` canonicals, added `Disallow:` rules for private dashboards/checkout/cart/auth paths in `robots.txt`, added `Organization` + `WebSite` JSON-LD in `Home.tsx`, clarified BharathMart vs Technopac OEM partnership wording, and replaced mismatched stock landscape photos on `Testimonials.tsx` with initials avatars.
+- **Canonical SEO, Dynamic Sitemap & Trust (`src/utils/useSeo.ts`, `backend/src/routes/seo.routes.ts`, `public/robots.txt`, `public/sitemap.xml`, `backend/src/utils/indexNow.ts`, `src/pages/*`):**
+  - Standardized all canonical URLs and sitemaps (`AppDownload.tsx`, `indexNow.ts`, `robots.txt`, `sitemap.xml`) to `https://bharathmart-frontend.onrender.com`, prevented `App.tsx` from overwriting `useSeo` canonicals, added `Disallow:` rules for private paths, wired `/services`, `/faq`, `/contact`, and active `ServiceListing` entries into dynamic `/sitemap.xml`, added `noindex,nofollow` metadata across auth/cart/checkout/wishlist/dashboard pages (`Login`, `Signup`, `Cart`, `Checkout`, `Wishlist`, `BuyerDashboard`, `SellerDashboard`, `AdminPanel`, `NotFound`), added public SEO metadata on `ServiceMarketplace`, `Faq`, `Sell`, `AppDownload`, plus `Organization` + `WebSite` JSON-LD on `Home.tsx`.
+  - Clarified BharathMart vs Technopac OEM partnership wording and replaced mismatched stock landscape photos on `Testimonials.tsx` with initials avatars.
 
 ---
 
@@ -72,9 +73,10 @@ Following the Phase 1 full-codebase and SEO/performance baseline audit (`docs/re
 | Package / Target | Command | Observed Result | Scope & Notes |
 |---|---|---|---|
 | Backend TypeScript | `cd C:\samp\backend && npm run build` | PASS (0 errors) | Full `tsc` compile after final edit |
-| Backend Vitest Suite | `cd C:\samp\backend && npx vitest run` | **32 passed (32 files) / 182 passed (182 tests)** | Includes new `audit_security_hardening.test.ts` (7 tests) + DB integration suites |
-| Frontend TypeScript | `cd C:\samp\frontend && npx tsc --noEmit` | PASS (0 errors) | Checked prior to Vite build |
-| Frontend Vitest Suite | `cd C:\samp\frontend && npx vitest run` | **16 passed (16 files) / 66 passed (66 tests)** | JSDOM/RTL including `audit_frontend_hardening.test.tsx` (5 tests) |
+| Backend Security Suite | `cd C:\samp\backend && npx vitest run tests/audit_security_hardening.test.ts` | **PASS (8/8 tests)** | Verified after final edit (mocked Prisma; includes `/sitemap.xml` services route check) |
+| Backend Full Suite | `cd C:\samp\backend && npx vitest run` | **21 files passed / 11 DB-dependent files failed** (`135` passed, `48` skipped) | Pre-restart run with Postgres up passed `32/32` (`182/182`); latest run after host restart could not reach `localhost:15432` |
+| Frontend TypeScript | `cd C:\samp\frontend && npx tsc --noEmit` | PASS (0 errors) | Checked after final edit prior to Vite build |
+| Frontend Vitest Suite | `cd C:\samp\frontend && npx vitest run` | **16 passed (16 files) / 67 passed (67 tests)** | JSDOM/RTL including `audit_frontend_hardening.test.tsx` (6 tests) |
 | Frontend Production Build | `cd C:\samp\frontend && npm run build` | PASS (PWA `176 entries`) | Verified `dist/index.html` has zero chart bundle preloads |
 | Preview Static HTTP Check | Node HTTP static probe on `dist/` | **PASS (`HOME=200`, `ROBOTS=200`, `SITEMAP=200`, `SPA_FALLBACK=200`)** | Verified `Disallow: /admin`, `bharathmart-frontend.onrender.com`, no chart preload |
 | Mobile Verification | `cd C:\samp\mobile && npm test` | **PASS (`MOBILE_EXIT=0`)** | AST parsed across 71 files, 56 screens, mobile i18n verified |

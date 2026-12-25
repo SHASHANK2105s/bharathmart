@@ -48,6 +48,7 @@ import DisputeThread from "../components/DisputeThread";
 import EscrowMilestoneTracker from "../components/EscrowMilestoneTracker";
 import { openInvoicePdf } from "../utils/invoice";
 import { EmptyState, KpiCard, SurfaceCard, ActionCardGroup, AlertBanner } from "../components/ui";
+import { useSeo } from "../utils/useSeo";
 const LoyaltyTab = lazy(() => import("../components/LoyaltyTab"));
 const MembershipTab = lazy(() => import("../components/MembershipTab"));
 const SubscriptionsTab = lazy(() => import("../components/SubscriptionsTab"));
@@ -279,6 +280,10 @@ const VALID_BUYER_TABS: BuyerTab[] = [
 ];
 
 export default function BuyerDashboard() {
+  useSeo({
+    title: "Buyer Dashboard",
+    robots: "noindex,nofollow",
+  });
   const { user } = useAuthStore();
   const addToCart = useCartStore((s) => s.add);
   const loadCart = useCartStore((s) => s.load);

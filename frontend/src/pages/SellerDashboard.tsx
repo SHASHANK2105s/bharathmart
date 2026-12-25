@@ -33,6 +33,7 @@ import EscrowMilestoneTracker from "../components/EscrowMilestoneTracker";
 import DisputeThread from "../components/DisputeThread";
 import BulkUploadPanel from "../components/seller/BulkUploadPanel";
 import AIAutoFillProduct, { AutoFilledFields } from "../components/seller/AIAutoFillProduct";
+import { useSeo } from "../utils/useSeo";
 import AITrustBadgeAuto from "../components/seller/AITrustBadgeAuto";
 import AICatalogQualityAuto from "../components/seller/AICatalogQualityAuto";
 import ServiceProviderTab from "../components/seller/ServiceProviderTab";
@@ -102,6 +103,10 @@ const orderNextSteps: Record<string, { status: "CONFIRMED" | "SHIPPED" | "OUT_FO
 };
 
 export default function SellerDashboard() {
+  useSeo({
+    title: "Seller Hub Dashboard",
+    robots: "noindex,nofollow",
+  });
   const { user } = useAuthStore();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTabParam = searchParams.get("tab") as Tab | null;

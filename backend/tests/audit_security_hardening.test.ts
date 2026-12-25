@@ -9,8 +9,9 @@ const mockPrisma = vi.hoisted(() => ({
     findFirst: vi.fn(),
     update: vi.fn(),
   },
-  sellerProfile: { findUnique: vi.fn() },
+  sellerProfile: { findUnique: vi.fn(), findMany: vi.fn() },
   buyerProfile: { findUnique: vi.fn() },
+  category: { findMany: vi.fn() },
   serviceProviderProfile: { findUnique: vi.fn() },
   serviceListing: { findUnique: vi.fn(), findMany: vi.fn() },
   serviceWorkOrder: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
@@ -74,10 +75,12 @@ import competitiveEdgeRoutes from "../src/routes/competitiveEdge.routes";
 import orderRoutes from "../src/routes/order.routes";
 import adminRoutes from "../src/routes/admin.routes";
 import amazonIndiaMartPanelsRoutes from "../src/routes/amazonIndiaMartPanels.routes";
+import seoRoutes from "../src/routes/seo.routes";
 
 async function startTestApp() {
   const app = express();
   app.use(express.json());
+  app.use("/", seoRoutes);
   app.use("/api/commercial", commercialExpansionRoutes);
   app.use("/api/edge", competitiveEdgeRoutes);
   app.use("/api/orders", orderRoutes);
@@ -366,5 +369,20 @@ describe("Audit Security Hardening Regression Suite", () => {
       body: JSON.stringify({ grant_type: "client_credentials", client_id: "bm_client_123", client_secret: "secret_value_123" }),
     });
     expect(oauthRes.status).toBe(403);
+  });
+
+  it("dynamic /sitemap.xml includes /services, /faq, /contact, active service listings, and Render canonical host", async () => {
+    mockPrisma.category.findMany.mockResolvedValue([{ slug: "vffs-machines" }]);
+    mockPrisma.product.findMany.mockResolvedValue([{ id: "prod_1", updatedAt: new Date("2026-12-25") }]);
+    mockPrisma.sellerProfile.findMany.mockResolvedValue([{ id: "sel_1", storeSlug: "technopac" }]);
+    mockPrisma.serviceListing.findMany.mockResolvedValue([{ id: "svc_install_1", updatedAt: new Date("2026-12-25") }]);
+
+    const res = await fetch(`${baseUrl}/sitemap.xml`);
+    expect(res.status).toBe(200);
+    const xml = await res.text();
+    expect(xml).toContain("https://bharathmart-frontend.onrender.com/services");
+    expect(xml).toContain("https://bharathmart-frontend.onrender.com/services/svc_install_1");
+    expect(xml).toContain("https://bharathmart-frontend.onrender.com/faq");
+    expect(xml).toContain("https://bharathmart-frontend.onrender.com/contact");
   });
 });

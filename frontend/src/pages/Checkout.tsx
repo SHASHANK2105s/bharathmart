@@ -17,8 +17,13 @@ import { effectivePrice, variantLabel } from "../utils/pricing";
 import { FREE_SHIPPING_THRESHOLD } from "../utils/shipping";
 import { RazorpayHandlerResponse, loadRazorpayScript } from "../utils/razorpay";
 import { getUpiAppMeta, isLikelyMobileDevice } from "../utils/upiApps";
+import { useSeo } from "../utils/useSeo";
 
 export default function Checkout() {
+  useSeo({
+    title: "Checkout",
+    robots: "noindex,nofollow",
+  });
   const { items, totalAmount, sellerIds, clear } = useCartStore();
   const { user } = useAuthStore();
   const navigate = useNavigate();

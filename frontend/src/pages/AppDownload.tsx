@@ -18,15 +18,21 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { ManufacturingBackground } from "../components/backgrounds/MarketplaceBackgrounds";
+import { useSeo } from "../utils/useSeo";
 
 export default function AppDownload() {
+  useSeo({
+    title: "BharathMart Mobile App (Android & PWA)",
+    description: "Download the BharathMart mobile app for live RFQ tracking, courier telemetry, field technician dispatch, and instant B2B/B2C checkout.",
+    canonical: "/app",
+  });
   const [copied, setCopied] = useState(false);
   const configuredApkUrl = import.meta.env.VITE_APK_DOWNLOAD_URL?.trim();
   const [downloadUrl] = useState(configuredApkUrl || "/downloads/BharathMart.apk");
   const [fullApkUrl, setFullApkUrl] = useState(
     configuredApkUrl && /^https?:\/\//i.test(configuredApkUrl)
       ? configuredApkUrl
-      : "https://bharathmart.up.railway.app/downloads/BharathMart.apk"
+      : "https://bharathmart-frontend.onrender.com/downloads/BharathMart.apk"
   );
 
   useEffect(() => {

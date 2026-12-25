@@ -9,6 +9,7 @@ const router = Router();
 const STATIC_ROUTES = [
   { path: "/", priority: "1.0", changefreq: "daily" },
   { path: "/products", priority: "0.9", changefreq: "daily" },
+  { path: "/services", priority: "0.9", changefreq: "daily" },
   { path: "/search", priority: "0.9", changefreq: "daily" },
   { path: "/deals", priority: "0.9", changefreq: "daily" },
   { path: "/suppliers", priority: "0.9", changefreq: "weekly" },
@@ -17,6 +18,8 @@ const STATIC_ROUTES = [
   { path: "/turnkey-solutions", priority: "0.8", changefreq: "weekly" },
   { path: "/post-requirement", priority: "0.8", changefreq: "weekly" },
   { path: "/sell", priority: "0.8", changefreq: "weekly" },
+  { path: "/faq", priority: "0.6", changefreq: "weekly" },
+  { path: "/contact", priority: "0.6", changefreq: "monthly" },
   { path: "/track-order", priority: "0.6", changefreq: "weekly" },
   { path: "/about", priority: "0.5", changefreq: "monthly" },
 ];
@@ -30,7 +33,7 @@ router.get("/sitemap.xml", async (_req, res, next) => {
   try {
     const today = new Date().toISOString().split("T")[0];
 
-    const [categories, products, sellers] = await Promise.all([
+    const [categories, products, sellers, services] = await Promise.all([
       prisma.category.findMany({ select: { slug: true } }),
       prisma.product.findMany({
         where: { status: "ACTIVE" },
@@ -42,6 +45,12 @@ router.get("/sitemap.xml", async (_req, res, next) => {
         where: { status: "APPROVED" },
         select: { id: true, storeSlug: true },
         take: 5000,
+      }),
+      prisma.serviceListing.findMany({
+        where: { status: "ACTIVE" },
+        select: { id: true, updatedAt: true },
+        take: 5000,
+        orderBy: { updatedAt: "desc" },
       }),
     ]);
 
@@ -86,6 +95,17 @@ router.get("/sitemap.xml", async (_req, res, next) => {
       xml += `  <url>\n`;
       xml += `    <loc>https://${INDEXNOW_HOST}/sellers/${s.storeSlug || s.id}</loc>\n`;
       xml += `    <lastmod>${today}</lastmod>\n`;
+      xml += `    <changefreq>weekly</changefreq>\n`;
+      xml += `    <priority>0.7</priority>\n`;
+      xml += `  </url>\n`;
+    }
+
+    // Active Professional Service Listings
+    for (const svc of services) {
+      const lastmod = svc.updatedAt ? svc.updatedAt.toISOString().split("T")[0] : today;
+      xml += `  <url>\n`;
+      xml += `    <loc>https://${INDEXNOW_HOST}/services/${svc.id}</loc>\n`;
+      xml += `    <lastmod>${lastmod}</lastmod>\n`;
       xml += `    <changefreq>weekly</changefreq>\n`;
       xml += `    <priority>0.7</priority>\n`;
       xml += `  </url>\n`;
