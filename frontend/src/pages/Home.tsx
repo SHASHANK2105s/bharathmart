@@ -1024,31 +1024,31 @@ export default function Home() {
 
         <BrandShowcase />
 
-        <TopCitiesGrid />
-
-        {/* Classic Dark Gradient Explore by Industry Showcase */}
+        {/* Clean Light-Surface Industry Verticals Bento */}
         {industries.length > 0 && (
-          <div className="relative rounded-3xl overflow-hidden bg-gradient-to-br from-[#0F172A] via-[#1B2559] to-[#2B175C] shadow-glass-lg py-6">
-            <div className="decor-blob w-72 h-72 bg-brand-blue/25 -top-16 -left-16" aria-hidden="true" />
-            <div className="decor-blob w-72 h-72 bg-brand-purple/25 -bottom-16 -right-16" aria-hidden="true" />
-            <div className="relative z-10 px-4 sm:px-6 pt-3 pb-1 flex items-center justify-between">
+          <div className="rounded-3xl bg-white/85 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 p-5 sm:p-7 shadow-sm">
+            <div className="flex items-center justify-between mb-3">
               <div>
-                <span className="text-[11px] font-bold uppercase tracking-wider text-brand-yellow">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-brand-blue dark:text-blue-400">
                   Vertical Trade Catalogs
                 </span>
-                <h2 className="font-display text-xl sm:text-2xl font-bold text-white">
+                <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
                   Explore by Industry
                 </h2>
               </div>
-              <Link to="/industries" className="text-xs font-semibold text-white/85 hover:text-white hover:underline">
+              <Link to="/industries" className="text-xs font-semibold text-brand-blue dark:text-blue-400 hover:underline">
                 All industries →
               </Link>
             </div>
-            {industries.slice(0, 3).map((ind) => (
-              <IndustryCategoryRow key={ind.id} industry={ind} />
-            ))}
+            <div className="rounded-2xl bg-gradient-to-br from-[#0A1628] via-[#132347] to-[#0B1732] px-3 py-2">
+              {industries.slice(0, 3).map((ind) => (
+                <IndustryCategoryRow key={ind.id} industry={ind} />
+              ))}
+            </div>
           </div>
         )}
+
+        <TopCitiesGrid />
 
         {/* 8. Consolidated Industrial Solutions & Planning Hub */}
         <section
@@ -1313,41 +1313,6 @@ export default function Home() {
             )}
           </div>
         </SurfaceCard>
-
-        {/* Classic Bottom Post Requirement Callout Banner */}
-        <div className="relative overflow-hidden rounded-3xl bg-[#3D1D82] bg-premium-gradient text-white p-7 sm:p-10 shadow-[0_24px_60px_rgba(108,62,201,0.3)] border border-white/25 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <img
-            src="/images/backgrounds/hero-ecosystem-hd.jpg"
-            alt=""
-            loading="lazy"
-            decoding="async"
-            className="absolute inset-0 w-full h-full object-cover opacity-20 mix-blend-luminosity pointer-events-none"
-            aria-hidden="true"
-          />
-          <div className="relative z-10 max-w-xl space-y-1.5">
-            <h3 className="font-display font-extrabold text-xl sm:text-2xl text-white">
-              Can&apos;t find what you need? Post your requirement
-            </h3>
-            <p className="text-xs sm:text-sm text-white/90 leading-relaxed">
-              Share your target machine specs, B2B bulk quantity, or plant maintenance brief — receive competitive quotes from GST-verified Indian sellers and engineers.
-            </p>
-          </div>
-          <div className="relative z-10 flex flex-wrap items-center gap-3 shrink-0">
-            <Link
-              to="/post-requirement"
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-white text-brand-purple font-bold text-sm shadow-lg hover:bg-slate-100 hover:-translate-y-0.5 transition"
-            >
-              <span>Post Your Requirement</span>
-              <ArrowRight size={16} />
-            </Link>
-            <Link
-              to="/services"
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white font-semibold text-sm backdrop-blur-md transition"
-            >
-              <span>Browse Service Engineers</span>
-            </Link>
-          </div>
-        </div>
       </section>
     </div>
   );

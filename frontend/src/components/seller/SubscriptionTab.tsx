@@ -174,54 +174,110 @@ export default function SubscriptionTab() {
         </div>
       )}
 
-      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8 items-end">
+      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-8 pt-4 items-stretch">
         {plans.map((p) => {
           const isCurrent = p.tier === currentTier;
           const isGold = p.tier === "GOLD";
+          const isPlat = p.tier === "PLATINUM";
+          const monthlyApprox = p.priceInr > 0 ? Math.round(p.priceInr / 12) : 0;
+          const accentBar =
+            p.tier === "FREE"
+              ? "from-slate-400 to-slate-500"
+              : p.tier === "SILVER"
+              ? "from-blue-500 to-indigo-600"
+              : p.tier === "GOLD"
+              ? "from-[#FF9933] via-[#FFC93C] to-[#F97316]"
+              : "from-emerald-500 to-brand-blue";
+
           return (
             <div
               key={p.tier}
-              className={`relative rounded-2xl p-5 overflow-hidden transition-all duration-200 ${
+              className={`relative rounded-2xl p-5 flex flex-col justify-between transition-all duration-200 border ${
                 isGold
-                  ? "text-white -translate-y-2 backdrop-blur-md border border-white/30 ring-1 ring-white/30 shadow-glass-lg"
-                  : "bg-white/70 backdrop-blur-md border border-white/50 ring-1 ring-white/40 shadow-glass hover:-translate-y-1 hover:shadow-glass-hover"
-              } ${isCurrent ? "ring-2 ring-brand-blue" : ""}`}
-              style={isGold ? { background: "linear-gradient(155deg, rgba(26,63,160,0.92), rgba(108,62,201,0.92))" } : undefined}
+                  ? "bg-gradient-to-b from-[#0A1628] via-[#102349] to-[#0B1732] text-white border-[#F59E0B]/60 shadow-[0_20px_50px_rgba(10,22,40,0.32)] ring-2 ring-[#F59E0B]/35"
+                  : isPlat
+                  ? "bg-white/95 dark:bg-slate-900/95 text-slate-900 dark:text-white border-brand-blue/35 shadow-[0_10px_28px_rgba(26,63,160,0.10)] hover:-translate-y-0.5"
+                  : "bg-white/90 dark:bg-slate-900/90 text-slate-900 dark:text-white border-slate-200/90 dark:border-slate-800 shadow-sm hover:-translate-y-0.5 hover:shadow-md"
+              } ${isCurrent && !isGold ? "ring-2 ring-brand-blue border-brand-blue/60" : ""}`}
             >
+              {/* Clean Top Accent Hairline (contained safely via rounded-t-2xl overflow-hidden) */}
+              <div className={`absolute inset-x-0 top-0 h-1.5 rounded-t-2xl bg-gradient-to-r ${accentBar}`} aria-hidden="true" />
+
               {isGold && (
-                <span
-                  className="absolute inset-x-0 top-0 h-1/2 pointer-events-none"
-                  style={{ background: "linear-gradient(180deg, rgba(255,255,255,0.35) 0%, rgba(255,255,255,0) 100%)" }}
-                />
-              )}
-              {isGold && (
-                <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-brand-yellow text-[#122C74] text-[11px] font-bold px-3 py-0.5 rounded-full shadow-glass-sm">
-                  MOST POPULAR
+                <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 bg-gradient-to-r from-[#FF9933] to-[#F59E0B] text-slate-950 text-[10px] font-extrabold uppercase tracking-wider px-3.5 py-1 rounded-full shadow-md whitespace-nowrap">
+                  Most Popular · TrustSeal
                 </div>
               )}
-              <div className="relative flex items-center gap-2 mb-1">
-                <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ backgroundColor: TIER_COLOR[p.tier] }} />
-                <span className="font-display font-bold">{p.name}</span>
+
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1 pt-1">
+                  <span className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full inline-block shrink-0" style={{ backgroundColor: TIER_COLOR[p.tier] }} />
+                    <span className={`font-display font-bold text-base ${isGold ? "text-white" : "text-slate-900 dark:text-white"}`}>
+                      {p.name}
+                    </span>
+                  </span>
+                  {isCurrent && (
+                    <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                      isGold ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/40" : "bg-brand-blue/10 text-brand-blue dark:bg-blue-500/20 dark:text-blue-300"
+                    }`}>
+                      Active
+                    </span>
+                  )}
+                </div>
+
+                <p className={`text-xs mb-4 leading-relaxed ${isGold ? "text-slate-300" : "text-slate-500 dark:text-slate-400"}`}>
+                  {TIER_TAGLINE[p.tier]}
+                </p>
+
+                <div className="pb-4 mb-4 border-b border-slate-200/70 dark:border-slate-800/80">
+                  <div className="font-display font-extrabold text-2xl sm:text-3xl tracking-tight">
+                    {p.priceInr === 0 ? "₹0" : `₹${p.priceInr.toLocaleString("en-IN")}`}
+                    <span className={`text-xs font-medium ml-1 ${isGold ? "text-slate-300" : "text-slate-500 dark:text-slate-400"}`}>
+                      /year
+                    </span>
+                  </div>
+                  <p className={`text-[11px] mt-1 ${isGold ? "text-amber-300/90" : "text-slate-500 dark:text-slate-400"}`}>
+                    {p.priceInr === 0 ? "Free forever for initial listings" : `~₹${monthlyApprox.toLocaleString("en-IN")}/mo · GST invoice included`}
+                  </p>
+                </div>
+
+                <ul className={`space-y-2 text-xs mb-5 ${isGold ? "text-slate-200" : "text-slate-600 dark:text-slate-300"}`}>
+                  <li className="flex items-center gap-2">
+                    <Check size={14} className={isGold ? "text-emerald-400 shrink-0" : "text-emerald-600 shrink-0"} />
+                    <span>{p.listingLimit ? `${p.listingLimit} active products` : "Unlimited catalog SKUs"}</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <Check size={14} className={isGold ? "text-emerald-400 shrink-0" : "text-emerald-600 shrink-0"} />
+                    <span>{p.leadLimit ? `${p.leadLimit} BuyLeads / month` : "Unlimited B2B BuyLeads"}</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    {p.tier === "FREE" ? (
+                      <X size={14} className="text-slate-300 dark:text-slate-600 shrink-0" />
+                    ) : (
+                      <Check size={14} className={isGold ? "text-emerald-400 shrink-0" : "text-emerald-600 shrink-0"} />
+                    )}
+                    <span className={p.tier === "FREE" ? "opacity-60" : ""}>
+                      {p.tier === "FREE" ? "Verified GST TrustSeal" : "Verified TrustSeal & Search Boost"}
+                    </span>
+                  </li>
+                </ul>
               </div>
-              <p className={`relative text-xs mb-4 ${isGold ? "text-white/85" : "text-gray-500 dark:text-dark-textMuted"}`}>{TIER_TAGLINE[p.tier]}</p>
-              <div className="relative font-display font-extrabold text-2xl mb-4">
-                {p.priceInr === 0 ? "₹0" : `₹${p.priceInr.toLocaleString("en-IN")}`}
-                <span className="text-xs font-medium opacity-75"> /year</span>
-              </div>
+
               <button
                 disabled={isCurrent || busy === p.tier}
                 onClick={() => upgrade(p.tier)}
-                className={`relative w-full py-2.5 rounded-xl text-sm font-bold transition-all duration-200 disabled:cursor-default ${
+                className={`w-full py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 disabled:cursor-default ${
                   isCurrent
                     ? isGold
-                      ? "bg-white/25 backdrop-blur-sm text-white"
-                      : "bg-brand-blue/10 text-brand-blue"
+                      ? "bg-white/20 text-white border border-white/25"
+                      : "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700"
                     : isGold
-                    ? "bg-white/90 backdrop-blur-sm text-[#122C74] hover:brightness-95 shadow-glass-sm"
-                    : "bg-hot-gradient text-white hover:brightness-110 shadow-glass-sm"
+                    ? "bg-gradient-to-r from-[#FF9933] to-[#F97316] hover:brightness-105 text-slate-950 shadow-lg"
+                    : "bg-[#0F172A] hover:bg-brand-blue text-white dark:bg-brand-blue dark:hover:bg-blue-600 shadow-sm"
                 }`}
               >
-                {isCurrent ? "Current plan" : busy === p.tier ? "Updating…" : p.priceInr === 0 ? "Switch to Free" : "Upgrade"}
+                {isCurrent ? "Current plan" : busy === p.tier ? "Updating…" : p.priceInr === 0 ? "Switch to Free" : `Upgrade to ${p.name}`}
               </button>
             </div>
           );
